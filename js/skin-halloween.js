@@ -1509,6 +1509,8 @@
         let next = 4 + rnd() * 6, last = performance.now(), id = 0, held = false;
         const frame = (now) => {
             id = requestAnimationFrame(frame);
+            // The window's size as it is now: a resize event can carry a size it only passed through (27 Nov 2026, as the snowfall).
+            if (W !== (document.documentElement.clientWidth || innerWidth) || H !== innerHeight) resize();
             const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
             next -= dt;
             if (board) clock += dt;

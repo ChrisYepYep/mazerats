@@ -1330,6 +1330,8 @@
         storm.level += (storm.target - storm.level) * (1 - Math.exp(-dt / (storm.target > storm.level ? 2.6 : 4.5)));
         if (storm.level > 0.7 && Math.random() < dt * 0.06) storm.flash = 1;
         storm.flash = Math.max(0, storm.flash - dt * 2.8);
+        // The window's size as it is now: a resize event can carry a size it only passed through (27 Nov 2026, as the Christmas snowfall).
+        if (rainCv.style.width !== innerWidth + "px" || rainCv.style.height !== innerHeight + "px") rainSize();
         const W = innerWidth, H = innerHeight, want = Math.round((W * H / 900) * storm.level);
         while (rainDrops.length < want) rainDrops.push(spawnDrop(true));
         if (rainDrops.length > want * 1.15) rainDrops.length = Math.round(want * 1.15);

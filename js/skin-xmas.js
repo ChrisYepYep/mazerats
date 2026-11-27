@@ -1248,7 +1248,41 @@
             const wider = viewW() !== W;
             W = cv.width = viewW(); H = cv.height = innerHeight;
             gentle = Math.round(W * H / 7000);
-            if (wider) flakes = Array.from({ length: gentle * 10 }, (_, i) => make(rnd() * H, i >= gentle));
+            if (wider) { flakes = Array.from({ length: gentle * 10 }, (_, i) => make(rnd() * H, i >= gentle)); bank = null; }
+        }
+
+        /* THE WINDOW'S OWN BANK (27 Nov 2026, the owner's: on a smaller window
+           "the snow doesn't settle at the bottom of the page/window"). The
+           footer's drift is the only ground, and on a window too short to
+           show the footer the flakes fell straight out of the bottom of it.
+           So a low bank of the same rolling snow lies along the window's
+           foot, the flakes land on it, and it grows with the footer's drift
+           to BANK_MAX deep at most (it lies over the page, so never deep).
+           As the footer's drift scrolls into view the bank sinks out of the
+           bottom of the window by as much, handing over to it. */
+        const BANK_MAX = 9;
+        let bank = null;                 // { cv, d, top: surface row per column, H: its height }
+        function makeBank(d) {
+            const BH = d + 2, cv = document.createElement("canvas");
+            cv.width = W; cv.height = BH;
+            const c = cv.getContext("2d"), img = c.createImageData(W, BH), px = new Uint32Array(img.data.buffer);
+            const prof = driftProfile(W, 2512), floorH = Math.max(3, d * 0.6), top = new Int16Array(W);
+            const hOf = (x) => floorH + (d - floorH) * prof[x < 0 ? 0 : x >= W ? W - 1 : x];
+            for (let x = 0; x < W; x++) top[x] = BH - Math.round(hOf(x));
+            for (let x = 0; x < W; x++) {
+                const t = top[x], slope = -(hOf(x + 4) - hOf(x - 4)) / 8;
+                const shadeBand = slope > 0.05 ? Math.min(3, 1 + Math.round(slope * 12)) : 0, litBand = slope < -0.05 ? 2 : 1;
+                for (let y = t; y < BH; y++) {
+                    const k = y - t;
+                    let col = k < litBand ? PX.K : k < litBand + shadeBand ? PX.S : PX.B;
+                    if (col === PX.B && ((x * 7 + y * 13) % 23 === 0)) col = PX.K;
+                    px[y * W + x] = col;
+                }
+                const above = Math.min(t, x > 0 ? top[x - 1] : t, x < W - 1 ? top[x + 1] : t);
+                for (let y = Math.max(0, above - 1); y < t; y++) px[y * W + x] = PX.O;
+            }
+            c.putImageData(img, 0, 0);
+            return { cv, d, top, H: BH };
         }
         resize();
 
@@ -1298,6 +1332,12 @@
         function frame(now) {
             if (inHall()) { id = 0; ctx.clearRect(0, 0, W, H); return; }
             id = requestAnimationFrame(frame);
+            /* THE WINDOW'S SIZE AS IT IS NOW (27 Nov 2026): a resize event can
+               carry a size the window passes through rather than the one it
+               ends at (seen going to a phone's size: 1668px tall on an 812px
+               window, and no event after), and the snow then fell out of
+               sight, far below the window's foot. Two numbers, every frame. */
+            if (W !== viewW() || H !== innerHeight) resize();
             const began = performance.now();
             const dt = Math.min(0.05, (now - last) / 1000); last = now;
             findHoles(now); cost.holes = holes.length;
@@ -1312,8 +1352,24 @@
                bottom of the page ... snow is falling over the footer bar"): one reaching the drift's surface where it is has landed, and starts
                again at the top; nothing falls below it, so none crosses the footer. */
             let gTop = 0, gLeft = 0, gArr = null;
-            if (drift && drift.top && drift.cv.isConnected) { const r = drift.cv.getBoundingClientRect(); if (r.top < H) { gTop = r.top; gLeft = r.left; gArr = drift.top; } }
-            const ground = (x) => { if (!gArr) return Infinity; const i = Math.round(x - gLeft); return i < 0 || i >= gArr.length ? Infinity : gTop + gArr[i]; };
+            let peak = Infinity;          // the footer drift's highest snow, on the screen
+            if (drift && drift.top && drift.cv.isConnected) {
+                const r = drift.cv.getBoundingClientRect();
+                if (r.top < H) { gTop = r.top; gLeft = r.left; gArr = drift.top; }
+                if (r.width) peak = r.top + (drift.peak != null ? drift.peak : r.height);
+            }
+            // The window's bank: as deep as the footer's drift, to BANK_MAX, and sunk by as much of that drift as has come into view.
+            const bd = Math.min(BANK_MAX, footerDepth);
+            if (!bank || bank.d !== bd) bank = makeBank(bd);
+            const sink = Math.max(0, Math.min(bank.H, H - peak));
+            const bankY = H - bank.H + sink, banked = sink < bank.H;
+            const ground = (x) => {
+                const i = Math.round(x);
+                const b = banked && i >= 0 && i < W ? bankY + bank.top[i] : Infinity;
+                if (!gArr) return b;
+                const j = Math.round(x - gLeft);
+                return Math.min(b, j < 0 || j >= gArr.length ? Infinity : gTop + gArr[j]);
+            };
             for (let i = 0; i < flakes.length; i++) {
                 const f = flakes[i];
                 f.y += f.v * (1 + 2.2 * storm) * dt;
@@ -1334,6 +1390,7 @@
                     ctx.globalAlpha = 1;
                 }
             }
+            if (banked) ctx.drawImage(bank.cv, 0, bankY);
             // Wiped rather than clipped: the game's canvas sits inside its stage, and overlapping holes cancel in a clip.
             for (const r of holes) ctx.clearRect(r.left - 2, r.top - 2, r.width + 4, r.height + 4);
             settle(dt);
@@ -1422,12 +1479,15 @@
         if (!drift.h || drift.h.length !== w) drift.h = new Float32Array(w);
         if (!drift.top || drift.top.length !== w) drift.top = new Int16Array(w);
         const h = drift.h, top = drift.top;
+        let hi = H - 2;
         for (let x = 0; x < w; x++) {
             const v = floorH + (depth - floorH) * profile[x] - (dug ? dug[x] : 0);
             h[x] = v < 0.5 ? 0 : v;
             // An empty column's surface is the footer's top, for the snowfall to land on.
             top[x] = h[x] ? H - 2 - Math.round(h[x]) : H - 2;
+            if (top[x] < hi) hi = top[x];
         }
+        drift.peak = hi;                 // its highest snow, for the window's own bank to make way (snowfall)
         const a = x0 == null ? 0 : Math.max(0, Math.floor(x0) - 1), b = x1 == null ? w - 1 : Math.min(w - 1, Math.ceil(x1) + 1);
         const iw = b - a + 1;
         const img = ctx.createImageData(iw, H), px = new Uint32Array(img.data.buffer);
@@ -1728,6 +1788,8 @@
         }
         function frame(now) {
             raf = 0;
+            // The window's size as it is now, not as the last resize event said (see the snowfall's frame).
+            if (W !== viewW() || H !== innerHeight) { W = cv.width = viewW(); H = cv.height = innerHeight; drawn = true; }
             const dt = Math.min(0.05, (now - (lastT || now)) / 1000); lastT = now;
             const ok = live();
             if (ok && drift.dug && !down) refill(dt);
