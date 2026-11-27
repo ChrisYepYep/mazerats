@@ -18,7 +18,7 @@
    HOW TO RUN IT, in PowerShell, with the dev server running (the Maze Rats
    Dev Server shortcut, http://localhost:8888):
 
-       cd C:\Users\cjboy\Pictures\Screenshots\Habbo\MazeRatsWebsite; node tools\sweep.js --quick
+       cd C:\Users\cjboy\Documents\MazeRatsWebsite; node tools\sweep.js --quick
 
    About ten minutes; the whole sweep (no --quick), every look at every
    size, takes an hour or more. Options:

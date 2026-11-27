@@ -10,14 +10,6 @@
       "port": 8888
     },
     {
-      "name": "report-capture",
-      "runtimeExecutable": "node",
-      "runtimeArgs": [
-        "C:/Users/cjboy/AppData/Local/Temp/claude/C--Users-cjboy-Pictures-Screenshots-Habbo-MazeRatsWebsite/8d5fda95-8e96-4069-a717-888ba57843e5/scratchpad/capture/server.js"
-      ],
-      "port": 8899
-    },
-    {
       "name": "ariadne-editor",
       "runtimeExecutable": "node",
       "runtimeArgs": [
@@ -45,14 +37,6 @@
       "port": 8778
     },
     {
-      "name": "mock-capture",
-      "runtimeExecutable": "node",
-      "runtimeArgs": [
-        "C:/Users/cjboy/AppData/Local/Temp/claude/C--Users-cjboy-Pictures-Screenshots-Habbo-MazeRatsWebsite/4d92e470-ddd6-45b8-84b4-b447c7ebacc0/scratchpad/capture/server.js"
-      ],
-      "port": 8898
-    },
-    {
       "name": "trailer-save",
       "runtimeExecutable": "node",
       "runtimeArgs": [
@@ -64,7 +48,7 @@
       "name": "static-claude",
       "runtimeExecutable": "node",
       "runtimeArgs": [
-        "C:/Users/cjboy/AppData/Local/Temp/claude/C--Users-cjboy-Pictures-Screenshots-Habbo-MazeRatsWebsite/4bb89276-502b-4b30-a909-016771a5d697/scratchpad/static/server.js"
+        ".claude/harness/static/server.js"
       ],
       "port": 4001
     },
@@ -78,19 +62,22 @@
         "--functions-port",
         "3998",
         "--command",
-        "node C:/Users/cjboy/AppData/Local/Temp/claude/C--Users-cjboy-Pictures-Screenshots-Habbo-MazeRatsWebsite/4bb89276-502b-4b30-a909-016771a5d697/scratchpad/static/server.js",
+        "node .claude/harness/static/server.js",
         "--target-port",
         "4001"
       ],
       "port": 8890
     },
     {
-      "name": "ff-audio-preview",
-      "runtimeExecutable": "node",
+      "name": "netlify-dev-bigheap",
+      "runtimeExecutable": "netlify",
       "runtimeArgs": [
-        "C:/Users/cjboy/AppData/Local/Temp/claude/C--Users-cjboy-Pictures-Screenshots-Habbo-MazeRatsWebsite/4bb89276-502b-4b30-a909-016771a5d697/scratchpad/ffaudio/server.js"
+        "dev"
       ],
-      "port": 8911
+      "env": {
+        "NODE_OPTIONS": "--max-old-space-size=8192"
+      },
+      "port": 8888
     }
   ]
 }

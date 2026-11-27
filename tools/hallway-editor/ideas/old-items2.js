@@ -107,7 +107,7 @@ function plaque(name) {
 /* ---- The rat: the real model, baked at hallway scale ---- */
 function bakeRat(S = .72) {
     const win = {}, ctx = { window: win, Math, console, Uint8ClampedArray, Array, Object }; vm.createContext(ctx);
-    vm.runInContext(fs.readFileSync("C:/Users/cjboy/Pictures/Screenshots/Habbo/Maze Rats Rat's-Eye View/rat-model/rat.js", "utf8"), ctx);
+    vm.runInContext(fs.readFileSync("C:/Users/cjboy/Documents/Habbo/Maze Rats Rat's-Eye View/rat-model/rat.js", "utf8"), ctx);
     const Rat = win.Rat, pack = (pose, yaw) => { const r = Rat.render({ S, yaw, pose }), px = Rat.paint(r, {}); return { w: px.W, h: px.H, ox: Math.round(px.W / 2), oy: Math.round(px.H * .6), rgba: px.data }; };
     const yaws = { x: 0, y: Math.PI / 2, nx: Math.PI, ny: -Math.PI / 2 }, out = {};
     for (const [k, yaw] of Object.entries(yaws)) { out[k] = []; for (let f = 0; f < 8; f++) out[k].push(pack({ walk: true, phase: f * Math.PI / 4 }, yaw)); out[k + "Sniff"] = [pack({ tail: .3 }, yaw), pack({ sniff: 1, tail: .3 }, yaw), pack({ rear: .5, tail: .3 }, yaw), pack({ rear: 1, sniff: 1, tail: .3 }, yaw)]; }
