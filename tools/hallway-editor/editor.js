@@ -4164,10 +4164,10 @@ function customSignSize(q) {
     const room = 400 - 12 - (same ? 13 : 0), widest = Math.max(arrow && !same ? 9 : 0, ...lines.map(t => Math.min(room, signTextW(t)) + (same ? 13 : 0)));
     return { Wd: Math.min(400, Math.max(50, widest + 12)), Hd: lines.length + (arrow && !same ? 1 : 0) > 1 ? 30 : 18 };
 }
-function cutHungInFront(c, l, ax, ay, x0, y0, pastDoor) {
+function cutHungInFront(c, l, ax, ay, x0, y0, pastDoor, only) {      // only: that floor alone (the one a flight climbs to)
     const near = (x, y, r) => Math.abs(x - (x0 + 16)) < r + 40 && y > y0 - r - 20 && y < y0 + 56 + r + 20;
     for (const lv of map.levels) {
-        if (lv.k > l.k) continue;
+        if (lv.k > l.k || (only && lv !== only)) continue;
         for (const q of (lv.wallItems || [])) {
             const def = wallItemOf(q.k); if (!def || q.k === "i_window" || (def.xmas && !window.hallwayXmas)) continue;      // a window lies inside its wall, which is cut already
             if (lv === l && (q.axis === "x" ? pastDoor(q.at, q.line) : pastDoor(q.line, q.at))) continue;
@@ -4205,29 +4205,33 @@ function cutInFront(c, x0, y0, soft) {
     const ax = walker.x, ay = walker.y;
     /* still on the flight's last tile as the next step heads onto a floor: it's still the stairs that count */
     const onStair = walker.st || walker.l.stair || null, l = onStair ? onStair.low : walker.l, z = levelZ(l);
+    /* (28 Nov 2026, his: "layering issues with the avatar and furniture around the tops of staircases") on a flight, the floor it climbs to is
+       yours too: its furniture, railings and signs in front of you cover you, as this floor's do. Only the floor below was looked at, so a
+       planter or railing at the stairhead was drawn under a Habbo on the last steps behind it */
+    const topNow = onStair && onStair.up && !onStair.lift ? onStair.up : null, mine = lv => lv === l || lv === topNow;
     /* going through a maze's door you're past its wall: what lies beyond that wall on this floor is nowhere near you, whatever the picture says. Only the opening holds you */
     const lostNow = onStair && onStair.lost, doorNow = onStair && (onStair.door || lostNow), pastDoor = (X, Y) => !!doorNow && (doorNow.axis === "x" ? Y < doorNow.line : X < doorNow.line);
     c.save(); c.translate(-x0, -y0); c.globalCompositeOperation = "destination-out"; c.fillStyle = "#000";
     /* furniture: nearer on this floor, and everything on the floors in front */
     if (REGS) for (const lv of map.levels) {
-        if (lv.k > l.k) continue;
+        if (lv.k > l.k && lv !== topNow) continue;
         const lz = levelZ(lv);
         const nearby = a => !(Math.abs(a[0] - (x0 + 16)) > 90 || a[1] < y0 - 40 || a[1] > y0 + 180);
         for (const p of (lv.props || [])) { const hh = halfOf(p); if (hh[0] || hh[1]) { c.save(); c.translate((hh[0] - hh[1]) * 16, (hh[0] + hh[1]) * 8); } try {      // half a tile off the grid: cut where it's drawn
-            if (lv === l && pastDoor(p.x, p.y)) continue;
+            if (mine(lv) && pastDoor(p.x, p.y)) continue;
             if (p.k === "lamp") {
-                if (lv === l && p.x + p.y <= ax + ay) continue;
+                if (mine(lv) && p.x + p.y <= ax + ay) continue;
                 if (!nearby(P(p.x, p.y, tileZ(lv, p.x, p.y)))) continue;
                 const m = P(p.x + .5, p.y + .5, tileZ(lv, p.x, p.y)); if (p.style === "globe") { c.fillRect(m[0] - 2, m[1] - 13, 5, 15); c.fillRect(m[0] - 5, m[1] + -1, 11, 3); c.beginPath(); c.arc(m[0] + .5, m[1] - 18, 6.5, 0, Math.PI * 2); c.fill(); continue; }
                 c.fillRect(m[0] - 2, m[1] - 37, 5, 39); cutPoly(c, [[m[0] - 11, m[1] - 35], [m[0] + 11, m[1] - 35], [m[0] + 8, m[1] - 50], [m[0] - 8, m[1] - 50]]);
                 continue;
             }
             /* at Christmas the statue is the giant tree, drawn over the sofas round it: what's behind it is cut by the tree's own shape */
-            if (p.k === "statue" && window.hallwayXmas && floorPiece("bigtree")) { const fp = floorPiece("bigtree"), im = pieceImg(fp.f), a = P(p.x + 1, p.y + 1, tileZ(lv, p.x, p.y)); if ((lv !== l || ax + ay < p.x + p.y + 2.6) && im.complete && im.naturalWidth && Math.abs(a[0] - (x0 + 16)) < fp.w && a[1] - fp.oy < y0 + 120 && a[1] + fp.h > y0) cutSprite(c, im, Math.round(a[0]) - fp.ox, Math.round(a[1]) - fp.oy, false); continue; }
-            if (pieceOf(p) && !p.k.startsWith("mark_") && !(XMAS_PROP(p.k) && !window.hallwayXmas) && !(walker.seat && walker.seat.p === p)) { const pc = pieceOf(p), fp = pc.fp, im = pieceImg(pc.f), a = P(p.x + pc.dx, p.y + pc.dy, tileZ(lv, p.x, p.y) + pc.up), run = Parts.tiles(p), last = run[run.length - 1], flipIt = (p.k === "trophy" && !((p.rot || 0) & 1)) || ((p.k === "rarecase" || p.k.startsWith("arcade_")) && ((p.rot || 0) & 1)); if ((lv !== l || inFrontOfYou(last[0], last[1], ax, ay)) && nearby(a) && im.complete && im.naturalWidth) { if (flipIt) { c.save(); c.translate(a[0], 0); c.scale(-1, 1); c.drawImage(im, -fp.ox, a[1] - fp.oy); c.restore(); } else c.drawImage(im, a[0] - fp.ox, a[1] - fp.oy); } continue; }
+            if (p.k === "statue" && window.hallwayXmas && floorPiece("bigtree")) { const fp = floorPiece("bigtree"), im = pieceImg(fp.f), a = P(p.x + 1, p.y + 1, tileZ(lv, p.x, p.y)); if ((!mine(lv) || ax + ay < p.x + p.y + 2.6) && im.complete && im.naturalWidth && Math.abs(a[0] - (x0 + 16)) < fp.w && a[1] - fp.oy < y0 + 120 && a[1] + fp.h > y0) cutSprite(c, im, Math.round(a[0]) - fp.ox, Math.round(a[1]) - fp.oy, false); continue; }
+            if (pieceOf(p) && !p.k.startsWith("mark_") && !(XMAS_PROP(p.k) && !window.hallwayXmas) && !(walker.seat && walker.seat.p === p)) { const pc = pieceOf(p), fp = pc.fp, im = pieceImg(pc.f), a = P(p.x + pc.dx, p.y + pc.dy, tileZ(lv, p.x, p.y) + pc.up), run = Parts.tiles(p), last = run[run.length - 1], flipIt = (p.k === "trophy" && !((p.rot || 0) & 1)) || ((p.k === "rarecase" || p.k.startsWith("arcade_")) && ((p.rot || 0) & 1)); if ((!mine(lv) || inFrontOfYou(last[0], last[1], ax, ay)) && nearby(a) && im.complete && im.naturalWidth) { if (flipIt) { c.save(); c.translate(a[0], 0); c.scale(-1, 1); c.drawImage(im, -fp.ox, a[1] - fp.oy); c.restore(); } else c.drawImage(im, a[0] - fp.ox, a[1] - fp.oy); } continue; }
             if (p.k.startsWith("mark_")) continue;
-            if (p.k === "archway") { if (lv !== l) { for (const q of Parts.tiles(p)) { const a = P(q[0] + .5, q[1] + .5, tileZ(lv, q[0], q[1])); if (nearby(a)) { const H = Archway.HEIGHT + 2; cutPoly(c, [[a[0] - 17, a[1]], [a[0] + 17, a[1]], [a[0] + 17, a[1] - H], [a[0] - 17, a[1] - H]]); } }      /* as tall as render/archway.js draws it now (106), not the old stretched arch's 118 */ } else cutArchways(c, lv, ax, ay, nearby); continue; }
-            if (isRope(p.k)) { const art = ropeArt(lv, p); for (const [X, Y, , t] of art.list) { const q = art.row[t]; if ((lv !== l || inFrontOfYou(q[0], q[1], ax, ay)) && nearby([X, Y])) c.fillRect(X, Y, 1, 1); } continue; }
+            if (p.k === "archway") { if (!mine(lv)) { for (const q of Parts.tiles(p)) { const a = P(q[0] + .5, q[1] + .5, tileZ(lv, q[0], q[1])); if (nearby(a)) { const H = Archway.HEIGHT + 2; cutPoly(c, [[a[0] - 17, a[1]], [a[0] + 17, a[1]], [a[0] + 17, a[1] - H], [a[0] - 17, a[1] - H]]); } }      /* as tall as render/archway.js draws it now (106), not the old stretched arch's 118 */ } else cutArchways(c, lv, ax, ay, nearby); continue; }
+            if (isRope(p.k)) { const art = ropeArt(lv, p); for (const [X, Y, , t] of art.list) { const q = art.row[t]; if ((!mine(lv) || inFrontOfYou(q[0], q[1], ax, ay)) && nearby([X, Y])) c.fillRect(X, Y, 1, 1); } continue; }
             if (walker.seat && walker.seat.p === p) {
                 /* you sit on the seat. A chair turned away from the camera has its back nearer than you, so that part covers you. */
                 if (p.k === "chair" && ((p.rot || 0) & 3) >= 2) for (const q of Parts.parts(p)) { const a = P(q.x, q.y, tileZ(lv, q.x, q.y)), name = q.names[1], reg = REGS.hall[name], img = spriteImg("art/hall/hh_room_hallway/" + name + ".png"), lx = a[0] - 16, ly = a[1] + 8; if (reg) cutSprite(c, img, q.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], ly - reg[1], q.flip); }
@@ -4235,7 +4239,7 @@ function cutInFront(c, x0, y0, soft) {
             }
             for (const q of Parts.parts(p)) {
                 /* a thing hidden under the furniture on its own tile (Lost Property) has that furniture in front of it too */
-                if (lv === l && !inFrontOfYou(q.x, q.y, ax, ay) && !(walker.under && q.x === Math.floor(ax) && q.y === Math.floor(ay))) continue;
+                if (mine(lv) && !inFrontOfYou(q.x, q.y, ax, ay) && !(walker.under && q.x === Math.floor(ax) && q.y === Math.floor(ay))) continue;
                 const a = P(q.x, q.y, tileZ(lv, q.x, q.y)); if (!nearby(a)) continue;
                 const lx = a[0] - 16, ly = a[1] + 8;
                 for (const name of q.names) {
@@ -4245,26 +4249,26 @@ function cutInFront(c, x0, y0, soft) {
             }
         } finally { if (hh[0] || hh[1]) c.restore(); } }
         for (const t of (lv.teles || [])) {
-            if (lv === l && t.x + t.y <= ax + ay) continue;
+            if (mine(lv) && t.x + t.y <= ax + ay) continue;
             const a = P(t.x, t.y, lz), n = "s_doorD_b_0_1_1_4_0", reg = REGS.tele[n], img = spriteImg("art/tele/hh_furni_special_50/" + n + ".png"), lx = a[0] - 16, ly = a[1] + 8;
             if (reg) cutSprite(c, img, t.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], ly - reg[1], t.flip);
         }
     }
     /* railings along a front edge you're behind, pixel for pixel, so you still show between the bars */
     if (window.EdgeItems) for (const lv of map.levels) {
-        if (lv.k > l.k || !lv.edgeItems || !lv.edgeItems.length) continue;
+        if ((lv.k > l.k && lv !== topNow) || !lv.edgeItems || !lv.edgeItems.length) continue;
         const zv = levelZ(lv);
         for (const run of EdgeItems.runsOf(lv.edgeItems)) {
             const alongX = run.axis === "x", front = run.dir <= 0;
-            if (lv === l) { if (!front) continue; if (alongX ? run.line <= ay + .5 : run.line <= ax + .5) continue; }
-            const near = alongX ? Math.abs(ax - Math.max(run.a, Math.min(run.b, ax))) : Math.abs(ay - Math.max(run.a, Math.min(run.b, ay))); if (lv === l && near > 6) continue;
+            if (mine(lv)) { if (!front) continue; if (alongX ? run.line <= ay + .5 : run.line <= ax + .5) continue; }
+            const near = alongX ? Math.abs(ax - Math.max(run.a, Math.min(run.b, ax))) : Math.abs(ay - Math.max(run.a, Math.min(run.b, ay))); if (mine(lv) && near > 6) continue;
             const a2 = Math.max(run.a, Math.floor((alongX ? ax : ay) - 8)), b2 = Math.min(run.b, Math.ceil((alongX ? ax : ay) + 8)); if (b2 <= a2) continue;
             const tileOf2 = t => alongX ? [t, front ? run.line - 1 : run.line] : [front ? run.line - 1 : run.line, t];
             const lift = along => { const t = tileOf2(Math.floor(along)); return heightAt(lv, t[0], t[1]); };
             for (const q of EdgeItems.pixels({ ...run, a: a2, b: b2 }, (fx, fy) => P(fx, fy, zv), lift)) c.fillRect(q[0], q[1], 1, 1);
         }
     }
-    cutHungInFront(c, l, ax, ay, x0, y0, pastDoor);
+    cutHungInFront(c, l, ax, ay, x0, y0, pastDoor); if (topNow) cutHungInFront(c, topNow, ax, ay, x0, y0, () => false, topNow);
     /* in a lift: its doors are in front of you, as far as they've closed */
     const inLift = walker.l.stair && walker.l.stair.lift;
     if (inLift) {
@@ -4278,12 +4282,16 @@ function cutInFront(c, x0, y0, soft) {
     const open = (X, Y, axis) => !hasFloor(l, X, Y) && wallStands(l, X, Y, axis);
     const inDoor = lostNow ? null : doorNow, inOpening = (X, Y, axis) => (lostNow && lostNow.axis === axis && lostNow.line === (axis === "x" ? Y : X) && (axis === "x" ? X : Y) >= lostNow.o && (axis === "x" ? X : Y) < lostNow.o + 6) || (inDoor && inDoor.axis === axis && inDoor.line === (axis === "x" ? Y : X) && doorFront(inDoor).some(t => axis === "x" ? t[0] === X : t[1] === Y)) || (map.lifts.some(q => q.level === l.id && liftAxis(q) === axis && (axis === "x" ? q.y === Y && X >= q.x && X < q.x + 3 : q.x === X && Y >= q.y && Y < q.y + 3))) || (map.entrance && map.entrance.level === l.id && map.entrance.axis === axis && map.entrance.line === (axis === "x" ? Y : X) && entranceTiles(map.entrance).includes(axis === "x" ? X : Y)) || map.stairs.some(s => s.low === l.id && (thruLeft(s) ? axis === "y" && s.x === X && Y >= s.a && Y < s.b : axis === "x" && s.y === Y && X >= s.a && X < s.b));
     const R = 14, tx = Math.floor(ax), ty = Math.floor(ay);
+    /* (28 Nov 2026, his "the avatar disappears walking up some stairs") an edge with this floor's own flight behind it is the stairwell's
+       opening: no wall is drawn there, the steps are. Seen as floorless, it was cut as a full wall from this floor up, which hid a Habbo
+       on the steps behind it (side flights: all but the head; F1 straight flights: the body) */
+    const flightBehind = new Set(); for (const S of stairLevels().list) if (S.stair && S.stair.st && S.stair.low === l) for (const k of S.tiles.keys()) flightBehind.add(k);
     for (let X = tx - R; X <= tx + R; X++) for (let Y = ty - R; Y <= ty + R; Y++) {
         if (!hasFloor(l, X, Y) || pastDoor(X, Y)) continue;
         const zt = tileZ(l, X, Y), zw = zt - ((l.floorLift && l.floorLift[cellKey(X, Y)]) || 0);      // a wall stands where its rise puts it, under a floor raised on its own
         /* (28 Nov fixes, item 9) a full wall's cap stands WALL_CAP_UP above its line, as hw.js draws the wall's picture: the Habbo's hair showed through it */
-        if (Y > ay && open(X, Y - 1, "x") && !inOpening(X, Y, "x")) { const hw = isNone(l, "x", Y, X) ? 0 : isHalf(l, "x", Y, X) ? HALF_WALL : WALL + WALL_CAP_UP; cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y, zw + hw), P(X, Y, zw + hw)]); }
-        if (X > ax && open(X - 1, Y, "y") && !inOpening(X, Y, "y")) { const hw = isNone(l, "y", X, Y) ? 0 : isHalf(l, "y", X, Y) ? HALF_WALL : WALL + WALL_CAP_UP; cutPoly(c, [P(X, Y, zt), P(X, Y + 1, zt), P(X, Y + 1, zw + hw), P(X, Y, zw + hw)]); }
+        if (Y > ay && open(X, Y - 1, "x") && !inOpening(X, Y, "x") && !flightBehind.has(X + "," + (Y - 1))) { const hw = isNone(l, "x", Y, X) ? 0 : isHalf(l, "x", Y, X) ? HALF_WALL : WALL + WALL_CAP_UP; cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y, zw + hw), P(X, Y, zw + hw)]); }
+        if (X > ax && open(X - 1, Y, "y") && !inOpening(X, Y, "y") && !flightBehind.has((X - 1) + "," + Y)) { const hw = isNone(l, "y", X, Y) ? 0 : isHalf(l, "y", X, Y) ? HALF_WALL : WALL + WALL_CAP_UP; cutPoly(c, [P(X, Y, zt), P(X, Y + 1, zt), P(X, Y + 1, zw + hw), P(X, Y, zw + hw)]); }
         /* a raised part of the floor in front covers you */
         if (zt > walker.z + 2 && X + Y > ax + ay && !stepsAt(l, X, Y)) cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y + 1, zt), P(X, Y + 1, zt)]);
     }
