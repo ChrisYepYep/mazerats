@@ -5009,6 +5009,18 @@ function build(cfg) {
                     const lo = Math.min(a, b), drop = Math.abs(a - b), L = Math.min(48, Math.max(24, drop * 3)), n = Math.round(a < b ? (J - pos) * 16 - .5 : (pos - J) * 16 - .5);
                     if (n >= 0 && n < L) best = Math.max(best, lo + Math.round(drop * (1 - (n + .5) / L)));
                 }
+                /* ...and where small steps run out to that edge, its moulding slopes down the flight like a closed string (the same sums as the floor
+                   above draws it with): the wall goes on up under that slope too, or a black gap showed under it with bits of the wall's cap
+                   (29 Nov 2026, his pictures: the Events Gallery's edge over the Basement at 54,-13, 54,-23 and 43..45,-4) */
+                for (const st of ((aboveLv.src && aboveLv.src.steps) || [])) {
+                    if (st.axis !== axis || st.b !== line + 1) continue;
+                    const alongY = st.axis === "y", back = alongY ? upTile(st.a, st.line - 1) : upTile(st.line - 1, st.a), nearer = alongY ? upTile(st.a, st.line) : upTile(st.line, st.a), toYou = st.dir === "front";
+                    if (back === null || nearer === null) continue;
+                    const hi = toYou ? nearer : back, lo = toYou ? back : nearer; if (hi <= lo) continue;
+                    const reach = Math.round((hi - lo) / STEP_R) * STEP_D, from = toYou ? st.line - reach : st.line, to = toYou ? st.line : st.line + reach;
+                    const t = toYou ? to - pos : pos - from; if (t < -3 / 16 || t > reach + STEP_LIP / (STEP_R / STEP_D)) continue;
+                    best = Math.max(best, Math.round(stepEdgeZ(t, hi, lo, reach)));
+                }
                 return best;
             };
             for (const [key, Q] of tileOf) {
