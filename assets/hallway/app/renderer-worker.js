@@ -4458,7 +4458,11 @@ function build(cfg) {
                 if ((k === "pillar" || k === "pillartall") && p[8]) for (const f of p[8]) pillarLight(w, x, y, f, p[7], p[9]);
                 if (S0) { w.S = S0; for (let i = from; i < w.sprites.length; i++) w.sprites[i].depth += (hx + hy) * .5; }      // and sorts a half step on
                 w.z = P.z;
-                for (let i = from; i < w.sprites.length; i++) { const q = w.sprites[i]; q.tx = q.ftx === undefined ? x : q.ftx; q.ty = q.fty === undefined ? y : q.fty; q.furni = true; q.run = partsNow && partsNow.length > 1 ? (partsNow[1].x !== partsNow[0].x ? 1 : 2) : 0; if (k === "statue" || k === "fountain") q.foot = { x0: x - 1, x1: x + 2, y0: y - 1, y1: y + 2 }; }      // Ground's sofas and chairs keep their original red
+                for (let i = from; i < w.sprites.length; i++) { const q = w.sprites[i]; q.tx = q.ftx === undefined ? x : q.ftx; q.ty = q.fty === undefined ? y : q.fty; q.furni = true; q.run = partsNow && partsNow.length > 1 ? (partsNow[1].x !== partsNow[0].x ? 1 : 2) : 0; if (k === "statue" || k === "fountain") q.foot = { x0: x - 1, x1: x + 2, y0: y - 1, y1: y + 2 };
+                    /* a marking lies flat over all the tiles it covers (half a tile on, if it was placed holding Z), so every part of the floor under it goes down first:
+                       judged by its first tile alone, a raised part under the rest of it was drawn after it and covered all but its back edge
+                       (29 Nov 2026, his picture: the year marker at Basement 59,-9, a bare plank) */
+                    if (k.startsWith("mark_")) { const ts = Parts.tiles({ k, x, y, len: p[4], rot: p[5] }), xs = ts.map(t => t[0]), ys = ts.map(t => t[1]); q.foot = { x0: Math.min(...xs), x1: Math.max(...xs) + 1 + (hx ? 1 : 0), y0: Math.min(...ys), y1: Math.max(...ys) + 1 + (hy ? 1 : 0) }; } }      // Ground's sofas and chairs keep their original red
             }
             w.sprites = here;
             return landingQueue;
