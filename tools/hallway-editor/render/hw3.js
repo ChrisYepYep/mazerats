@@ -2559,7 +2559,14 @@ function build(cfg) {
             if (!s.furni) return s.draw();
             const own = Object.prototype.hasOwnProperty.call(layer, "set"), was = layer.set;
             const touched = [];
-            layer.set = function (x, y, c) { was.call(layer, x, y, c); if (x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x; furniX[i] = s.tx; furniY[i] = s.ty; furniRun[i] = s.run || 0; touched.push(i); } };
+            /* a wall of another part of this floor that stands wholly in front of the ground this thing covers hides it, though that wall went down
+               first: an alcove's front row lies behind the side wall that starts at its corner (29 Nov 2026, his picture: the rope post at
+               Gallery -2,-1 and its sign drawn over the wallpaper of the wall starting at 0,0). Only a whole wall in front, as a raised part's things are kept behind one. */
+            const R = s.tx === undefined ? null : s.foot || s.rect || { x0: Math.floor(s.tx), x1: Math.floor(s.tx) + 1, y0: Math.floor(s.ty), y1: Math.floor(s.ty) + 1 };
+            /* ...a wall standing at least as high as the floor under it: a lower part's wall comes up only to this floor's edge, and what stands on the edge is above it, not behind it */
+            const standP = R ? tileOf.get(Math.floor(s.tx) + "," + Math.floor(s.ty)) : null, standZ = standP ? standP.z : Infinity;
+            const wallAhead = (x, y) => { if (!R || x < 0 || y < 0 || x >= bw || y >= bh) return false; const o = wallOwner[y * bw + x]; if (!o) return false; const Q = lv.patches[o - 1]; return !!Q && !Q.raised && !Q.notch && Q.z >= standZ && (x < (Q.x0 - Q.y0) * 16 + gx ? R.x1 <= Q.x0 && R.y0 < Q.y1 : R.y1 <= Q.y0 && R.x0 < Q.x1); };      // left of its corner the pixel is its side wall's, right of it its back wall's
+            layer.set = function (x, y, c) { if (wallAhead(x, y)) return false; was.call(layer, x, y, c); if (x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x; furniX[i] = s.tx; furniY[i] = s.ty; furniRun[i] = s.run || 0; touched.push(i); } };
             s.draw();
             if (own) layer.set = was; else delete layer.set;
             for (const i of touched) { const p = i * 4; furniC[i] = (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]; }
