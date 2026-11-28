@@ -1794,6 +1794,9 @@ const H2_TABLES = {
 };
 const h2Map = t => { const m = new Map(); for (const k in t) m.set(parseInt(k, 16), hex(t[k])); return m; };
 const H2_WALL = h2Map({ ...H2_TABLES.wall, ...H2_TABLES.wood }), H2_RUG = h2Map(H2_TABLES.rug);
+/* the Hallway's own sofa and chair in the gallery's Hallway II look: the whole piece, cushions and frame, in the client's Hallway II seat colours
+   on every floor, never the floor's carpet (29 Nov 2026, his: the gallery's sofas must match the real Hallway II's, the same on every floor) */
+const H2_SEAT = h2Map(H2_TABLES.seat), h2SeatTint = c => { const m = H2_SEAT.get((c[0] << 16) | (c[1] << 8) | c[2]); return m || null; };
 /* a colour in Hallway II's palette, or itself if the table hasn't got it */
 const h2c = (map, c) => { if (!c) return c; const m = map.get((c[0] << 16) | (c[1] << 8) | c[2]); return m || c; };
 /* one piece in Hallway II's palette: every pixel put through the table (seamless's rows kept above the piece too) */
@@ -3056,7 +3059,7 @@ function build(cfg) {
                     });
                 }
                 /* Hallway II (28 Nov 2026): a pillar or ball post in its colours (p[18]), and the lobby's sofas and chairs in the gallery's Hallway II look, drawn from their own sprites in the client's palette 2, untinted */
-                else for (const q of partsNow = Parts.parts({ k, x, y, len: p[4], rot: p[5], colours: p[18], ends: p[19] }, GHP && GHP.h2 ? "hallway2" : "")) w.partAt(q) && H.furni(w, q.names, q.x, q.y, { flip: q.flip, dz: k === "statue" || k === "fountain" ? 1.5 : 0, stretch: k === "pillartall" ? tallBy(q.x, q.y, w.z) : 0, keepColour: k.startsWith("gh") || k === "pillar" || k === "pillartall" || k === "ero" || k.startsWith("ero_") || k === "smtable" || k === "ballpost" || k === "shelf" || k === "sofa" || k === "table" || k === "chair", tint: Parts.h2Colours({ k, colours: p[18] }) ? null : k === "ballpost" || ((k === "pillar" || k === "pillartall") && (wayOf(cfg.single || lv.way) || {}).planks) ? floorTint(cfg.single || lv.way) : (k === "sofa" || k === "chair") && (lv.k !== 0 || (lv.src && lv.src.colour)) ? cushionTint(cfg.single || lv.way) : null });
+                else for (const q of partsNow = Parts.parts({ k, x, y, len: p[4], rot: p[5], colours: p[18], ends: p[19] }, GHP && GHP.h2 ? "hallway2" : "")) w.partAt(q) && H.furni(w, q.names, q.x, q.y, { flip: q.flip, dz: k === "statue" || k === "fountain" ? 1.5 : 0, stretch: k === "pillartall" ? tallBy(q.x, q.y, w.z) : 0, keepColour: k.startsWith("gh") || k === "pillar" || k === "pillartall" || k === "ero" || k.startsWith("ero_") || k === "smtable" || k === "ballpost" || k === "shelf" || k === "sofa" || k === "table" || k === "chair", tint: Parts.h2Colours({ k, colours: p[18] }) ? null : k === "ballpost" || ((k === "pillar" || k === "pillartall") && (wayOf(cfg.single || lv.way) || {}).planks) ? floorTint(cfg.single || lv.way) : (k === "sofa" || k === "chair") && GHP && GHP.h2 ? h2SeatTint : (k === "sofa" || k === "chair") && (lv.k !== 0 || (lv.src && lv.src.colour)) ? cushionTint(cfg.single || lv.way) : null });
                 if ((k === "pillar" || k === "pillartall") && p[8]) for (const f of p[8]) pillarLight(w, x, y, f, p[7], p[9]);
                 if (S0) { w.S = S0; for (let i = from; i < w.sprites.length; i++) w.sprites[i].depth += (hx + hy) * .5; }      // and sorts a half step on
                 w.z = P.z;
