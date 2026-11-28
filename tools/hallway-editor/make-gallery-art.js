@@ -67,7 +67,22 @@ function wallPiece(id, name, h, ways, o = {}) {
     if (o.frame) def.frame = o.frame;
     items.push(def); return def;
 }
-for (const [id, name, hex] of A.BANNERS) { const flat = A.banner(A.velOf(hex)); wallPiece("banner_" + id, "EVENTS banner: " + name.toLowerCase(), 104, way => A.bannerOn(flat, way)); }
+/* The EVENTS banners (27 Nov 2026): from his own drawing, gallery-art/banner-x.png (plum, x wall), every colour and both ways
+   (gallery-art/banner-drawn.js). Hung by the pole, not the middle (his: "rod where it was"): the middle of the pole between the two
+   finials sits where the drawn-in-code pole's did, POLE from the piece's point, so the longer cloth hangs lower. */
+{
+    const BD = require("./gallery-art/banner-drawn.js"), master = X.load(path.join(__dirname, "gallery-art", "banner-x.png")), masterY = BD.toY(master);
+    const POLE = { x: [-2, -40], y: [1, -39.5] };
+    for (const [id, name, hex] of A.BANNERS) {
+        const def = { id: "g_banner_" + id, name: "EVENTS banner: " + name.toLowerCase(), kind: "gallery", tell: false, h: 104 };
+        for (const way of ["x", "y"]) {
+            const im = BD.recolour(way === "x" ? master : masterY, A.velOf(hex), id === "plum"), f = "g_banner_" + id + "_" + way + ".png", m = BD.poleMid(im);
+            write(OUT, f, im);
+            def[way] = { w: im.w, h: im.h, layers: [{ f, x: Math.round(POLE[way][0] - m.x), y: Math.round(POLE[way][1] - m.y), flip: 0 }] };
+        }
+        items.push(def);
+    }
+}
 for (const [style, F] of Object.entries(A.FRAMES)) for (const size of ["S", "M", "L"]) {
     const [pw, ph] = A.SIZES[size];
     wallPiece("frame_" + style + "_" + size, F.name + " frame, " + { S: "small", M: "medium", L: "large" }[size], 80, way => A.frame(style, size, way), { frame: { style, size, pw, ph, pad: F.pad } });

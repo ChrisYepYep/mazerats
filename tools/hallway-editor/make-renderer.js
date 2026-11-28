@@ -10,7 +10,7 @@ const HERE = __dirname;
 /* what's bundled, and where each thinks it lives */
 const MODULES = [
     ["hw.js", "render/hw.js"], ["hw2.js", "render/hw2.js"], ["hw3.js", "render/hw3.js"], ["floor-lamps.js", "render/floor-lamps.js"],
-    ["edge-items.js", "render/edge-items.js"], ["rope-barrier.js", "render/rope-barrier.js"], ["garland.js", "render/garland.js"], ["iso3d.js", "ideas/iso3d.js"], ["hall-window.js", "render/hall-window.js"], ["furni-parts.js", "furni-parts.js"], ["wall-items.js", "wall-items.js"], ["png-decode.js", "../png-decode.js"]
+    ["edge-items.js", "render/edge-items.js"], ["rope-barrier.js", "render/rope-barrier.js"], ["archway.js", "render/archway.js"], ["garland.js", "render/garland.js"], ["iso3d.js", "ideas/iso3d.js"], ["hall-window.js", "render/hall-window.js"], ["furni-parts.js", "furni-parts.js"], ["wall-items.js", "wall-items.js"], ["png-decode.js", "../png-decode.js"]
 ];
 /* Pictures kept in art/ that are only working notes (9 Nov scan, build 5): an alignment guide, and the source a generator
    reads (make-ideas-art.js draws the arcade stool from arcade-stool.png). Neither is published nor fetched by the renderer */

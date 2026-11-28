@@ -26,6 +26,12 @@ function thumb(name, k, len) {
     for (const [X, Y, c] of require("./render/rope-barrier.js").pixels({ x: 0, y: 0, len: 3 }, S).list) b.set(X, Y, c);
     finish(b, "thumbs/rope.png");
 }
+/* and the rope railing (27 Nov 2026): 4 tiles, so it shows its middle pole */
+{
+    const b = blank(96, 96), S = (x, y) => [Math.round((x - y) * 16) + 18, Math.round((x + y) * 8) + 54];
+    for (const [X, Y, c] of require("./render/rope-barrier.js").pixels({ k: "roperail", x: 0, y: 0, len: 4 }, S).list) b.set(X, Y, c);
+    finish(b, "thumbs/roperail.png");
+}
 thumb("sofa", "sofa", 3);
 thumb("table", "table", 3);
 thumb("planter", "ero", 3);

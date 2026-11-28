@@ -6,6 +6,7 @@ const H = require("./hw.js");
 const FloorLamps = require("./floor-lamps.js");
 const EdgeItems = require("./edge-items.js");
 const RopeBarrier = require("./rope-barrier.js");
+const Archway = require("./archway.js");
 const Garland = require("./garland.js");
 const WALL_ITEM = new Map(require("../wall-items.js").map(i => [i.id, i]));
 const HallWindow = require("./hall-window.js");
@@ -820,12 +821,14 @@ function flightUpToYou(w, o) {
        Sampling them pixel by pixel lost the lines between steps and made the edges jagged. Each step shows 2 rows past the nearer one: a shaded row along its far edge, then a lit one, then the floor's own grain where more of it shows,
        which is what makes it read as steps. The top one, next to the higher floor, shows all 6. Black only along the far edge of the lowest. */
     const wide = Math.round((c1 - c0) * 16), dim = (c, k) => [c[0] * k | 0, c[1] * k | 0, c[2] * k | 0];
+    /* o.cell: only the part over that one floor tile, for drawing the flight a tile at a time (see where it's queued) */
+    const inCell = (c, d) => !o.cell || (alongY ? Math.floor(c) === o.cell.X && Math.floor(d) === o.cell.Y : Math.floor(d) === o.cell.X && Math.floor(c) === o.cell.Y);
     /* the end you can see first, so the steps lie over its top */
     const pts = [[c1, dStart, 0], [c1, dStart + steps * STEP_D, steps * STEP_R], [c1, dStart + steps * STEP_D, 0]].map(q => scr(q[0], q[1], q[2]));
     const X0 = Math.max(0, Math.min(...pts.map(q => q[0])) - 2), X1 = Math.min(w.b.w - 1, Math.max(...pts.map(q => q[0])) + 2), Y0 = Math.max(0, Math.min(...pts.map(q => q[1])) - 2), Y1 = Math.min(w.b.h - 1, Math.max(...pts.map(q => q[1])) + 2);
     for (let sy = Y0; sy <= Y1; sy++) for (let sx = X0; sx <= X1; sx++) {
         const A = (sx + .5 - w.ox) / 16, B = (sy + .5 - w.oy + zB) / 8, x0 = (A + B) / 2, y0 = (B - A) / 2, c = alongY ? x0 : y0, d = alongY ? y0 : x0, tz = c1 - c, zz = tz * 16, dd = d + tz, k = Math.floor((dd - dStart) / STEP_D);
-        if (o.near !== false && zz >= 0 && k >= 0 && k < steps && zz <= (k + 1) * STEP_R && (!o.vis || o.vis(x0 + tz, y0 + tz, zB + zz)) && !(o.endZ && endHidden(o.endZ(dd), zB, zz)) && !(o.rugUnder && o.rugUnder(x0, y0))) w.b.set(sx, sy, frontEndTone(pq, (k + 1) * STEP_R - zz, zz, dd, GHP ? GH_JOINT : C.k));
+        if (o.near !== false && zz >= 0 && k >= 0 && k < steps && zz <= (k + 1) * STEP_R && inCell(c1 - 1e-6, dd) && (!o.vis || o.vis(x0 + tz, y0 + tz, zB + zz)) && !(o.endZ && endHidden(o.endZ(dd), zB, zz)) && !(o.rugUnder && o.rugUnder(x0, y0))) w.b.set(sx, sy, frontEndTone(pq, (k + 1) * STEP_R - zz, zz, dd, GHP ? GH_JOINT : C.k));
     }
     for (let k = 0; k < steps; k++) {
         const d0 = dStart + k * STEP_D, z = (k + 1) * STEP_R, rows = k === steps - 1 ? 6 : 2;
@@ -837,7 +840,7 @@ function flightUpToYou(w, o) {
                 const cc = c0 + (u + r + .5) / 16, dd = d0 + (r + .5) / 16; if (cc < c0 || cc >= c1) continue;
                 const uu = Math.floor((cc - c0) * 16), end = uu === 0 || (uu === wide - 1 && !o.cover1), far = r === 0, onRug = cc >= ca && cc < cb, rc = onRug && rugAt(cc, k * 6 + r);
                 const col = far && k === 0 && !onRug ? (GHP ? GH_JOINT : C.k) : onRug ? (far ? dim(rc, .6) : rc) : far || end ? pq(.3) : r === 1 ? pq(1) : grainAt(alongY ? cc : dd, alongY ? dd : cc);
-                if (sideWallCovers(o.sideZ, c0, zB, cc, dd, z) || nearSideCovers(o.sideZ1, c1, zB, cc, dd, z)) continue;
+                if (sideWallCovers(o.sideZ, c0, zB, cc, dd, z) || nearSideCovers(o.sideZ1, c1, zB, cc, dd, z) || !inCell(cc, dd)) continue;
                 if (!o.vis || o.vis(alongY ? cc : dd, alongY ? dd : cc, zB + z)) w.b.set(p[0], p[1] + r, col);
             }
         }
@@ -904,6 +907,8 @@ function flight(w, o) {
             const k = Math.floor((dBot - ds) / D), top = topOf(k);
             if (zs < top) { const gap = top - zs, wallAt = !tiled && (gap < 1 ? C.k : stairWallPx(w, alongY, c1, sx, sy, zs + zB - (o.wallFloor === undefined ? zB : o.wallFloor), o.wallFloor === undefined ? zB : o.wallFloor)); best = ts; col = wallAt || (woody ? (gap < 1 ? pq(1) : gap < 2 ? pq(0) : zs < 1 ? KK : (Math.floor(ds * 16) >> 1) % 3 ? pq(.55) : pq(.4)) : (gap < 1 ? C.d6 : gap < 2 ? C.k : zs < 1 ? C.k : ((Math.floor(ds * 16) >> 1) % 6 === 0 ? C.d2 : C.d3))); }
         }
+        /* o.cell: only the part over that one floor tile (the side facing you belongs to the last tile across) */
+        if (col && o.cell) { const pc = Math.min(c1 - 1e-6, Math.max(c0, (alongY ? x0 : y0) + best)), pd = Math.min(dBot - 1e-6, Math.max(dTop, (alongY ? y0 : x0) + best)), CX = Math.floor(alongY ? pc : pd), CY = Math.floor(alongY ? pd : pc); if (CX !== o.cell.X || CY !== o.cell.Y) col = null; }
         if (col && (!o.vis || o.vis(x0 + best, y0 + best, zB + best * 16))) w.b.set(sx, sy, col);
     }
 }
@@ -1438,45 +1443,7 @@ function theatreArt(phase, axis, part, T) {
     theatreMemo.set(key, o); return o;
 }
 
-/* ---- the freestanding archway (8 Nov 2026, the owner's: "Make this archway into a drawable placeable item, it'll morph to the length
-   drawn, and cleanly meet a wall when drawn up to a wall"). The entrance's own arch, without the wall round it (portalArt's free piece):
-   a post at each end, the beam between stretched to the length drawn, the vents and EXIT plaque in the middle of it when there's room.
-   An end that meets a wall has no post: the beam runs into the wall. Given a little depth, its far side showing above and to one side.
-   archwayArt(axis, n, wallA, wallB): axis the way it runs ("x" or "y"); n tiles long; wallA / wallB: no post at the start / the end.
-   Measured along the piece in px from its start ("along"): posts 17..39 and 94..111, the plain beam at 40, the middle 40..93. */
-const ARCH = { a0: 17, aA: 40, aB: 94, a1: 111, plainAt: 41, depth: 4 };
-const archMemo = new Map();
-function archwayArt(axis, n, wallA, wallB) {
-    const key = STYLE + axis + n + (wallA ? "A" : "") + (wallB ? "B" : ""); if (archMemo.has(key)) return archMemo.get(key);
-    const src = portalArt(0)[axis].free, SW = src.w, SH = src.h, colOf = a => axis === "x" ? a : 138 - a;
-    const W = n * 16, postA = wallA ? 0 : ARCH.aA - ARCH.a0, postB = wallB ? 0 : ARCH.a1 - ARCH.aB, mid = W - postA - postB, natMid = ARCH.aB - ARCH.aA;
-    /* which of the piece's columns goes at each column along the archway */
-    const from = d => {
-        if (d < postA) return ARCH.a0 + d;
-        if (d >= W - postB) return ARCH.aB + (d - (W - postB));
-        const m = d - postA;
-        if (mid >= natMid) { const pad = (mid - natMid) >> 1; return m >= pad && m < pad + natMid ? ARCH.aA + (m - pad) : ARCH.plainAt; }
-        return ARCH.plainAt;
-    };
-    /* the face, column by column, each moved to its new place on the slant */
-    const PAD = 12, OW = W + PAD * 2, OH = SH + PAD, o = new Buf(OW, OH); for (let i = 0; i < o.d.length; i += 4) o.d[i + 3] = 0;
-    const face = new Uint8Array(OW * OH), set = (x, y, c) => { if (x < 0 || y < 0 || x >= OW || y >= OH) return; const q = (y * OW + x) * 4; o.d[q] = c[0]; o.d[q + 1] = c[1]; o.d[q + 2] = c[2]; o.d[q + 3] = 255; };
-    const dir = axis === "x" ? 1 : -1, put0 = [];
-    for (let d = 0; d < W; d++) { const sa = from(d), sc = colOf(sa), dy = Math.floor(d / 2) - Math.floor(sa / 2), X = PAD + (dir > 0 ? d : W - 1 - d);
-        for (let j = 0; j < SH; j++) { const q = (j * SW + sc) * 4; if (src.rgba[q + 3] < 128) continue; const Y = j + dy + PAD; if (Y < 0 || Y >= OH) continue; put0.push([X, Y, [src.rgba[q], src.rgba[q + 1], src.rgba[q + 2]]]); face[Y * OW + X] = 1; } }
-    /* its depth: the face's own shape again, a pixel at a time back from it (away from you: up and to the right on an x run, up and to the
-       left on a y run), darker down the sides and lighter over the top */
-    const bx = dir > 0 ? 2 : -2;
-    for (let k = ARCH.depth; k >= 1; k--) for (const [X, Y, c] of put0) { const XX = X + bx * k, YY = Y - k; if (XX < 0 || YY < 0 || XX >= OW || YY >= OH || face[YY * OW + XX]) continue; const top = !face[(Y - 1) * OW + X], lum = c[0] * .3 + c[1] * .59 + c[2] * .11; set(XX, YY, top ? (k === ARCH.depth ? [120, 76, 44] : [158, 104, 62]) : lum < 70 ? [42, 18, 8] : [84, 50, 28]); }
-    /* an outline round the depth, as everything has, then the face over it */
-    const solid = (x, y) => x >= 0 && y >= 0 && x < OW && y < OH && o.d[(y * OW + x) * 4 + 3] === 255;
-    const line = []; for (let y = 0; y < OH; y++) for (let x = 0; x < OW; x++) if (solid(x, y) && !face[y * OW + x]) for (const [p, q] of [[1, 0], [-1, 0], [0, -1]]) if (!solid(x + p, y + q) && !(face[(y + q) * OW + x + p])) line.push([x + p, y + q]);
-    for (const [x, y] of line) set(x, y, [0, 0, 0]);
-    for (const [X, Y, c] of put0) set(X, Y, c);
-    /* the start of the run (along 0) at the floor sits at this point of the picture */
-    const out = { w: OW, h: OH, rgba: o.d, ax: dir > 0 ? PAD : PAD + W - 1 + 1, ay: PAD };
-    archMemo.set(key, out); return out;
-}
+/* ---- the freestanding archway: render/archway.js (27 Nov 2026) draws it now, as a real object, not this file's entrance arch stretched ---- */
 
 /* A small wall light to match the globe lamp: a little antique bronze plate, a short curved arm, a cup and a round glass globe.
    at(u, h) is a point on the wall; out is which way the wall faces on screen. */
@@ -2206,7 +2173,7 @@ function fromMap(map, names) {
         for (const q of (l.wallItems || [])) { const P = onWall(q.axis, q.at, q.line); if (P) P.wi.push(q); else report.lost.push((q.k || "wall item") + " " + q.axis + q.at + " on " + l.id); }
         /* each tile of a Christmas garland goes with the part of the floor whose wall it hangs on */
         for (const g of (l.garlands || [])) for (let t = g.a; t < g.b; t++) { const P = onWall(g.axis, t + .5, g.line); if (P) P.gar.push({ g, t }); }
-        for (const p of (l.props || [])) { const run = Parts.tiles(p), end = run[run.length - 1], P = onLanding(p.x, p.y) || (Parts.ROWS[p.k] && at(end[0], end[1])) || at(p.x, p.y); if (!P) report.lost.push(p.k + " at " + p.x + "," + p.y + " on " + l.id); const P2 = P || real2[0]; if (!P2) continue; const c = new Set(l.cells), against = !c.has(Math.floor(p.x / 2) + "," + Math.floor((p.y - 2) / 2)) || !c.has(Math.floor((p.x - 2) / 2) + "," + Math.floor(p.y / 2)); P2.props.push([p.k, p.x, p.y, !against, p.len, p.rot, p.style, p.colour, p.lights, p.lightUp, p.noCard, !!p.night, p.rare, p.z || 0, p.treeOut || 0]); }
+        for (const p of (l.props || [])) { const run = Parts.tiles(p), end = run[run.length - 1], P = onLanding(p.x, p.y) || (Parts.ROWS[p.k] && at(end[0], end[1])) || at(p.x, p.y); if (!P) report.lost.push(p.k + " at " + p.x + "," + p.y + " on " + l.id); const P2 = P || real2[0]; if (!P2) continue; const c = new Set(l.cells), against = !c.has(Math.floor(p.x / 2) + "," + Math.floor((p.y - 2) / 2)) || !c.has(Math.floor((p.x - 2) / 2) + "," + Math.floor(p.y / 2)); P2.props.push([p.k, p.x, p.y, !against, p.len, p.rot, p.style, p.colour, p.lights, p.lightUp, p.noCard, !!p.night, p.rare, p.z || 0, p.treeOut || 0, p.open || 0]); }
 
     }
     for (const q of (map.lifts || (map.lift ? [map.lift] : []))) {
@@ -2561,8 +2528,17 @@ function build(cfg) {
             const dA = toYou ? st.line - reach : st.line, dB = toYou ? st.line : st.line + reach;
             const draw = G ? () => stepGroup(w, { runs: G.runs, corners: G.corners, steps: count, zB: lo, way: stepWay, vis: G.vis, box: alongY ? { x0: st.a, x1: st.b, y0: dA, y1: dB } : { x0: dA, x1: dB, y0: st.a, y1: st.b },
                 only: (X, Y) => { const c = alongY ? X : Y, s = sOf(X, Y); return c >= st.a - 1e-6 && c <= st.b + 1e-6 && s >= -1e-6 && s <= reach + 1e-6; } }) : () => toYou ? flightUpToYou(w, f) : flight(w, f);
-            /* only if it's all on that one part: a flight across two has to wait for both, or the second paints over it */
-            (lv.later = lv.later || []).push({ withFloor: true, depth: along + st.a + .5, tx: alongY ? st.a : along, ty: alongY ? along : st.a, rect: alongY ? { x0: st.a, x1: st.b, y0: d0, y1: d1 } : { x0: d0, x1: d1, y0: st.a, y1: st.b }, draw: () => litAsFloor((hi + lo) / 2, draw) });
+            /* A FLIGHT GOES IN A TILE AT A TIME (27 Nov 2026, his: furniture and walls beside steps facing away drew over
+               them). Queued whole, it sorted by its farthest corner, so anything standing beside it further along came after it and covered the
+               treads in front. Each tile's slice now sorts with that tile, as the rope and the archway do. And the same for a flight
+               climbing away from you: a planter on the higher floor further along came after it and covered its top treads. */
+            /* each slice waits only for its own tile's part of the floor (rect), as before a whole flight waited for all of its parts */
+            {
+                const sliceOf = (X, Y) => G ? () => stepGroup(w, { runs: G.runs, corners: G.corners, steps: count, zB: lo, way: stepWay, vis: G.vis, box: alongY ? { x0: st.a, x1: st.b, y0: dA, y1: dB } : { x0: dA, x1: dB, y0: st.a, y1: st.b },
+                    only: (PX, PY) => { if (Math.floor(PX) !== X || Math.floor(PY) !== Y) return false; const c = alongY ? PX : PY, s2 = sOf(PX, PY); return c >= st.a - 1e-6 && c <= st.b + 1e-6 && s2 >= -1e-6 && s2 <= reach + 1e-6; } }) : () => (toYou ? flightUpToYou : flight)(w, { ...f, cell: { X, Y } });
+                for (let c = st.a; c < st.b; c++) for (let d = d0; d < d1; d++) { const X = alongY ? c : d, Y = alongY ? d : c, one = sliceOf(X, Y);
+                    (lv.later = lv.later || []).push({ withFloor: true, depth: X + Y + .5, tx: X, ty: Y, rect: { x0: X, x1: X + 1, y0: Y, y1: Y + 1 }, draw: () => litAsFloor((hi + lo) / 2, one) }); }
+            }
         }
         /* each outer corner's piece, on the lower floor's tile at the corner */
         for (const k of corners) {
@@ -2781,7 +2757,8 @@ function build(cfg) {
                         w.sprites.push({ depth: cx + cy - .5, ftx: fx, fty: fy, draw: () => { for (let j = 0; j < im.h; j++) for (let i = 0; i < im.w; i++) { const q = (j * im.w + i) * 4, lit = li.rgba[q + 3] > 0, src = lit ? li.rgba : im.rgba; if (!src[q + 3]) continue; const X = X0 + i, Y = Y0 + j, c = [src[q], src[q + 1], src[q + 2]]; layer.set(X, Y, c); if (X >= 0 && Y >= 0 && X < bw && Y < bh) { const v = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; w.keep[Y * bw + X] = lit ? v : 0; w.glowing[Y * bw + X] = lit ? v : 0; } } } }); }
                 }
                 else if (FLOOR_PIECES[k]) {
-                    if (k === "xmastree" && xmasOn) w.treeGlows.push(w.S(x + .25, y + .25));
+                    /* at its own floor's height (w.partAt first): w.z was whatever the last thing left it at, the archway's bug (27 Nov 2026) */
+                    if (k === "xmastree" && xmasOn && w.partAt({ x, y })) w.treeGlows.push(w.S(x + .25, y + .25));
                     if (k === "rarecase" && w.partAt({ x, y })) { const lp = w.S(x + .5, y + .5); w.lamps.push({ free: true, tx: x + .5, ty: y + .5, lz: w.z, x: lp[0], y: lp[1] - 30, colour: "#ffe2a8", sign: true }); }
                     if (!(XMAS_K.has(k) && !xmasOn) && w.partAt({ x, y })) { const fp0 = (p[5] & 1) && FLOOR_PIECES[k + "_r"] || FLOOR_PIECES[k], optKey = p[12] || (k !== "rarecase" && fp0.rare0), opt = fp0.opts && optKey && fp0.opts[optKey], fp = opt && opt.ox !== undefined ? { ...fp0, ox: opt.ox, oy: opt.oy } : fp0, flat = k.startsWith("mark_"), base = w.S(x + (flat ? .5 : .25), y + (flat ? .5 : .25)), im = wallArt(opt ? opt.f : fp.f), z = w.z, up = p[13] || 0, X0 = Math.round(base[0]) - fp.ox, Y0 = Math.round(base[1]) - fp.oy - up;   // up: raised off the floor, a present stacked on another (9 Nov 2026, his)
                         w.sprites.push({ depth: x + y + (flat ? -.6 : .5) + up / 1000, ftx: x, fty: y, draw: () => { for (let j = 0; j < im.h; j++) for (let i = 0; i < im.w; i++) { const q = (j * im.w + i) * 4, A = im.rgba[q + 3]; if (!A) continue; const X = (k === "rarecase" || k.startsWith("arcade_")) && (p[5] & 1) ? Math.round(base[0]) + fp.ox - i : X0 + i, Y = Y0 + j, c = [im.rgba[q], im.rgba[q + 1], im.rgba[q + 2]]; if (A < 255) { pieceTint(X, Y, c, A); continue; } layer.set(X, Y, c); if (X >= 0 && Y >= 0 && X < bw && Y < bh) { const v = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; w.keep[Y * bw + X] = k === "barstool" && STOOL_CUSHION.has(v - 1) ? 0 : v; if (k === "rarecase" && ((c[0] === 186 && c[1] === 206 && c[2] === 220) || (c[0] === 255 && c[1] === 243 && c[2] === 200) || (c[0] === 246 && c[1] === 226 && c[2] === 168))) w.glowing[Y * bw + X] = v; } } } }); }
@@ -2792,22 +2769,36 @@ function build(cfg) {
                         w.sprites.push({ depth: x + y + 2.6, ftx: x + 1, fty: y + 1, draw: () => { for (let j = 0; j < im.h; j++) for (let i = 0; i < im.w; i++) { const q = (j * im.w + i) * 4, lit = li.rgba[q + 3] > 0, src = lit ? li.rgba : im.rgba; if (!src[q + 3]) continue; const X = X0 + i, Y = Y0 + j, c = [src[q], src[q + 1], src[q + 2]]; layer.set(X, Y, c); if (X >= 0 && Y >= 0 && X < bw && Y < bh) { const v = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; w.keep[Y * bw + X] = lit ? v : 0; w.glowing[Y * bw + X] = lit ? v : 0; if (Y < Y0 + fp.oy - 120) w.treePx.push(Y * bw + X); w.treeAll.push(Y * bw + X, v - 1, lit ? 1 : 0); } } } }); }
                 }
                 else if (k === "archway") {
-                    /* the run, and whether each end meets a wall: no floor beyond it */
-                    const n = Parts.lengthOf({ k, len: p[4] }), alongY = !!((p[5] || 0) & 1), cells = new Set((lv.src && lv.src.cells) || []), floorAt = (X, Y) => cells.has(Math.floor(X / 2) + "," + Math.floor(Y / 2));
-                    const wallA = alongY ? !floorAt(x, y - 1) : !floorAt(x - 1, y), wallB = alongY ? !floorAt(x, y + n) : !floorAt(x + n, y);
-                    const art = archwayArt(alongY ? "y" : "x", n, wallA, wallB), T = w.wallTop, far = alongY ? { x, y: y + n - 1 } : { x: x + n - 1, y };
-                    if (w.partAt({ x, y })) { const z = w.z; w.sprites.push({ depth: x + y + n * .5 + .2, ftx: far.x, fty: far.y, draw: () => {
-                        const zs = w.z; w.z = z; const s0 = alongY ? w.S(x + .5, y) : w.S(x, y + .5); w.z = zs; const X0 = Math.round(s0[0]) - (alongY ? art.ax - 1 : art.ax), Y0 = Math.round(s0[1]) - T - art.ay;
-                        for (let j = 0; j < art.h; j++) for (let i = 0; i < art.w; i++) { const q = (j * art.w + i) * 4; if (art.rgba[q + 3] < 128) continue; const c = [art.rgba[q], art.rgba[q + 1], art.rgba[q + 2]]; layer.set(X0 + i, Y0 + j, c); }
-                    } }); }
+                    /* (27 Nov 2026) built as a real object by render/archway.js, with every archway it joins on this floor (a shared pillar, one wide
+                       pillar side by side, corners too). Only a run's start can meet a wall, and only one that's really drawn there: a floor's walls
+                       are on its back edges alone, and an edge that looks out over the floor below has none. Drawn a tile at a time, each slice
+                       sorted with its own tile, so what stands in front of it covers it (his: it overlapped the furniture in front) */
+                    const all = ((lv.src && lv.src.props) || []).filter(q => q.k === "archway").map(q => { const ay = !!((q.rot || 0) & 1); return { x: q.x, y: q.y, n: Parts.lengthOf(q), alongY: ay, wall: ay ? !!backWall(q.x, q.y) : !!sideWall(q.x, q.y) }; });
+                    /* itself by its start, its way and its length: two archways can start on one pillar, and the second found the first and drew
+                       nothing (27 Nov 2026, his: "adding a third/fourth archway coming off a pillar doesn't work, the archway just disappears") */
+                    const myY = !!((p[5] || 0) & 1), myN = Parts.lengthOf({ k, len: p[4], rot: p[5] });
+                    const me = all.findIndex(q => q.x === x && q.y === y && q.alongY === myY && q.n === myN);
+                    /* at its own floor's height: w.z was whatever the last thing drawn left it at, so an archway drew too high, behind the floor
+                       (27 Nov 2026, his: it drew fine while placing it, then mostly disappeared) */
+                    if (me >= 0 && w.partAt({ x, y })) {
+                        const grp = Archway.groups(all).find(g => g.includes(me)), mi = grp.indexOf(me), art = Archway.group(grp.map(i => all[i]));
+                        const s0 = w.S(x, y), X0 = Math.round(s0[0] - (x - y) * 16 - art.ox), Y0 = Math.round(s0[1] - (x + y) * 8 - art.oy);
+                        art.tiles.forEach(([tx, ty, owner], ti) => {
+                            if (owner !== mi || !w.partAt({ x: tx, y: ty })) return;
+                            const mine = art.byTile[ti];
+                            /* kept as drawn, like every other piece of furniture (w.keep): the room's light was toning it down, so placed it was darker and
+                               browner than the Pillar beside it and than while placing it (27 Nov 2026, his) */
+                            w.sprites.push({ depth: tx + ty + .5, ftx: tx, fty: ty, draw: () => { for (const [i, j, r, g, b] of mine) { const X = X0 + i, Y = Y0 + j; layer.set(X, Y, [r, g, b]); if (w.keep && X >= 0 && Y >= 0 && X < bw && Y < bh) w.keep[Y * bw + X] = ((r << 16) | (g << 8) | b) + 1; } } });
+                        });
+                    }
                 }
-                else if (k === "rope") {
+                else if (k === "rope" || k === "roperail") {
                     /* each tile of it takes its own place in the queue, so what stands nearer on another tile still covers it */
                     /* a night rope (p[11]) is drawn here too (14 Nov 2026, his: it was painted live over the finished picture, so a newel post nearer the
                        eye couldn't cover it): strung across in the day and evening pictures, unhooked and hanging from its pole in the night ones. It now
                        goes by the picture's light rather than the Hallway's own clock, his call */
-                    const at = (fx, fy) => { w.partAt({ x: Math.floor(fx), y: Math.floor(fy) }); return w.S(fx, fy); }, nightNow = Mname === "night" || Mname === "failing", o0 = { x, y, rot: p[5], noCard: p[10] };
-                    const row = Parts.parts({ k, x, y, len: p[4], rot: p[5] }), art = p[11] && nightNow ? (() => { const a1 = RopeBarrier.pixels({ ...o0, len: row.length, part: "poles" }, at), a2 = RopeBarrier.pixels({ ...o0, len: row.length, part: "hanging" }, at); return { list: [...a1.list, ...a2.list], feet: a1.feet }; })() : RopeBarrier.pixels({ ...o0, len: row.length }, at);
+                    const at = (fx, fy) => { w.partAt({ x: Math.floor(fx), y: Math.floor(fy) }); return w.S(fx, fy); }, nightNow = Mname === "night" || Mname === "failing", o0 = { k, x, y, rot: p[5], noCard: p[10], colour: p[7], open: p[15] || undefined };
+                    const row = Parts.parts({ k, x, y, len: p[4], rot: p[5] }), art = p[11] && nightNow && !p[15] ? (() => { const a1 = RopeBarrier.pixels({ ...o0, len: row.length, part: "poles" }, at), a2 = RopeBarrier.pixels({ ...o0, len: row.length, part: "hanging" }, at); return { list: [...a1.list, ...a2.list], feet: a1.feet }; })() : RopeBarrier.pixels({ ...o0, len: row.length }, at);
                     row.forEach((q, t) => {
                         if (!w.partAt(q)) return;
                         const foot = art.feet.find(f => f[2] === t), z = w.z, mine = art.list.filter(a => a[3] === t);
@@ -3201,24 +3192,54 @@ function build(cfg) {
         {
             const footOf = q => q.foot || q.rect || (q.tx === undefined ? null : { x0: q.tx, x1: q.tx + 1, y0: q.ty, y1: q.ty + 1 });
             const nodes = [...raisedLater.map(P => ({ P, key: P.x0 + P.y0 - .5, foot: P, wait: 0, then: [], done: false })), ...later.map(q => ({ q, key: q.tx === undefined ? 1e9 : q.depth, foot: footOf(q), wait: 0, then: [], done: false }))];
-            const before = (A, B) => { A.then.push(B); B.wait++; if (A.P && B.q) B.onFloors = (B.onFloors || 0) + 1; };
+            const before = (A, B, weak) => { (B.from = B.from || []).push(A); if (weak) (A.weak = A.weak || new Map()).set(B, weak === 2 ? 2 : 1); A.then.push(B); B.wait++; if (A.P && B.q) B.onFloors = (B.onFloors || 0) + 1; };
             /* small steps and short walls belong to the part they stand on: they go down straight after it */
             for (const n of nodes) if (n.q && n.q.withFloor) { const own = tileOf.get(Math.floor(n.q.tx) + "," + Math.floor(n.q.ty)); if (own && own.raised) n.key = own.x0 + own.y0 - .49; else n.q.withFloor = false; }
-            const G = .99, sees = (A, B) => (A.x1 <= B.x0 && A.y0 < B.y1 + G && B.y0 < A.y1 + G) || (A.y1 <= B.y0 && A.x0 < B.x1 + G && B.x0 < A.x1 + G);
+            const sees = (A, B, G = .99) => (A.x1 <= B.x0 && A.y0 < B.y1 + G && B.y0 < A.y1 + G) || (A.y1 <= B.y0 && A.x0 < B.x1 + G && B.x0 < A.x1 + G);
             const patchBehind = (A, B) => (A.x1 <= B.x0 && A.y0 < B.y1) || (A.y1 <= B.y0 && A.x0 < B.x1);
             for (let i = 0; i < nodes.length; i++) for (let j = 0; j < nodes.length; j++) {
                 if (i === j) continue; const A = nodes[i], B = nodes[j];
-                if (A.P && B.P) { if (i < j) before(A, B); continue; }      // the parts keep the order already worked out for them
-                if (A.P && B.q) { if (B.q.afterFloors) { before(A, B); continue; } const R = B.q.rect || B.foot, O = B.q.over; if ((R && R.x0 < A.P.x1 && R.x1 > A.P.x0 && R.y0 < A.P.y1 && R.y1 > A.P.y0) || (O && O.x0 < A.P.x1 && O.x1 > A.P.x0 && O.y0 < A.P.y1 && O.y1 > A.P.y0)) before(A, B); continue; }
+                /* the parts keep the order already worked out for them; where neither part is behind the other either order would do, so that
+                   rule is weak, one cutWeak may drop when it closes a circle (27 Nov 2026) */
+                if (A.P && B.P) { if (i < j) before(A, B, !(patchBehind(A.P, B.P) || (A.P.x0 < B.P.x1 && A.P.x1 > B.P.x0 && A.P.y0 < B.P.y1 && A.P.y1 > B.P.y0))); continue; }
+                /* a stair's handrail top goes after the floors under it and behind it; after any other floor only as a last resort (weak, tier 2): what
+                   stands on that floor in front of the rail goes after the rail, and the floor before what stands on it, a circle (27 Nov 2026) */
+                if (A.P && B.q) { if (B.q.afterFloors) { const R = B.q.rect || B.foot, P0 = A.P, firm = !R || (R.x0 < P0.x1 && R.x1 > P0.x0 && R.y0 < P0.y1 && R.y1 > P0.y0) || patchBehind(P0, R); before(A, B, firm ? 0 : 2); continue; } const R = B.q.rect || B.foot, O = B.q.over; if ((R && R.x0 < A.P.x1 && R.x1 > A.P.x0 && R.y0 < A.P.y1 && R.y1 > A.P.y0) || (O && O.x0 < A.P.x1 && O.x1 > A.P.x0 && O.y0 < A.P.y1 && O.y1 > A.P.y0)) before(A, B); continue; }
                 if (A.q && B.P) { if (A.q.afterFloors) continue; const R = A.q.rect || A.foot; if (R && !(R.x0 < B.P.x1 && R.x1 > B.P.x0 && R.y0 < B.P.y1 && R.y1 > B.P.y0) && patchBehind(R, B.P) && !A.q.withFloor) before(A, B); continue; }
-                if (A.foot && B.foot && sees(A.foot, B.foot) && !sees(B.foot, A.foot)) before(A, B);
+                /* Between a tile of small steps and furniture, each is exactly its tile, with no grace. With it, a tile of steps counted as behind a railing beside the
+                   next tile, which goes before the steps' own floor; the circle that made let the steps go down early, under the planters and
+                   archways beside them (27 Nov 2026, his: Floor 3 146,-37, a planter covering the top step) */
+                const g = A.q && B.q && ((A.q.withFloor && B.q.furni) || (B.q.withFloor && A.q.furni)) ? 0 : .99;      // only against furniture: walls beside the steps keep it
+                /* weak (cutWeak may drop it to open a circle): a rule only the grace made, or one between things more than 4 tiles apart, whose
+                   pictures can't meet (27 Nov 2026) */
+                if (A.foot && B.foot && sees(A.foot, B.foot, g) && !sees(B.foot, A.foot, g)) before(A, B, !sees(A.foot, B.foot, 0) || Math.max(B.foot.x0 - A.foot.x1, B.foot.y0 - A.foot.y1) > 4);
             }
             /* a sloped drop wall still goes down as early as it may: straight after the last floor it stands over, so the railings and
                furniture beside it stay on top of it as they always were */
             for (const n of nodes) if (n.q && n.q.over) { let k = -Infinity; for (const A of nodes) if (A.P && A.then.includes(n)) k = Math.max(k, A.key); if (k > -Infinity) n.key = Math.min(n.key, k + .02); }
+            /* WHEN NOTHING IS FREE, CUT THE CIRCLE WHERE IT IS WEAKEST (27 Nov 2026, his: Floor 3 146,-37 and 154,-37, a planter still covering
+               the top step). A circle of rules anywhere left everything after it waiting, and the thing let go was the lowest key of all that
+               waited, one nowhere near the circle, its own rules broken for nothing: small steps sort by their floor, so they always won and
+               went down before the planters beside them. The circles come from the tile of grace things get (a long planter's art spills over
+               its neighbour's tile): a thing a row nearer counted as behind one further along. So the waits are followed back to the circle
+               that holds them up, and a rule on it that only the grace made is dropped. Only where there is none is something let go, as before. */
+            const cutWeak = from => {
+                if (!from) from = nodes.find(n => !n.done && n.wait > 0); if (!from) return false;
+                const seen = new Map(), path = []; let cur = from;
+                while (cur && !seen.has(cur)) { seen.set(cur, path.length); path.push(cur); cur = (cur.from || []).find(A => !A.done); }
+                if (!cur) return false;
+                const ring = path.slice(seen.get(cur));
+                /* ring[k] waits for ring[k + 1] */
+                for (const tier of [1, 2]) for (let k = 0; k < ring.length; k++) {
+                    const B = ring[k], A = ring[(k + 1) % ring.length]; if (!A.weak || A.weak.get(B) !== tier) continue;
+                    A.weak.delete(B); A.then = A.then.filter(n => n !== B); B.from = B.from.filter(n => n !== A); B.wait--; if (A.P && B.q) B.onFloors--; return true;
+                }
+                return false;
+            };
             for (let left = nodes.length; left > 0; left--) {
                 let pick = null, stuck = null;
                 for (const n of nodes) { if (n.done) continue; if (n.q && !n.onFloors && (!stuck || n.key < stuck.key)) stuck = n;      /* when things can only be ordered by breaking a rule, break it for a thing whose floor is down, never for the floors themselves */ if (n.wait <= 0 && (!pick || n.key < pick.key)) pick = n; }
+                if (!pick && cutWeak(stuck)) { left++; continue; }
                 pick = pick || stuck || nodes.find(n => n.P && !n.done) || nodes.find(n => !n.done); pick.done = true; for (const n of pick.then) { n.wait--; if (pick.P && n.q) n.onFloors--; }
                 w.z = lowest;
                 if (pick.P) { drawPatch(pick.P); delete layer.set; } else drawSprite(pick.q);

@@ -33,14 +33,17 @@ const LOOK = {
         post: [".KKKKKK.", "KbcddcbK", "KefcgfdK", ".KfcgfK.", "..fcgf..", "..fcgf..", "..fcgf..", "..fcgf..", "..fcgf..", "..fcgf..", "..fcgf..", "..fcgf..", ".fhhggf.", ".fdchgf.", "..fcgf..", "..fcgf..", "..fcgf..", "..fcgf..", "..fcgf..", "..fKKf..", "..KhbK..", ".KchhbK.", ".KdchhK.", "..KddK..", "...KK..."]
     }
 };
-const T = 16, RAIL0 = 14;   // the rail's lower line, in rows up from the floor (a look's own `rail` where its posts are taller)
+const T = 16, RAIL0 = 14, FAR_IN = 4, NEAR_IN = 1;   // the rail's lower line, in rows up from the floor (a look's own `rail` where its posts are taller)
 /* All the pixels of one run: [X, Y, colour, which tile of the run]. at(fx, fy) gives the screen spot on the run's floor; lift(along) how far the floor there has climbed;
    postAt(along), optional, where a post meant for there should stand instead. */
 function pixels(run, at, lift, postAt) {
     const { s, axis, line, a, b, dir } = run, look = LOOK[s] || LOOK.wood, C = look.c, out = new Map(), a0 = a * T, a1 = b * T, put = (x, y, c, t) => out.set(x + "," + y, [x, y, c, t]);
     const RAIL = look.rail || RAIL0, bar = look.bar;
     /* The floor's own spots are rounded to whole pixels, and rounding them again after adding a slope's climb makes the rail wobble. So: one spot, then the exact line from it. */
-    const away = 2 / T, start = axis === "x" ? at(a, line + dir * away) : at(line + dir * away, a), sx = axis === "x" ? 1 : -1;
+    /* How far in from the edge it stands (27 Nov 2026, his: it sat a bit over far edges, and could be closer to near ones). A post is a few
+       pixels deep, so on an edge the camera looks across (the floor beyond, dir +1) it stands 4px in, wholly on the floor; on one nearer
+       the camera (dir -1) 1px in, right along the edge. Both were 2px */
+    const away = (dir > 0 ? FAR_IN : NEAR_IN) / T, start = axis === "x" ? at(a, line + dir * away) : at(line + dir * away, a), sx = axis === "x" ? 1 : -1;
     const spot = (A, up) => { const along = (A + .5) / T, d = along - a; return [Math.round(start[0] + sx * d * 16), Math.round(start[1] + d * 8 - lift(along) - (up || 0))]; };
     /* the side facing +y catches more light than the one facing +x */
     const side = axis === "x" ? ["m", "d"] : ["d", "e"];
