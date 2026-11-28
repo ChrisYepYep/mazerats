@@ -2599,10 +2599,11 @@ const portalArt = (phase = 0) => portalMemo.get(STYLE + phase) || (portalMemo.se
        lo and hi are the surround's outer columns; the stub columns are the jamb that comes from the alcove piece. */
     const surround = (frame, raw, wall, lo, hi, stub) => {
         /* archRow: each column's first row of the surround itself (-1: just wall), so a garland can tell how much wall is left above the arch */
-        const o = { w: frame.w, h: frame.h + WALL_ADD, rgba: Buffer.alloc(frame.w * (frame.h + WALL_ADD) * 4), archRow: new Int16Array(frame.w).fill(-1) };
+        /* wallPx: the pixels that are the wall round it, not the surround */
+        const o = { w: frame.w, h: frame.h + WALL_ADD, rgba: Buffer.alloc(frame.w * (frame.h + WALL_ADD) * 4), archRow: new Int16Array(frame.w).fill(-1), wallPx: new Uint8Array(frame.w * (frame.h + WALL_ADD)) };
         const shift = wall === SEAMX ? phase * 16 : -phase * 16, base = wall === SEAMX ? 0 : 10, sx = x => x < base || x >= base + 128 ? x : base + (((x - base + shift) % 128) + 128) % 128;
         /* the piece is drawn on the wall's slant: a column further along is half as far up or down */
-        const copyWall = (r, x) => { if (!wall) return; const X = sx(x), R = r + (wall === SEAMX ? (X - x) / 2 : -(X - x) / 2); if (X < wall.w && R >= 0 && R < wall.h) wall.rgba.copy(o.rgba, (r * o.w + x) * 4, (R * wall.w + X) * 4, (R * wall.w + X + 1) * 4); };
+        const copyWall = (r, x) => { if (!wall) return; const X = sx(x), R = r + (wall === SEAMX ? (X - x) / 2 : -(X - x) / 2); if (X < wall.w && R >= 0 && R < wall.h) { wall.rgba.copy(o.rgba, (r * o.w + x) * 4, (R * wall.w + X) * 4, (R * wall.w + X + 1) * 4); o.wallPx[r * o.w + x] = 1; } };
         for (let x = 0; x < o.w; x++) {
             if (x < lo || x > hi) { for (let r = 0; r < o.h; r++) copyWall(r, x); continue; }
             const src = stub(x) ? raw : frame; let top = -1;
@@ -2617,8 +2618,9 @@ const portalArt = (phase = 0) => portalMemo.get(STYLE + phase) || (portalMemo.se
         }
         return o;
     };
-    /* free: the arch alone, no wall round it, for the freestanding archway */
-    return { y: { alcove: tallPiece(eY, false), arch: surround(mY, eY, SEAMY, 28, 120, x => x >= 104), free: surround(mY, eY, null, 28, 120, x => x >= 104) }, x: { alcove: tallPiece(eX, true), arch: surround(mX, eX, SEAMX, 17, 110, x => x <= 36), free: surround(mX, eX, null, 17, 110, x => x <= 36) } };
+    /* free: the arch alone, no wall round it, for the freestanding archway; plain: the stretch as wall only, no arch (behind a doorway drawn at
+       another height than its wall, so the wall round it stays where the wall stands) */
+    return { y: { alcove: tallPiece(eY, false), arch: surround(mY, eY, SEAMY, 28, 120, x => x >= 104), free: surround(mY, eY, null, 28, 120, x => x >= 104), plain: surround(mY, eY, SEAMY, Infinity, -Infinity, () => false) }, x: { alcove: tallPiece(eX, true), arch: surround(mX, eX, SEAMX, 17, 110, x => x <= 36), free: surround(mX, eX, null, 17, 110, x => x <= 36), plain: surround(mX, eX, SEAMX, Infinity, -Infinity, () => false) } };
 })()), portalMemo.get(STYLE + phase));
 /* how high the entrance's arch reaches over tile k (0-7) of its stretch: the top of its surround there, above the floor (-Infinity: only wall
    over that tile). The wall goes on above it, so a garland can hang across there (9 Nov 2026, his: the run stopped dead at the EXIT arch) */
@@ -2631,13 +2633,17 @@ function portalArchTop(axis, at, k, T) {
     }
     return best;
 }
-function drawPortal(w, axis, line, at, part, theatre) {
+/* frameOnly: the arch without the wall its surround carries round it (art.wallPx), for a doorway standing lower or higher than its wall;
+   clip: { art, dy }, only where that art (an arch, drawn dy rows further down) is solid: the plain wall drawn round such a doorway, never over its opening */
+function drawPortal(w, axis, line, at, part, theatre, frameOnly, clip) {
     const b = w.b, T = w.wallTop, ph = ((at % 8) + 8) % 8, art = theatre === "tunnel" ? tunnelArt(ph, axis, part)      /* the original tunnel in the Events Gallery too, the gallery's own wall and dado round it (14 Nov 2026, his) */ : theatre ? theatreArt(ph, axis, part, T) : portalArt(ph)[axis][part];
     const p = axis === "x" ? w.S(at, line) : w.S(line, at), x0 = axis === "x" ? p[0] : p[0] - 138;
     /* the wall carries straight on either side, so its pieces' end posts aren't wanted */
     const i0 = axis === "x" ? 0 : 10, i1 = axis === "x" ? 128 : 138;
     for (let j = 0; j < art.h; j++) for (let i = i0; i < i1; i++) {
         const q = (j * art.w + i) * 4; if (art.rgba[q + 3] < 128) continue;
+        if (frameOnly && art.wallPx && art.wallPx[j * art.w + i]) continue;
+        if (clip) { const cj = j - clip.dy; if (cj >= 0 && cj < clip.art.h && clip.art.rgba[(cj * clip.art.w + i) * 4 + 3] < 128) continue; }
         /* solid black in the arch only ever hid the avatar in the client: it isn't drawn */
         if (part === "arch" && !art.rgba[q] && !art.rgba[q + 1] && !art.rgba[q + 2] && (i < 8 || i > art.w - 8)) continue;
         let c = [art.rgba[q], art.rgba[q + 1], art.rgba[q + 2]];
@@ -2665,7 +2671,7 @@ const tunnelMemo = new Map();
 function tunnelArt(phase, axis, part) {
     const src = portalArt(phase)[axis][part]; if (part !== "arch") return src;
     const key = STYLE + phase + axis; if (tunnelMemo.has(key)) return tunnelMemo.get(key);
-    const o = { w: src.w, h: src.h, rgba: Buffer.from(src.rgba) }, Wd = o.w;
+    const o = { w: src.w, h: src.h, rgba: Buffer.from(src.rgba), wallPx: src.wallPx, archRow: src.archRow }, Wd = o.w;
     const i0 = axis === "y" ? 42 : 33, i1 = axis === "y" ? 105 : 96, slope = axis === "y" ? -.5 : .5, cx = (i0 + i1) / 2, cj = 103, rowOf = i => Math.round(cj + slope * (i - cx));
     const P = 8, S0 = Math.round(cx - 40);
     /* the opening's own edge (its dark outline and rounded top corners) stays as it is: within 2px of the see-through opening (10 Nov scan b, renderer 5) */
@@ -4437,7 +4443,20 @@ function build(cfg) {
                 run = null;
                 for (let Y = P.y0; Y <= P.y1; Y++) { const open = Y < P.y1 && !has.has((P.x0 - 1) + "," + Y) && !holes.has((P.x0 - 1) + "," + Y) && (P.notch || !airBelow(P.x0 - 1, Y) || doorEdge("y", P.x0, Y) || shown("y", P.x0, Y)); if (open && run === null) run = Y; if (!open && run !== null) { const r0 = run, Y1 = Y; wallKey = "y|" + P.x0; tagged(() => H.wallRunY(w, P.x0, r0, Y1, { ...cornerEnd(sideWall(P.x0, Y1, P.z), backWall(P.x0 - 1, Y1), wallZAt(P.x0 - 1, Y1), zWalls), ...lineEnd("y", P.x0, Y1, false), noStart: sideWall(P.x0, r0 - 1, P.z) || lineEnd("y", P.x0, r0, true).noStart, col: colOf("y", P.x0), ...halfOf("y", P.x0) })); run = null; } }
                 wallKey = null; portalOn = true;
-                if (portals) for (const q of (lv.portals || [])) { if (tileOf.get(q.axis === "x" ? q.at + "," + q.line : q.line + "," + q.at) === P && (q.axis === "x" ? P.y0 === q.line : P.x0 === q.line) /* on its wall, never over a floor (10 Nov scan b, renderer 7) */) { if (portals !== "arch") { const zs = w.z; drawPortal(w, q.axis, q.line, q.at, "alcove", q.tunnel ? "tunnel" : q.theatre); if (P.z !== zs) { w.z = P.z; drawPortal(w, q.axis, q.line, q.at, "alcove", q.tunnel ? "tunnel" : q.theatre); w.z = zs; } } drawPortal(w, q.axis, q.line, q.at, "arch", q.tunnel ? "tunnel" : q.theatre); } }
+                if (portals) for (const q of (lv.portals || [])) { if (tileOf.get(q.axis === "x" ? q.at + "," + q.line : q.line + "," + q.at) === P && (q.axis === "x" ? P.y0 === q.line : P.x0 === q.line) /* on its wall, never over a floor (10 Nov scan b, renderer 7) */) { const kind = q.tunnel ? "tunnel" : q.theatre, zs = w.z;
+                    /* A doorway on a floor lowered under its walls (or raised above them) stands on its floor, all of it, as it does where floor and
+                       wall are level: its inside and its surround together, so its floor meets the floor in front and its soffit meets its arch; only
+                       the wall round it stays where the wall stands, drawn first as a plain stretch of wall (28 Nov 2026, his: the gallery's tunnel,
+                       its inside drawn twice 8px apart, a stepped notch in its left wall). The wall's second drawing, down at the floor (below its
+                       foot only), draws the surround there again. Not a Theatredrome, whose pieces are its own. */
+                    const apart = P.z !== zs && portals !== "arch" && kind !== true;
+                    if (portals !== "arch") { w.z = apart ? P.z : zs; drawPortal(w, q.axis, q.line, q.at, "alcove", kind); if (P.z !== zs && !apart) { w.z = P.z; drawPortal(w, q.axis, q.line, q.at, "alcove", kind); } w.z = zs; }
+                    if (apart) {
+                        const yAt = z => { w.z = z; return (q.axis === "x" ? w.S(q.at, q.line) : w.S(q.line, q.at))[1]; }, dy = yAt(P.z) - yAt(zs), ph = ((q.at % 8) + 8) % 8;
+                        const archArt = kind === "tunnel" ? tunnelArt(ph, q.axis, "arch") : portalArt(ph)[q.axis].arch;
+                        w.z = zs; drawPortal(w, q.axis, q.line, q.at, "plain", kind, false, { art: archArt, dy });
+                        w.z = P.z; drawPortal(w, q.axis, q.line, q.at, "arch", kind, true); w.z = zs;
+                    } else drawPortal(w, q.axis, q.line, q.at, "arch", kind); } }
                 portalOn = false;
             };
             wallsAt(zWalls);
