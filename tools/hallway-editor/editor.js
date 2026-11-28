@@ -908,7 +908,8 @@ function setSaveState(kind, t) { const e = $("st-save"); if (!e) return setStatu
 /* ---------- art from the server, as squares ----------
    Each square is kept until a newer one replaces it, so what you've seen never goes black: after an
    edit the old picture stays up and the new one lands over it, nearest squares first. */
-const TILE = 512, CONCURRENT = 6;
+/* squares asked for at once: 6, a browser's limit on requests to one server; in the Warren the drawing threads are in this page (edit.js), up to 12 (28 Nov 2026, his) */
+const TILE = 512, CONCURRENT = window.HALLWAY_EDIT ? 12 : 6;
 const tiles = new Map();        // "tx,ty" -> { img, v }
 let tileGen = 0;                // goes up whenever a square's picture arrives, so what was read off the screen (live-leet.js) knows to look again
 const inflight = new Map();     // "tx,ty" -> AbortController

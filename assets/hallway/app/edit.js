@@ -41,7 +41,8 @@
     };
 
     /* ---------- the renderers ---------- */
-    const POOL = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2)), workers = [], waiting = new Map();
+    /* up to 12 threads, two left for the page (28 Nov 2026, his: a 20-thread PC drew 6 squares at a time; each thread can take about 650MB while drawing) */
+    const POOL = Math.max(1, Math.min(12, (navigator.hardwareConcurrency || 4) - 2)), workers = [], waiting = new Map();
     /* Each time of day draws in about 650MB, so a small machine does them fewer at a time */
     const AT_ONCE = Math.max(1, Math.min(POOL, Math.floor((navigator.deviceMemory || 8) / 2)));
     let nextId = 1, names = [], font = {}, difficulty = {}, started = null, namesFailed = false;
