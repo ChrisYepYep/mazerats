@@ -241,7 +241,10 @@ function wallRunX(w, x0, x1, y, o) {
             dadoHere = !!dado && dado(at);
             /* a stretch set to half height: the low panelled wall instead. The full wall beside it ends properly, as at any wall's end. */
             if (none && none(at)) continue;
-            if (half && half(at)) { o.halfCol(at, p[0] + i, p[1] + Math.floor(i / 2)); if (((at % 16) + 16) % 16 === 15 && at + 1 < x1 * 16 && none(at + 1)) lowEnds.push(Math.floor(at / 16) + 1); if (((at % 16) + 16) % 16 === 0 && (at === x0 * 16 ? !o.noStart : none(at - 1))) lowStarts.push(at / 16); continue; }
+            if (half && half(at)) { o.halfCol(at, p[0] + i, p[1] + Math.floor(i / 2)); if (((at % 16) + 16) % 16 === 15 && at + 1 < x1 * 16 && none(at + 1)) lowEnds.push(Math.floor(at / 16) + 1); if (((at % 16) + 16) % 16 === 0 && (at === x0 * 16 ? !o.noStart : none(at - 1))) lowStarts.push(at / 16);
+                /* a dado half wall beside a plain one: its capped wall ends and starts as a wall does, with the post and the piece's first columns */
+                if (dadoHere) { if (((at % 16) + 16) % 16 === 15 && at + 1 < x1 * 16 && half(at + 1) && !dado(at + 1)) lowEnds.push(Math.floor(at / 16) + 1); if (((at % 16) + 16) % 16 === 0 && at > x0 * 16 && half(at - 1) && !dado(at - 1)) lowStarts.push(at / 16); }
+                continue; }
             const t = Math.floor(at / 16); let from = null;
             if (half) { if (gone((t - 1) * 16) && !o.seamless((t - 1) * 16)) from = t; else if (gone((t - 2) * 16) && !o.seamless((t - 2) * 16)) from = t - 1; }
             if (from !== null && at < from * 16 + WALL_START) column(w.S(from, y), at - from * 16, raw);
@@ -286,7 +289,9 @@ function wallRunY(w, x, y0, y1, o) {
             if (o && o.col) o.col(at);
             dadoHere = !!dado && dado(at);
             if (none && none(at)) continue;
-            if (half && half(at)) { o.halfCol(at, p[0] - W + i, p[1] + Math.floor((W - i) / 2)); if (((at % 16) + 16) % 16 === 0 && at < y1 * 16 && none(at + 1)) lowEnds.push(at / 16); if (((at % 16) + 16) % 16 === 1 && (at === y0 * 16 + 1 ? !o.noStart : none(at - 1))) lowStarts.push((at - 1) / 16); continue; }
+            if (half && half(at)) { o.halfCol(at, p[0] - W + i, p[1] + Math.floor((W - i) / 2)); if (((at % 16) + 16) % 16 === 0 && at < y1 * 16 && none(at + 1)) lowEnds.push(at / 16); if (((at % 16) + 16) % 16 === 1 && (at === y0 * 16 + 1 ? !o.noStart : none(at - 1))) lowStarts.push((at - 1) / 16);
+                if (dadoHere) { if (((at % 16) + 16) % 16 === 0 && at < y1 * 16 && half(at + 1) && !dado(at + 1)) lowEnds.push(at / 16); if (((at % 16) + 16) % 16 === 1 && at > y0 * 16 + 1 && half(at - 1) && !dado(at - 1)) lowStarts.push((at - 1) / 16); }
+                continue; }
             const t = Math.floor((at - 1) / 16); let from = null;
             if (half) { if (gone((t - 1) * 16 + 1) && !o.seamless((t - 1) * 16 + 1)) from = t; else if (gone((t - 2) * 16 + 1) && !o.seamless((t - 2) * 16 + 1)) from = t - 1; }
             if (from !== null && at <= from * 16 + WALL_START) column(w.S(x, from), W - (at - from * 16), raw);
