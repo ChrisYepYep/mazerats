@@ -855,11 +855,13 @@ function flightUpToYou(w, o) {
 }
 /* One pixel of the ordinary wall standing on a line. faceY: the wall runs along y at x = line, as a flight's side does when it climbs along y. high: how far up the wall this pixel is, so the top of the wallpaper's repeat can stand in for the cap. */
 function stairWallPx(w, faceY, line, sx, sy, high, zFloor) {
-    const im = faceY ? SEAMY : SEAMX, W = 138, T = w.wallTop, CAP = 26, REPEAT = 18;
+    let im = faceY ? SEAMY : SEAMX; const W = 138, T = w.wallTop, CAP = 26, REPEAT = 18;
     let i, p1;
     if (faceY) { const at = line * 16 + w.ox - sx, ym = Math.floor((at - 1) / 128) * 8; i = W - (at - ym * 16); p1 = Math.round((line + ym) * 8) + w.oy - zFloor; }
     else { const at = sx - w.ox + line * 16, xm = Math.floor(at / 128) * 8; i = at - xm * 16; p1 = Math.round((xm + line) * 8) + w.oy - zFloor; }
     let j = sy - p1 + T; if (high > Z1 - CAP) j += REPEAT * Math.ceil((high - (Z1 - CAP)) / REPEAT);
+    /* a tile set to full-height dado: the dado twin's pixel (28 Nov 2026) */
+    if (w.dadoSet && w.dadoSet.size) { const at = faceY ? line * 16 + w.ox - sx : sx - w.ox + line * 16, t = faceY ? Math.floor((at - 1) / 16) : Math.floor(at / 16); if (w.dadoSet.has((faceY ? "y|" : "x|") + line + "|" + t)) im = dadoOf(im); }
     if (i < 0 || i >= im.w || j < 0 || j >= im.h) return null;
     const s = (j * im.w + i) * 4; return im.rgba[s + 3] < 128 ? null : [im.rgba[s], im.rgba[s + 1], im.rgba[s + 2]];
 }
@@ -1729,6 +1731,76 @@ function h2Pieces(s) {
     const out = { key: "h2:" + key, h2: true, pal, tallX, tallY, seamX: seamless(tallX, true), seamY: seamless(tallY, false), lowX: h2Piece(LOW_PIECES.x, H2_WALL), lowY: h2Piece(LOW_PIECES.y, H2_WALL) };
     h2Memo.set(key, out); return out;
 }
+/* ---- full-height dado (28 Nov 2026, his) ----
+   A wall tile set to "Full dado" is the wall's own panelling all the way up. Each of the four wall pieces in use (the Hallway's, or the Game Hall's
+   made from them, or any other style's) is made over column by column, from its own rows and nothing else: the cap stays as it is; the rail, with
+   the black line under it, moves up to sit right under the cap; the rows under the rail (its shadow on the panelling) follow it; and the space the
+   wallpaper left is filled with the panelling's own repeat, taken from just under that shadow. Everything from there down (the panelling, the
+   skirting, the foot) is the piece's own rows where they always were, so the foot stands on the floor, and follows it down small steps, slopes and
+   stairs, exactly as an ordinary wall's does. The column's structure is read from the Hallway piece it was made from (ref: the same rows in every
+   style, the Game Hall's pieces being the Hallway's made over row by row): the cap runs down to its first black row (WALL_CAP rows, fewer in the
+   slanted first columns of a wall's start), the rail ends at the first black
+   row below the wallpaper (as railRow finds it) and goes up to the wallpaper (by GROUPS; at most 3 rows), so a style's own colours never matter.
+   A column with no rail (an end post's face) is left as it is.
+   keep[i]: how many rows under the cap are rail and its shadow (-1: the column is unchanged); r0[i]: the cap's first row (above the piece for a
+   seamless piece's slanted columns); per[i]: the panelling's repeat. Used by dadoShortColumn for half walls and drop walls. */
+function dadoPiece(im, ref) {
+    if (!ref || ref.w !== im.w || ref.h !== im.h) ref = im;
+    const o = { w: im.w, h: im.h, rgba: Buffer.from(im.rgba), above: im.above, keep: new Int16Array(im.w).fill(-1), r0: new Int16Array(im.w), cap: new Int16Array(im.w).fill(WALL_CAP), per: new Int16Array(im.w).fill(1), dado: true };
+    const at = (x, r) => { if (r < 0 || r >= im.h) return -1; const q = (r * im.w + x) * 4; return im.rgba[q + 3] < 128 ? -1 : (im.rgba[q] << 16) | (im.rgba[q + 1] << 8) | im.rgba[q + 2]; };
+    for (let x = 0; x < im.w; x++) {
+        let r0 = firstRow(ref, x); if (r0 < 0) continue;
+        const up = ref.above && ref.above[x]; if (up && up.length) r0 = Math.min(r0, ...up.map(q => q[0]));
+        const refAt = r => { if (r < 0 || r >= ref.h) return -1; const q = (r * ref.w + x) * 4; return ref.rgba[q + 3] < 128 ? -1 : (ref.rgba[q] << 16) | (ref.rgba[q + 1] << 8) | ref.rgba[q + 2]; };
+        const paper = r => { const g = GROUPS.get(refAt(r)); return g === "paperA" || g === "paperB"; };
+        let capEnd = -1; for (let r = Math.max(0, r0 + 1); r < Math.min(ref.h, r0 + WALL_CAP + 2); r++) if (refAt(r) === 0) { capEnd = r; break; }
+        if (capEnd < 0) continue;
+        let b1 = -1; for (let r = capEnd + 8; r < ref.h; r++) if (refAt(r) === 0) { b1 = r; break; }
+        if (b1 < 0) continue;
+        let railTop = b1; while (railTop > b1 - 3 && refAt(railTop - 1) > 0 && !paper(railTop - 1)) railTop--;
+        const RAIL = b1 - railTop + 1, paperTop = capEnd + 1, paperLen = railTop - paperTop; if (paperLen <= 0) continue;
+        /* the rail's shadow: rows under the black line unlike the panelling a few rows further down */
+        const body = at(x, b1 + 8); let keepTop = 0; while (keepTop < 4 && at(x, b1 + 1 + keepTop) !== body) keepTop++;
+        const s0 = b1 + 1 + keepTop;
+        /* the panelling's own repeat down the column: the shortest that holds for a dozen rows */
+        let P = 4; for (let p = 1; p <= 8; p++) { let ok = true; for (let k = 0; k < 12 && ok; k++) if (at(x, s0 + k) !== at(x, s0 + k + p)) ok = false; if (ok) { P = p; break; } }
+        const copy = (dst, src) => { if (dst < 0 || dst >= im.h || src < 0 || src >= im.h) return; im.rgba.copy(o.rgba, (dst * im.w + x) * 4, (src * im.w + x) * 4, (src * im.w + x + 1) * 4); };
+        for (let r = Math.max(0, paperTop); r < s0; r++) {
+            const k = r - paperTop;
+            copy(r, k < RAIL + keepTop ? railTop + k : s0 + (((r - s0) % P) + P) % P);
+        }
+        o.keep[x] = RAIL + keepTop; o.cap[x] = capEnd + 1 - r0; o.r0[x] = r0; o.per[x] = P;
+    }
+    return o;
+}
+const dadoMemo = new Map();
+/* the dado pieces for the style in use */
+function dadoPieces() {
+    const key = STYLE + "|" + TALLX.h; if (dadoMemo.has(key)) return dadoMemo.get(key);
+    const out = { tallX: dadoPiece(TALLX, HW_PIECES.tallX), tallY: dadoPiece(TALLY, HW_PIECES.tallY), seamX: dadoPiece(SEAMX, HW_PIECES.seamX), seamY: dadoPiece(SEAMY, HW_PIECES.seamY) };
+    dadoMemo.set(key, out); return out;
+}
+/* the piece's dado twin, for one of the four pieces in use (anything else is returned as it is) */
+const dadoOf = im => { const D = dadoPieces(); return im === TALLX ? D.tallX : im === TALLY ? D.tallY : im === SEAMX ? D.seamX : im === SEAMY ? D.seamY : im; };
+/* One column of a low dado wall (a half wall, or a drop's wall): its total height is H rows above the floor at fy, cap and all. The cap is the
+   piece's own, the rail and its shadow under it, and from the floor up the piece's own rows as they stand over the floor (floorRow: the piece's
+   row at the floor), so the skirting and foot are the full wall's. capped false: no cap (the floor above's moulding is drawn there instead,
+   edge rows of it), so the rail sits under that. */
+function dadoShortColumn(b, D, i, floorRow, sx, fy, H, edge) {
+    const keep = D.keep[i], r0 = keep < 0 ? firstRow(D, i) : D.r0[i]; if (r0 < 0 && keep < 0) return;
+    const cap = D.cap[i], capRows = edge === undefined ? cap : 0, topRows = keep < 0 ? capRows : capRows + keep;
+    const px = r => { if (r < 0) { const up = D.above && D.above[i], q = up && up.find(e => e[0] === r); return q ? [q[1], q[2], q[3]] : null; } if (r >= D.h) return null; const q = (r * D.w + i) * 4; return D.rgba[q + 3] < 128 ? null : [D.rgba[q], D.rgba[q + 1], D.rgba[q + 2]]; };
+    for (let k = 0; k < H; k++) {
+        const fromTop = H - 1 - k;
+        let c;
+        if (edge !== undefined && fromTop < edge) c = FLOOR_EDGE[fromTop];
+        else {
+            const f = fromTop - (edge === undefined ? 0 : edge);
+            c = f < topRows ? px(r0 + (edge === undefined ? 0 : cap) + f) : px(floorRow - k);
+        }
+        if (c) b.set(sx, fy - k, c);
+    }
+}
 /* the style for one build: the Hallway's pieces, or the Game Hall's made from them, or Hallway II's */
 function useStyle(map) {
     const s = ghStyleOf(map), P = s ? (s.h2 ? h2Pieces(s) : ghPieces(s)) : HW_PIECES;
@@ -2443,11 +2515,26 @@ function build(cfg) {
            wall edge, which the editor didn't */
         const archQ = { floor: (X, Y) => { const Q = tileAt(X, Y); return !!Q && !Q.notch; }, slot: (X, Y) => { const Q = tileAt(X, Y); return !!Q && !!Q.notch; }, hole: (X, Y) => !!holeAt(X, Y),
             stands: (axis, X, Y) => axis === "x" ? !airBelow(X, Y - 1) || doorEdge("x", X, Y) || shown("x", Y, X) : !airBelow(X - 1, Y) || doorEdge("y", X, Y) || shown("y", X, Y), none: (axis, line, t) => noneSet.has(axis + "|" + line + "|" + t) };
+        /* Walls set to full-height dado, tile by tile (28 Nov 2026, his): the wall pieces' dado twins (dadoPieces), on full walls and half walls alike */
+        const dadoSet = new Set((lv.src && lv.src.dadoTiles) || []), T0 = w.wallTop, dadoRails = [], dadoRailPx = new Set();
+        w.dadoSet = dadoSet;
+        const dadoX = (line, at) => dadoSet.has("x|" + line + "|" + Math.floor(at / 16)), dadoY = (line, at) => dadoSet.has("y|" + line + "|" + Math.floor((at - 1) / 16));
+        /* a dado half wall: the dado wall, HALF_WALL tall, cap and all. Its far end is the dado wall's own end post, and its start the piece's own first columns, as a full wall's are */
+        const dadoHalf = axis => axis === "x"
+            ? { col: (at, sx, fy) => { const i = ((at % 128) + 128) % 128; dadoShortColumn(layer, dadoPieces().seamX, i, T0 + Math.floor(i / 2), sx, fy, HALF_WALL); },
+                end: Q => { for (let k = 0; k < 10; k++) dadoShortColumn(layer, dadoPieces().tallX, 128 + k, T0 + Math.floor((128 + k) / 2), Q[0] + k, Q[1] + Math.floor(k / 2), HALF_WALL); },
+                start: Q => { for (let i = 0; i < 24; i++) dadoShortColumn(layer, dadoPieces().tallX, i, T0 + Math.floor(i / 2), Q[0] + i, Q[1] + Math.floor(i / 2), HALF_WALL); } }
+            : { col: (at, sx, fy) => { const d = at - Math.floor((at - 1) / 128) * 128, i = 138 - d; dadoShortColumn(layer, dadoPieces().seamY, i, T0 + Math.floor(d / 2), sx, fy, HALF_WALL); },
+                end: Q => { for (let i = 0; i < 10; i++) dadoShortColumn(layer, dadoPieces().tallY, i, T0 + Math.floor((138 - i) / 2), Q[0] - 10 + i, Q[1] + Math.floor((10 - i) / 2), HALF_WALL); },
+                start: Q => { for (let d = 1; d <= 24; d++) dadoShortColumn(layer, dadoPieces().tallY, 138 - d, T0 + Math.floor(d / 2), Q[0] - d, Q[1] + Math.floor(d / 2), HALF_WALL); } };
         const halfOf = (axis, line) => {
-            if (!halfSet.size && !noneSet.size) return {};
+            if (!halfSet.size && !noneSet.size && !dadoSet.size) return {};
+            const dz = !dadoSet.size ? {} : { dado: at => axis === "x" ? dadoX(line, at) : dadoY(line, at), dadoIm: dadoOf };
+            if (!halfSet.size && !noneSet.size) return dz;
+            const DH = dadoHalf(axis), dd = dz.dado || (() => false);
                         return axis === "x"
-                ? { seamless: at => portalTiles.has("x|" + line + "|" + Math.floor(at / 16)), none: at => noneSet.has("x|" + line + "|" + Math.floor(at / 16)), half: at => halfSet.has("x|" + line + "|" + Math.floor(at / 16)), halfCol: (at, sx, fy) => halfWallColumn(layer, LOWX, lowX(at), sx, fy - HALF_WALL, HALF_WALL), halfEnd: Q => { for (let k = 0; k < 6; k++) halfWallColumn(layer, LOWX, 128 + k, Q[0] + k, Q[1] + Math.floor(k / 2) - HALF_WALL, HALF_WALL); }, halfStart: Q => lowWallStart(layer, LOWX, [0, 1, 2, 3].map(i => [i, Q[0] + i - 4]), 4, Q, HALF_WALL) }
-                : { seamless: at => portalTiles.has("y|" + line + "|" + Math.floor((at - 1) / 16)), none: at => noneSet.has("y|" + line + "|" + Math.floor((at - 1) / 16)), half: at => halfSet.has("y|" + line + "|" + Math.floor((at - 1) / 16)), halfCol: (at, sx, fy) => halfWallColumn(layer, LOWY, lowY(at), sx, fy - HALF_WALL, HALF_WALL), halfEnd: Q => { for (let k = 0; k < 6; k++) halfWallColumn(layer, LOWY, k, Q[0] - 6 + k, Q[1] + Math.floor((6 - k) / 2) - HALF_WALL, HALF_WALL); }, halfStart: Q => lowWallStart(layer, LOWY, [130, 131, 132, 133].map((i, k) => [i, Q[0] + k]), 129, Q, HALF_WALL) };
+                ? { ...dz, seamless: at => portalTiles.has("x|" + line + "|" + Math.floor(at / 16)), none: at => noneSet.has("x|" + line + "|" + Math.floor(at / 16)), half: at => halfSet.has("x|" + line + "|" + Math.floor(at / 16)), halfCol: (at, sx, fy) => dd(at) ? DH.col(at, sx, fy) : halfWallColumn(layer, LOWX, lowX(at), sx, fy - HALF_WALL, HALF_WALL), halfEnd: (Q, at) => { if (at !== undefined && dd(at)) { DH.end(Q); return; } for (let k = 0; k < 6; k++) halfWallColumn(layer, LOWX, 128 + k, Q[0] + k, Q[1] + Math.floor(k / 2) - HALF_WALL, HALF_WALL); }, halfStart: (Q, at) => at !== undefined && dd(at) ? DH.start(Q) : lowWallStart(layer, LOWX, [0, 1, 2, 3].map(i => [i, Q[0] + i - 4]), 4, Q, HALF_WALL) }
+                : { ...dz, seamless: at => portalTiles.has("y|" + line + "|" + Math.floor((at - 1) / 16)), none: at => noneSet.has("y|" + line + "|" + Math.floor((at - 1) / 16)), half: at => halfSet.has("y|" + line + "|" + Math.floor((at - 1) / 16)), halfCol: (at, sx, fy) => dd(at) ? DH.col(at, sx, fy) : halfWallColumn(layer, LOWY, lowY(at), sx, fy - HALF_WALL, HALF_WALL), halfEnd: (Q, at) => { if (at !== undefined && dd(at)) { DH.end(Q); return; } for (let k = 0; k < 6; k++) halfWallColumn(layer, LOWY, k, Q[0] - 6 + k, Q[1] + Math.floor((6 - k) / 2) - HALF_WALL, HALF_WALL); }, halfStart: (Q, at) => at !== undefined && dd(at) ? DH.start(Q) : lowWallStart(layer, LOWY, [130, 131, 132, 133].map((i, k) => [i, Q[0] + k]), 129, Q, HALF_WALL) };
         };
         /* note every pixel of a wall light as it's drawn, to put it back over the signs later */
         const lampPx = new Map();
@@ -2682,16 +2769,20 @@ function build(cfg) {
                                 /* where small steps come down to this wall from the floor above it, its top comes down with them */
                                 const slope = !low && !capped ? stepSlope(axis, line, t + (u + .5) / 16) : null, Hc = slope === null ? H : Math.max(1, Math.round(slope - zr));
                                 if (part === "level" ? slope !== null : part === "slope" && slope === null) continue;
-                                const plain = (im, i, fr, sx, fy) => GHP && !capped && H <= GH_EDGE_MAX ? ghEdgeColumn(layer, sx, fy, Hc) : shortWallColumn(layer, im, i, fr, sx, fy, Hc, capped);
+                                /* a dado tile (28 Nov 2026): the dado twin of the same column, the rail under the cap, or under the floor above's moulding where there's no cap */
+                                const dd = dadoSet.has(axis + "|" + line + "|" + t);
+                                const short = (im, i, fr, sx, fy, h) => dd ? dadoShortColumn(layer, dadoOf(im), i, fr, sx, fy, capped ? h + WALL_CAP : h, capped ? undefined : FLOOR_EDGE.length) : shortWallColumn(layer, im, i, fr, sx, fy, h, capped);
+                                const lowCol = (im, i, sx, fy, ffr) => dd ? dadoShortColumn(layer, dadoOf(im), i, ffr, sx, fy, H) : null;
+                                const plain = (im, i, fr, sx, fy) => GHP && !capped && H <= GH_EDGE_MAX ? ghEdgeColumn(layer, sx, fy, Hc) : short(im, i, fr, sx, fy, Hc);
                                 if (axis === "x") {
                                     const m = Math.floor(at / 128) * 8, i2 = ((at % 128) + 128) % 128, p = w.S(m, line), raw = at < a * 16 + 24;
-                                    if (low) halfWallColumn(layer, LOWX, lowX(at), p[0] + i2, p[1] + Math.floor(i2 / 2) - H, H);
-                                    else if (raw && capped) { const q = w.S(a, line), r = at - a * 16; shortWallColumn(layer, TALLX, r, T + Math.floor(r / 2), q[0] + r, q[1] + Math.floor(r / 2), H, capped); }
+                                    if (low) { if (dd) lowCol(SEAMX, i2, p[0] + i2, p[1] + Math.floor(i2 / 2), T + Math.floor(i2 / 2)); else halfWallColumn(layer, LOWX, lowX(at), p[0] + i2, p[1] + Math.floor(i2 / 2) - H, H); }
+                                    else if (raw && capped) { const q = w.S(a, line), r = at - a * 16; short(TALLX, r, T + Math.floor(r / 2), q[0] + r, q[1] + Math.floor(r / 2), H); }
                                     else plain(SEAMX, i2, T + Math.floor(i2 / 2), p[0] + i2, p[1] + Math.floor(i2 / 2));
                                 } else {
                                     const m = Math.floor((at - 1) / 128) * 8, d = at - m * 16, i2 = 138 - d, p = w.S(line, m), raw = at <= a * 16 + 24;
-                                    if (low) halfWallColumn(layer, LOWY, lowY(at), p[0] - 138 + i2, p[1] + Math.floor(d / 2) - H, H);
-                                    else if (raw && capped) { const q = w.S(line, a), r = at - a * 16; shortWallColumn(layer, TALLY, 138 - r, T + Math.floor(r / 2), q[0] - r, q[1] + Math.floor(r / 2), H, capped); }
+                                    if (low) { if (dd) lowCol(SEAMY, i2, p[0] - 138 + i2, p[1] + Math.floor(d / 2), T + Math.floor(d / 2)); else halfWallColumn(layer, LOWY, lowY(at), p[0] - 138 + i2, p[1] + Math.floor(d / 2) - H, H); }
+                                    else if (raw && capped) { const q = w.S(line, a), r = at - a * 16; short(TALLY, 138 - r, T + Math.floor(r / 2), q[0] - r, q[1] + Math.floor(r / 2), H); }
                                     else plain(SEAMY, i2, T + Math.floor(d / 2), p[0] - 138 + i2, p[1] + Math.floor(d / 2));
                                 }
                             }
@@ -2699,8 +2790,12 @@ function build(cfg) {
                         /* its far end, finished like any wall's */
                         if (part !== "slope" && state(b - 1) !== "none" && (capped || state(b - 1) === "half")) {
                             if (col) col(axis === "x" ? b * 16 - 1 : b * 16);
-                            const low = state(b - 1) === "half";
-                            if (axis === "x") { const q = w.S(b, line); for (let k = 0; k < (low ? 6 : 10); k++) { if (low) halfWallColumn(layer, LOWX, 128 + k, q[0] + k, q[1] + Math.floor(k / 2) - H, H); else shortWallColumn(layer, TALLX, 128 + k, T + Math.floor((128 + k) / 2), q[0] + k, q[1] + Math.floor(k / 2), H, capped); } }
+                            const low = state(b - 1) === "half", dd = dadoSet.has(axis + "|" + line + "|" + (b - 1));
+                            /* a dado end: the dado wall's own post, as tall as the wall (and its cap) */
+                            const endCol = (im, i, fr, sx, fy) => dadoShortColumn(layer, dadoOf(im), i, fr, sx, fy, low ? H : H + WALL_CAP, low || capped ? undefined : FLOOR_EDGE.length);
+                            if (dd && axis === "x") { const q = w.S(b, line); for (let k = 0; k < 10; k++) endCol(TALLX, 128 + k, T + Math.floor((128 + k) / 2), q[0] + k, q[1] + Math.floor(k / 2)); }
+                            else if (dd) { const q = w.S(line, b); for (let k = 0; k < 10; k++) endCol(TALLY, k, T + Math.floor((138 - k) / 2), q[0] - 10 + k, q[1] + Math.floor((10 - k) / 2)); }
+                            else if (axis === "x") { const q = w.S(b, line); for (let k = 0; k < (low ? 6 : 10); k++) { if (low) halfWallColumn(layer, LOWX, 128 + k, q[0] + k, q[1] + Math.floor(k / 2) - H, H); else shortWallColumn(layer, TALLX, 128 + k, T + Math.floor((128 + k) / 2), q[0] + k, q[1] + Math.floor(k / 2), H, capped); } }
                             else { const q = w.S(line, b); for (let k = 0; k < (low ? 6 : 10); k++) { const span = low ? 6 : 10; if (low) halfWallColumn(layer, LOWY, k, q[0] - span + k, q[1] + Math.floor((span - k) / 2) - H, H); else shortWallColumn(layer, TALLY, k, T + Math.floor((138 - k) / 2), q[0] - span + k, q[1] + Math.floor((span - k) / 2), H, capped); } }
                         }
                         if (under) layer.set = under; else delete layer.set;
@@ -3386,6 +3481,15 @@ function build(cfg) {
                     layer.d[b2] = from[0]; layer.d[b2 + 1] = from[1]; layer.d[b2 + 2] = from[2];
                     if (wallTag) { wallTag[i] = wallTag[j]; wallC[i] = wallC[j]; }
                 }
+                /* a full-height dado wall going on up under the floor above (28 Nov 2026): its rail moves up with it, right under that floor's
+                   moulding, as it sits under the cap of a wall that stops at its own height. The panelling below was just copied up from its own repeat. */
+                if (dadoSet.size) {
+                    const at = dir > 0 ? sx - gx + line * 16 : line * 16 + gx - sx, t = dir > 0 ? Math.floor(at / 16) : Math.floor((at - 1) / 16);
+                    if (dadoSet.has((dir > 0 ? "x|" : "y|") + line + "|" + t)) {
+                        const D = dadoPieces()[dir > 0 ? "seamX" : "seamY"], ci = dir > 0 ? ((at % 128) + 128) % 128 : 138 - (at - Math.floor((at - 1) / 128) * 128);
+                        if (D.keep[ci] > 0) dadoRails.push({ sx, y0, y1, yMax, D, ci, skip: i => (stairPx[i] && !stairBehind(i)) || blank(i) });
+                    }
+                }
             };
             /* Where the floor above changes height along its open edge, its moulding slopes from the higher edge down over the start of the
                lower (the "uneven" wedge, drawn with that floor): under the slope the wall goes on up to the slope's underside, not to the lower
@@ -3516,6 +3620,43 @@ function build(cfg) {
         if (wallTag) for (let i = 0; i < wallTag.length; i++) if (wallTag[i]) { const p = i * 4; if (((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) !== wallC[i]) wallTag[i] = 0; }
         /* the giant tree's lowest boughs hang out over the floor round it; a plain floor drawn after them can't be in front of them, so they go back on top */
         for (let k = 0; k < w.treeAll.length; k += 3) { const i = w.treeAll[k], v = w.treeAll[k + 1], p = i * 4; if (furniX[i] !== NO_FURNI || !mask[i] || ((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) === v) continue; layer.d[p] = v >> 16; layer.d[p + 1] = (v >> 8) & 255; layer.d[p + 2] = v & 255; const t = w.bigTrees[0]; if (t) { furniX[i] = t.fx; furniY[i] = t.fy; furniC[i] = v; } if (w.treeAll[k + 2]) { w.keep[i] = v + 1; w.glowing[i] = v + 1; } }
+        /* A full-height dado wall going on up under the floor above (28 Nov 2026): its rail moves up with it, right under that floor as you see it,
+           as it sits under the cap of a wall that stops at its own height. The panelling up there is its own repeat, copied up by the fill above.
+           Where the floor above is in front (done: drawn by a floor above, as its moulding sloping down beside its small steps) the wall starts
+           lower, and the rail goes under that. Done before the colour and the light,
+           so the rail takes them as the rest of the wall does; the cap tidy under such a slope (lv.noCap, after the light) leaves it alone. */
+        if (dadoRails.length) {
+            const isVoid = i => { const p = i * 4; return layer.d[p] === VOID[0] && layer.d[p + 1] === VOID[1] && layer.d[p + 2] === VOID[2]; };
+            const slopeCols = new Set((lv.noCap || []).map(q => q[0]));
+            /* a floor's edge moulding drawn right over the wall's top (its last rows, from the bottom up): that's the top, not more wall */
+            const edgeAbove = (sx, y) => { for (let k = 1; k <= 4; k++) { const yy = y - k; if (yy < 0) return false; const p = (yy * bw + sx) * 4, c = FLOOR_EDGE[FLOOR_EDGE.length - k]; if (layer.d[p] !== c[0] || layer.d[p + 1] !== c[1] || layer.d[p + 2] !== c[2]) return false; } return true; };
+            for (const { sx, y0, y1, yMax, D, ci, skip } of dadoRails) {
+                let top = Math.max(0, y0);
+                if (top < bh && done[top * bw + sx]) { while (top <= y1 && top < bh && done[top * bw + sx]) top++; }
+                /* under the floor above's moulding where it slopes down beside its small steps (the columns it asked to lose their cap, lv.noCap),
+                   that floor leaves the space under its moulding empty, so the wall shows higher up: up to the moulding */
+                else if (slopeCols.has(sx) && !edgeAbove(sx, top)) while (top - 1 >= 0 && top - 1 > y0 - Z1 && !done[(top - 1) * bw + sx] && !isVoid((top - 1) * bw + sx)) top--;
+                const free = i => !(furniX[i] !== NO_FURNI || lampPx.has(i) || itemPx[i] || portalPx[i] || skip(i));
+                /* the wall's own rail and its shadow can stand a few rows lower than the fill's reach (y1 is the ordinary wall's cap and the top of
+                   its paper): under the new rail, down to where they could be, the panelling again, from its own repeat further down */
+                const keep = D.keep[ci], P = Math.max(1, D.per[ci]), yEnd = y1 + D.cap[ci] + keep;
+                let tag = 0;
+                for (let y = Math.max(0, top + keep); y <= yEnd && y < bh && y <= yMax; y++) {
+                    const i = y * bw + sx; if (done[i] || !free(i) || isVoid(i)) continue;
+                    let src = y; while (src <= yEnd) src += P; if (src >= bh) continue;
+                    const j = src * bw + sx; if (!free(j) || isVoid(j)) continue;
+                    layer.d[i * 4] = layer.d[j * 4]; layer.d[i * 4 + 1] = layer.d[j * 4 + 1]; layer.d[i * 4 + 2] = layer.d[j * 4 + 2];
+                    if (wallTag) { wallTag[i] = wallTag[j]; wallC[i] = wallC[j]; tag = wallTag[j]; }
+                }
+                for (let k = 0; k < keep; k++) {
+                    const y = top + k; if (y < 0 || y >= bh || y > yMax) continue;
+                    const i = y * bw + sx; if (!free(i)) continue;
+                    const r = D.r0[ci] + D.cap[ci] + k; if (r < 0 || r >= D.h) continue; const q = (r * D.w + ci) * 4; if (D.rgba[q + 3] < 128) continue;
+                    layer.d[i * 4] = D.rgba[q]; layer.d[i * 4 + 1] = D.rgba[q + 1]; layer.d[i * 4 + 2] = D.rgba[q + 2]; dadoRailPx.add(i);
+                    if (wallTag) { wallTag[i] = tag; wallC[i] = (D.rgba[q] << 16) | (D.rgba[q + 1] << 8) | D.rgba[q + 2]; }
+                }
+            }
+        }
         /* colour, then light from each lamp, then the signs */
         const colour = cfg.single || lv.way;
         /* only what's still showing: furniture or a nearer wall may have gone over it since */
@@ -3657,7 +3798,7 @@ function build(cfg) {
             const REPEAT = 18, isVoid = i => { const p = i * 4; return layer.d[p] === VOID[0] && layer.d[p + 1] === VOID[1] && layer.d[p + 2] === VOID[2]; };
             for (const [sx, y0, y1] of lv.noCap) for (let y = y0; y <= y1; y++) {
                 if (sx < 0 || sx >= bw || y < 0 || y >= bh) continue;
-                const i = y * bw + sx; if (isVoid(i) || furniX[i] !== NO_FURNI || itemPx[i] || portalPx[i] || signPx.has(i)) continue;
+                const i = y * bw + sx; if (isVoid(i) || furniX[i] !== NO_FURNI || itemPx[i] || portalPx[i] || signPx.has(i) || dadoRailPx.has(i)) continue;
                 /* from the plain wallpaper a repeat or more further down: never a picture or poster hung there (9 Nov 2026, his: the Leet Show poster's top showed again above it) */
                 /* ...or the wallpaper a garland or a picture covers there, as the fill above takes it (9 Nov scan, renderer 1); never a door's
                    sign or a stair plaque either, drawn just before this: the Floor 2 plaque's bracket showed again above it (14 Nov 2026, his) */

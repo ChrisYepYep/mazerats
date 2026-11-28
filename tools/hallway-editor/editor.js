@@ -54,6 +54,7 @@ const ICON = {
     halfwall: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6l9 4.5V21l-9-4.5z" stroke-dasharray="2.5 2.5"/><path d="M3 12l9 4.5V21l-9-4.5z" fill="currentColor" fill-opacity=".25"/><path d="M12 16.5L21 12v4.5L12 21"/></svg>',
     addwall: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6l9 4.5V21l-9-4.5z"/><path d="M18 5v6M15 8h6"/></svg>',
     nowall: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6l9 4.5V21l-9-4.5z" stroke-dasharray="2.5 2.5"/><path d="M15 6l6 6M21 6l-6 6"/></svg>',
+    dadowall: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4l9 4.5V21l-9-4.5z"/><path d="M3 6.5l9 4.5" stroke-width="2.6"/><path d="M5.2 8.6v9M7.5 9.7v9M9.8 10.9v9" stroke-width="1.1"/><path d="M12 14.5L21 10v4.5L12 19"/></svg>',
     raise: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 9l9 5-9 5-9-5z"/><path d="M12 7V2M9 5l3-3 3 3"/></svg>',
     lower: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 9l9 5-9 5-9-5z"/><path d="M12 2v5M9 4l3 3 3-3"/></svg>',
     edges: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" stroke-dasharray="3 2"/></svg>'
@@ -63,7 +64,7 @@ const EDGE_STYLES = [["wood", "Dark oak rail"], ["gold", "Bronze rail"], ["silve
 const WALL_ITEMS = window.WALL_ITEMS || [], WALL_GROUPS = [["painting", "Hallway paintings"], ["custom", "More paintings"], ["window", "Windows"], ["hotel", "The old hotel"], ["leet", "The Leet Show"], ["tell", "Wear and tear"], ["gallery", "Events Gallery: on walls"]];
 const TOOLS = [
     ["Floors", [["floor", "Paint floor", T_ + "floor.png"], ["erase", "Remove floor", ICON.erase], ["rug", "Rug", T_ + "rug.png"], ["smallfloor", "Small squares floor", ICON.smallfloor], ["mark_arrow", "Arrow tile (links to another)", ICON.arrow], ["medal", "Carpet crest", T_ + "crest.png"], ["height", "Floor height", ICON.raise], ["floorlift", "Raise the floor only (walls stay)", ICON.raise], ["steps", "Small steps", T_ + "stair.png"]]],
-    ["On walls", [["door", "Door", T_ + "door.png"], ["halfwall", "Half wall", ICON.halfwall], ["nowall", "No wall", ICON.nowall], ["addwall", "Show wall", ICON.addwall], ["sconce", "Wall light", T_ + "sconce.png"], ["globelight", "Globe wall light", "art/sconce-globe-y.png"], ["entrance", "Entrance", H_ + "entry_upper_right_mask.png"], ["theatre", "Theatredrome entrance (for show)", H_ + "entry_upper_right_mask.png"], ["tunnel", "Tunnel (walk through it)", H_ + "entry_upper_right_mask.png"], ["lift", "Lift", T_ + "lift.png"], ["stair", "Stairs: straight", T_ + "stair.png"], ["turn", "Stairs: turning", T_ + "turn.png"], ["side", "Stairs: left wall", T_ + "side.png"], ["sideturn", "Stairs: left wall, turning", T_ + "sideturn.png"]]],
+    ["On walls", [["door", "Door", T_ + "door.png"], ["halfwall", "Half wall", ICON.halfwall], ["nowall", "No wall", ICON.nowall], ["dadowall", "Full dado", ICON.dadowall], ["addwall", "Show wall", ICON.addwall], ["sconce", "Wall light", T_ + "sconce.png"], ["globelight", "Globe wall light", "art/sconce-globe-y.png"], ["entrance", "Entrance", H_ + "entry_upper_right_mask.png"], ["theatre", "Theatredrome entrance (for show)", H_ + "entry_upper_right_mask.png"], ["tunnel", "Tunnel (walk through it)", H_ + "entry_upper_right_mask.png"], ["lift", "Lift", T_ + "lift.png"], ["stair", "Stairs: straight", T_ + "stair.png"], ["turn", "Stairs: turning", T_ + "turn.png"], ["side", "Stairs: left wall", T_ + "side.png"], ["sideturn", "Stairs: left wall, turning", T_ + "sideturn.png"]]],
     ["Furniture", [["sofa", "Sofa", T_ + "sofa.png"], ["chair", "Chair", H_ + "hw_chair_a_0_2_0.png"], ["barstool", "Arcade stool", "art/wall/i_barstool.png"], ["leetstand", "Poster stand: The Leet Show", "art/wall/i_leetstand.png"], ["leetstand2", "Poster stand, narrow: The Leet Show", "art/wall/i_leetstand2.png"], ["table", "Table", T_ + "table.png"], ["smtable", "Small round table", H_ + "hw_smtble_a_0_0_0.png"], ["ballpost", "Ball post", H_ + "pillar0_a_0_0_0.png"], ["rope", "Rope barrier", T_ + "rope.png"], ["roperail", "Rope railing", T_ + "roperail.png"], ["archway", "Archway (drag it out)", H_ + "entry_upper_right_mask.png"], ["lamp", "Floor lamp", T_ + "lamp.png"], ["plant", "Plant", H_ + "hw_plant_a_0_0_0.png"], ["plant_palm", "Palm, terracotta pot", "art/wall/i_plant_palm.png"], ["plant_orange", "Orange tree, brass pot", "art/wall/i_plant_orange.png"], ["plant_bonsai", "Bonsai, walnut pot", "art/wall/i_plant_bonsai.png"], ["plant_roses", "Roses in a vase", "art/wall/i_plant_roses.png"], ["plant_cactus", "Cactus, terracotta pot", "art/wall/i_plant_cactus.png"], ["plant_bay", "Clipped bay, brass pot", "art/wall/i_plant_bay.png"], ["plant_sunflower", "Sunflower in a vase", "art/wall/i_plant_sunflower.png"], ["ero", "Planter", T_ + "planter.png"], ...PLANTERS.map(([k, name]) => [k, name, T_ + "planter-" + k.slice(4) + ".png"]), ["pillar", "Pillar", H_ + "pillar1_a_0_0_0.png"], ["pillartall", "Tall pillar", T_ + "pillartall.png"], ["statue", "Statue", H_ + "hw_statue_a_0_0_0.png"], ["fountain", "Fountain", H_ + "hw_fountain_a_0_0_0.png"], ["shelf", "Bookcase", H_ + "hw_shelf_a_0_4_0.png"], ["cabinet", "Cabinet", H_ + "hw_closet1_a_0_2_0.png"], ["water", "Water cooler", H_ + "hw_watermatic_a_0_4_0.png"], ["tablelamp", "Globe table lamp", "art/wall/i_tablelamp.png"], ["rarecase", "Rare in a glass case", "art/wall/i_rarecase.png"], ["trophy", "Old trophy cabinet", "art/wall/i_trophy.png"], ["mark_scuff", "Floor scuffs", "art/wall/i_mark_scuff.png"], ["mark_tile", "Lifted floor tile", "art/wall/i_mark_tile.png"]]],
     ["Events Gallery", [["ghsofa", "Lobby sofa (drag it out)", H_ + "gh_sofab_a_0_4_0.png"], ["ghchair", "Lobby armchair", H_ + "gh_chair_a_0_4_0.png"], ["ghlowtable", "Lobby low table", H_ + "gh_sofatable_a_0_4_0.png"], ["ghoval", "Lobby oval table", H_ + "gh_table_a_0_6_0.png"], ["gh_plinth_marble", "Marble plinth", "art/wall/g_gh_plinth_marble_meiping.png"], ["gh_plinth_black", "Black plinth", "art/wall/g_gh_plinth_black_cup.png"], ["gh_plinth_column", "Fluted column", "art/wall/g_gh_plinth_column_celadon.png"], ["gh_placard", "Placard", "art/wall/g_gh_placard.png"], ["mark_year", "Year plate, brass (R turns it)", "art/wall/g_mark_year.png"], ["mark_year_steel", "Year plate, steel (R turns it)", "art/wall/g_mark_year_steel.png"], ["plant_yukka", "Yukka palm", "art/wall/g_plant_yukka.png"], ["plant_fruittree", "Fruit tree", "art/wall/g_plant_fruittree.png"], ["plant_bigcactus", "Big cactus", "art/wall/g_plant_bigcactus.png"], ["plant_minibonsai", "Bonsai, small", "art/wall/g_plant_minibonsai.png"], ["plant_pineapple", "Pineapple plant", "art/wall/g_plant_pineapple.png"]]],
     ...WALL_GROUPS.map(([kind, title]) => [title, WALL_ITEMS.filter(i => i.kind === kind).map(i => ["wi:" + i.id, i.name, "art/wall/" + i.y.layers[0].f])]),
@@ -105,6 +106,7 @@ const HINTS = {
     halfwall: "Click or drag along a wall to cut it to half height, tile by tile. Click or drag along a half wall to put it back to full height. Tiles with a door, wall light or something hanging on them stay full height.",
     addwall: "Where a floor's edge looks out over the floor below, the map leaves the wall off. Dashed green lines show those edges: click or drag along one to put the wall there. Solid green lines are walls you've added: click or drag along one to take it off again.",
     nowall: "Click or drag along a wall to take it away, tile by tile. Red lines show where a wall's gone: click or drag along one to bring it back. Tiles with a door, wall light or something hanging on them keep their wall.",
+    dadowall: "Click or drag along a wall to panel it in wood all the way up, tile by tile: the rail moves up under the cap. Brown lines show where it's done: click or drag along one to put the wallpaper back. Works on half walls too, and on walls with doors, lights or pictures, which stay on top.",
     height: "Pick a height in the bar on the map, then drag over floor to set it to exactly that. Hold Ctrl and move the mouse up or down to change the height. 0 is level.",
     floorlift: "Raises the floor, what stands on it and its doors, but not its walls: they keep their tops and stand shorter. Pick a height in the bar, then drag over floor. 0 puts it back.",
     steps: "Hover where two heights meet, on any side, and drag along it to lay steps from there to where you let go. Select them afterwards to move them or change the width.",
@@ -392,6 +394,7 @@ function pruneOffFloor(l) {
     const alongOk = g => { for (let t = g.a; t < g.b; t++) if (!(g.axis === "x" ? hasFloor(l, t, g.line) : hasFloor(l, g.line, t)) && !map.stairs.some(st => st.low === l.id && stairWallsOf(st).some(s => s.axis === g.axis && s.line === g.line && t >= s.t0 && t < s.t1))) return false; return true; };
     keep("garlands", alongOk); keep("festoons", alongOk);
     for (const name of ["halfTiles", "noWalls", "showWalls"]) keep(name, k => { const [axis, line, t] = k.split("|"); return axis === "x" ? hasFloor(l, +t, +line) : hasFloor(l, +line, +t); });
+    keep("dadoTiles", k => { const [axis, line, t] = k.split("|"); return (axis === "x" ? hasFloor(l, +t, +line) : hasFloor(l, +line, +t)) || onStairWall(l, { axis, line: +line, at: axis === "x" ? +t : +t + 1 }); });      // a stairwell's wall too, as its lights
     map.lifts = map.lifts.filter(q => { if (q.level !== l.id) return true; for (let t = 0; t < 3; t++) if (!hasFloor(l, ...liftPt(q, t, 0))) return false; return true; });
     const e = map.entrance; if (e && e.level === l.id) for (let t = e.at; t < e.at + 8; t++) if (!(e.axis === "x" ? hasFloor(l, t, e.line) : hasFloor(l, e.line, t))) { delete map.entrance; flash("The entrance went with that floor. Place a new one."); break; }
 }
@@ -492,8 +495,36 @@ const wallState = (l, axis, line, tile) => isNone(l, axis, line, tile) ? "none" 
 function setWallState(l, axis, line, tile, state) {
     setHalf(l, axis, line, tile, state === "half");
     const k = halfKey(axis, line, tile);
-    if (state === "none") { if (!isNone(l, axis, line, tile)) (l.noWalls = l.noWalls || []).push(k); }
+    if (state === "none") { if (!isNone(l, axis, line, tile)) (l.noWalls = l.noWalls || []).push(k); setDado(l, axis, line, tile, false); }
     else if (l.noWalls) { l.noWalls = l.noWalls.filter(q => q !== k); if (!l.noWalls.length) delete l.noWalls; }
+}
+/* Full-height dado (28 Nov 2026, his): the wall panelled in wood all the way up, tile by tile, its rail moved up under the cap. A finish, not a
+   height: a full wall or a half wall can have it (render/hw3.js draws the wall pieces' dado twins); a tile with no wall can't, so taking a
+   wall away takes its dado too. Doors, lights and things hung on the wall stay allowed, and are drawn over it. */
+const isDado = (l, axis, line, tile) => !!l.dadoTiles && l.dadoTiles.includes(halfKey(axis, line, tile));
+function setDado(l, axis, line, tile, on) {
+    const k = halfKey(axis, line, tile);
+    if (on) { if (!isDado(l, axis, line, tile)) (l.dadoTiles = l.dadoTiles || []).push(k); }
+    else if (l.dadoTiles) { l.dadoTiles = l.dadoTiles.filter(q => q !== k); if (!l.dadoTiles.length) delete l.dadoTiles; }
+}
+/* the wall the Full dado tool works on: a room's wall, or a stairwell's (higher up, where it rises through the opening to the floor above) */
+function dadoWallAt(px, py, l) {
+    const r = wallAt(px, py, l, true), inOpening = r && map.stairs.some(s => s.low === l.id && (thruLeft(s) ? r.axis === "y" && s.x === r.line && r.at > s.a && r.at <= s.b : r.axis === "x" && s.y === r.line && r.at >= s.a && r.at < s.b));
+    return r && !inOpening ? r : stairWallAt(px, py, l) || r;
+}
+function dadoBrush(d, px, py) {
+    const x0 = d.px === undefined ? px : d.px, y0 = d.py === undefined ? py : d.py, n = Math.max(1, Math.ceil(Math.hypot(px - x0, py - y0) / 5));
+    d.px = px; d.py = py;
+    for (let i = 1; i <= n; i++) {
+        const w = dadoWallAt(x0 + (px - x0) * i / n, y0 + (py - y0) * i / n, level); if (!w) continue;
+        const t = wallTile(w), on = isDado(level, w.axis, w.line, t);
+        if (d.to === undefined) d.to = !on;
+        if (on === d.to) continue;
+        if (d.to && isNone(level, w.axis, w.line, t)) { d.gone = true; continue; }      // a gap in the wall stays a gap
+        if (!d.did) { snapshot(); d.did = true; }
+        setDado(level, w.axis, w.line, t, d.to);
+    }
+    paint();
 }
 function setHalf(l, axis, line, tile, on) {
     const k = halfKey(axis, line, tile);
@@ -533,6 +564,7 @@ function showBrush(d, px, py) {
 }
 function halfBrush(d, px, py) {
     if (tool === "addwall") { showBrush(d, px, py); return; }
+    if (tool === "dadowall") { dadoBrush(d, px, py); return; }
     const target = tool === "nowall" ? "none" : "half", x0 = d.px === undefined ? px : d.px, y0 = d.py === undefined ? py : d.py, n = Math.max(1, Math.ceil(Math.hypot(px - x0, py - y0) / 5));
     d.px = px; d.py = py;
     for (let i = 1; i <= n; i++) {
@@ -552,7 +584,7 @@ function swagBrush(d, px, py) {
     for (let i = 1; i <= n; i++) { const w = wallAt(x0 + (px - x0) * i / n, y0 + (py - y0) * i / n, level, true); if (!w) continue; const key = w.axis + "|" + w.line + "|" + wallTile(w), list = level.swags || [], has = list.includes(key); if (d.to === undefined) d.to = !has; if (has === d.to) continue; if (!d.did) { snapshot(); d.did = true; } if (d.to) (level.swags = list).push(key); else { level.swags = list.filter(k => k !== key); if (!level.swags.length) delete level.swags; } }
     paint();
 }
-function endHalfBrush(d) { if (d.kept) flash("Left the tiles with a door, wall light or something hanging on them at full height."); if (d.did) changed(); }
+function endHalfBrush(d) { if (d.kept) flash("Left the tiles with a door, wall light or something hanging on them at full height."); else if (d.gone) flash("Left the gaps with no wall as they are. Bring a wall back with the No wall tool first."); if (d.did) changed(); }
 /* Decorative edges. A tile's edge counts if the floor stops there or drops, but not where a wall stands or small steps cross it; on small steps, their two open sides count. */
 function tileEdges(l, X, Y) {
     if (!hasFloor(l, X, Y)) return [];
@@ -1520,7 +1552,7 @@ window.HallwayLive = {
 };
 function overlay() {
     const z = levelZ(level);
-    if (tool === "halfwall" || tool === "nowall" || tool === "swag") for (const [list, col] of tool === "swag" ? [[level.swags, "#7dff9a"]] : [[level.halfTiles, "#4fd1ff"], [level.noWalls, "#ff6a5f"]]) for (const k of (list || [])) {
+    if (tool === "halfwall" || tool === "nowall" || tool === "swag" || tool === "dadowall") for (const [list, col] of tool === "swag" ? [[level.swags, "#7dff9a"]] : tool === "dadowall" ? [[level.dadoTiles, "#c8803c"], [level.noWalls, "#ff6a5f"]] : [[level.halfTiles, "#4fd1ff"], [level.noWalls, "#ff6a5f"]]) for (const k of (list || [])) {
         const [axis, lineS, tileS] = k.split("|"), L = +lineS, t = +tileS;
         if (axis === "x") line(t, L, t + 1, L, tileZ(level, t, L), col, 3); else line(L, t, L, t + 1, tileZ(level, L, t), col, 3);
     }
@@ -1560,6 +1592,8 @@ function overlay() {
         if (hover.wall) {
             const w = hover.wall;
             if (tool === "sconce" || tool === "globelight") { /* the ghost shows where it goes */ }
+            /* Full dado works a tile at a time: the one tile it will change, white to panel it, brown where it's panelled already (the click takes it off) */
+            else if (tool === "dadowall") { const t = wallTile(w), col = isDado(level, w.axis, w.line, t) ? "#c8803c" : "#fff"; if (w.axis === "x") line(t, w.line, t + 1, w.line, tileZ(level, t, w.line), col, 4); else line(w.line, t, w.line, t + 1, tileZ(level, w.line, t), col, 4); }
             else if (w.axis === "x") line(w.at, w.line, w.at + 2, w.line, tileZ(level, Math.floor(w.at), w.line), "#fff", 3);
             else line(w.line, w.at, w.line, w.at - 2, tileZ(level, w.line, Math.ceil(w.at) - 1), "#fff", 3);
         }
@@ -2121,6 +2155,13 @@ function wallPanel(box, hit) {
             q.addEventListener("click", () => { snapshot(); let kept = false; for (const t of list) { if (state !== "full" && wallHolds(l, o.axis, o.line, t)) { kept = true; continue; } setWallState(l, o.axis, o.line, t, state); } changed(); select(hit); if (kept) flash(keptMsg); });
             c.appendChild(q);
         }
+        /* the fourth: full-height dado, a finish on a full or half wall (pressed: every one of these tiles has it). Pressed, it takes it off
+           again; on a tile with no wall it brings the wall back, panelled */
+        const walled = list.filter(t => !isNone(l, o.axis, o.line, t)), dadoOn = (walled.length ? walled : list).every(t => isDado(l, o.axis, o.line, t)), dq = document.createElement("button");
+        dq.type = "button"; dq.className = "btn small" + (dadoOn ? " primary" : ""); dq.textContent = "Dado"; dq.setAttribute("aria-pressed", String(dadoOn));
+        dq.title = dadoOn ? "Panelled in wood all the way up. Click to put the wallpaper back." : "Panel it in wood all the way up, the rail under the cap.";
+        dq.addEventListener("click", () => { snapshot(); for (const t of list) { if (!dadoOn && isNone(l, o.axis, o.line, t)) { if (list.length > 1) continue; setWallState(l, o.axis, o.line, t, "full"); } setDado(l, o.axis, o.line, t, !dadoOn); } changed(); select(hit); });
+        c.appendChild(dq);
         box.appendChild(f);
     };
     if (hit.tile !== undefined) choices("This tile", [hit.tile], wallState(l, o.axis, o.line, hit.tile));
@@ -2908,7 +2949,7 @@ canvas.addEventListener("pointerdown", e => {
     if (e.button === 1 || e.button === 2 || spaceHeld || tool === "pan" || tool === "select") { drag = { kind: "pan", sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, right: e.button === 2 && tool !== "walk" && !spaceHeld }; canvas.style.cursor = "grabbing"; return; }
     if (tool === "edges") { const edge = edgeAt(px, py); if (edge) { snapshot(); drag = { kind: "edge", edge }; } return; }
     if (tool === "walk") { walkPress(px, py); return; }
-    if (tool === "halfwall" || tool === "nowall" || tool === "addwall") { drag = { kind: "halfwall" }; halfBrush(drag, px, py); return; }
+    if (tool === "halfwall" || tool === "nowall" || tool === "addwall" || tool === "dadowall") { drag = { kind: "halfwall" }; halfBrush(drag, px, py); return; }
     if (tool === "swag") { drag = { kind: "swag" }; swagBrush(drag, px, py); return; }
     /* not on a drop (a step between floor heights): there's no wall there to hang it from, and it floated a whole wall up (9 Nov scan, renderer finding 2) */
     if (tool === "garland" || tool === "garland2" || tool === "festoon") { const w = garlandWallAt(px, py, level); if (w && w.drop) { flash("That's a step, not a wall: hang it on a wall."); return; } }
@@ -2980,7 +3021,7 @@ canvas.addEventListener("pointermove", e => {
     if (drag && drag.kind === "rect" && brushTool(tool) && e.ctrlKey) return;
     if (drag && drag.kind === "rect") { const b = tool === "floor" ? paintTile(px, py) : tileIn(level, px, py); if (!hiddenTile(b)) drag.rect = snapRect(drag.a, b); paint(); return; }      // over a floor X hides: the rectangle stays as it was
     if (level && tool !== "pan" && tool !== "walk" && tool !== "edges") {
-        const wallTool = ["entrance", "theatre", "tunnel", "door", "sconce", "globelight", "lift", "stair", "turn", "side", "sideturn", "halfwall", "nowall", "addwall", "swag", "festoon", "garland", "garland2"].includes(tool) || tool === "del" || isWallItemTool(tool);
+        const wallTool = ["entrance", "theatre", "tunnel", "door", "sconce", "globelight", "lift", "stair", "turn", "side", "sideturn", "halfwall", "nowall", "dadowall", "addwall", "swag", "festoon", "garland", "garland2"].includes(tool) || tool === "del" || isWallItemTool(tool);
         const [fx, fy] = tileIn(level, px, py);
         if (isWallItemTool(tool)) hoverPx = [px, py];
         const onFloor = hasFloor(level, Math.floor(fx), Math.floor(fy));
@@ -2989,7 +3030,7 @@ canvas.addEventListener("pointermove", e => {
         if (brushTool(tool) && e.ctrlKey && heightHold) { paint(); return; }
         if (wallHeightKind(tool) && (e.ctrlKey || e.metaKey) && hover) { paint(); return; }
         if (tool === "floor") { const a = paintTile(px, py); hover = { l: level, tile: [Math.floor(a[0]), Math.floor(a[1])] }; paint(); return; }
-        hover = wallTool ? { l: level, wall: isWallItemTool(tool) || tool === "sconce" || tool === "globelight" ? hangWallAt(px, py, level) : wallAt(px, py, level, tool === "halfwall" || tool === "nowall"), tile: tool === "del" && onFloor ? [Math.floor(fx), Math.floor(fy)] : null } : { l: level, tile: placingNow() && landingOf(level, ...furniTile(px, py)) ? furniTile(px, py) : onFloor ? [Math.floor(fx), Math.floor(fy)] : null };
+        hover = wallTool ? { l: level, wall: isWallItemTool(tool) || tool === "sconce" || tool === "globelight" ? hangWallAt(px, py, level) : tool === "dadowall" ? dadoWallAt(px, py, level) : wallAt(px, py, level, tool === "halfwall" || tool === "nowall"), tile: tool === "del" && onFloor ? [Math.floor(fx), Math.floor(fy)] : null } : { l: level, tile: placingNow() && landingOf(level, ...furniTile(px, py)) ? furniTile(px, py) : onFloor ? [Math.floor(fx), Math.floor(fy)] : null };
         paint();
     }
 });
@@ -4522,6 +4563,11 @@ function runChecks(only) {
         const said = other.map(t => t.replace(/ on (\S+)$/,(m0, id) => " on " + ((byId(id) || {}).name || id)));
         if (other.length) card(`${other.length} ${other.length === 1 ? "thing" : "things"} couldn't be placed: ${said.slice(0, 4).join(", ")}`, "err");
     }
+    /* Full dado left on a tile whose wall has been taken away (the editor clears it, but an older or hand-edited map may not): nothing shows there */
+    { const bare = map.levels.map(lv => [lv, (lv.dadoTiles || []).filter(k => (lv.noWalls || []).includes(k))]).filter(([, ks]) => ks.length);
+      if (bare.length) { const n = bare.reduce((s, [, ks]) => s + ks.length, 0);
+          card(`${n} wall ${n === 1 ? "tile is" : "tiles are"} set to Full dado where the wall's been taken away, so nothing shows, on ${bare.map(([lv]) => lv.name).join(", ")}. Clear ${n === 1 ? "it" : "them"}.`, "", () => {
+              snapshot(); for (const [lv, ks] of bare) { lv.dadoTiles = lv.dadoTiles.filter(k => !ks.includes(k)); if (!lv.dadoTiles.length) delete lv.dadoTiles; } changed(); runChecks(); flash(n + " cleared. Undo puts them back."); }); } }
     /* wall pieces of a kind this editor doesn't have, kept aside rather than dropped (15 Nov scan, editor 2) */
     { const off = map.levels.filter(lv => (lv.wallItemsOff || []).length);
       if (off.length) { const n = off.reduce((s, lv) => s + lv.wallItemsOff.length, 0), kinds = [...new Set(off.flatMap(lv => lv.wallItemsOff.map(q => q.k)))];

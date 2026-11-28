@@ -218,7 +218,10 @@ function edgePass(w) {
 const WALL_MOD = 128, WALL_POST = 10, WALL_START = 24;
 function wallRunX(w, x0, x1, y, o) {
     const raw = w.tallX || piece("wall_upper_right_basic"), seam = w.seamX || raw, T = w.wallTop || 101, b = w.b;
+    /* a tile set to full-height dado draws from the piece's dado twin (o.dado says which tiles, o.dadoIm gives the twin); `at` is the column's place along the wall */
+    let dadoHere = false;
     const column = (p, i, im = seam, limit = 1e9) => {
+        if (dadoHere) im = o.dadoIm(im);
         let n = 0;
         for (let j = 0; j < im.h; j++) {
             if (j - T > Math.floor(i / 2)) continue;
@@ -228,16 +231,20 @@ function wallRunX(w, x0, x1, y, o) {
         }
         const up = im.above && im.above[i]; if (up) for (const q of up) b.set(p[0] + i, p[1] - T + q[0], [q[1], q[2], q[3]]);
     };
-    const half = o && o.half, none = o && o.none, gone = half && (at => half(at) || none(at)), ends = [], lowEnds = [], lowStarts = [];
+    const half = o && o.half, none = o && o.none, gone = half && (at => half(at) || none(at)), ends = [], lowEnds = [], lowStarts = [], dado = o && o.dado;
     for (let x = Math.floor(x0 / 8) * 8; x < x1; x += 8) {
         const p = w.S(x, y);
         if (p[0] > b.w + 20 || p[0] + 160 < -20 || p[1] - T > b.h + 100 || p[1] + 100 < -20) continue;
         for (let i = 0; i < WALL_MOD; i++) {
             const at = x * 16 + i; if (at < x0 * 16 || at >= x1 * 16) continue;
             if (o && o.col) o.col(at);
+            dadoHere = !!dado && dado(at);
             /* a stretch set to half height: the low panelled wall instead. The full wall beside it ends properly, as at any wall's end. */
             if (none && none(at)) continue;
-            if (half && half(at)) { o.halfCol(at, p[0] + i, p[1] + Math.floor(i / 2)); if (((at % 16) + 16) % 16 === 15 && at + 1 < x1 * 16 && none(at + 1)) lowEnds.push(Math.floor(at / 16) + 1); if (((at % 16) + 16) % 16 === 0 && (at === x0 * 16 ? !o.noStart : none(at - 1))) lowStarts.push(at / 16); continue; }
+            if (half && half(at)) { o.halfCol(at, p[0] + i, p[1] + Math.floor(i / 2)); if (((at % 16) + 16) % 16 === 15 && at + 1 < x1 * 16 && none(at + 1)) lowEnds.push(Math.floor(at / 16) + 1); if (((at % 16) + 16) % 16 === 0 && (at === x0 * 16 ? !o.noStart : none(at - 1))) lowStarts.push(at / 16);
+                /* a dado half wall beside a plain one: its capped wall ends and starts as a wall does, with the post and the piece's first columns */
+                if (dadoHere) { if (((at % 16) + 16) % 16 === 15 && at + 1 < x1 * 16 && half(at + 1) && !dado(at + 1)) lowEnds.push(Math.floor(at / 16) + 1); if (((at % 16) + 16) % 16 === 0 && at > x0 * 16 && half(at - 1) && !dado(at - 1)) lowStarts.push(at / 16); }
+                continue; }
             const t = Math.floor(at / 16); let from = null;
             if (half) { if (gone((t - 1) * 16) && !o.seamless((t - 1) * 16)) from = t; else if (gone((t - 2) * 16) && !o.seamless((t - 2) * 16)) from = t - 1; }
             if (from !== null && at < from * 16 + WALL_START) column(w.S(from, y), at - from * 16, raw);
@@ -246,13 +253,14 @@ function wallRunX(w, x0, x1, y, o) {
             if (half && ((at % 16) + 16) % 16 === 15 && at + 1 < x1 * 16 && gone(at + 1) && !o.seamless(at + 1)) ends.push(t + 1);
         }
     }
-    for (const e of ends) { const p = w.S(e - 8, y); if (o.col) o.col(e * 16 - 1); for (let i = WALL_MOD; i < WALL_MOD + WALL_POST; i++) column(p, i, raw); }
-    for (const e of lowEnds) { if (o.col) o.col(e * 16 - 1); o.halfEnd(w.S(e, y)); }
-    for (const e of lowStarts) { if (o.col) o.col(e * 16); o.halfStart(w.S(e, y)); }
+    for (const e of ends) { const p = w.S(e - 8, y); if (o.col) o.col(e * 16 - 1); dadoHere = !!dado && dado(e * 16 - 1); for (let i = WALL_MOD; i < WALL_MOD + WALL_POST; i++) column(p, i, raw); }
+    for (const e of lowEnds) { if (o.col) o.col(e * 16 - 1); o.halfEnd(w.S(e, y), e * 16 - 1); }
+    for (const e of lowStarts) { if (o.col) o.col(e * 16); o.halfStart(w.S(e, y), e * 16); }
     if (!(o && o.noEnd)) {
         if (o && o.col) o.col(x1 * 16 - 1);
+        dadoHere = !!dado && dado(x1 * 16 - 1);
         if (none && none(x1 * 16 - 1)) { /* nothing there to end */ }
-        else if (half && half(x1 * 16 - 1)) o.halfEnd(w.S(x1, y));
+        else if (half && half(x1 * 16 - 1)) o.halfEnd(w.S(x1, y), x1 * 16 - 1);
         else { const p = w.S(x1 - 8, y); for (let i = WALL_MOD; i < WALL_MOD + WALL_POST; i++) column(p, i, raw, o && o.endKeep); }
     }
 }
@@ -260,7 +268,9 @@ function wallRunX(w, x0, x1, y, o) {
 function wallRunY(w, x, y0, y1, o) {
     /* along y at fixed x, facing +x. Runs up-right as y falls. */
     const raw = w.tallY || piece("wall_upper_left_basic"), seam = w.seamY || raw, T = w.wallTop || 101, b = w.b, W = WALL_MOD + WALL_POST;
+    let dadoHere = false;
     const column = (p, i, im = seam, limit = 1e9) => {
+        if (dadoHere) im = o.dadoIm(im);
         let n = 0;
         for (let j = 0; j < im.h; j++) {
             if (j - T > Math.floor((W - i) / 2)) continue;
@@ -270,15 +280,18 @@ function wallRunY(w, x, y0, y1, o) {
         }
         const up = im.above && im.above[i]; if (up) for (const q of up) b.set(p[0] - W + i, p[1] - T + q[0], [q[1], q[2], q[3]]);
     };
-    const half = o && o.half, none = o && o.none, gone = half && (at => half(at) || none(at)), ends = [], lowEnds = [], lowStarts = [];
+    const half = o && o.half, none = o && o.none, gone = half && (at => half(at) || none(at)), ends = [], lowEnds = [], lowStarts = [], dado = o && o.dado;
     for (let y = Math.floor(y0 / 8) * 8; y < y1; y += 8) {
         const p = w.S(x, y);                                     // apex of the module this piece stands on
         if (p[0] - W > b.w + 20 || p[0] < -20 || p[1] - T > b.h + 100 || p[1] + 100 < -20) continue;
         for (let i = WALL_POST; i < W; i++) {
             const at = y * 16 + (W - i); if (at <= y0 * 16 || at > y1 * 16) continue;
             if (o && o.col) o.col(at);
+            dadoHere = !!dado && dado(at);
             if (none && none(at)) continue;
-            if (half && half(at)) { o.halfCol(at, p[0] - W + i, p[1] + Math.floor((W - i) / 2)); if (((at % 16) + 16) % 16 === 0 && at < y1 * 16 && none(at + 1)) lowEnds.push(at / 16); if (((at % 16) + 16) % 16 === 1 && (at === y0 * 16 + 1 ? !o.noStart : none(at - 1))) lowStarts.push((at - 1) / 16); continue; }
+            if (half && half(at)) { o.halfCol(at, p[0] - W + i, p[1] + Math.floor((W - i) / 2)); if (((at % 16) + 16) % 16 === 0 && at < y1 * 16 && none(at + 1)) lowEnds.push(at / 16); if (((at % 16) + 16) % 16 === 1 && (at === y0 * 16 + 1 ? !o.noStart : none(at - 1))) lowStarts.push((at - 1) / 16);
+                if (dadoHere) { if (((at % 16) + 16) % 16 === 0 && at < y1 * 16 && half(at + 1) && !dado(at + 1)) lowEnds.push(at / 16); if (((at % 16) + 16) % 16 === 1 && at > y0 * 16 + 1 && half(at - 1) && !dado(at - 1)) lowStarts.push((at - 1) / 16); }
+                continue; }
             const t = Math.floor((at - 1) / 16); let from = null;
             if (half) { if (gone((t - 1) * 16 + 1) && !o.seamless((t - 1) * 16 + 1)) from = t; else if (gone((t - 2) * 16 + 1) && !o.seamless((t - 2) * 16 + 1)) from = t - 1; }
             if (from !== null && at <= from * 16 + WALL_START) column(w.S(x, from), W - (at - from * 16), raw);
@@ -287,13 +300,14 @@ function wallRunY(w, x, y0, y1, o) {
             if (half && ((at % 16) + 16) % 16 === 0 && at < y1 * 16 && gone(at + 1) && !o.seamless(at + 1)) ends.push(at / 16);
         }
     }
-    for (const e of ends) { const p = w.S(x, e - 8); if (o.col) o.col(e * 16); for (let i = 0; i < WALL_POST; i++) column(p, i, raw); }
-    for (const e of lowEnds) { if (o.col) o.col(e * 16); o.halfEnd(w.S(x, e)); }
-    for (const e of lowStarts) { if (o.col) o.col(e * 16 + 1); o.halfStart(w.S(x, e)); }
+    for (const e of ends) { const p = w.S(x, e - 8); if (o.col) o.col(e * 16); dadoHere = !!dado && dado(e * 16); for (let i = 0; i < WALL_POST; i++) column(p, i, raw); }
+    for (const e of lowEnds) { if (o.col) o.col(e * 16); o.halfEnd(w.S(x, e), e * 16); }
+    for (const e of lowStarts) { if (o.col) o.col(e * 16 + 1); o.halfStart(w.S(x, e), e * 16 + 1); }
     if (!(o && o.noEnd)) {
         if (o && o.col) o.col(y1 * 16);
+        dadoHere = !!dado && dado(y1 * 16);
         if (none && none(y1 * 16)) { /* nothing there to end */ }
-        else if (half && half(y1 * 16)) o.halfEnd(w.S(x, y1));
+        else if (half && half(y1 * 16)) o.halfEnd(w.S(x, y1), y1 * 16);
         else { const p = w.S(x, y1 - 8); for (let i = 0; i < WALL_POST; i++) column(p, i, raw, o && o.endKeep); }
     }
 }
