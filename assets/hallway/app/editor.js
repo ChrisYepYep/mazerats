@@ -96,7 +96,7 @@ const HINTS = {
     rope: "Drag along the floor to draw it as long as you like, or click for 3 tiles. Nobody can walk through it. The way you drag sets which way it runs, and Shift or R turns it. Select it to take its card off, open it, or change the rope's colour.",
     roperail: "Drag along the floor to draw a railing as long as you like, or click for 6 tiles: a pole every 2 tiles or so, one between each length of rope. Nobody can walk through it. The way you drag sets which way it runs, and Shift or R turns it. Select it to change the rope's colour.",
     table: "Drag along the floor to draw it as long as you like, or click for the usual size. The way you drag sets which way it runs, and Shift or R turns it.",
-    ero: "Drag along the floor to draw it as long as you like, or click for the usual size. The way you drag sets which way it runs, and Shift or R turns it.",
+    ero: "Drag along the floor to draw it as long as you like, or click for the usual size. The way you drag sets which way it runs, and Shift or R turns it. Turn a corner as you drag for an L; hold Shift while you drag for a ring. Planters that meet in an L join at the corner.",
     select: "Click anything to select it, drag to move it, Delete to remove it. Drag a rug's edge to resize it. Drag empty floor to move the view.",
     pan: "Drag to move. Scroll to zoom. Hold Space with any tool to move.",
     walk: "Click a floor to walk your Habbo there, up stairs too. Click the tile a seat stands on to sit. Double-click a water cooler for a drink, or a lift to open it. Walk back into the entrance to leave.",
@@ -753,6 +753,7 @@ function changed() {
     if (parked) { if (undoStack[undoStack.length - 1] === parked.text && JSON.stringify(root) === parked.text) { undoStack.pop(); redoStack.push(...parked.redo); } parked = null; }
     $("revert").hidden = false;
     dirty = true; $("dirty").hidden = false; cellSets = new Map(); lastChangeAt = performance.now();
+    for (const l of map.levels || []) joinPlanters(l);      // planter runs meeting in an L join up (joinPlanters)
     rememberDraft();
     requestArt(); paint(); syncButtons(); checksSoon();
 }
@@ -1693,7 +1694,93 @@ let lampStyle = localStorage.getItem("hallway-lamp") || "hotel"; if (!LAMP_STYLE
 /* the same piece, the same way round, as long and as high, on the same tile: it draws as one, so a second is never placed (15 Nov scan, editor 5) */
 const samePieceKey = p => [p.k, p.x, p.y, Parts.rotOf(p), Parts.ROWS[p.k] ? Parts.lengthOf(p) : 0, p.z || 0, p.ox || 0, p.oy || 0].join("|");
 const hasTwin = (l, p, self) => { const k = samePieceKey(p); return (l.props || []).some(q => q !== self && samePieceKey(q) === k); };
+/* ---- planter corners (28 Nov 2026, his: "I need corner sprites for planters, and the ability to draw that easily too") ----
+   Where a planter run along x and one along y of the same kind meet in an L, the corner is laid out here after every change, so runs drawn
+   with the brush, placed, moved, stretched or deleted always join up (furni-parts.js has the pieces, make-planter-corners.js the art):
+     front corner (the one nearest you) and back corner (furthest): a corner piece on its own tile, both runs ending there with no cap (ends);
+     left and right corners: no piece of their own: the run in front owns the corner tile with its usual end, the run behind stops a tile
+     short with no cap. A run that owns a corner tile it shouldn't gives it up (if it's 3 or more long), and the other takes it.
+   Corner pieces are worked out afresh each time (any there are taken up first), so a corner whose runs have gone goes too. base: the floor
+   to check against (the brush's preview joins its own runs on a stand-in level). Runs half a tile off the grid or raised are left alone. */
+const isPlanterRun = p => !!Parts.PLANTER_KINDS[p.k] && !p.ox && !p.oy && !p.z;
+function joinPlanters(l, base = l) {
+    const props = l.props || []; if (!props.some(p => Parts.PLANTER_KINDS[p.k] || Parts.CORNERS[p.k])) return;
+    const was = new Map(props.filter(p => Parts.CORNERS[p.k]).map(p => [p.k + "|" + p.x + "," + p.y, p]));      // a corner that stays is the same object (it may be selected)
+    l.props = props.filter(p => !Parts.CORNERS[p.k]);
+    const runs = l.props.filter(isPlanterRun); for (const r of runs) delete r.ends;
+    const key = t => t[0] + "," + t[1], same = (a, b) => a[0] === b[0] && a[1] === b[1], taken = new Set();
+    for (const p of l.props) for (const t of Parts.tiles(p)) taken.add(key(t));
+    const along = r => Parts.rotOf(r) & 1, n = r => Parts.lengthOf(r);
+    const endOf = (r, e) => along(r) ? [r.x, r.y + (e ? n(r) - 1 : 0)] : [r.x + (e ? n(r) - 1 : 0), r.y];
+    const past = (r, e) => { const t = endOf(r, e), d = e ? 1 : -1; return along(r) ? [t[0], t[1] + d] : [t[0] + d, t[1]]; };
+    const shrink = (r, e) => { if (n(r) < 3) return false; taken.delete(key(endOf(r, e))); if (!e) { if (along(r)) r.y++; else r.x++; } r.len = n(r) - 1; return true; };
+    const grow = (r, e) => { if (!e) { if (along(r)) r.y--; else r.x--; } r.len = n(r) + 1; taken.add(key(endOf(r, e))); };
+    const open = (r, e) => { r.ends = (r.ends || 0) | (e ? 2 : 1); };
+    const used = new Map(), isUsed = (r, e) => (used.get(r) || 0) & (e ? 2 : 1), use = (r, e) => used.set(r, (used.get(r) || 0) | (e ? 2 : 1));
+    const corners = [], corner = (X, side, t) => { const k = X.k + (side === "front" ? "_cf" : "_cb"); corners.push(was.get(k + "|" + t[0] + "," + t[1]) || { k, x: t[0], y: t[1] }); taken.add(key(t)); };
+    /* which corner, from which end of each it is: the x run's leg goes +x from the corner at its first tile, -x at its last; the y run's likewise */
+    const SIDE = { "0,0": "back", "1,1": "front", "0,1": "left", "1,0": "right" };
+    const xs = runs.filter(r => !along(r)), ys = runs.filter(r => along(r));
+    for (const X of xs) for (const Y of ys) {
+        if (X.k !== Y.k) continue;
+        for (const eX of [0, 1]) for (const eY of [0, 1]) {
+            if (isUsed(X, eX) || isUsed(Y, eY)) continue;
+            const side = SIDE[eX + "," + eY], C = past(X, eX);
+            /* the corner tile between them, free */
+            if (same(C, past(Y, eY))) {
+                if (taken.has(key(C)) || !hasFloor(base, C[0], C[1]) || tileZ(base, C[0], C[1]) !== tileZ(base, ...endOf(X, eX)) || tileZ(base, C[0], C[1]) !== tileZ(base, ...endOf(Y, eY))) continue;
+                if (side === "front" || side === "back") { corner(X, side, C); open(X, eX); open(Y, eY); }
+                else if (side === "left") { grow(X, eX); open(Y, eY); }
+                else { grow(Y, eY); open(X, eX); }
+                use(X, eX); use(Y, eY); continue;
+            }
+            /* the x run on the corner tile, the y run's end beside it */
+            const CX = endOf(X, eX);
+            if (same(past(Y, eY), CX)) {
+                if (side === "left") open(Y, eY);
+                else if (side === "right") { if (!shrink(X, eX)) continue; grow(Y, eY); open(X, eX); }
+                else { if (!shrink(X, eX)) continue; corner(X, side, CX); open(X, eX); open(Y, eY); }
+                use(X, eX); use(Y, eY); continue;
+            }
+            /* the y run on the corner tile, the x run's end beside it */
+            const CY = endOf(Y, eY);
+            if (same(past(X, eX), CY)) {
+                if (side === "right") open(X, eX);
+                else if (side === "left") { if (!shrink(Y, eY)) continue; grow(X, eX); open(Y, eY); }
+                else { if (!shrink(Y, eY)) continue; corner(X, side, CY); open(X, eX); open(Y, eY); }
+                use(X, eX); use(Y, eY);
+            }
+        }
+    }
+    l.props.push(...corners);
+}
+/* The planter brush: drag a planter round a corner and it lays an L (the way you set off is its first leg), or hold Shift for a ring
+   round the rectangle you drag. Its runs are joined as they'll be once placed (joinPlanters), so the ghost shows the corners too.
+   null: a straight run, as before (the turn too short to make an L: each leg needs 2 tiles past the corner, a ring 4 by 4) */
+function planterPath(a, b, first, ring) {
+    const k = tool; if (!Parts.PLANTER_KINDS[k] || !first) return null;
+    const dx = b[0] - a[0], dy = b[1] - a[1], runs = [];
+    if (ring) {
+        const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+        if (x1 - x0 < 3 || y1 - y0 < 3) return null;
+        runs.push({ k, x: x0, y: y0, len: x1 - x0 + 1 }, { k, x: x0, y: y1, len: x1 - x0 + 1 }, { k, x: x0, y: y0 + 1, len: y1 - y0 - 1, rot: 1 }, { k, x: x1, y: y0 + 1, len: y1 - y0 - 1, rot: 1 });
+    } else {
+        if (!dx || !dy) return null;
+        const sx = Math.sign(dx), sy = Math.sign(dy);
+        if (first === "x") { if (Math.abs(dx) < 2 || Math.abs(dy) < 2) return null; runs.push({ k, x: Math.min(a[0], b[0]), y: a[1], len: Math.abs(dx) + 1 }, { k, x: b[0], y: sy > 0 ? a[1] + 1 : b[1], len: Math.abs(dy), rot: 1 }); }
+        else { if (Math.abs(dy) < 2 || Math.abs(dx) < 2) return null; runs.push({ k, x: a[0], y: Math.min(a[1], b[1]), len: Math.abs(dy) + 1, rot: 1 }, { k, x: sx > 0 ? a[0] + 1 : b[0], y: b[1], len: Math.abs(dx) }); }
+    }
+    const ok = runs.every(r => Parts.tiles(r).every(t => placeable(level, t[0], t[1]) && !(level.props || []).some(p => Parts.tiles(p).some(u => u[0] === t[0] && u[1] === t[1]))));
+    const stand = { props: runs.map(r => ({ ...r })) }; joinPlanters(stand, level);
+    return { k, multi: stand.props.sort((p, q) => (p.x + p.y) - (q.x + q.y)), runs, ok };
+}
 function placeRun(run) {
+    if (run.multi) {
+        if (!run.ok) { flash("There isn't room for that here."); paint(); return; }
+        snapshot(); (level.props = level.props || []).push(...run.runs.map(r => ({ ...r }))); joinPlanters(level);
+        for (const p of level.props.filter(p => run.multi.some(q => q.k === p.k && q.x === p.x && q.y === p.y))) showUntilDrawn(level, p);
+        changed(); return;
+    }
     if (!run.ok) { flash("There isn't room for that here."); paint(); return; }
     const p = { k: run.k, x: run.x, y: run.y }; setOffGrid(p, run.ox, run.oy); if (run.k === "mark_arrow") { p.x -= p.x & 1; p.y -= p.y & 1; p.id = "ar" + Date.now().toString(36); } if (run.len) p.len = run.len; if (run.rot) p.rot = run.rot; if (run.k === "lamp" && lampStyle !== "hotel") p.style = lampStyle; landRaised(level, p);
     if (hasTwin(level, p)) { flash("There's one just like it on this tile already."); paint(); return; }
@@ -1913,6 +2000,7 @@ function drawGhost() {
 }
 /* a piece half a tile off the grid: its ghost drawn shifted the same 16 x 8 (map pixels) per half that hw3 shifts it */
 function drawPiece(g, alpha) {
+    if (g.multi) { for (const q of g.multi) drawPiece(q, alpha); return; }      // the planter brush's L or ring, corners and all
     const [hx, hy] = halfOf(g); if (!hx && !hy) return drawPieceAt(g, alpha);
     ctx.save(); ctx.translate((hx - hy) * 16 * zoom, (hx + hy) * 8 * zoom); try { drawPieceAt(g, alpha); } finally { ctx.restore(); }
 }
@@ -2245,6 +2333,7 @@ function sortByDifficulty() {
 /* ---------- select and move ---------- */
 let selected = null;            // { type, l, o }
 const TALL = { ghsofa: [16, 30], ghchair: [16, 30], ghlowtable: [16, 16], ghoval: [16, 22], gh_plinth_marble: [16, 70], gh_plinth_black: [16, 70], gh_plinth_column: [14, 70], gh_placard: [10, 40], mark_year: [24, 12], mark_year_steel: [24, 12], plant_yukka: [20, 72], plant_fruittree: [12, 46], plant_bigcactus: [12, 50], plant_minibonsai: [16, 30], plant_pineapple: [14, 44], leetstand: [48, 112], leetstand2: [32, 116], barstool: [9, 24], plant_palm: [16, 74], plant_orange: [12, 48], plant_bonsai: [16, 32], plant_roses: [8, 36], plant_cactus: [12, 52], plant_bay: [24, 64], plant_sunflower: [9, 46], archway: [17, 108], mark_arrow: [17, 10], arcade_ff: [16, 56], arcade_pura: [16, 56], arcade_guess: [16, 56], arcade_odd: [16, 56], arcade_scout: [16, 56], arcade_quiz: [16, 56], tablelamp: [8, 22], xmastree: [20, 72], xmassmalltree: [14, 30], snowman: [14, 34], xmaslantern: [10, 24], xmasdrinks: [12, 18], xmasduck: [10, 16], gift1: [12, 20], gift2: [12, 20], gift3: [12, 20], gift4: [12, 20], xmasfir: [20, 76], xmasfir2: [30, 112], xmasfir4: [40, 150], gift5: [16, 30], gift6: [16, 30], gift7: [16, 30], gift8: [16, 30], gift9: [16, 30], gift10: [16, 30], gift11: [16, 30], trophy: [28, 84], rarecase: [15, 62], mark_scuff: [14, 12], mark_tile: [14, 12], rope: [14, 36], roperail: [14, 36], pillartall: [12, 150], smtable: [13, 24], ballpost: [13, 28], ero_stone: [16, 40], ero_walnut: [16, 40], ero_evergreen: [16, 40], ero_flower: [16, 40], lamp: [12, 54], statue: [26, 105], pillar: [12, 110], plant: [11, 50], ero: [16, 40], fountain: [26, 34], shelf: [22, 62], cabinet: [32, 82], water: [12, 44], chair: [11, 28], table: [16, 22], sofa: [34, 28] };
+for (const [k, c] of Object.entries(Parts.CORNERS)) TALL[k] = TALL[c.of] || TALL.ero;
 function pickIn(l, px, py) {
     const [fx, fy] = tileIn(l, px, py), X = Math.floor(fx), Y = Math.floor(fy);
     /* upright things first, front-most first, by what you can actually see of them */
@@ -2368,6 +2457,7 @@ function signHandles(b) {
 function handleAt(b, px, py) { const r = Math.max(5, 7 / zoom), h = signHandles(b); for (const k of Object.keys(h)) if (Math.abs(px - h[k][0]) <= r && Math.abs(py - h[k][1]) <= r) return k; return null; }
 const TYPE_NAMES = { tunnel: "Tunnel", garland: "Garland", festoon: "Festoon lights", entrance: "Entrance", wallitem: "On the wall", steps: "Small steps", wall: "Wall", sign: "Maze sign", prop: "Furniture", tele: "Imperial Teleport", door: "Door", lamp: "Wall light", lift: "Lift", stair: "Stairs", medal: "Carpet crest", rug: "Rug" };
 const PROP_NAMES = { ghsofa: "Lobby sofa", ghchair: "Lobby armchair", ghlowtable: "Lobby low table", ghoval: "Lobby oval table", gh_plinth_marble: "Marble plinth", gh_plinth_black: "Black plinth", gh_plinth_column: "Fluted column", gh_placard: "Placard", mark_year: "Year plate, brass", mark_year_steel: "Year plate, steel", plant_yukka: "Yukka palm", plant_fruittree: "Fruit tree", plant_bigcactus: "Big cactus", plant_minibonsai: "Bonsai, small", plant_pineapple: "Pineapple plant", leetstand: "Poster stand: The Leet Show", leetstand2: "Poster stand, narrow: The Leet Show", barstool: "Arcade stool", plant_palm: "Palm, terracotta pot", plant_orange: "Orange tree, brass pot", plant_bonsai: "Bonsai, walnut pot", plant_roses: "Roses in a vase", plant_cactus: "Cactus, terracotta pot", plant_bay: "Clipped bay, brass pot", plant_sunflower: "Sunflower in a vase", archway: "Archway", mark_arrow: "Arrow tile", arcade_ff: "Arcade: Fallin' Furni", arcade_pura: "Arcade: Pura Panic", arcade_guess: "Arcade: Guess the Maze", arcade_odd: "Arcade: Odd One Out", arcade_scout: "Arcade: green (no game yet)", arcade_quiz: "Arcade: purple (no game yet)", tablelamp: "Globe table lamp", xmastree: "Christmas tree", xmassmalltree: "Small tree", snowman: "Snowman", xmaslantern: "Lantern", xmasdrinks: "Christmas drinks", xmasduck: "Christmas duck", gift1: "Gift", gift2: "Gift", gift3: "Gift", gift4: "Gift", xmasfir: "Christmas tree, our own, 1 tile", xmasfir2: "Christmas tree, our own, 2 tiles", xmasfir4: "Christmas tree, our own, 4 tiles", gift5: "Present, red", gift6: "Present, lime", gift7: "Present, purple", gift8: "Present, orange", gift9: "Present, yellow", gift10: "Present, pink", gift11: "Present, silver", trophy: "Old trophy cabinet", rarecase: "Rare in a glass case", mark_scuff: "Floor scuffs", mark_tile: "Lifted floor tile", rope: "Rope barrier", roperail: "Rope railing", pillartall: "Tall pillar", smtable: "Small round table", ballpost: "Ball post", ero_stone: "Stone planter", ero_walnut: "Walnut planter", ero_evergreen: "Evergreen planter", ero_flower: "Flower planter", sofa: "Sofa", chair: "Chair", table: "Table", lamp: "Floor lamp", plant: "Plant", ero: "Planter", pillar: "Pillar", statue: "Statue", fountain: "Fountain", shelf: "Bookcase", cabinet: "Cabinet", water: "Water cooler" };
+for (const [k, c] of Object.entries(Parts.CORNERS)) PROP_NAMES[k] = (PROP_NAMES[c.of] || "Planter") + ": " + c.side + " corner";      // laid by joinPlanters
 const THUMB_FOR = { sign: "door", door: "door", lamp: "sconce", lift: "lift", medal: "medal", rug: "rug", tele: "tele" };
 function thumbFor(hit) {
     if (hit.type === "wallitem") { const def = wallItemOf(hit.o.k); return def ? "art/wall/" + def.y.layers[0].f : null; }
@@ -3034,7 +3124,11 @@ canvas.addEventListener("pointermove", e => {
         if (drag.edge.b) r.h = Math.max(MH, Math.round(py) - r.y);
         showMapInfo(); paint(); return;
     }
-    if (drag && drag.kind === "furni") { drag.run = furniRun(drag.a, furniTile(px, py), drag.h); paint(); return; }
+    if (drag && drag.kind === "furni") { const b = furniTile(px, py);
+        /* a planter: the way the drag first sets off is the L's first leg; Shift held makes a ring (and isn't a turn when it's let go) */
+        if (!drag.first && !drag.h && (b[0] !== drag.a[0] || b[1] !== drag.a[1])) drag.first = b[0] !== drag.a[0] ? "x" : "y";
+        if (e.shiftKey && Parts.PLANTER_KINDS[tool]) shiftAlone = false;
+        drag.run = (!drag.h && planterPath(drag.a, b, drag.first, e.shiftKey)) || furniRun(drag.a, b, drag.h); paint(); return; }
     if (drag && drag.kind === "laysteps") {
         const f = tileIn(level, px, py), run = edgeRun(level, drag.edge.axis, drag.edge.line, drag.edge.t), t = Math.max(run.a, Math.min(run.b - 1, Math.floor(drag.edge.axis === "y" ? f[0] : f[1])));
         drag.st.a = Math.min(drag.edge.t, t); drag.st.b = Math.max(drag.edge.t, t) + 1; drag.st2 = stepsRoundCorner(level, drag.edge, run, f); paint(); return;

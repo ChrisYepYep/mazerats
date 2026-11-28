@@ -24,6 +24,11 @@
     };
     /* the same planter in other materials: see make-planters.js */
     for (const v of ["stone", "walnut", "evergreen", "flower"]) ROWS["ero_" + v] = { def: 2, min: 2, flip: false, part: (i, n) => ["hwv_" + v + (i === 0 ? 1 : i === n - 1 ? 5 : 2 + (i - 1) % 3) + "_a_0_0_0"] };
+    /* Planter corners (28 Nov 2026, his): where a run along x meets one along y. The front corner (nearest you) and the back corner (furthest)
+       are a tile of their own, k + "_cf" / k + "_cb", made by make-planter-corners.js; the runs either side end there with no cap (a prop's
+       ends: 1 its first tile, 2 its last, drawn as a middle piece). editor.js joinPlanters lays them out */
+    const PLANTER_KINDS = { ero: "ero", ero_stone: "stone", ero_walnut: "walnut", ero_evergreen: "evergreen", ero_flower: "flower" };
+    const CORNERS = {}; for (const [k, m] of Object.entries(PLANTER_KINDS)) { CORNERS[k + "_cf"] = { of: k, side: "front", names: ["hwc_" + m + "_front"] }; CORNERS[k + "_cb"] = { of: k, side: "back", names: ["hwc_" + m + "_back"] }; }
     /* drawn by render/rope-barrier.js, not from the client's sprites */
     ROWS.rope = { def: 3, min: 2, flip: false, part: () => [] };
     /* the rope railing (27 Nov 2026): the barrier repeated, one shared pole between each length of rope, drawn by the same file */
@@ -53,7 +58,7 @@
 
     /* the pieces drawn from one picture that the renderer never mirrors look the same every way round: one turn, so R and Shift say so rather than
        writing a turn that changes nothing (10 Nov scan, editor 14). The two-tile tree does turn: it lies along x or y */
-    const SAME_ROUND = k => k.startsWith("plant_") || k.startsWith("gh_plinth_") || /^gift\d+$/.test(k) || (k.startsWith("xmas") && k !== "xmasfir2") || k === "snowman";
+    const SAME_ROUND = k => k.startsWith("plant_") || !!CORNERS[k] || k.startsWith("gh_plinth_") || /^gift\d+$/.test(k) || (k.startsWith("xmas") && k !== "xmasfir2") || k === "snowman";
     const turns = k => k === "chair" || k === "mark_arrow" || k === "barstool" ? 4 : (k === "mark_scuff" || k === "mark_tile" || k === "lamp" || k === "tablelamp" || k === "pillar" || k === "pillartall" || k === "smtable" || k === "ballpost" || SAME_ROUND(k)) ? 1 : 2;
     const rotOf = p => { const t = turns(p.k); return (((p.rot || 0) % t) + t) % t; };
     const lengthOf = p => { const r = ROWS[p.k]; return r ? (r.max ? r.max : Math.max(r.min, p.len || r.def)) : 1; };
@@ -75,13 +80,16 @@
         const r = ROWS[p.k], rot = rotOf(p);
         if (r) {
             const n = lengthOf(p), out = [];
-            for (let i = 0; i < n; i++) out.push({ names: r.part(i, n), x: rot ? p.x : p.x + i, y: rot ? p.y + i : p.y, flip: rot ? !r.flip : r.flip });
+            /* an end that runs on into a planter corner has no cap: the middle piece there */
+            const open = i => ((p.ends & 1) && i === 0) || ((p.ends & 2) && i === n - 1);
+            for (let i = 0; i < n; i++) out.push({ names: open(i) ? r.part(1, 3) : r.part(i, n), x: rot ? p.x : p.x + i, y: rot ? p.y + i : p.y, flip: rot ? !r.flip : r.flip });
             return out;
         }
         if (p.k === "chair") {
             const [d, flip] = CHAIR[rot];
             return [{ names: ["hw_chair_a_0_" + d + "_0", "hw_chair_b_0_" + d + "_0"], x: p.x, y: p.y, flip }];
         }
+        if (CORNERS[p.k]) return [{ names: CORNERS[p.k].names, x: p.x, y: p.y, flip: false }];
         const s = SINGLES[p.k]; if (!s) return [];
         return [{ names: s, x: p.x, y: p.y, flip: rot ? !FLIPPED[p.k] : !!FLIPPED[p.k] }];
     }
@@ -96,7 +104,7 @@
     }
     /* A maze's name for its door: the archive's with its glyphs and decoration off ("*ÕMaze EmpireÕ*" is Maze Empire's door), as render/hw.js's clean() has it */
     const mazeName = n => String(n || "").replace(/[^\x20-\x7e]/g, "").replace(/\*/g, "").replace(/\[|\]/g, "").trim().replace(/\s+/g, " ");
-    const api = { ROWS, parts, tiles, turns, rotOf, lengthOf, mazeName, h2Colours, h2Name, baseName, H2_OWN, H2_LOOK };
+    const api = { ROWS, PLANTER_KINDS, CORNERS, parts, tiles, turns, rotOf, lengthOf, mazeName, h2Colours, h2Name, baseName, H2_OWN, H2_LOOK };
     /* What changes at Christmas, read from the same data the renderer goes by (9 Nov scan, build 2): render/hw3.js's XMAS_K props
        are only drawn under a "+x" light, every wall item whose wall-items.js entry has xmas likewise (i_swag was missing from the
        old hand list), a window shows snow, a statue becomes the giant tree, and the level's garlands are baked in */
