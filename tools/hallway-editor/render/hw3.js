@@ -734,6 +734,71 @@ function customSign(it, mirrored) {
     return { w: CW, h: CH, rgba: b.d, ax, ay };
 }
 const customSignMemo = new Map();
+/* ---- scribbles (28 Nov 2026, his: "short pieces of text in chalk or pen or pencil ... like when people write crap over walls in
+   classrooms or toilets") ----
+   Words written straight on the wall, a line or two, in Habbo's small Volter (v), or a tiny hand for initials and dates. Each letter
+   leans a pixel at its top, the line tilts a little, letters bob and space unevenly (the same every time: seeded by the item), and the
+   pen's colour is laid over the wall as a tint, so the wall's colouring comes first and the lamps after, as on any wall. Each letter is
+   kept whole and stepped down the wall's slant as a block: sheared column by column, letters this small split in two (his mock-ups). */
+const SCRAWL_PENS = {
+    chalk: { c: [242, 239, 228], a: [.65, .95], drop: .14, halo: .25 }, biro: { c: [39, 65, 184], a: [.8, .95], drop: .03 },
+    pencil: { c: [52, 51, 58], a: [.55, .75], drop: .08 }, felt: { c: [23, 21, 28], a: [.9, 1], drop: 0, thick: true },
+    red: { c: [200, 32, 42], a: [.85, 1], drop: .02 }, green: { c: [31, 138, 58], a: [.85, 1], drop: .02 }, tippex: { c: [251, 251, 246], a: [.95, 1], drop: 0, thick: true }
+};
+/* the tiny hand: rows 0-1 ascender, 2-5 body, 6 descender; capitals and digits are the half-scale signs' 3x5 (hw.js F3), on the body's foot */
+const SCRAWL_LOW = {
+    a: ["...", "...", ".##", "#.#", "#.#", ".##", "..."], b: ["#..", "#..", "##.", "#.#", "#.#", "##.", "..."], c: ["..", "..", ".#", "#.", "#.", ".#", ".."],
+    d: ["..#", "..#", ".##", "#.#", "#.#", ".##", "..."], e: ["...", "...", ".#.", "###", "#..", ".##", "..."], f: [".#", "#.", "##", "#.", "#.", "#.", ".."],
+    g: ["...", "...", ".##", "#.#", ".##", "..#", "##."], h: ["#..", "#..", "##.", "#.#", "#.#", "#.#", "..."], i: [".", "#", ".", "#", "#", "#", "."],
+    j: [".#", "..", ".#", ".#", ".#", ".#", "#."], k: ["#..", "#..", "#.#", "##.", "#.#", "#.#", "..."], l: ["#", "#", "#", "#", "#", "#", "."],
+    m: [".....", ".....", "####.", "#.#.#", "#.#.#", "#.#.#", "....."], n: ["...", "...", "##.", "#.#", "#.#", "#.#", "..."], o: ["...", "...", ".#.", "#.#", "#.#", ".#.", "..."],
+    p: ["...", "...", "##.", "#.#", "##.", "#..", "#.."], q: ["...", "...", ".##", "#.#", ".##", "..#", "..#"], r: ["..", "..", "#.", "##", "#.", "#.", ".."],
+    s: ["...", "...", ".##", "#..", "..#", "##.", "..."], t: ["#.", "#.", "##", "#.", "#.", ".#", ".."], u: ["...", "...", "#.#", "#.#", "#.#", ".##", "..."],
+    v: ["...", "...", "#.#", "#.#", "#.#", ".#.", "..."], w: [".....", ".....", "#...#", "#.#.#", "#.#.#", ".#.#.", "....."], x: ["...", "...", "#.#", ".#.", ".#.", "#.#", "..."],
+    y: ["...", "...", "#.#", "#.#", ".##", "..#", "##."], z: ["...", "...", "###", ".#.", "#..", "###", "..."], "+": ["...", "...", ".#.", "###", ".#.", "...", "..."],
+    ":": [".", ".", "#", ".", "#", ".", "."], "/": ["..#", "..#", ".#.", ".#.", "#..", "#..", "..."], "&": ["...", ".#.", "#.#", ".#.", "#.#", ".##", "..."]
+};
+const scrawlGlyph = (ch, tiny) => {
+    if (tiny) {
+        if (SCRAWL_LOW[ch]) return { rows: SCRAWL_LOW[ch], adv: SCRAWL_LOW[ch][0].length + 1, top: 3 };
+        const f = H.F3[ch] || H.F3[String(ch).toUpperCase()] || H.F3["?"];
+        return { rows: ["...", ...[0, 1, 2, 3, 4].map(r => f.slice(r * 3, r * 3 + 3).replace(/0/g, ".").replace(/1/g, "#")), "..."], adv: 4, top: 3 };
+    }
+    const V = H.VOL.v, g = V[ch] || V["?"];
+    return { rows: g.rows.slice(2, 14).map(r => r.slice(0, g.w).replace(/0/g, ".").replace(/1/g, "#")), adv: g.w, top: 6 };
+};
+const SCRAWL_MAX = 40;      // letters on a line (the editor keeps to this too)
+/* the lines as drawn: one or two, the font's letters only (signText), each cut to SCRAWL_MAX */
+const scrawlLines = text => { const L = String(text == null ? "" : text).split(/\n|\|/).map(t => signText(t.trim(), "v").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 2).map(t => [...t].slice(0, SCRAWL_MAX).join("")); return L.length ? L : ["Frank woz ere"]; };
+/* its pixels, from the item's middle: [dx, dy, alpha 0-1], and the pen's colour. axis "x": a wall running down to the right on screen; "y": up to the right */
+const scrawlMemo = new Map();
+function scrawlPixels(it) {
+    const tiny = it.size === "tiny", pen = SCRAWL_PENS[it.pen] ? it.pen : "chalk", tilt = Math.max(-2, Math.min(2, Math.round(+it.tilt || 0))), lean = it.lean === false ? 0 : 1, sgn = it.axis === "y" ? -1 : 1, lines = scrawlLines(it.text);
+    const key = JSON.stringify([lines, pen, tilt, lean, tiny, sgn]); if (scrawlMemo.has(key)) return scrawlMemo.get(key);
+    let seed = 7; for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483646; seed = seed || 1;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    const P = SCRAWL_PENS[pen], LH = tiny ? 9 : 12, pts = new Map(), put = (u, v, xs, a) => { const k = u + "," + v; const was = pts.get(k); if (!was || was[3] < a) pts.set(k, [u, v, xs, a]); };
+    let W = 1;
+    lines.forEach((line, li) => {
+        let x = 0, bob = 0;
+        for (const ch of line) {
+            if (ch === " ") { x += (tiny ? 2 : 3) + (rnd() < .3 ? 1 : 0); continue; }
+            if (rnd() < .15) bob = Math.max(-1, Math.min(1, bob + (rnd() < .5 ? -1 : 1)));
+            const G = scrawlGlyph(ch, tiny), rise = Math.round(-tilt * x / 20);
+            G.rows.forEach((row, r) => { for (let c = 0; c < row.length; c++) {
+                if (row[c] !== "#" || rnd() < (P.drop || 0)) continue;
+                const u = x + c + (r < G.top ? lean : 0), v = li * LH + r + bob + rise, a = P.a[0] + rnd() * (P.a[1] - P.a[0]);
+                put(u, v, x, a); if (P.thick && !tiny) put(u + 1, v, x, a * .8);      // a fat pen's letters this small are a blot
+                if (P.halo && rnd() < P.halo) put(u + (rnd() < .5 ? -1 : 1), v + (rnd() < .5 ? -1 : 1), x, .25);
+                W = Math.max(W, u + 2);
+            } });
+            x += G.adv + (rnd() < .15 ? 1 : 0);
+        }
+    });
+    const Hh = lines.length * LH, mid = Math.floor(W / 2), out = { c: P.c, pts: [] };
+    for (const [u, v, xs, a] of pts.values()) out.pts.push([u - mid, v - Math.floor(Hh / 2) + sgn * (Math.floor(xs / 2) - Math.floor(mid / 2)), a]);
+    scrawlMemo.set(key, out); return out;
+}
 /* ---- half-size stairs ---- */
 const TR = { run: [hex("510000"), hex("730000")], trim: [hex("bc5200"), hex("9d2500")] };
 function treadCol(u, v, wpx) {
@@ -3232,6 +3297,8 @@ function build(cfg) {
                         const flip = it.axis === "x"; for (let j = 0; j < art.h; j++) for (let i = 0; i < art.w; i++) { const q = (j * art.w + i) * 4; if (art.rgba[q + 3] < 128) continue; const X = flip ? cx - (i - art.ax) : cx + (i - art.ax), Y = cy + (j - art.ay) - (it.k === "i_lpsign" ? LP_SIGN_UP : 12); layer.set(X, Y, [art.rgba[q], art.rgba[q + 1], art.rgba[q + 2]]); if (X >= 0 && Y >= 0 && X < bw && Y < bh) w.keep[Y * bw + X] = ((art.rgba[q] << 16) | (art.rgba[q + 1] << 8) | art.rgba[q + 2]) + 1; }
                         /* 12 up: its bracket meets the wall where the editor's stand-in does (8 Nov: they were 12px apart, so under a ledge it vanished into the floor above) */
                         return; }
+                    /* a scribble: the pen laid over the wall as a tint (scrawlPixels) */
+                    if (it.k === "i_scrawl") { const s = scrawlPixels(it); for (const [dx, dy, a] of s.pts) pieceTint(cx + dx, cy + dy, s.c, 1 + Math.round(a * 100)); return; }
                     if (it.k === "i_garland" && def.spots) { const BAUB = { red: ["c8352a", "ff8a78", "7a1b16"], gold: ["d6ad56", "fff4c8", "86601f"], blue: ["3a7ad6", "a8d0ff", "1f4a90"], silver: ["c9cdd4", "ffffff", "7a808a"], purple: ["8a3ac8", "d0a0ff", "4e1f7a"], pink: ["e0568c", "ffb0cc", "8a2450"], teal: ["2aa8a0", "a0f0e8", "146a64"] }, hx = s => [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)], chosen = ((cfg.map && cfg.map.baubles) || Object.keys(BAUB)).filter(n => BAUB[n]), use = chosen.length ? chosen : Object.keys(BAUB), lay = (it.axis === "x" ? def.x : def.y).layers[0], ROW = ["..c..", ".KKK.", "KHGGK", "KGGGK", "KGGDK", ".KKK."], iw = wallArt(lay.f).w; (() => def.spots.forEach((q, n) => { const B = BAUB[use[n % use.length]], X = cx + lay.x + (lay.flip ? iw - 1 - q[0] : q[0]) - 2, Y = cy + lay.y + q[1]; ROW.forEach((r, j) => { for (let u = 0; u < 5; u++) { const ch = r[u]; if (ch === ".") continue; layer.set(X + u, Y + j, ch === "K" ? [0, 0, 0] : ch === "c" ? hx("d6ad56") : ch === "H" ? hx(B[1]) : ch === "D" ? hx(B[2]) : hx(B[0])); } }); }))(); }
                     for (const l of (it.axis === "x" ? def.x : def.y).layers) {
                         const im = wallArt(litNow && l.litF ? l.litF : l.f);
@@ -3874,4 +3941,4 @@ function shot(world, px, py, vw, vh, zoom, o) {
     }
     return out;
 }
-module.exports = { H2_TABLES, rugParts: () => ({ CORNER, RUG }), smallGlobe, lift, recolour, drawPortal, portalArt, build, shot, plan, fromMap, WAYS, LIGHTS, LAMP_STYLES, signIso, stairPlaque, customSign, plaqueWidth, PLAQUE, floorLamp, H, Buf };
+module.exports = { H2_TABLES, scrawlPixels, SCRAWL_PENS, SCRAWL_MAX, rugParts: () => ({ CORNER, RUG }), smallGlobe, lift, recolour, drawPortal, portalArt, build, shot, plan, fromMap, WAYS, LIGHTS, LAMP_STYLES, signIso, stairPlaque, customSign, plaqueWidth, PLAQUE, floorLamp, H, Buf };
