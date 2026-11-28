@@ -480,7 +480,7 @@ function furni(w, name, tx, ty, o) {
     (ty < 0 && !w.noRecess ? (w.recess = w.recess || []) : w.sprites).push({ depth: tx + ty + (o.dz || 0), ftx: tx, fty: ty, draw: () => {
         for (const part of [].concat(name)) {
             const im = o.stretch ? stretched(part, o.stretch) : piece(part);
-            const reg = REG[part] || [0, 0];
+            const reg = REG[part] || REG[String(part).replace(/^h2_/, "")] || [0, 0];      // a Hallway II sprite sits where its original does
             const x0 = o.flip ? loc[0] + 32 + reg[0] - im.w : loc[0] - reg[0];
             const X0 = x0 + (o.ox || 0), Y0 = loc[1] - reg[1] + (o.oy || 0) - (o.stretch || 0);
             w.b.blit(im, X0, Y0, { flip: o.flip });

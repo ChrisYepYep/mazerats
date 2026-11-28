@@ -1360,7 +1360,7 @@ function drawSelector() {
     if (REGS && on.props && !hover.l.stair) {
         g.save(); g.translate(-X0, -Y0); g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000";
         for (const p of on.props) if (isRope(p.k)) { const art = ropeArt(on, p); for (const [X, Y, , t] of art.list) { const q = art.row[t]; if (q[0] + q[1] >= tx + ty && Math.abs(q[0] - tx) + Math.abs(q[1] - ty) <= 16) g.fillRect(X, Y, 1, 1); } }
-        for (const p of on.props) for (const q of Parts.parts(p)) {
+        for (const p of on.props) for (const q of Parts.parts(p, map.style)) {
             if (q.x + q.y < tx + ty || Math.abs(q.x - tx) + Math.abs(q.y - ty) > 16) continue;
             const b = P(q.x, q.y, tileZ(on, q.x, q.y));
             if (p.k === "lamp") { const m = P(q.x + .5, q.y + .5, tileZ(on, q.x, q.y)); g.fillRect(m[0] - 7, m[1] - 3, 15, 6); continue; }
@@ -1908,9 +1908,9 @@ function drawPieceAt(g, alpha) {
     else if (g.k === "lamp") { const a = P(g.x + .5, g.y + .5, tileZ(level, g.x, g.y)); put(spriteImg("art/lamp-" + (g.style || lampStyle) + ".png"), a[0] - 40, a[1] - 96, false); }
     /* the tall pillar reaches up to the floor above: its shaft stretched by the same sum as hw3's tallBy and hw.js stretched() (10 Nov scan, editor 11) */
     else if (g.k === "pillartall") { const up = map.levels.find(q => q.k === level.k + 1), z0 = tileZ(level, g.x, g.y), c = Math.floor(g.x / 2) + "," + Math.floor(g.y / 2), by = up ? Math.max(0, levelZ(up) + ((up.rise && up.rise[c]) || 0) - 12 - z0 - 94) : 0, SHAFT = 30;
-        for (const q of Parts.parts(g)) for (const n of q.names) { const reg = REGS.hall[n], img = spriteImg(H_ + n + ".png"); if (!reg || !img.complete || !img.naturalWidth) continue; const a = P(q.x, q.y, tileZ(level, q.x, q.y)), X = ox + (a[0] - 16 - reg[0]) * zoom, Y = oy + (a[1] + 8 - reg[1] - by) * zoom, w = img.naturalWidth, h = img.naturalHeight;
+        for (const q of Parts.parts(g, map.style)) for (const n of q.names) { const reg = REGS.hall[n], img = spriteImg(H_ + n + ".png"); if (!reg || !img.complete || !img.naturalWidth) continue; const a = P(q.x, q.y, tileZ(level, q.x, q.y)), X = ox + (a[0] - 16 - reg[0]) * zoom, Y = oy + (a[1] + 8 - reg[1] - by) * zoom, w = img.naturalWidth, h = img.naturalHeight;
             ctx.drawImage(img, 0, 0, w, SHAFT + 1, X, Y, w * zoom, (SHAFT + 1) * zoom); if (by) ctx.drawImage(img, 0, SHAFT, w, 1, X, Y + (SHAFT + 1) * zoom, w * zoom, by * zoom); ctx.drawImage(img, 0, SHAFT + 1, w, h - SHAFT - 1, X, Y + (SHAFT + 1 + by) * zoom, w * zoom, (h - SHAFT - 1) * zoom); } }
-    else for (const q of Parts.parts(g)) for (const n of q.names) { const reg = REGS.hall[n]; if (reg) sprite(spriteImg(H_ + n + ".png"), reg, q.x, q.y, q.flip); }
+    else for (const q of Parts.parts(g, map.style)) for (const n of q.names) { const reg = REGS.hall[n]; if (reg) sprite(spriteImg(H_ + n + ".png"), reg, q.x, q.y, q.flip); }
     ctx.restore();
 }
 function act(px, py) {
@@ -2496,6 +2496,16 @@ function select(hit) {
                 on.addEventListener("change", () => { snapshot(); if (on.checked) delete hit.o.noCard; else hit.o.noCard = true; changed(); });
                 c.appendChild(on); f.appendChild(n); f.appendChild(c); box.appendChild(f);
             }
+        }
+        /* (28 Nov 2026, his) a pillar, tall pillar or ball post in the gallery: its colours as they've always been, or Hallway II's, the client's own
+           (furni-parts.js h2Colours; drawn from its h2_ sprite) */
+        if (hit.type === "prop" && mapNow === "gallery" && Parts.H2_OWN.has(hit.o.k)) {
+            const f = document.createElement("label"); f.className = "field"; const n = document.createElement("span"); n.className = "f-label"; n.textContent = "Colours";
+            const sel = document.createElement("select"); sel.className = "f-ctl"; sel.setAttribute("aria-label", "Its colours");
+            for (const [v, t] of [["", "Gallery"], ["hallway2", "Hallway II"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }
+            sel.value = hit.o.colours === "hallway2" ? "hallway2" : "";
+            sel.addEventListener("change", () => { snapshot(); if (sel.value) hit.o.colours = sel.value; else delete hit.o.colours; changed(); });
+            f.append(n, sel); box.appendChild(f);
         }
         if (hit.type === "prop" && hit.o.k === "lamp") {
             const f = document.createElement("label"); f.className = "field";
@@ -3841,7 +3851,7 @@ function propPartAt(l, p, px, py) {
     const pc = !p.k.startsWith("arcade_") && p.k !== "statue" ? pieceOf(p) : null, fp = pc && pc.fp;
     if (fp) { const im = pieceImg(pc.f), a = P(p.x + pc.dx, p.y + pc.dy, tileZ(l, p.x, p.y) + pc.up), i = pc.flip ? Math.floor(a[0] + fp.ox - px) : Math.floor(px - (a[0] - fp.ox)), j = Math.floor(py - (a[1] - fp.oy)); if (!im.complete || !im.naturalWidth || i < 0 || j < 0 || i >= im.naturalWidth || j >= im.naturalHeight) return null; return treeAlpha(im, i, j) ? { x: p.x, y: p.y } : null; }
     if (!REGS) return null;
-    for (const q of Parts.parts(p)) {
+    for (const q of Parts.parts(p, map.style)) {
         const a = P(q.x, q.y, tileZ(l, q.x, q.y)), lx = a[0] - 16, ly = a[1] + 8;
         for (const name of q.names) {
             const reg = REGS.hall[name]; if (!reg) continue;
@@ -4042,7 +4052,8 @@ function preloadAvatar() { if (window.HALLWAY_PLAY) { const stand = []; for (let
    the picture shows through: furniture, walls, and on stairs the floor above. The real page will
    sort these for real. This is here so walking looks the way it will. */
 let REGS = null;
-fetch("art/regs.json").then(r => r.json()).then(j => { REGS = j; });
+/* a Hallway II sprite ("h2_" + name, furni-parts.js) sits where its original does (28 Nov 2026) */
+fetch("art/regs.json").then(r => r.json()).then(j => { for (const k of Object.keys(j.hall || {})) j.hall["h2_" + k] = j.hall[k]; REGS = j; });
 const spriteImgs = {};
 function spriteImg(path) { let i = spriteImgs[path]; if (!i) { i = spriteImgs[path] = new Image(); i.onload = () => paint(); i.src = path; } return i; }
 const avCanvas = document.createElement("canvas"); avCanvas.width = 33; avCanvas.height = 56;
@@ -4234,10 +4245,10 @@ function cutInFront(c, x0, y0, soft) {
             if (isRope(p.k)) { const art = ropeArt(lv, p); for (const [X, Y, , t] of art.list) { const q = art.row[t]; if ((!mine(lv) || inFrontOfYou(q[0], q[1], ax, ay)) && nearby([X, Y])) c.fillRect(X, Y, 1, 1); } continue; }
             if (walker.seat && walker.seat.p === p) {
                 /* you sit on the seat. A chair turned away from the camera has its back nearer than you, so that part covers you. */
-                if (p.k === "chair" && ((p.rot || 0) & 3) >= 2) for (const q of Parts.parts(p)) { const a = P(q.x, q.y, tileZ(lv, q.x, q.y)), name = q.names[1], reg = REGS.hall[name], img = spriteImg("art/hall/hh_room_hallway/" + name + ".png"), lx = a[0] - 16, ly = a[1] + 8; if (reg) cutSprite(c, img, q.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], ly - reg[1], q.flip); }
+                if (p.k === "chair" && ((p.rot || 0) & 3) >= 2) for (const q of Parts.parts(p, map.style)) { const a = P(q.x, q.y, tileZ(lv, q.x, q.y)), name = q.names[1], reg = REGS.hall[name], img = spriteImg("art/hall/hh_room_hallway/" + name + ".png"), lx = a[0] - 16, ly = a[1] + 8; if (reg) cutSprite(c, img, q.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], ly - reg[1], q.flip); }
                 continue;
             }
-            for (const q of Parts.parts(p)) {
+            for (const q of Parts.parts(p, map.style)) {
                 /* a thing hidden under the furniture on its own tile (Lost Property) has that furniture in front of it too */
                 if (mine(lv) && !inFrontOfYou(q.x, q.y, ax, ay) && !(walker.under && q.x === Math.floor(ax) && q.y === Math.floor(ay))) continue;
                 const a = P(q.x, q.y, tileZ(lv, q.x, q.y)); if (!nearby(a)) continue;
@@ -4385,7 +4396,16 @@ function showMapInfo() {
       const nx = $("leetNext"); if (nx && window.LeetShow) { const t = LeetShow.lines(map, Date.now()); nx.textContent = "The posters say: " + t.join(" "); } }
     /* the Events Gallery's own colours (12 Nov 2026): render/hw3.js draws the Game Hall style from them */
     { const sec = $("galleryLook"), box = $("galleryColours"); if (sec && box) { sec.hidden = mapNow !== "gallery"; box.textContent = "";
-        if (mapNow === "gallery") for (const [k, label, def] of [["wall", "Walls", "35574a"], ["dado", "Wood panelling", "4e321e"], ["floor", "Stone floor", "c2ae86"], ["rug", "Rugs", "4e3020"], ["thread", "Rugs' thread", "d8bc84"]])
+        /* the look (28 Nov 2026, his): the Game Hall's, in the colours below, or Hallway II's, the client's second Hallway (render/hw3.js
+           H2_TABLES): its walls, rugs and the lobby's sofas and armchairs in the client's own colours. The floor is the gallery's either way. */
+        const h2 = mapNow === "gallery" && map.style === "hallway2";
+        if (mapNow === "gallery") { const f = document.createElement("label"); f.className = "field"; const n = document.createElement("span"); n.className = "f-label"; n.textContent = "Look"; const sel = document.createElement("select"); sel.className = "f-ctl"; sel.id = "galleryStyle"; sel.setAttribute("aria-label", "The gallery's look");
+            for (const [v, t] of [["gamehall", "Game Hall"], ["hallway2", "Hallway II"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }
+            sel.value = h2 ? "hallway2" : "gamehall";
+            sel.addEventListener("change", () => { if (sel.value === (map.style === "hallway2" ? "hallway2" : "gamehall")) return; closePicker(); snapshot(); map.style = sel.value; changed(); showMapInfo(); flash(sel.value === "hallway2" ? "The gallery now has Hallway II's walls, rugs, sofas and armchairs." : "The gallery is back to the Game Hall look."); });
+            f.append(n, sel); box.appendChild(f);
+            if (h2) { const p = document.createElement("p"); p.className = "hint dim"; p.textContent = "Walls, rugs and the lobby's sofas and armchairs are in Hallway II's own colours, and the floor stays the gallery's, so there are no colours to pick here. Pillars and ball posts each choose theirs on the Selected tab."; box.appendChild(p); } }
+        if (mapNow === "gallery" && !h2) for (const [k, label, def] of [["wall", "Walls", "35574a"], ["dado", "Wood panelling", "4e321e"], ["floor", "Stone floor", "c2ae86"], ["rug", "Rugs", "4e3020"], ["thread", "Rugs' thread", "d8bc84"]])
             colourRow(box, label, () => (map.gh && map.gh[k]) ? "#" + map.gh[k] : null, v => { if (v) (map.gh = map.gh || {})[k] = v.replace(/^#/, ""); else if (map.gh) { delete map.gh[k]; if (!Object.keys(map.gh).length) delete map.gh; } }, "#" + def, "As drawn"); } }
     const r = map.rect, pw = 1440 / 2, ph = 774 / 2;
     $("mapInfo").textContent = `${(r.w / pw).toFixed(1)} pages wide, ${(r.h / ph).toFixed(1)} tall, at 2x.`;

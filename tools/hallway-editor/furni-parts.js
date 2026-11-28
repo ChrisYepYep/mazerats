@@ -58,9 +58,20 @@
     const rotOf = p => { const t = turns(p.k); return (((p.rot || 0) % t) + t) % t; };
     const lengthOf = p => { const r = ROWS[p.k]; return r ? (r.max ? r.max : Math.max(r.min, p.len || r.def)) : 1; };
 
+    /* Hallway II (28 Nov 2026, his): the same sprites in the client's second Hallway palette, kept beside them as "h2_" + name (made by
+       make-hallway2-art.js, placed with the original's registration point). A pillar, tall pillar or ball post has it as its own choice
+       (colours: "hallway2"); the gallery's lobby sofas and armchairs take it with the gallery's Hallway II look (look: the map's style). */
+    const H2_OWN = new Set(["pillar", "pillartall", "ballpost"]), H2_LOOK = new Set(["ghsofa", "ghchair"]);
+    const h2Colours = (p, look) => (H2_OWN.has(p.k) && p.colours === "hallway2") || (H2_LOOK.has(p.k) && look === "hallway2");
+    const h2Name = n => "h2_" + n, baseName = n => String(n).startsWith("h2_") ? String(n).slice(3) : n;
     /* the sprites, tile by tile, in drawing order. Mirroring a row about its first tile turns a run
-       along x into a run along y, so the pieces still meet. */
-    function parts(p) {
+       along x into a run along y, so the pieces still meet. look: the map's style, for the pieces that follow it */
+    function parts(p, look) {
+        const out = parts0(p);
+        if (h2Colours(p, look)) for (const q of out) q.names = q.names.map(h2Name);
+        return out;
+    }
+    function parts0(p) {
         const r = ROWS[p.k], rot = rotOf(p);
         if (r) {
             const n = lengthOf(p), out = [];
@@ -85,7 +96,7 @@
     }
     /* A maze's name for its door: the archive's with its glyphs and decoration off ("*ÕMaze EmpireÕ*" is Maze Empire's door), as render/hw.js's clean() has it */
     const mazeName = n => String(n || "").replace(/[^\x20-\x7e]/g, "").replace(/\*/g, "").replace(/\[|\]/g, "").trim().replace(/\s+/g, " ");
-    const api = { ROWS, parts, tiles, turns, rotOf, lengthOf, mazeName };
+    const api = { ROWS, parts, tiles, turns, rotOf, lengthOf, mazeName, h2Colours, h2Name, baseName, H2_OWN, H2_LOOK };
     /* What changes at Christmas, read from the same data the renderer goes by (9 Nov scan, build 2): render/hw3.js's XMAS_K props
        are only drawn under a "+x" light, every wall item whose wall-items.js entry has xmas likewise (i_swag was missing from the
        old hand list), a window shows snow, a statue becomes the giant tree, and the level's garlands are baked in */

@@ -270,7 +270,12 @@ function rugDepth(F, TX, TY, key, near) {
     m.set(key, v);
     return v;
 }
+/* Hallway II (28 Nov 2026): the Hallway's own rug, border, medallions and all, in the client's palette-2 carpet colours */
 function rugFieldAt(F, X, Y, dx, dy, mirrored) {
+    const c = rugField0(F, X, Y, dx, dy, mirrored);
+    return GHP && GHP.h2 && c ? h2c(H2_RUG, c) : c;
+}
+function rugField0(F, X, Y, dx, dy, mirrored) {
     const a = Math.floor(X * 16 + (dx + 2 * dy) / 2), b = Math.floor(Y * 16 + (2 * dy - dx) / 2);
     const TX = Math.floor(a / 16), TY = Math.floor(b / 16), key = TX + "," + TY;
     if (!F.set.has(key)) return null;
@@ -292,7 +297,7 @@ function rugFieldAt(F, X, Y, dx, dy, mirrored) {
         const d = Math.max(da, db);
         if (d < r || (d === r && straight && !straightWon)) { r = d; straightWon = straight; wax = ax; wby = by; if (straight ? outA : da >= db) { side = a < ax ? 1 : 0; at = a < ax ? ax - 1 : ax + 16; } else { side = b < by ? 3 : 2; at = b < by ? by - 1 : by + 16; } }
     }
-    if (GHP) return ghRugPx(r, X, Y, dx, dy);
+    if (GHP && !GHP.h2) return ghRugPx(r, X, Y, dx, dy);
     /* the corners: cut ones move the edge in, square ones have the rosette. A cut runs its whole border (RUG_BORDER deep) to where it meets
        the straight edges' border, nearer stripe winning: it stopped 12 rows in (u + v < 40), so below that the uncut corner's border came back
        as stray light lines across the rug that ran into nothing (14 Nov 2026, his). */
@@ -747,6 +752,8 @@ function carpetTone(c, way) {
     const [, s, l] = toHsl(c), spec = W.carpet;
     return fromHsl([spec[0], Math.min(1, s * spec[1]), Math.min(1, l * spec[2])]);
 }
+/* the rug carried over steps: the floor's carpet colour, or in Hallway II the client's own carpet colours, as the rug beside them has */
+const stepCarpet = (c, way) => GHP && GHP.h2 ? h2c(H2_RUG, c) : carpetTone(c, way);
 /* A sofa keeps its wood on every floor, and only its cushions take the floor's carpet colour */
 const CUSHION = new Set(["9d2400", "7e250a", "d34013", "730000", "330000"].map(h => { const c = hex(h); return (c[0] << 16) | (c[1] << 8) | c[2]; }));
 /* The frame shares colours with the cushion, so colour alone can't tell them apart: the cushion is whatever joins up with the seat's own red, inside its black line. */
@@ -816,7 +823,7 @@ function flightUpToYou(w, o) {
     const { axis, c0, c1, dStart, steps, zB, carpet, way } = o, alongY = axis === "y", pq = stepTones(way), grainAt = GHP ? ghGrain : (wayOf(way) || {}).planks ? plankXY : parquetAt;
     const scr = (c, d, z) => alongY ? [Math.round((c - d) * 16) + w.ox, Math.round((c + d) * 8) + w.oy - zB - z] : [Math.round((d - c) * 16) + w.ox, Math.round((c + d) * 8) + w.oy - zB - z];
     const [ca, cb] = carpet || [1e9, 1e9], put = (q, c) => w.b.set(q[0], q[1], c), toned = new Map();
-    const rugAt = (cc, path) => { const r = Math.min(Math.floor((cc - ca) * 16), Math.floor((cb - cc) * 16 - 1e-6)), base = r < RUG.ramp.length ? RUG.ramp[r] : RUG.at(68 + (path % 32), RUG.core + (((Math.floor(cc * 16) % 16) + 16) % 16)), key = (base[0] << 16) | (base[1] << 8) | base[2]; if (!toned.has(key)) toned.set(key, carpetTone(base, way).map(v => Math.round(v))); return toned.get(key); };
+    const rugAt = (cc, path) => { const r = Math.min(Math.floor((cc - ca) * 16), Math.floor((cb - cc) * 16 - 1e-6)), base = r < RUG.ramp.length ? RUG.ramp[r] : RUG.at(68 + (path % 32), RUG.core + (((Math.floor(cc * 16) % 16) + 16) % 16)), key = (base[0] << 16) | (base[1] << 8) | base[2]; if (!toned.has(key)) toned.set(key, stepCarpet(base, way).map(v => Math.round(v))); return toned.get(key); };
     /* Going away from you, each step moves exactly 6 columns along and 1 row, so the steps can be laid as exact pixel strips along the same 2:1 line the floor's edges use.
        Sampling them pixel by pixel lost the lines between steps and made the edges jagged. Each step shows 2 rows past the nearer one: a shaded row along its far edge, then a lit one, then the floor's own grain where more of it shows,
        which is what makes it read as steps. The top one, next to the higher floor, shows all 6. Black only along the far edge of the lowest. */
@@ -863,7 +870,7 @@ function flight(w, o) {
     const X0 = Math.max(0, Math.min(...pts.map(q => q[0])) - 2), X1 = Math.min(w.b.w - 1, Math.max(...pts.map(q => q[0])) + 2);
     const Y0 = Math.max(0, Math.min(...pts.map(q => q[1])) - 2), Y1 = Math.min(w.b.h - 1, Math.max(...pts.map(q => q[1])) + 2);
     const [ca, cb] = carpet || [1e9, 1e9], tones = new Map();
-    const tone = (c, k) => { const key = (c[0] << 16 | c[1] << 8 | c[2]) + "|" + k; let v = tones.get(key); if (!v) { const t = carpetTone(c, way); v = [Math.min(255, t[0] * k) | 0, Math.min(255, t[1] * k) | 0, Math.min(255, t[2] * k) | 0]; tones.set(key, v); } return v; };
+    const tone = (c, k) => { const key = (c[0] << 16 | c[1] << 8 | c[2]) + "|" + k; let v = tones.get(key); if (!v) { const t = stepCarpet(c, way); v = [Math.min(255, t[0] * k) | 0, Math.min(255, t[1] * k) | 0, Math.min(255, t[2] * k) | 0]; tones.set(key, v); } return v; };
     const wide = Math.round((c1 - c0) * 16), KK = GHP && tiled ? GH_JOINT : C.k;      // the gallery's small steps: its own dark line, not black
     const skin = (cc, path, wood, k) => {
         const u = Math.floor((cc - c0) * 16);
@@ -930,10 +937,10 @@ function stepGroup(w, o) {
         for (const k of corners) { const dx = (X - k.X) * k.sx, dy = (Y - k.Y) * k.sy; if (dx < 0 || dy < 0 || dx > reach || dy > reach) continue; const v = Math.max(dx, dy); if (v < s) { s = v; gov = dx >= dy ? k.rx : k.ry; } }
         return gov ? { s, gov } : null;
     };
-    const tones = new Map(), tone = (c, k) => { const key = (c[0] << 16 | c[1] << 8 | c[2]) + "|" + k; let v = tones.get(key); if (!v) { const t = carpetTone(c, way); v = [Math.min(255, t[0] * k) | 0, Math.min(255, t[1] * k) | 0, Math.min(255, t[2] * k) | 0]; tones.set(key, v); } return v; };
+    const tones = new Map(), tone = (c, k) => { const key = (c[0] << 16 | c[1] << 8 | c[2]) + "|" + k; let v = tones.get(key); if (!v) { const t = stepCarpet(c, way); v = [Math.min(255, t[0] * k) | 0, Math.min(255, t[1] * k) | 0, Math.min(255, t[2] * k) | 0]; tones.set(key, v); } return v; };
     const rugBase = (r, cc, path) => { const [ca, cb] = r.carpet, q = Math.min(Math.floor((cc - ca) * 16), Math.floor((cb - cc) * 16 - 1e-6)); return q < RUG.ramp.length ? RUG.ramp[q] : RUG.at(68 + (path % 32), RUG.core + (((Math.floor(cc * 16) % 16) + 16) % 16)); };
     const onRug = (r, cc) => r.carpet && cc >= r.carpet[0] && cc < r.carpet[1] && cc >= r.c0 && cc < r.c1;
-    const toned = new Map(), rugTone = base => { const key = (base[0] << 16) | (base[1] << 8) | base[2]; if (!toned.has(key)) toned.set(key, carpetTone(base, way).map(v => Math.round(v))); return toned.get(key); };
+    const toned = new Map(), rugTone = base => { const key = (base[0] << 16) | (base[1] << 8) | base[2]; if (!toned.has(key)) toned.set(key, stepCarpet(base, way).map(v => Math.round(v))); return toned.get(key); };
     const dim = (c, k) => [c[0] * k | 0, c[1] * k | 0, c[2] * k | 0];
     const colour = h => {
         const r = h.r, cc = cOf(r, h.X, h.Y), u = Math.floor((cc - r.c0) * 16), wide = Math.round((r.c1 - r.c0) * 16), end0 = !r.j0 && u < 1, end1 = !r.j1 && !r.cover1 && u >= wide - 1;
@@ -1243,7 +1250,9 @@ function drawPortal(w, axis, line, at, part, theatre) {
             const rx = x0 + i - w.ox, ry = p[1] - T + j - w.oy + w.z, fx = (rx + 2 * ry) / 32, fy = (2 * ry - rx) / 32, deep = axis === "x" ? line - fy : line - fx, across = (axis === "x" ? fx : fy) - at - 2, k = Math.max(.42, Math.min(.95, .95 - .13 * deep)),      /* darker the further in, not the parquet's own stripes and joints */ wd = ghWood(fx * 16, fy * 16, false);
             /* only where it is the tunnel's floor: its inner walls share the parquet's colours, but they lie outside its footprint on the floor */
             if (across > -.4 && across < 4.4 && deep > -1.5 && deep < 4.6) c = [Math.round(wd[0] * k), Math.round(wd[1] * k), Math.round(wd[2] * k)];
+            else if (GHP.h2) c = h2c(H2_WALL, c);
         }
+        else if (GHP && GHP.h2) c = h2c(H2_WALL, c);      // Hallway II: the arch, its jambs and the alcove in the client's palette 2
         b.set(x0 + i, p[1] - T + j, c);
         if (art.glow && art.glow[j * art.w + i] && w.glowing) { const X = x0 + i, Y = p[1] - T + j; if (X >= 0 && Y >= 0 && X < b.w && Y < b.h) w.glowing[Y * b.w + X] = ((art.rgba[q] << 16) | (art.rgba[q + 1] << 8) | art.rgba[q + 2]) + 1; }
     }
@@ -1501,7 +1510,8 @@ function pillarLight(w, tx, ty, face, colour, up) {
 /* ---- half walls ----
    Where a floor drops to a lower part of itself, the real hallways show a low panelled wall with a rail along the top, which is
    the client's own wall_lower pieces. The piece is 8 tiles of panel plus a 6px end, and repeats from fixed points on the map. */
-const LOWX = piece("wall_lower_left"), LOWY = piece("wall_lower_right"), HALF_WALL = 48;
+const LOW_PIECES = { x: piece("wall_lower_left"), y: piece("wall_lower_right") }, HALF_WALL = 48;
+let LOWX = LOW_PIECES.x, LOWY = LOW_PIECES.y;      // Hallway II's when the map has that look (useStyle)
 /* which column of the piece: the panelling repeats every 4, and the piece's very ends have a black edge that mustn't repeat */
 const lowX = at => 4 + (((at % 120) + 120) % 120), lowY = at => 10 + (((-at % 120) + 120) % 120);
 const firstRow = (im, i) => { for (let j = 0; j < im.h; j++) if (im.rgba[(j * im.w + i) * 4 + 3] >= 128) return j; return -1; };
@@ -1612,9 +1622,11 @@ const ghMix = (a, b, t) => [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * 
 /* a colour of the style's own, never one recolour() would take for the Hallway's and re-hue */
 const ghSafe = c => { const v = [...c]; while (GROUPS.has((v[0] << 16) | (v[1] << 8) | v[2])) v[2] = v[2] > 0 ? v[2] - 1 : 1; return v; };
 function ghStyleOf(map) {
-    if (!map || map.style !== "gamehall") return null;
+    if (!map || (map.style !== "gamehall" && map.style !== "hallway2")) return null;
     const g = map.gh || {};
-    return { wall: g.wall || "35574a", dado: g.dado || "4e321e", floor: g.floor || "c2ae86", rug: g.rug || "4e3020", thread: g.thread || "d8bc84" };
+    const s = { wall: g.wall || "35574a", dado: g.dado || "4e321e", floor: g.floor || "c2ae86", rug: g.rug || "4e3020", thread: g.thread || "d8bc84" };
+    if (map.style === "hallway2") s.h2 = true;
+    return s;
 }
 function ghPalette(s) {
     const K = [0, 0, 0], W = ghHex(s.wall), D0 = ghHex(s.dado), F0 = ghHex(s.floor), R0 = ghHex(s.rug), WH = [255, 244, 220];
@@ -1682,11 +1694,47 @@ function ghPieces(s) {
     const out = { key: "gh:" + key, pal, tallX, tallY, seamX: seamless(tallX, true), seamY: seamless(tallY, false) };
     ghMemo.set(key, out); return out;
 }
-/* the style for one build: the Hallway's pieces, or the Game Hall's made from them */
+/* ---- the Hallway II look (28 Nov 2026, his: the Events Gallery as the client's second Hallway, "Hallway II") ----
+   The client draws both Hallways from the same pieces; only the palette differs (the cast's CLUT 625 for the red Hallway, 676 for Hallway II).
+   Our pieces are the red Hallway's, so each of its colours is put back to the palette-2 colour the client draws in its place. The tables were
+   read off his screenshots of Hallway II in the client, piece laid over piece: every wall, half wall, pillar, ball post, sofa and chair piece
+   lines up there pixel for pixel, and each colour went to one colour wherever it was seen. A few palette-1 colours stand for two client indices
+   that palette 2 tells apart, so the tables are kept per part: the sofa's darkest red is not the rug's, and its side's dark wood not the wall's.
+   Only the walls, the rugs and the lobby's sofas and chairs take it (his): the floor, its edges and steps stay the gallery's own. */
+const H2_TABLES = {
+    /* the walls: wallpaper (lit and shaded faces), its stripe edges, the rail, wainscot, cap and end posts; the entrance and tunnel pieces */
+    wall: { "000000": "000000", "925030": "863500", "af6947": "a24800", "7d4122": "6e2e00", "712f16": "5b1e00", "5a1a06": "3d1400", "450e00": "2b0e00", "954935": "bd6800", "cb8444": "ea9725", "be5d44": "db7d00", "61664d": "a1732a", "38504f": "865925", "2b3e3d": "76491a", "666c51": "ae7f36", "b4743c": "f6a42e", "9b3b22": "ae6400", "a86121": "cd7b00", "4c4e41": "895d18", "2b3838": "6a4012", "1d2626": "593715", "722b19": "7d4e04" },
+    /* the turned wood of the pillar, the ball post and the entrance's jambs */
+    wood: { "4d2312": "301608", "c79556": "c3a257", "9d7146": "8c6e3f", "895e39": "745832", "61361f": "442814", "b1804a": "a68548", "754a2c": "5b4022", "ddaa63": "dac068", "f2be70": "dbd778" },
+    /* the Hallway's sofa and chair: green cushions, orange-brown frame (made over onto the gallery's own sofa and chair by make-hallway2-art.js) */
+    seat: { "000000": "000000", "730000": "00291a", "e8b964": "e8ca5f", "7e250a": "7e3407", "a0491e": "a0591a", "c36233": "c3732e", "d34013": "186b4b", "9d2400": "00482a", "330000": "330700", "5a1a06": "5a2403" },
+    /* the carpet: green pile, the orange-gold border and its gold thread */
+    rug: { "000000": "000000", "310000": "00130e", "510000": "001811", "730000": "001e15", "9d2500": "3e3600", "bc5200": "925000", "771b09": "002419", "ddaa63": "dac068", "f2be70": "dbd778" }
+};
+const h2Map = t => { const m = new Map(); for (const k in t) m.set(parseInt(k, 16), hex(t[k])); return m; };
+const H2_WALL = h2Map({ ...H2_TABLES.wall, ...H2_TABLES.wood }), H2_RUG = h2Map(H2_TABLES.rug);
+/* a colour in Hallway II's palette, or itself if the table hasn't got it */
+const h2c = (map, c) => { if (!c) return c; const m = map.get((c[0] << 16) | (c[1] << 8) | c[2]); return m || c; };
+/* one piece in Hallway II's palette: every pixel put through the table (seamless's rows kept above the piece too) */
+function h2Piece(im, map) {
+    const o = { ...im, rgba: Buffer.from(im.rgba) };
+    for (let i = 0; i < o.rgba.length; i += 4) { if (o.rgba[i + 3] < 128) continue; const m = map.get((o.rgba[i] << 16) | (o.rgba[i + 1] << 8) | o.rgba[i + 2]); if (m) { o.rgba[i] = m[0]; o.rgba[i + 1] = m[1]; o.rgba[i + 2] = m[2]; } }
+    if (im.above) { o.above = {}; for (const k in im.above) o.above[k] = im.above[k].map(([r, R, G, B]) => { const m = map.get((R << 16) | (G << 8) | B); return m ? [r, m[0], m[1], m[2]] : [r, R, G, B]; }); }
+    return o;
+}
+const h2Memo = new Map();
+function h2Pieces(s) {
+    const key = JSON.stringify(s); if (h2Memo.has(key)) return h2Memo.get(key);
+    const pal = ghPalette(s), tallX = h2Piece(HW_PIECES.tallX, H2_WALL), tallY = h2Piece(HW_PIECES.tallY, H2_WALL);
+    const out = { key: "h2:" + key, h2: true, pal, tallX, tallY, seamX: seamless(tallX, true), seamY: seamless(tallY, false), lowX: h2Piece(LOW_PIECES.x, H2_WALL), lowY: h2Piece(LOW_PIECES.y, H2_WALL) };
+    h2Memo.set(key, out); return out;
+}
+/* the style for one build: the Hallway's pieces, or the Game Hall's made from them, or Hallway II's */
 function useStyle(map) {
-    const s = ghStyleOf(map), P = s ? ghPieces(s) : HW_PIECES;
+    const s = ghStyleOf(map), P = s ? (s.h2 ? h2Pieces(s) : ghPieces(s)) : HW_PIECES;
     GHP = s ? P : null; STYLE = s ? P.key : "";
     TALLX = P.tallX; TALLY = P.tallY; SEAMX = P.seamX; SEAMY = P.seamY;
+    LOWX = P.lowX || LOW_PIECES.x; LOWY = P.lowY || LOW_PIECES.y;
 }
 /* The floor (14 Nov 2026, his, from mock-up sheets 25-26, his pick B): small dark oak bricks in herringbone, so the zig-zag rows run across the
    screen. Bricks are a quarter tile wide and half a tile long, along the room's own axes: in cells a quarter tile square, r = (i + j) mod 4
@@ -2173,7 +2221,7 @@ function fromMap(map, names) {
         for (const q of (l.wallItems || [])) { const P = onWall(q.axis, q.at, q.line); if (P) P.wi.push(q); else report.lost.push((q.k || "wall item") + " " + q.axis + q.at + " on " + l.id); }
         /* each tile of a Christmas garland goes with the part of the floor whose wall it hangs on */
         for (const g of (l.garlands || [])) for (let t = g.a; t < g.b; t++) { const P = onWall(g.axis, t + .5, g.line); if (P) P.gar.push({ g, t }); }
-        for (const p of (l.props || [])) { const run = Parts.tiles(p), end = run[run.length - 1], P = onLanding(p.x, p.y) || (Parts.ROWS[p.k] && at(end[0], end[1])) || at(p.x, p.y); if (!P) report.lost.push(p.k + " at " + p.x + "," + p.y + " on " + l.id); const P2 = P || real2[0]; if (!P2) continue; const c = new Set(l.cells), against = !c.has(Math.floor(p.x / 2) + "," + Math.floor((p.y - 2) / 2)) || !c.has(Math.floor((p.x - 2) / 2) + "," + Math.floor(p.y / 2)); P2.props.push([p.k, p.x, p.y, !against, p.len, p.rot, p.style, p.colour, p.lights, p.lightUp, p.noCard, !!p.night, p.rare, p.z || 0, p.treeOut || 0, p.open || 0, p.ox || 0, p.oy || 0]); }
+        for (const p of (l.props || [])) { const run = Parts.tiles(p), end = run[run.length - 1], P = onLanding(p.x, p.y) || (Parts.ROWS[p.k] && at(end[0], end[1])) || at(p.x, p.y); if (!P) report.lost.push(p.k + " at " + p.x + "," + p.y + " on " + l.id); const P2 = P || real2[0]; if (!P2) continue; const c = new Set(l.cells), against = !c.has(Math.floor(p.x / 2) + "," + Math.floor((p.y - 2) / 2)) || !c.has(Math.floor((p.x - 2) / 2) + "," + Math.floor(p.y / 2)); P2.props.push([p.k, p.x, p.y, !against, p.len, p.rot, p.style, p.colour, p.lights, p.lightUp, p.noCard, !!p.night, p.rare, p.z || 0, p.treeOut || 0, p.open || 0, p.ox || 0, p.oy || 0, p.colours || ""]); }
 
     }
     for (const q of (map.lifts || (map.lift ? [map.lift] : []))) {
@@ -2282,7 +2330,9 @@ function build(cfg) {
     /* a door's pixels, by the wall line it stands in: the next part of the floor along that wall draws its own stretch of the wall after the door
        went on, and painted over the door's edge where the door straddles the join (14 Nov 2026, his: the Huts with Friends door's left side) */
     const doorPx = new Map(), doorOrBook = (w, x, y, o, it) => { const key = o.mapY ? "y|" + x : "x|" + y, own = Object.prototype.hasOwnProperty.call(layer, "set"), was = layer.set;
-        layer.set = function (X, Y, c) { const r = was.call(layer, X, Y, c); if (r !== false && X >= 0 && Y >= 0 && X < bw && Y < bh) doorPx.set(Y * bw + X, key); return r; };
+        /* Hallway II (28 Nov 2026): the door's wood is the wall's, so it takes the wall's palette-2 colours (its darkest edge, a colour of our own, the darkest of them); its brass stays */
+        const h2 = GHP && GHP.h2 && !(it && it.kind === "book" && FLOOR_PIECES.bookdoor);
+        layer.set = function (X, Y, c) { if (h2) c =c[0] === 0x24 && c[1] === 0x0a && c[2] === 0x02 ? H2_WALL.get(0x450e00) : h2c(H2_WALL, c); const r = was.call(layer, X, Y, c); if (r !== false && X >= 0 && Y >= 0 && X < bw && Y < bh) doorPx.set(Y * bw + X, key); return r; };
         try { doorOrBook0(w, x, y, o, it); } finally { if (own) layer.set = was; else delete layer.set; } };
     const doorOrBook0 = (w, x, y, o, it) => { const fp = it && it.kind === "book" && FLOOR_PIECES.bookdoor; if (!fp) return H.door(w, x, y, o); const flip = !o.mapY, s = flip ? w.S(x - .5, y) : w.S(x, y - 2.5), im = wallArt(fp.f), a0 = Math.round(s[0]), a1 = Math.round(s[1]); for (let j = 0; j < im.h; j++) for (let i = 0; i < im.w; i++) { const q = (j * im.w + i) * 4; if (im.rgba[q + 3] < 128) continue; const sx = a0 - fp.ox + i + BKX, X = flip ? 2 * a0 - sx - 1 : sx, Y = a1 - fp.oy + j - BKY, c = [im.rgba[q], im.rgba[q + 1], im.rgba[q + 2]]; layer.set(X, Y, c); if (X >= 0 && Y >= 0 && X < bw && Y < bh) w.keep[Y * bw + X] = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; } };
     /* a tint or see-through pixel of a new piece: remembered with what's under it now, and worked out after the colouring, on whatever colour the wall ends up. If something's gone over it by then, it's dropped */
@@ -2822,7 +2872,8 @@ function build(cfg) {
                         } });
                     });
                 }
-                else for (const q of partsNow = Parts.parts({ k, x, y, len: p[4], rot: p[5] })) w.partAt(q) && H.furni(w, q.names, q.x, q.y, { flip: q.flip, dz: k === "statue" || k === "fountain" ? 1.5 : 0, stretch: k === "pillartall" ? tallBy(q.x, q.y, w.z) : 0, keepColour: k.startsWith("gh") || k === "pillar" || k === "pillartall" || k === "ero" || k.startsWith("ero_") || k === "smtable" || k === "ballpost" || k === "shelf" || k === "sofa" || k === "table" || k === "chair", tint: k === "ballpost" || ((k === "pillar" || k === "pillartall") && (wayOf(cfg.single || lv.way) || {}).planks) ? floorTint(cfg.single || lv.way) : (k === "sofa" || k === "chair") && (lv.k !== 0 || (lv.src && lv.src.colour)) ? cushionTint(cfg.single || lv.way) : null });
+                /* Hallway II (28 Nov 2026): a pillar or ball post in its colours (p[18]), and the lobby's sofas and chairs in the gallery's Hallway II look, drawn from their own sprites in the client's palette 2, untinted */
+                else for (const q of partsNow = Parts.parts({ k, x, y, len: p[4], rot: p[5], colours: p[18] }, GHP && GHP.h2 ? "hallway2" : "")) w.partAt(q) && H.furni(w, q.names, q.x, q.y, { flip: q.flip, dz: k === "statue" || k === "fountain" ? 1.5 : 0, stretch: k === "pillartall" ? tallBy(q.x, q.y, w.z) : 0, keepColour: k.startsWith("gh") || k === "pillar" || k === "pillartall" || k === "ero" || k.startsWith("ero_") || k === "smtable" || k === "ballpost" || k === "shelf" || k === "sofa" || k === "table" || k === "chair", tint: Parts.h2Colours({ k, colours: p[18] }) ? null : k === "ballpost" || ((k === "pillar" || k === "pillartall") && (wayOf(cfg.single || lv.way) || {}).planks) ? floorTint(cfg.single || lv.way) : (k === "sofa" || k === "chair") && (lv.k !== 0 || (lv.src && lv.src.colour)) ? cushionTint(cfg.single || lv.way) : null });
                 if ((k === "pillar" || k === "pillartall") && p[8]) for (const f of p[8]) pillarLight(w, x, y, f, p[7], p[9]);
                 if (S0) { w.S = S0; for (let i = from; i < w.sprites.length; i++) w.sprites[i].depth += (hx + hy) * .5; }      // and sorts a half step on
                 w.z = P.z;
@@ -3658,4 +3709,4 @@ function shot(world, px, py, vw, vh, zoom, o) {
     }
     return out;
 }
-module.exports = { rugParts: () => ({ CORNER, RUG }), smallGlobe, lift, recolour, drawPortal, portalArt, build, shot, plan, fromMap, WAYS, LIGHTS, LAMP_STYLES, signIso, stairPlaque, customSign, plaqueWidth, PLAQUE, floorLamp, H, Buf };
+module.exports = { H2_TABLES, rugParts: () => ({ CORNER, RUG }), smallGlobe, lift, recolour, drawPortal, portalArt, build, shot, plan, fromMap, WAYS, LIGHTS, LAMP_STYLES, signIso, stairPlaque, customSign, plaqueWidth, PLAQUE, floorLamp, H, Buf };
