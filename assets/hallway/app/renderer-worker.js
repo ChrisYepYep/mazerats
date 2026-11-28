@@ -4006,7 +4006,7 @@ function build(cfg) {
         const archQ = { floor: (X, Y) => { const Q = tileAt(X, Y); return !!Q && !Q.notch; }, slot: (X, Y) => { const Q = tileAt(X, Y); return !!Q && !!Q.notch; }, hole: (X, Y) => !!holeAt(X, Y),
             stands: (axis, X, Y) => axis === "x" ? !airBelow(X, Y - 1) || doorEdge("x", X, Y) || shown("x", Y, X) : !airBelow(X - 1, Y) || doorEdge("y", X, Y) || shown("y", X, Y), none: (axis, line, t) => noneSet.has(axis + "|" + line + "|" + t) };
         /* Walls set to full-height dado, tile by tile (28 Nov 2026, his): the wall pieces' dado twins (dadoPieces), on full walls and half walls alike */
-        const dadoSet = new Set((lv.src && lv.src.dadoTiles) || []), T0 = w.wallTop, dadoRails = [], dadoRailPx = new Set();
+        const dadoSet = new Set((lv.src && lv.src.dadoTiles) || []), T0 = w.wallTop, dadoRails = [], dadoRailPx = new Set(); const dropSkirts = [];
         w.dadoSet = dadoSet;
         const dadoX = (line, at) => dadoSet.has("x|" + line + "|" + Math.floor(at / 16)), dadoY = (line, at) => dadoSet.has("y|" + line + "|" + Math.floor((at - 1) / 16));
         /* a dado half wall: the dado wall, HALF_WALL tall, cap and all. Its far end is the dado wall's own end post, and its start the piece's own first columns, as a full wall's are */
@@ -4260,11 +4260,21 @@ function build(cfg) {
                             if (part === "slope" && x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x, p = i * 4; if (furniX[i] !== NO_FURNI && ((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) === furniC[i]) return; }
                             if (under) under.call(layer, x, y, c); else Buf.prototype.set.call(layer, x, y, c);
                         };
+                        /* Small steps running along this wall's foot on its own floor cover its foot, skirting and all (they go down after it), so it ran
+                           down behind their treads with no skirting along them. Its columns there are noted as drawn, and once the steps are down its skirting
+                           goes back on above them (dropSkirts) (29 Nov 2026, his pictures: the Events Gallery's panelled walls beside the Basement's flights). */
+                        const footSpans = (GHP ? (lv.src && lv.src.steps) || [] : []).filter(f2 => f2.axis === axis && f2.a === line).map(f2 => {
+                            const bk = axis === "x" ? zAt(f2.line - 1, line) : zAt(line, f2.line - 1), nr = axis === "x" ? zAt(f2.line, line) : zAt(line, f2.line);
+                            /* a flight: a single small step already takes the skirting up with it */
+                            if (bk === null || nr === null || Math.abs(bk - nr) <= 2 * STEP_R || Math.min(bk, nr) !== zr) return null; const reach = Math.round(Math.abs(bk - nr) / STEP_R) * STEP_D;
+                            const rise = Math.abs(bk - nr); return f2.dir === "front" ? [f2.line - reach, f2.line, rise] : [f2.line, f2.line + reach, rise];
+                        }).filter(Boolean);
                         for (let t = a; t < b; t++) {
                             const st = state(t); if (st === "none") continue;
                             for (let u = 0; u < 16; u++) {
                                 const at = axis === "x" ? t * 16 + u : t * 16 + 1 + u; if (col) col(at);
                                 const low = st === "half";
+                                const pos = t + (u + .5) / 16, stepRise = footSpans.reduce((m, r) => pos >= r[0] && pos < r[1] ? Math.max(m, r[2]) : m, 0), onSteps = stepRise > 0;
                                 /* where small steps come down to this wall from the floor above it, its top comes down with them */
                                 const slope = !low && !capped ? stepSlope(axis, line, t + (u + .5) / 16) : null, Hc = slope === null ? H : Math.max(1, Math.round(slope - zr));
                                 if (part === "level" ? slope !== null : part === "slope" && slope === null) continue;
@@ -4272,7 +4282,7 @@ function build(cfg) {
                                 const dd = dadoSet.has(axis + "|" + line + "|" + t);
                                 const short = (im, i, fr, sx, fy, h) => dd ? dadoShortColumn(layer, dadoOf(im), i, fr, sx, fy, capped ? h + WALL_CAP : h, capped ? undefined : FLOOR_EDGE.length) : shortWallColumn(layer, im, i, fr, sx, fy, h, capped);
                                 const lowCol = (im, i, sx, fy, ffr) => dd ? dadoShortColumn(layer, dadoOf(im), i, ffr, sx, fy, H) : null;
-                                const plain = (im, i, fr, sx, fy) => GHP && !capped && H <= GH_EDGE_MAX ? ghEdgeColumn(layer, sx, fy, Hc) : short(im, i, fr, sx, fy, Hc);
+                                const plain = (im, i, fr, sx, fy) => { if (GHP && !capped && H <= GH_EDGE_MAX) ghEdgeColumn(layer, sx, fy, Hc); else short(im, i, fr, sx, fy, Hc); if (onSteps && sx >= 0 && sx < bw && fy >= 0 && fy < bh && Hc > 0) { const top = Math.max(0, fy - Hc + 1), snap = new Int32Array(fy - top + 1); for (let y = top; y <= fy && y < bh; y++) { const p = (y * bw + sx) * 4; snap[y - top] = (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]; } dropSkirts.push({ sx, fy, top, snap, stepRise }); } };
                                 if (axis === "x") {
                                     const m = Math.floor(at / 128) * 8, i2 = ((at % 128) + 128) % 128, p = w.S(m, line), raw = at < a * 16 + 24;
                                     if (low) { if (dd) lowCol(SEAMX, i2, p[0] + i2, p[1] + Math.floor(i2 / 2), T + Math.floor(i2 / 2)); else halfWallColumn(layer, LOWX, lowX(at), p[0] + i2, p[1] + Math.floor(i2 / 2) - H, H); }
@@ -5159,6 +5169,21 @@ function build(cfg) {
            Where the floor above is in front (done: drawn by a floor above, as its moulding sloping down beside its small steps) the wall starts
            lower, and the rail goes under that. Done before the colour and the light,
            so the rail takes them as the rest of the wall does; the cap tidy under such a slope (lv.noCap, after the light) leaves it alone. */
+        /* A drop's wall beside small steps on its own floor (noted as drawn, dropSkirts): the steps went down after it over its foot. Its skirting, its own
+           bottom rows, goes back on at the lowest row still showing in each column, so it steps up with the treads (29 Nov 2026, his pictures: the
+           Events Gallery's panelled walls beside the Basement's flights). Before the colour and the light, like the rest of the wall. */
+        { const found = dropSkirts.map(({ sx, fy, top, snap }) => { const at = y => { const p = (y * bw + sx) * 4; return (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]; }; let y = fy; while (y >= top && !(y < bh && at(y) === snap[y - top])) y--; return fy - y; });
+        /* a column whose tread height jumps more than a step away from a neighbour's is something else over the wall's foot there (a post, a corner), not a tread: left alone */
+        const odd = k => { const h = found[k], n = [k - 1, k + 1].filter(j => j >= 0 && j < found.length && Math.abs(dropSkirts[j].sx - dropSkirts[k].sx) === 1); return n.some(j => Math.abs(found[j] - h) > 4); };
+        const outlined = rec => { let n = 0; for (let j = 1; j <= 9; j++) if (rec.fy - j >= rec.top && rec.snap[rec.fy - j - rec.top] === 0) n++; return n > 1; }, corners = dropSkirts.filter(outlined).map(r => r.sx);
+        dropSkirts.forEach((rec, k) => { if (odd(k) || corners.some(c => Math.abs(c - rec.sx) <= 3)) return; const { sx, fy, top, snap, stepRise } = rec;
+            const at = y => { const p = (y * bw + sx) * 4; return (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]; }, mine = y => y >= top && y <= fy && y < bh && at(y) === snap[y - top];
+            let yT = fy; while (yT >= top && !mine(yT)) yT--;
+            if (yT >= fy - 1 || yT < top || fy - 9 < top + FLOOR_EDGE.length + 2 || fy - yT > stepRise + 8) return;      // its foot shows, nothing of it does, or it's too short to have a skirting of its own
+            let blacks = 0; for (let j = 1; j <= 9; j++) if (fy - j >= top && snap[fy - j - top] === 0) blacks++; if (blacks > 1) return;      // a corner's or an end's outline, not a skirting
+            let room = 0; while (room < 9 && yT - room >= top + FLOOR_EDGE.length + 2 && mine(yT - room)) room++; if (room < 9) return;      // the whole skirting fits, or none of it goes on
+            for (let j = 0; j < 9; j++) { const y = yT - j, src = fy - 1 - j; /* never over the moulding along its top */ if (y < top + FLOOR_EDGE.length + 2 || src < top || !mine(y)) continue; const v = snap[src - top], p = (y * bw + sx) * 4; layer.d[p] = v >> 16; layer.d[p + 1] = (v >> 8) & 255; layer.d[p + 2] = v & 255; }
+        }); }
         if (dadoRails.length) {
             const isVoid = i => { const p = i * 4; return layer.d[p] === VOID[0] && layer.d[p + 1] === VOID[1] && layer.d[p + 2] === VOID[2]; };
             const slopeCols = new Set((lv.noCap || []).map(q => q[0]));
