@@ -130,7 +130,8 @@ body.hw-screensaver #playBar, body.hw-screensaver .play-menu { opacity: 0; point
 .hw-ledger img { image-rendering: pixelated; }
 .hunts .h { display: flex; justify-content: space-between; gap: 18px; width: 100%; padding: 5px 6px; color: inherit; font: inherit; background: none; border: 0; border-bottom: 1px solid rgba(0, 0, 0, .3); cursor: pointer; }
 .hunts .h:hover { background: rgba(255, 255, 255, .06); }
-.hw-clue { position: absolute; left: 14px; top: 62px; z-index: 28; }
+/* to the right of the wooden card (220 wide at 10px), not under it: since the card came on 9 Nov the clue sat behind it, a sliver showing (28 Nov scan) */
+.hw-clue { position: absolute; left: 244px; top: 62px; z-index: 28; }
 .hw-clue .hint { color: #f2be70; }
 .hw-clue small { opacity: .8; }
 

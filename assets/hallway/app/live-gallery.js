@@ -29,7 +29,7 @@
         if (!now && failedAt && Date.now() - failedAt < RETRY_MS) return Promise.resolve(events);
         asked = fetch(EV_URL, { headers: { Accept: "application/json" } }).then(r => { if (!r.ok) throw new Error("events " + r.status); return r.json(); }).then(d => {
             failedAt = 0;
-            events = unpack(d).filter(e => e && (e.slug || e.id) && e.title).map(e => ({ key: e.slug || e.id, id: e.id, title: String(e.title), date: e.date || "", status: e.status || "", thumb: e.thumb || "" }))
+            events = unpack(d).filter(e => e && (e.slug || e.id) && e.title).map(e => ({ key: e.slug || e.id, id: e.id, title: String(e.title), date: e.date || "", endDate: e.endDate || "", status: e.status || "", thumb: e.thumb || "" }))
                 .sort((a, b) => String(b.date).localeCompare(String(a.date)));
             byKey = new Map(); for (const e of events) { byKey.set(e.key, e); if (e.id) byKey.set(e.id, e); }
             LIVE.wake(); if (Exhibits.onEvents) Exhibits.onEvents(); if (!PLAY && typeof window.checksSoon === "function") window.checksSoon();
@@ -44,8 +44,10 @@
     function picOf(ev, w, h) {
         const key = ev.key + "|" + w + "x" + h; if (pics.has(key)) return pics.get(key);
         const u = picUrl(ev.thumb); if (!u) { pics.set(key, null); return null; }
-        let im = imgs.get(u); if (!im) { im = new Image(); im.onload = () => { for (const k of [...pics.keys()]) if (pics.get(k) === undefined) pics.delete(k); LIVE.wake(); }; im.onerror = () => { im.failed = true; }; im.src = u; imgs.set(u, im); }
-        if (im.failed) { pics.set(key, null); return null; }
+        /* a picture that failed is asked for again after RETRY_MS, not left dark for the whole visit (18 Nov scan idea 4): its failure isn't kept in pics */
+        let im = imgs.get(u); if (im && im.failed && Date.now() - im.failed > RETRY_MS) { imgs.delete(u); im = null; }
+        if (!im) { const me = im = new Image(); im.onload = () => LIVE.wake(); im.onerror = () => { me.failed = Date.now(); setTimeout(() => LIVE.wake(), RETRY_MS + 50); }; im.src = u; imgs.set(u, im); }
+        if (im.failed) return null;
         if (!im.complete || !im.naturalWidth) return undefined;
         const sw = im.naturalWidth, sh = im.naturalHeight, ta = w / h; let cw = sw, ch = sh, x0 = 0, y0 = 0;
         if (sw / sh > ta) { cw = Math.round(sh * ta); x0 = Math.round((sw - cw) / 2); } else { ch = Math.round(sw / ta); y0 = Math.round((sh - ch) / 2); }
@@ -179,7 +181,7 @@
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
     const btn = (t, fn, cls) => { const b = el("button", "btn small " + (cls || ""), t); b.type = "button"; b.addEventListener("click", fn); return b; };
     const api = () => LIVE.editorApi();
-    const hung = () => { const root = LIVE.root, g = root && root.gallery, s = new Set(); if (!g) return s; for (const l of g.levels) { for (const q of l.wallItems || []) if (q.ev) s.add(q.ev); } return s; };
+    const hung = () => { const root = LIVE.root, g = root && root.gallery, s = new Set(); if (!g) return s; for (const l of g.levels) { for (const q of l.wallItems || []) if (q.ev) { const e = eventOf(q.ev); s.add(e ? e.key : q.ev); } } return s; };     // a frame named by the event's id (not its address) is hung too
     const fieldSel = (label, opts, value, onChange) => { const f = el("label", "field"), n = el("span", "f-label", label), s = el("select", "f-ctl"); for (const [v, t] of opts) { const o = el("option", "", t); o.value = v; s.appendChild(o); } s.value = value; s.addEventListener("change", () => onChange(s.value)); f.append(n, s); return f; };
     const STYLES = [["gilt", "Gilt"], ["modern", "Modern"], ["walnut", "Walnut"]], SIZES = [["S", "Small"], ["M", "Medium"], ["L", "Large"]];
     let style = localStorage.getItem("gallery-frame") || "gilt", size = localStorage.getItem("gallery-size") || "M", withLight = localStorage.getItem("gallery-light") !== "0";
@@ -208,6 +210,14 @@
         const k = "g_frame_" + style + "_" + size; pending = { ev: ev.key, k, before: framesNow() };
         api().setTool("wi:" + k); api().flash("Now click a wall in the gallery to hang " + ev.title + ". Esc or another tool cancels."); render();
     }
+    /* upcoming or on now, from its dates as the site works it out (js/event-status.js), not the stored status: that one is only saved with
+       the event, so five October events still said "(upcoming)" at the end of November (28 Nov scan) */
+    function whenOf(e) {
+        if (!e.date) return "upcoming";
+        const start = Date.parse(e.date); if (isNaN(start)) return e.status === "upcoming" ? "upcoming" : "";
+        let end = e.endDate ? Date.parse(e.endDate) : NaN; if (isNaN(end) || end <= start) end = start + 3 * 3600e3;
+        const now = Date.now(); return end <= now ? "" : start <= now ? "on now" : "upcoming";
+    }
     let box = null;
     function render() {
         if (!box) return; box.textContent = "";
@@ -224,7 +234,7 @@
             const row = el("div", "ex-row"); row.style.cssText = "display:flex;align-items:center;gap:8px;margin:4px 0";
             const th = el("img"); th.width = 48; th.height = 26; th.style.cssText = "object-fit:cover;border-radius:3px;background:#3a3028;flex:none"; th.alt = ""; th.loading = "lazy"; const u = picUrl(e.thumb); if (u) th.src = u;
             const t = el("div", "", e.title); t.style.cssText = "flex:1;min-width:0;font-size:12px;line-height:1.25";
-            if (e.status === "upcoming") { const s = el("span", "", " (upcoming)"); s.style.opacity = ".6"; t.appendChild(s); }
+            { const n = whenOf(e); if (n) { const s = el("span", "", " (" + n + ")"); s.style.opacity = ".6"; t.appendChild(s); } }
             row.append(th, t, btn(pending && pending.ev === e.key ? "Hanging…" : "Hang", () => hang(e))); box.appendChild(row);
         }
         const placed = events.filter(e => done.has(e.key)); if (placed.length) { box.appendChild(el("h4", "ex-year", "Hung (" + placed.length + ")")); const p = el("p", "hint", placed.map(e => e.title).join(" · ")); box.appendChild(p); }

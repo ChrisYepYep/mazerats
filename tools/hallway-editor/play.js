@@ -280,9 +280,7 @@
             /* opens as a drawer from under the card's foot, the width of the card inside its border (9 Nov 2026, his: "a card that pops out from under the
                bottom of the menu card", as the archive's own Menu tab slides out from its window) */
             const btn = add(label, title, e => { e.stopPropagation(); const show = menu.hidden || !menu.classList.contains("is-open"); shutMenus(); if (!show) return; fill(menu, () => { shutMenus(); });
-                const r = bar.getBoundingClientRect();
-                if (phone.matches) { menu.classList.add("is-up"); menu.style.left = "8px"; menu.style.width = (innerWidth - 16) + "px"; menu.style.top = "auto"; menu.style.bottom = (innerHeight - r.top - 2) + "px"; menu.style.maxHeight = Math.max(120, r.top - 16) + "px"; }      // up from the bar
-                else { menu.classList.remove("is-up"); menu.style.bottom = ""; menu.style.left = (r.left + 12) + "px"; menu.style.top = (r.bottom - 16) + "px"; menu.style.width = (r.width - 24) + "px"; menu.style.maxHeight = Math.max(120, innerHeight - r.bottom - 10) + "px"; }
+                placeMenu(menu);
                 clearTimeout(menu.shutting); menu.hidden = false; void menu.offsetWidth; menu.classList.add("is-open"); btn.setAttribute("aria-expanded", "true"); if (!e.detail) { const first = menu.querySelector("button"); if (first) first.focus(); } });
             btn.classList.add("play-drop");
             btn.setAttribute("aria-haspopup", "true"); btn.setAttribute("aria-expanded", "false"); menu.btn = btn; document.body.appendChild(menu);
@@ -293,6 +291,14 @@
             });
             return btn;
         };
+        /* where a drawer goes: from under the card, or up from the bar. Placed again when the window changes size, as a phone turned on its
+           side with a drawer open stays a bar, and the drawer was left where it was, its top off the screen (28 Nov scan) */
+        const placeMenu = menu => {
+            const r = bar.getBoundingClientRect();
+            if (phone.matches) { menu.classList.add("is-up"); menu.style.left = "8px"; menu.style.width = (innerWidth - 16) + "px"; menu.style.top = "auto"; menu.style.bottom = (innerHeight - r.top - 2) + "px"; menu.style.maxHeight = Math.max(120, r.top - 16) + "px"; }      // up from the bar
+            else { menu.classList.remove("is-up"); menu.style.bottom = ""; menu.style.left = (r.left + 12) + "px"; menu.style.top = (r.bottom - 16) + "px"; menu.style.width = (r.width - 24) + "px"; menu.style.maxHeight = Math.max(120, innerHeight - r.bottom - 10) + "px"; }
+        };
+        addEventListener("resize", () => { for (const m of menus) if (m.classList.contains("is-open")) placeMenu(m); });
         const shutMenus = () => { for (const m of menus) { if (m.hidden) continue; m.classList.remove("is-open"); m.btn.setAttribute("aria-expanded", "false"); clearTimeout(m.shutting); m.shutting = setTimeout(() => { if (!m.classList.contains("is-open")) m.hidden = true; }, 220); } };
         const row = (menu, name, on, fn) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(on)); b.textContent = name; b.addEventListener("click", fn); menu.appendChild(b); };
         dropdown("Playlist", "Choose a track", (menu, done) => {
@@ -384,5 +390,10 @@
         };
         look();
     }
-    addEventListener("DOMContentLoaded", () => { controls(); whenDrawn(); chooseAvatar(); });
+    /* the card first, as soon as the page's own buttons are there (this runs at the foot of the body, after them): the map could arrive
+       before DOMContentLoaded, and the opening view, framed to keep your Habbo clear of the card, was framed with no card yet, so at
+       1024x768 you stood behind it about half the time (28 Nov scan) */
+    let built = false; const build = () => { if (built) return; built = true; controls(); };
+    if (document.getElementById("follow")) build();
+    addEventListener("DOMContentLoaded", () => { build(); whenDrawn(); chooseAvatar(); });
 })();

@@ -97,7 +97,8 @@
     const eerieOff = () => { if (!eerie) return; const e = eerie; eerie = null; clearTimeout(e.timer); acUsed = performance.now() + 4000; /* its fade out first */ e.g.gain.cancelScheduledValues(e.A.currentTime); e.g.gain.setTargetAtTime(0, e.A.currentTime, .6); setTimeout(() => e.g.disconnect(), 4000); };
     /* to the music player this is just another voice: it keeps the player's place, and takes the volume and Mute with it */
     let wantEerie = false, volumeNow = .8, resumeEerie = 0;
-    const VOICE = { start(v) { wantEerie = true; volumeNow = v; if (!B_.scoreOn) eerieOn(v); }, stop() { wantEerie = false; clearTimeout(resumeEerie); eerieOff(); }, setVolume(v) { volumeNow = v; if (eerie) eerie.g.gain.setTargetAtTime(v, eerie.A.currentTime, .1); } };
+    /* Mute in the middle of the scare hushes its sound too: it played on for its full twenty seconds (28 Nov scan) */
+    const VOICE = { start(v) { wantEerie = true; volumeNow = v; if (!B_.scoreOn) eerieOn(v); }, stop() { wantEerie = false; clearTimeout(resumeEerie); eerieOff(); if (B_.scoreOut && B_.scoreOn && AC) { B_.scoreOut.gain.setTargetAtTime(0, AC.currentTime, .3); B_.scoreOn = false; acUsed = performance.now() + 2000; } }, setVolume(v) { volumeNow = v; if (eerie) eerie.g.gain.setTargetAtTime(v, eerie.A.currentTime, .1); } };
 
     /* ---------- the scare: lights fizz and die, half a second of black and silence, the door slams, then dark with a heartbeat ---------- */
     const SCORE = (A, out, base) => {
@@ -171,7 +172,8 @@
             if (T > 4.1) { const beat = T > 5.5 && T < 19 ? Math.pow(Math.max(0, Math.cos((T - 5.5) * Math.PI * 2 / .86)), 8) : 0, R = Math.hypot(W2, H2) / 2, inner = R * .48 - beat * R * .065, g = c.createRadialGradient(W2 / 2, H2 * .48, inner, W2 / 2, H2 * .48, R); g.addColorStop(0, "rgba(6,0,10,0)"); g.addColorStop(.6, `rgba(14,0,12,${.16 + beat * .12})`); g.addColorStop(1, "rgba(4,0,4,.62)"); c.fillStyle = g; c.fillRect(0, 0, W2, H2); } } });
     /* going in and out */
     LIVE.onFloor(f => {
-        const inB = !!f && f.k < 0, A = window.HallwayAudio;
+        /* the Hallways' Basement only: the Events Gallery's own floor below keeps the gallery's music and has no scare (28 Nov scan) */
+        const inB = !!f && f.k < 0 && LIVE.place !== "gallery", A = window.HallwayAudio;
         if (inB && B_.floor !== f) { B_.floor = f; B_.rolled = false; const odds = LIVE.map.scareOdds === undefined ? 25 : +LIVE.map.scareOdds; if (odds > 0 && Math.random() < 1 / odds) B_.scareDue = performance.now() + 8000 + Math.random() * 22000; else B_.scareDue = 0; if (A) A.takeOver(VOICE); }
         if (!inB && B_.floor) { B_.floor = null; B_.scareDue = 0; scareStop(); if (A) A.giveBack(VOICE); eerieOff(); }
     });

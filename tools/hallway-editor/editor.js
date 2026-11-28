@@ -1649,6 +1649,8 @@ function resizeSelected(d) {
     const s = selected, r = s && s.type === "prop" && Parts.ROWS[s.o.k]; if (!r) return;
     const len = Parts.lengthOf(s.o) + d;
     if (len < r.min) { flash(`It can't get shorter than ${r.min} tiles.`); return; }
+    /* a piece of one fixed length (the trophy cabinet, the poster stands): Longer wrote a len it never draws, and an undo step that changed nothing to see (18 Nov scan, 20) */
+    if (r.max && len > r.max) { flash(r.min === r.max ? "This one only comes in one length." : `It can't get longer than ${r.max} tiles.`); return; }
     if (!fits(s.l, { ...s.o, len })) { flash("There's no more floor that way."); return; }
     snapshot(); s.o.len = len; changed(); select(s);
 }
@@ -1861,7 +1863,7 @@ function drawPiece(g, alpha) {
         /* the archway itself as it will stand (27 Nov 2026): render/archway.js's picture, its start meeting a wall if one's there */
         /* the archway itself as it will stand, joined to any it meets (27 Nov 2026): render/archway.js's picture of the whole group */
         const ms = archMembers(level, g), me = ms.length - 1, grp = Archway.groups(ms).find(q => q.includes(me)), art = Archway.group(grp.map(i => ms[i])), cv = archGhost(art), s0 = P(g.x, g.y, z);
-        ctx.imageSmoothingEnabled = false; ctx.globalAlpha = .85; ctx.drawImage(cv, ox + (s0[0] - (g.x - g.y) * 16 - art.ox) * zoom, oy + (s0[1] - (g.x + g.y) * 8 - art.oy) * zoom, art.w * zoom, art.h * zoom); ctx.globalAlpha = 1; void n; void alongY; void at; void path; }
+        ctx.imageSmoothingEnabled = false; ctx.globalAlpha = alpha >= 1 ? 1 : alpha < .5 ? alpha : .85;      /* faint where it won't fit (alpha .3), as every other piece's ghost is; it was always .85, so a refused spot looked fine (28 Nov scan) */ ctx.drawImage(cv, ox + (s0[0] - (g.x - g.y) * 16 - art.ox) * zoom, oy + (s0[1] - (g.x + g.y) * 8 - art.oy) * zoom, art.w * zoom, art.h * zoom); ctx.globalAlpha = 1; void n; void alongY; void at; void path; }
     else if (isRope(g.k)) { for (const [X, Y, c] of ropeArt(level, g).list) { ctx.fillStyle = "rgb(" + c + ")"; ctx.fillRect(ox + X * zoom, oy + Y * zoom, zoom, zoom); } }
     else if (g.k === "lamp") { const a = P(g.x + .5, g.y + .5, tileZ(level, g.x, g.y)); put(spriteImg("art/lamp-" + (g.style || lampStyle) + ".png"), a[0] - 40, a[1] - 96, false); }
     /* the tall pillar reaches up to the floor above: its shaft stretched by the same sum as hw3's tallBy and hw.js stretched() (10 Nov scan, editor 11) */
@@ -2316,7 +2318,8 @@ function select(hit) {
           const kind = document.createElement("select"); opts(kind, [["", "A door"], ["book", "A bookcase door"]], d.kind || ""); kind.addEventListener("change", () => { snapshot(); if (kind.value === "book") { d.kind = "book"; setDoorSpare(d, true); if (!d.to) d.to = { kind: "room", size: "4x8", n: 0 }; } else delete d.kind; changed(); select(hit); buildLevels(); }); field("What it looks like", kind);
           const here = d.to && d.to.kind === "lounge" ? "lounge" : d.to && d.to.kind === "room" ? d.to.size + "|" + d.to.n : "", to = document.createElement("select"), rooms = []; for (const n of [0, 1, 2]) rooms.push(["6x14|" + n, "Staff corridor " + (n + 1)]); for (const n of [0, 1, 2]) rooms.push(["4x8|" + n, "Passage " + (n + 1)]); rooms.push(["lounge", "Finders' Lounge (finishers only)"]); opts(to, [["", d.kind === "book" ? "Nowhere" : "Its maze"], ...rooms], here);
           to.addEventListener("change", () => { snapshot(); if (to.value === "lounge") { d.to = { kind: "lounge" }; setDoorSpare(d, true); } else if (to.value) { const [size, n] = to.value.split("|"); d.to = { kind: "room", size, n: +n }; setDoorSpare(d, true); } else delete d.to; changed(); select(hit); buildLevels(); }); field("Leads to", to);
-          if (d.kind === "book") { const sp = document.createElement("input"); sp.type = "range"; sp.min = "25"; sp.max = "300"; sp.step = "5"; sp.value = String(Math.round((d.speed || 1) * 100)); const shown = () => { sp.title = sp.value + "% of its normal speed"; }; shown(); sp.addEventListener("pointerdown", () => snapshot()); sp.addEventListener("input", () => { d.speed = +sp.value / 100; shown(); }); sp.addEventListener("change", () => { changed(); setDoor(d, true, 3000); }); field("How fast it opens", sp); }
+          if (d.kind === "book") { const sp = document.createElement("input"); sp.type = "range"; sp.min = "25"; sp.max = "300"; sp.step = "5"; sp.value = String(Math.round((d.speed || 1) * 100)); const shown = () => { sp.title = sp.value + "% of its normal speed"; }; shown(); /* one undo step from the first move of the slider, by mouse or arrow keys, and none if it ends where it began (18 Nov scan, 21: the keys moved it outside any step; a click that changed nothing left an empty one) */
+              let spFrom = null; sp.addEventListener("input", () => { if (spFrom === null) { spFrom = JSON.stringify(root); snapshot(); } d.speed = +sp.value / 100; shown(); }); sp.addEventListener("change", () => { const was = spFrom; spFrom = null; if (was === null) return; if (JSON.stringify(root) === was) { dropSnapshot(); return; } changed(); setDoor(d, true, 3000); }); field("How fast it opens", sp); }
         }
         if (!doorLinked(hit.o)) {
             const f = document.createElement("label"); f.className = "field";
@@ -3076,7 +3079,7 @@ canvas.addEventListener("wheel", e => { e.preventDefault(); if (seeCut !== null)
     if (Math.abs(wheelSum) < 50 || now - wheelStepAt < 150) return;      // half a notch: a notch reads less than 100 on a scaled screen
     const up = wheelSum < 0; wheelSum = 0; wheelStepAt = now; setZoom(zoom + (up ? 1 : -1), e.clientX, e.clientY); }, { passive: false });
 /* How far the camera may go: the map's edges (the Map edges tool), which is also as far as the published picture goes, so the view never shows past it.
-   8 Nov 2026: growing it to every floor's tiles showed black beyond the edges (his: "this shouldn't be possible"). Tiles outside the edges are the map's to fix: the Problems tab names them. */
+   8 Nov 2026: growing it to every floor's tiles showed black beyond the edges (his: "this shouldn't be possible"). Tiles outside the edges are the map's to fix with the Map edges tool (since 9 Nov the Problems tab no longer lists them). */
 function camRect() { return map && map.rect ? map.rect : null; }
 function clampCam() {
     if (tool !== "walk" || !map.rect) return;
@@ -4011,7 +4014,10 @@ const archGhosts = new Map();
 function archGhost(art) { let cv = archGhosts.get(art); if (!cv) { cv = document.createElement("canvas"); cv.width = art.w; cv.height = art.h; cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(art.rgba), art.w, art.h), 0, 0); archGhosts.set(art, cv); } return cv; }
 /* the archways on a floor as render/archway.js takes them (and one being placed, last): wall is a wall really drawn beyond the start */
 function archMembers(l, extra) {
-    const ps = (l.props || []).filter(q => q.k === "archway" && q !== extra); if (extra) ps.push(extra);
+    /* extra is often a copy of one already in the map (dragging it, or its picture showing until the squares come): that one is left out, or
+       the ghost joined the archway to itself, both ends a shared pillar (28 Nov scan) */
+    const same = q => !!extra && q.x === extra.x && q.y === extra.y && !((q.rot || 0) & 1) === !((extra.rot || 0) & 1) && Parts.lengthOf(q) === Parts.lengthOf(extra);
+    const ps = (l.props || []).filter(q => q.k === "archway" && q !== extra && !same(q)); if (extra) ps.push(extra);
     return ps.map(p => { const n = Parts.tiles(p).length, alongY = !!((p.rot || 0) & 1); return { p, x: p.x, y: p.y, n, alongY, wall: alongY ? !hasFloor(l, p.x, p.y - 1) && wallStands(l, p.x, p.y - 1, "x") && !isNone(l, "x", p.y, p.x) : !hasFloor(l, p.x - 1, p.y) && wallStands(l, p.x - 1, p.y, "y") && !isNone(l, "y", p.x, p.y) }; });
 }
 /* (27 Nov 2026) an end that meets another archway's pillar joins it, so only an unjoined start against a wall is a pilaster */
@@ -4059,7 +4065,7 @@ function cutInFront(c, x0, y0, soft) {
             if (p.k === "statue" && window.hallwayXmas && floorPiece("bigtree")) { const fp = floorPiece("bigtree"), im = pieceImg(fp.f), a = P(p.x + 1, p.y + 1, tileZ(lv, p.x, p.y)); if ((lv !== l || ax + ay < p.x + p.y + 2.6) && im.complete && im.naturalWidth && Math.abs(a[0] - (x0 + 16)) < fp.w && a[1] - fp.oy < y0 + 120 && a[1] + fp.h > y0) cutSprite(c, im, Math.round(a[0]) - fp.ox, Math.round(a[1]) - fp.oy, false); continue; }
             if (pieceOf(p) && !p.k.startsWith("mark_") && !(XMAS_PROP(p.k) && !window.hallwayXmas) && !(walker.seat && walker.seat.p === p)) { const pc = pieceOf(p), fp = pc.fp, im = pieceImg(pc.f), a = P(p.x + pc.dx, p.y + pc.dy, tileZ(lv, p.x, p.y) + pc.up), run = Parts.tiles(p), last = run[run.length - 1], flipIt = (p.k === "trophy" && !((p.rot || 0) & 1)) || ((p.k === "rarecase" || p.k.startsWith("arcade_")) && ((p.rot || 0) & 1)); if ((lv !== l || inFrontOfYou(last[0], last[1], ax, ay)) && nearby(a) && im.complete && im.naturalWidth) { if (flipIt) { c.save(); c.translate(a[0], 0); c.scale(-1, 1); c.drawImage(im, -fp.ox, a[1] - fp.oy); c.restore(); } else c.drawImage(im, a[0] - fp.ox, a[1] - fp.oy); } continue; }
             if (p.k.startsWith("mark_")) continue;
-            if (p.k === "archway") { if (lv !== l) { for (const q of Parts.tiles(p)) { const a = P(q[0] + .5, q[1] + .5, tileZ(lv, q[0], q[1])); if (nearby(a)) cutPoly(c, [[a[0] - 17, a[1]], [a[0] + 17, a[1]], [a[0] + 17, a[1] - 118], [a[0] - 17, a[1] - 118]]); } } else cutArchways(c, lv, ax, ay, nearby); continue; }
+            if (p.k === "archway") { if (lv !== l) { for (const q of Parts.tiles(p)) { const a = P(q[0] + .5, q[1] + .5, tileZ(lv, q[0], q[1])); if (nearby(a)) { const H = Archway.HEIGHT + 2; cutPoly(c, [[a[0] - 17, a[1]], [a[0] + 17, a[1]], [a[0] + 17, a[1] - H], [a[0] - 17, a[1] - H]]); } }      /* as tall as render/archway.js draws it now (106), not the old stretched arch's 118 */ } else cutArchways(c, lv, ax, ay, nearby); continue; }
             if (isRope(p.k)) { const art = ropeArt(lv, p); for (const [X, Y, , t] of art.list) { const q = art.row[t]; if ((lv !== l || inFrontOfYou(q[0], q[1], ax, ay)) && nearby([X, Y])) c.fillRect(X, Y, 1, 1); } continue; }
             if (walker.seat && walker.seat.p === p) {
                 /* you sit on the seat. A chair turned away from the camera has its back nearer than you, so that part covers you. */
@@ -4611,7 +4617,9 @@ const hallwayStart = (async function start() {
         const d = JSON.parse(draft.text), moved = draft.base !== textMark(serverText);
         /* The saved map has changed since this copy was made: nothing replaces it without asking */
         const use = d && d.levels && (JSON.stringify(d) !== serverText) && (!moved || window.confirm("This browser has unsaved edits, but the saved map has changed since they were made. OK brings your edits back over the saved map. Cancel throws them away and keeps the saved map."));
-        if (use) { root = d; map = root; migrateHeights(map); dirty = true; $("dirty").hidden = false; $("revert").hidden = false; }
+        if (use) { root = d; map = root; migrateHeights(map); dirty = true; $("dirty").hidden = false; $("revert").hidden = false;
+            /* said, not silent (28 Nov scan): a closed tab's edits opened over the saved map with only the unsaved dot to show for it */
+            const when = draft.at ? new Date(draft.at) : null; setTimeout(() => flash("Brought back unsaved edits" + (when ? " from " + (when.toDateString() === new Date().toDateString() ? "" : when.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " ") + when.toTimeString().slice(0, 5) : "") + ". Save keeps them; Back to last save drops them."), 600); }
         /* taken over by this tab, or thrown away: either way the old copy goes (this tab writes its own from here) */
         if (draft.id !== TAB_ID) forgetDraft(draft.id); else if (!use) forgetDraft();
         if (use && draft.id !== TAB_ID) { const [k, b, a] = DRAFT_KEYS(TAB_ID); try { localStorage.setItem(k, draft.text); if (draft.base) localStorage.setItem(b, draft.base); localStorage.setItem(a, String(Date.now())); } catch (e) { /* too big */ } }

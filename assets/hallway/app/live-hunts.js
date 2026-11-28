@@ -66,7 +66,7 @@
            filled in when it arrives */
         const placeEl = el("div", "f"), ord = n => n + (["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th"); placeEl.hidden = true;
         const fill = () => { const s = (prog().get().hunts || {})[h.id] || {}; if (!s.place) return false; placeEl.textContent = "Your place: " + ord(s.place) + " to finish"; placeEl.hidden = false; return true; };
-        b.appendChild(el("h4", "", h.name)); b.appendChild(placeEl); if (!fill() && st && prog().onChange) { const off = prog().onChange(() => { if (fill() || !b.isConnected) off(); }); setTimeout(off, 120000); } b.appendChild(el("div", "f", "Your time: " + mins + " mins" + (loc.hints ? ", " + loc.hints + (loc.hints === 1 ? " hint" : " hints") : "")));
+        b.appendChild(el("h4", "", h.name)); b.appendChild(placeEl); if (!fill() && st && prog().onChange) { const off = prog().onChange(() => { if (fill() || !b.isConnected) off(); }); setTimeout(off, 120000); } b.appendChild(el("div", "f", "Your time: " + mins + (mins === 1 ? " min" : " mins") + (loc.hints ? ", " + loc.hints + (loc.hints === 1 ? " hint" : " hints") : "")));
         b.appendChild(el("h5", "", "What you get")); for (const t of ["The badge.", "A Finders' Lounge: a room only finishers can open, with a trophy per hunt.", "His key, on your Lost Property shelf and Mazer Card."]) b.appendChild(el("p", "", t)); win().open("Well found", b);
     }
     LIVE.onClick((px, py) => {

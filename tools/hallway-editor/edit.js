@@ -29,7 +29,16 @@
     const tokenChanged = () => { const t = token(); if (t && t !== lastToken) { lastToken = t; signedIn(); } };
     window.addEventListener("storage", e => { if (e.key === "mazerats_admin_token") tokenChanged(); });
     window.addEventListener("focus", tokenChanged);
-    const write = async (o, again) => { const r = await realFetch(FN, admin(o)); if (r.status === 401) signedOut(again); return r; };
+    /* (28 Nov scan) a write that never comes back is given up after a minute: Save said "Saving..." for good, and every later Save joined it,
+       so nothing could be saved until a reload. It may have landed meanwhile, so the words say so; the next Save's own check sorts it out. */
+    const WRITE_MS = 60000;
+    const write = async (o, again) => {
+        let r;
+        try { r = await realFetch(FN, { ...admin(o), signal: AbortSignal.timeout(WRITE_MS) }); }
+        catch (e) { if (e && e.name === "TimeoutError") return json({ error: "the site didn't answer for a minute, so it may or may not have gone through (Save again to make sure)" }, 504); throw e; }
+        if (r.status === 401) signedOut(again);
+        return r;
+    };
 
     /* ---------- the renderers ---------- */
     const POOL = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2)), workers = [], waiting = new Map();
@@ -152,7 +161,17 @@
         try {
             await startWorkers();
             if (!savedText) throw new Error("Save it first");
-            const text = savedText, map = JSON.parse(text), base = await sha(baseText !== null ? baseText : text);      // one map all the way through, whatever's saved meanwhile
+            const text = savedText, map = JSON.parse(text);      // one map all the way through, whatever's saved meanwhile
+            let base = await sha(baseText !== null ? baseText : text);
+            /* the local editor's copy, opened in place of the Warren's draft and published untouched, is made the draft first (28 Nov scan: the
+               draft stayed the older map, so the next open showed that one, not what was live, and its next Save and Publish undid the local changes) */
+            if (baseText !== null) {
+                const r = await write({ method: "POST", body: JSON.stringify({ action: "draft", map, base }) });
+                if (r.status === 409) throw new Error("This map has been saved from somewhere else since you opened it, so nothing was published. Reload to see that copy.");
+                if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "The local editor's copy couldn't be kept as the Warren's draft (" + r.status + "), so nothing was published.");
+                if (savedText === text) baseText = null;
+                base = await sha(text);
+            }
             const ways = [...new Set([...map.levels, ...((map.gallery && map.gallery.levels) || [])].map(l => l.colour ? "hex:" + l.colour : l.way))];
             const known = new Set(((await (await realFetch(`${FN}?what=known`, admin())).json()).known) || []);
             /* The file holds two maps (12 Nov 2026): the Hallways, and the Events Gallery in its "gallery", each drawn on its own and the
@@ -211,13 +230,22 @@
                 for (let f = 0; f < 6; f++) { publishing.at++; const a = await ask(idle(), { type: "lift", way, slide: f / 5 }); lift[encodeURIComponent(way).replace(/%/g, "_") + "-" + f + ".png"] = await send(await pngOf(a.w, a.h, a.d)); }
                 publishing.at++;
             }
-            const publishNow = () => write({ method: "POST", body: JSON.stringify({ action: "publish", map, base, manifest: { tile: 512, moods: MOODS, tiles, lift } }) });
+            /* in one order whatever thread finished first, as publish.js does (28 Nov scan): the site names a publish by its map and this list, so
+               the same map published twice went live as a new version each time */
+            const inOrder = o => Object.fromEntries(Object.keys(o).sort().map(k => [k, o[k]]));
+            const manifest = { tile: 512, moods: MOODS, tiles: inOrder(tiles), lift: inOrder(lift) };
+            const publishNow = () => write({ method: "POST", body: JSON.stringify({ action: "publish", map, base, manifest }) });
             let r = await publishNow();
             /* (10 Nov scan, server finding 9) a picture this publish counted as already there was tidied away by another publish meanwhile: sent again, once */
             if (r.status === 400) { const why = String((await r.clone().json().catch(() => ({}))).error || ""), m = /A picture is missing: ([a-f0-9]{20})/.exec(why); if (m && sent.has(m[1])) { for (const [h, b] of sent) { known.delete(h); await send(b); } r = await publishNow(); } }
             if (r.status === 409) throw new Error("This map has been saved from somewhere else since you opened it, so nothing was published. Reload to see that copy.");
             if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "The site wouldn't take it: " + r.status);
             publishing = { running: false, at: 0, of: 0, error: null };
-        } catch (e) { console.error(e); publishing = { running: false, at: 0, of: 0, error: e.message || "It stopped." }; }
+        } catch (e) {
+            console.error(e);
+            /* the browser's own words for a dropped connection are "Failed to fetch" (28 Nov scan): said plainly, as Save says it */
+            const dropped = e && e.name === "TypeError" && /fetch|network/i.test(e.message || "");
+            publishing = { running: false, at: 0, of: 0, error: dropped ? "the site isn't answering (is the connection down?), so it may not have gone live" : e.message || "It stopped." };
+        }
     }
 })();

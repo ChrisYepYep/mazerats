@@ -163,14 +163,18 @@ function body(req, max = BODY_MAX) { return new Promise((ok, no) => { const c = 
 const markOf = text => crypto.createHash("sha1").update(text).digest("hex").slice(0, 20);
 const fileMark = () => { try { return markOf(fs.readFileSync(MAP)); } catch (e) { return null; } };
 const isRect = r => !!r && typeof r === "object" && ["x", "y", "w", "h"].every(k => Number.isFinite(r[k])) && r.w > 0 && r.h > 0;
+/* a light the renderer has, with or without Christmas; only its own names (28 Nov scan: m=__proto__ passed the check and the thread threw) */
+const lightOf = w => w === "+x" || Object.prototype.hasOwnProperty.call(W.LIGHTS, w.replace("+x", "")) ? w : undefined;
 function json(res, code, o) { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(o)); }
 
 http.createServer(async (req, res) => {
-    const url = new URL(req.url, "http://localhost");
+    let url; try { url = new URL(req.url, "http://localhost"); } catch (e) { res.writeHead(400); return res.end("Bad address"); }      // a throw here is outside the try below, and stopped the server (28 Nov scan)
     /* This page and nothing else: any website could otherwise write to it while it's running */
     const hostOk = /^(localhost|127\.0\.0\.1):\d+$/.test(req.headers.host || ""), origin = req.headers.origin;
     if (!hostOk || (origin && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) || (req.method === "POST" && url.pathname === "/api/map" && !/^application\/json/.test(req.headers["content-type"] || ""))) { res.writeHead(403); return res.end("Not from here"); }
-    if (req.method !== "GET" && req.method !== "HEAD" && origin && new URL(origin).host !== req.headers.host) { res.writeHead(403); return res.end("Not from here"); }      // any write, not only a POST, from this page alone (18 Nov scan)
+    /* the origin's host read off the text the line above has matched, not with new URL(), which threw outside the try on a port like 99999999
+       and took the whole editor down (28 Nov scan) */
+    if (req.method !== "GET" && req.method !== "HEAD" && origin && origin.slice("http://".length) !== req.headers.host) { res.writeHead(403); return res.end("Not from here"); }      // any write, not only a POST, from this page alone (18 Nov scan)
     try {
         if (url.pathname === "/api/map" && req.method === "GET") {
             let text; try { text = fs.readFileSync(MAP); } catch (e) { return json(res, 500, { error: "The map file couldn't be read." }); }
@@ -180,7 +184,8 @@ http.createServer(async (req, res) => {
         if (url.pathname === "/api/map" && req.method === "POST") {
             const map = JSON.parse(await body(req));
             /* a map with at least one floor and its rectangle (15 Nov scan, editor 17: {"levels":[]} was saved as a 13-byte map) */
-            if (!map || !Array.isArray(map.levels) || !map.levels.length || !isRect(map.rect)) return json(res, 400, { error: "That isn't a whole map (it needs at least one floor and its edges), so it wasn't saved." });
+            /* and every floor an object with an id, as the site's function checks (28 Nov scan: `levels: [null]` was saved) */
+            if (!map || !Array.isArray(map.levels) || !map.levels.length || !map.levels.every(l => l && typeof l === "object" && typeof l.id === "string" && l.id) || !isRect(map.rect)) return json(res, 400, { error: "That isn't a whole map (it needs at least one floor and its edges), so it wasn't saved." });
             /* saved from another tab since this one read it: asked about, not overwritten (?force=1 is the answer "replace it") */
             const base = req.headers["x-map-base"], now = fileMark();
             if (base && now && base !== now && url.searchParams.get("force") !== "1") return json(res, 409, { error: "This map has been saved from another tab or window since this one opened it.", mark: now });
@@ -228,7 +233,10 @@ http.createServer(async (req, res) => {
         }
         if (url.pathname === "/api/eventimg") {
             const u = url.searchParams.get("u") || "";
-            if (!/^\/(\.netlify\/functions\/image\?|assets\/)/.test(u)) return json(res, 400, { error: "not a picture of the site's" });
+            /* no climbing out of assets/ (28 Nov scan: /assets/../.netlify/functions/<any> passed, and a picture tag on any website can ask this
+               server, as it sends no Origin, so the editor could be made to call the live site's other functions) */
+            const pathPart = u.split("?")[0];
+            if (!/^\/(\.netlify\/functions\/image\?|assets\/)/.test(u) || /\.\.|\\|%2e|%2f|%5c/i.test(pathPart)) return json(res, 400, { error: "not a picture of the site's" });
             return https.get("https://mazerats.net" + u, { timeout: 15000 }, up => { const a = []; up.on("data", d => a.push(d)); up.on("end", () => { res.writeHead(up.statusCode, { "Content-Type": up.headers["content-type"] || "image/png", "Cache-Control": "max-age=86400" }); res.end(Buffer.concat(a)); }); }).on("error", e => json(res, 502, { error: String(e.message) }));
         }
         if (url.pathname === "/api/archive") {
@@ -266,11 +274,12 @@ http.createServer(async (req, res) => {
         /* the squares the page will ask for next, drawn ahead on the threads it can't reach (it only asks 6 at a time). A newer map's list
            replaces an older one's: the older squares still waiting are let go */
         if (url.pathname === "/api/warm" && req.method === "POST") {
-            const o = JSON.parse(await body(req)), v = String(o.v || "");
-            if (!versions.has(v) || !Array.isArray(o.tiles)) return json(res, 404, { error: "No such map" });
+            const o = JSON.parse(await body(req)), v = String((o && o.v) || "");
+            if (!o || !versions.has(v) || !Array.isArray(o.tiles)) return json(res, 404, { error: "No such map" });
             warmV = v; let n = 0;
             for (const t of o.tiles.slice(0, 64)) {
-                const tx = Number(t[0]), ty = Number(t[1]), w = String(t[2] || ""), m = w === "+x" || W.LIGHTS[w.replace("+x", "")] ? w : undefined; if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
+                if (!Array.isArray(t)) continue;
+                const tx = Number(t[0]), ty = Number(t[1]), m = lightOf(String(t[2] || "")); if (!Number.isInteger(tx) || !Number.isInteger(ty)) continue;
                 const key = `${v}|${tx}|${ty}|${m || ""}`; if (cache.has(key) || drawing.has(key)) continue;
                 queueJob(key, { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE, light: m }, v, null); n++;
             }
@@ -280,7 +289,7 @@ http.createServer(async (req, res) => {
         if (url.pathname === "/api/tile") {
             const v = url.searchParams.get("v"), tx = Number(url.searchParams.get("tx")), ty = Number(url.searchParams.get("ty"));
             if (!versions.has(v) || !Number.isInteger(tx) || !Number.isInteger(ty)) { res.writeHead(404); return res.end("No such tile"); }
-            const askedFor = url.searchParams.get("m") || "", light = askedFor === "+x" || W.LIGHTS[askedFor.replace("+x", "")] ? askedFor : undefined;
+            const light = lightOf(url.searchParams.get("m") || "");
             return draw(res, `${v}|${tx}|${ty}|${light || ""}`, { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE, light }, v);
         }
         if (url.pathname === "/api/whole") {
@@ -306,6 +315,8 @@ http.createServer(async (req, res) => {
         fs.createReadStream(file).pipe(res);
     } catch (e) {
         if (e instanceof TooBig) { if (!res.headersSent) json(res, 413, { error: e.message }); return; }
+        /* what was sent isn't JSON, or the address has a broken %: the sender's mistake, a 400 rather than a 500 (28 Nov scan) */
+        if (e instanceof SyntaxError || e instanceof URIError) { if (!res.headersSent) json(res, 400, { error: e instanceof URIError ? "That address isn't one." : "That isn't JSON: " + e.message }); return; }
         console.error(e);
         if (!res.headersSent) json(res, 500, { error: String(e && e.message || e) });
     }

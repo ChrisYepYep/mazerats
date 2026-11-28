@@ -89,8 +89,10 @@
     let preview = null, thingKey = "";          // the editor's Lost Property tab: { spot, thing } to look at
     function showing() { if (preview) return preview; if (carrying || !round) return null; return round; }
     function where(t) { const z = LIVE.nodeZ(t.spot.l, t.spot.x, t.spot.y) || 0, p = LIVE.mapPoint(t.spot.x + .5, t.spot.y + .5, z); return { z, X: Math.round(p[0]), Y: Math.round(p[1]) }; }
+    /* a thing on the map that's showing: a search in the Hallways was drawn on the Events Gallery's floor at the same spot (28 Nov scan) */
+    const onThisMap = l => !!(LIVE.map && LIVE.map.levels.includes(l));
     function drawThing(c, ox, oy, nearer) {
-        const t = showing(); if (!t) return; const im = thingImg(t.thing.f); if (!im.complete || !im.naturalWidth) return; if (inFront(t.spot.l, t.spot.x, t.spot.y) !== nearer) return;
+        const t = showing(); if (!t || !onThisMap(t.spot.l)) return; const im = thingImg(t.thing.f); if (!im.complete || !im.naturalWidth) return; if (inFront(t.spot.l, t.spot.x, t.spot.y) !== nearer) return;
         const q = where(t), x0 = q.X - 16, y0 = q.Y - 50, m = LIVE.mood(), key = [x0, y0, t.spot.l.id, im.src, LIVE.tileGen, m ? m.a + m.b + (Math.round((+m.f || 0) * 40) / 40) : "-", nearer].join("|");
         /* cut and tinted once for its spot, the map and the light as they are, not every frame (10 Nov scan) */
         if (key !== thingKey) { thingKey = key; g.clearRect(0, 0, 33, 56); g.imageSmoothingEnabled = false; g.drawImage(im, 16 - (im.naturalWidth >> 1), 50 - im.naturalHeight + 3);
@@ -148,7 +150,7 @@
     const saveCarryPts = () => { try { if (carrying) { localStorage.setItem(CARRY + "-pts", String(carryPts)); if (carryMeta) localStorage.setItem(CARRY + "-at", JSON.stringify(carryMeta)); } else { localStorage.removeItem(CARRY + "-pts"); localStorage.removeItem(CARRY + "-at"); } } catch (e) { /* this visit */ } };
 
     LIVE.onClick((px, py) => {
-        const t = showing(); if (t && t !== preview && t.thing) { const q = where(t), hw = (t.thing.w >> 1) + 3; if (Math.abs(px - q.X) <= hw && py <= q.Y + 5 && py >= q.Y - t.thing.h - 4) { const w = LIVE.walker, from = reachFrom(t.spot).sort((a, b) => Math.hypot(a[0] - w.x, a[1] - w.y) - Math.hypot(b[0] - w.x, b[1] - w.y)); if (!w.walking && w.l === t.spot.l && from.some(([x, y]) => Math.round(w.x) === x && Math.round(w.y) === y)) { pick(); return true; } for (const [x, y] of from) if (LIVE.walkTo(t.spot.l, x, y, pick)) return true;
+        const t = showing(); if (t && t !== preview && t.thing && onThisMap(t.spot.l)) { const q = where(t), hw = (t.thing.w >> 1) + 3; if (Math.abs(px - q.X) <= hw && py <= q.Y + 5 && py >= q.Y - t.thing.h - 4) { const w = LIVE.walker, from = reachFrom(t.spot).sort((a, b) => Math.hypot(a[0] - w.x, a[1] - w.y) - Math.hypot(b[0] - w.x, b[1] - w.y)); if (!w.walking && w.l === t.spot.l && from.some(([x, y]) => Math.round(w.x) === x && Math.round(w.y) === y)) { pick(); return true; } for (const [x, y] of from) if (LIVE.walkTo(t.spot.l, x, y, pick)) return true;
             /* boxed in by furniture: from a seat beside it, sitting down (9 Nov 2026, his) */
             const api = LIVE.editorApi && LIVE.editorApi(), seats = api && api.lostSeatsBeside ? api.lostSeatsBeside(t.spot.l, t.spot.x, t.spot.y) : [];
             if (w.seat && !w.walking && seats.some(([x, y]) => w.seat.l === t.spot.l && w.seat.x === x && w.seat.y === y)) { pick(); return true; }

@@ -3816,6 +3816,8 @@ function build(cfg) {
         };
         /* small steps: a flight on the lower floor, climbing away from you */
         const zAt = (X, Y) => { const Q = tileAt(X, Y); return Q ? Q.z : null; };
+        /* where a floor's walls stand: a floor raised with "raise the floor only" keeps its walls down at the old height */
+        const wallZAt = (X, Y) => { const Q = tileAt(X, Y); return Q ? Q.z - (Q.floorLift || 0) : null; };
         /* Only a wall can stand between small steps and you that the order of drawing doesn't already settle: steps on a floor behind a wall (a
            corridor running off behind it) were drawn over that wall (13 Nov 2026, his, the Events Gallery). Along the line of sight from the point,
            is there a wall of this floor in front of it? */
@@ -4222,7 +4224,9 @@ function build(cfg) {
             /* note a lower part's walls as they go on: only pixels really painted. A pixel refused above (a lower part's wall in front) still belongs to whatever is there, or the wall climbing small steps lifted that other wall's cap
                with its own columns, a light wedge in the Events Gallery (14 Nov 2026, his) */
             const beforeWalls = Object.prototype.hasOwnProperty.call(layer, "set") ? layer.set : null, ownerId = lv.patches.indexOf(P) + 1;
-            if (ownerId) { const was = layer.set; layer.set = function (x, y, c) { if (was.call(layer, x, y, c) === false) return false; if (x >= 0 && y >= 0 && x < bw && y < bh) { wallOwner[y * bw + x] = ownerId; stairPx[y * bw + x] = 0; } }; }
+            /* a wall painted over a piece that keeps its own colours isn't that piece any more: where the wall's colour matched the piece's (the tall
+               pillar's dark wood is the dado's own), the recolouring took it for the piece and left raw specks in the dado (28 Nov scan, renderer) */
+            if (ownerId) { const was = layer.set; layer.set = function (x, y, c) { if (was.call(layer, x, y, c) === false) return false; if (x >= 0 && y >= 0 && x < bw && y < bh) { wallOwner[y * bw + x] = ownerId; stairPx[y * bw + x] = 0; w.keep[y * bw + x] = 0; } }; }
             /* every pixel of this part's walls as drawn, painted or refused (a nearer wall in front): a wall climbing small steps is lifted from
                these, so what a nearer wall hid at its foot still comes up with it, and goes on only where nothing nearer is (14 Nov 2026, his) */
             const drawn = ownerId && ((lv.src && lv.src.steps) || []).some(st => st.a === (st.axis === "y" ? P.x0 : P.y0)) ? new Map() : null;
@@ -4251,9 +4255,9 @@ function build(cfg) {
             /* portals: "all", or "arch"; the inside goes where the wall stands and again at the floor, so it reaches both */
             const wallsAt = (z, portals = "all") => { w.z = z;
                 let run = null;
-                for (let X = P.x0; X <= P.x1; X++) { const open = X < P.x1 && !has.has(X + "," + (P.y0 - 1)) && !holes.has(X + "," + (P.y0 - 1)) && !P.noBack && (P.notch || !airBelow(X, P.y0 - 1) || doorEdge("x", X, P.y0) || shown("x", P.y0, X)); if (open && run === null) run = X; if (!open && run !== null) { const r0 = run, X1 = X; wallKey = "x|" + P.y0; tagged(() => H.wallRunX(w, r0, X1, P.y0, { ...cornerEnd(backWall(X1, P.y0, P.z), sideWall(X1, P.y0 - 1), zAt(X1, P.y0 - 1), P.z), ...lineEnd("x", P.y0, X1, false), noStart: backWall(r0 - 1, P.y0, P.z) || lineEnd("x", P.y0, r0, true).noStart, col: colOf("x", P.y0), ...halfOf("x", P.y0) })); run = null; } }
+                for (let X = P.x0; X <= P.x1; X++) { const open = X < P.x1 && !has.has(X + "," + (P.y0 - 1)) && !holes.has(X + "," + (P.y0 - 1)) && !P.noBack && (P.notch || !airBelow(X, P.y0 - 1) || doorEdge("x", X, P.y0) || shown("x", P.y0, X)); if (open && run === null) run = X; if (!open && run !== null) { const r0 = run, X1 = X; wallKey = "x|" + P.y0; tagged(() => H.wallRunX(w, r0, X1, P.y0, { ...cornerEnd(backWall(X1, P.y0, P.z), sideWall(X1, P.y0 - 1), wallZAt(X1, P.y0 - 1), zWalls), ...lineEnd("x", P.y0, X1, false), noStart: backWall(r0 - 1, P.y0, P.z) || lineEnd("x", P.y0, r0, true).noStart, col: colOf("x", P.y0), ...halfOf("x", P.y0) })); run = null; } }
                 run = null;
-                for (let Y = P.y0; Y <= P.y1; Y++) { const open = Y < P.y1 && !has.has((P.x0 - 1) + "," + Y) && !holes.has((P.x0 - 1) + "," + Y) && (P.notch || !airBelow(P.x0 - 1, Y) || doorEdge("y", P.x0, Y) || shown("y", P.x0, Y)); if (open && run === null) run = Y; if (!open && run !== null) { const r0 = run, Y1 = Y; wallKey = "y|" + P.x0; tagged(() => H.wallRunY(w, P.x0, r0, Y1, { ...cornerEnd(sideWall(P.x0, Y1, P.z), backWall(P.x0 - 1, Y1), zAt(P.x0 - 1, Y1), P.z), ...lineEnd("y", P.x0, Y1, false), noStart: sideWall(P.x0, r0 - 1, P.z) || lineEnd("y", P.x0, r0, true).noStart, col: colOf("y", P.x0), ...halfOf("y", P.x0) })); run = null; } }
+                for (let Y = P.y0; Y <= P.y1; Y++) { const open = Y < P.y1 && !has.has((P.x0 - 1) + "," + Y) && !holes.has((P.x0 - 1) + "," + Y) && (P.notch || !airBelow(P.x0 - 1, Y) || doorEdge("y", P.x0, Y) || shown("y", P.x0, Y)); if (open && run === null) run = Y; if (!open && run !== null) { const r0 = run, Y1 = Y; wallKey = "y|" + P.x0; tagged(() => H.wallRunY(w, P.x0, r0, Y1, { ...cornerEnd(sideWall(P.x0, Y1, P.z), backWall(P.x0 - 1, Y1), wallZAt(P.x0 - 1, Y1), zWalls), ...lineEnd("y", P.x0, Y1, false), noStart: sideWall(P.x0, r0 - 1, P.z) || lineEnd("y", P.x0, r0, true).noStart, col: colOf("y", P.x0), ...halfOf("y", P.x0) })); run = null; } }
                 wallKey = null; portalOn = true;
                 if (portals) for (const q of (lv.portals || [])) { if (tileOf.get(q.axis === "x" ? q.at + "," + q.line : q.line + "," + q.at) === P && (q.axis === "x" ? P.y0 === q.line : P.x0 === q.line) /* on its wall, never over a floor (10 Nov scan b, renderer 7) */) { if (portals !== "arch") { const zs = w.z; drawPortal(w, q.axis, q.line, q.at, "alcove", q.tunnel ? "tunnel" : q.theatre); if (P.z !== zs) { w.z = P.z; drawPortal(w, q.axis, q.line, q.at, "alcove", q.tunnel ? "tunnel" : q.theatre); w.z = zs; } } drawPortal(w, q.axis, q.line, q.at, "arch", q.tunnel ? "tunnel" : q.theatre); } }
                 portalOn = false;

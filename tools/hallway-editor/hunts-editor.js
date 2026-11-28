@@ -100,7 +100,7 @@
                 const row = el("div", "btn-row"); row.append(
                     btn("Add a clue", () => pickSpot("clue " + (h.clues.length + 1) + " of " + h.name, false, (m, hit) => { const H = m.hunts.find(q => q.id === h.id); if (!H) return; const c = { title: "", words: "", hint: "", art: hit.x !== undefined ? "note" : "none" }; setClueSpot(c, hit); H.clues.push(c); selKey = "c:" + h.id + ":" + (H.clues.length - 1); }), "primary", "Then click where it's found"),
                     btn("Try it", () => { if (!h.clues.length) { flash("Add a clue first."); return; } api().setTool("walk"); if (window.HallwayHunts) HallwayHunts.start(h); }, "", "Walk it as a player, from the first clue"),
-                    btn("Remove hunt", () => { if (!confirm("Remove " + (h.name || "this hunt") + " and its " + h.clues.length + " clues?")) return; edit(m => { const at = (m.hunts || []).findIndex(q => q.id === h.id); if (at < 0) return; m.hunts.splice(at, 1); if (!m.hunts.length) delete m.hunts; }); }, "ghost"));      // not found (an Undo just now): nothing goes, rather than the last hunt (18 Nov scan)
+                    btn("Remove hunt", () => { if (!confirm("Remove " + (h.name || "this hunt") + (h.clues.length ? " and its " + h.clues.length + (h.clues.length === 1 ? " clue" : " clues") : "") + "?")) return; edit(m => { const at = (m.hunts || []).findIndex(q => q.id === h.id); if (at < 0) return; m.hunts.splice(at, 1); if (!m.hunts.length) delete m.hunts; }); }, "ghost"));      // not found (an Undo just now): nothing goes, rather than the last hunt (18 Nov scan)
                 card.appendChild(row);
             }
             box.appendChild(card);

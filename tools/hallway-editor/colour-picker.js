@@ -55,7 +55,8 @@
         dragging(hue, e => { const q = hue.getBoundingClientRect(); current.h = clamp((e.clientX - q.left) / q.width, 0, 1) * 359.9; sync(); });
         hex.addEventListener("input", () => setHex(hex.value, "hex"));
         hex.addEventListener("blur", () => { if (current) hex.value = current.last || hex.value; });
-        for (const i of [r, g, b]) i.addEventListener("input", () => { const q = [r, g, b].map(n => Number(n.value)); if (q.every(v => Number.isFinite(v) && v >= 0 && v <= 255)) setHex(toHex(q), "rgb"); });
+        for (const i of [r, g, b]) i.addEventListener("input", () => { const q = [r, g, b].map(n => n.value.trim() === "" ? NaN : Number(n.value)); if (q.every(v => Number.isFinite(v) && v >= 0 && v <= 255))      /* an emptied box is half-typed, not 0: clearing R to type a new one turned the map's colour red-less at once */ setHex(toHex(q), "rgb"); });
+        for (const i of [r, g, b]) i.addEventListener("blur", () => { if (current) sync("open"); });      // left empty or out of range: shows the colour that's really set again, as the hex box does
         was.addEventListener("click", () => { if (current) setHex(current.start); });
         const swatches = (box2, list) => { box2.textContent = ""; for (const c of list) { const s = el("button", "cpk-swatch", box2); s.type = "button"; s.style.background = c; s.title = c; s.setAttribute("aria-label", c); s.addEventListener("click", () => setHex(c)); } };
         swatches(presets, PRESETS);
