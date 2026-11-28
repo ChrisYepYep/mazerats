@@ -3399,7 +3399,11 @@ function build(cfg) {
                     continue;
                 }
                 const L = f.landing, zs = w.z; w.z = L.z;
-                for (let Y = L.y0; Y < L.y1; Y++) for (let X = L.x0; X < L.x1; X++) { const XX = X, YY = Y; tileDraw(XX, YY, (dx, dy) => (L.rug && rugFieldAt(L.rug, XX, YY, dx, dy)) || ((wayOf(cfg.single || lv.way) || {}).planks ? plankAt(XX, YY, dx, dy) : modPx(plain, false, 2 + m4(XX), 2 + m4(YY), dx, dy))); }
+                /* the landing's floor is the floor's own wood: the Events Gallery's herringbone where its look is on, not the Hallway's parquet
+                   (29 Nov 2026, his pictures: the Basement 2 stair's landing in pale Hallway parquet beside the gallery's dark wood) */
+                const inL = (a, b) => a >= L.x0 && a < L.x1 && b >= L.y0 && b < L.y1;
+                const landPx = (X, Y, dx, dy) => GHP ? ghStoneAt(X, Y, dx, dy, inL) : (wayOf(cfg.single || lv.way) || {}).planks ? plankAt(X, Y, dx, dy) : modPx(plain, false, 2 + m4(X), 2 + m4(Y), dx, dy);
+                for (let Y = L.y0; Y < L.y1; Y++) for (let X = L.x0; X < L.x1; X++) { const XX = X, YY = Y; tileDraw(XX, YY, (dx, dy) => (L.rug && rugFieldAt(L.rug, XX, YY, dx, dy)) || landPx(XX, YY, dx, dy)); }
                 /* under its open edge, the wall carries on down to the floor */
                 { const H0 = L.z - P.z; if (L.edgeX) { for (let at = L.x0 * 16; at < L.x1 * 16; at++) { const sx = at - L.y1 * 16 + w.ox, base = Math.round((at / 16 + L.y1) * 8) + w.oy - P.z; for (let h = 0; h < H0; h++) { const c = stairWallPx(w, false, L.y1, sx, base - h, h, P.z); if (c) layer.set(sx, base - h, c); } } } else for (let at = L.y0 * 16 + 1; at <= L.y1 * 16; at++) { const sx = L.x1 * 16 - at + w.ox, base = Math.round((L.x1 + at / 16) * 8) + w.oy - P.z; for (let h = 0; h < H0; h++) { const c = stairWallPx(w, true, L.x1, sx, base - h, h, P.z); if (c) layer.set(sx, base - h, c); } } }
                 /* its edge, on the side you can see */
