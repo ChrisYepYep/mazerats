@@ -2565,7 +2565,13 @@ function build(cfg) {
             const R = s.tx === undefined ? null : s.foot || s.rect || { x0: Math.floor(s.tx), x1: Math.floor(s.tx) + 1, y0: Math.floor(s.ty), y1: Math.floor(s.ty) + 1 };
             /* ...a wall standing at least as high as the floor under it: a lower part's wall comes up only to this floor's edge, and what stands on the edge is above it, not behind it */
             const standP = R ? tileOf.get(Math.floor(s.tx) + "," + Math.floor(s.ty)) : null, standZ = standP ? standP.z : Infinity;
-            const wallAhead = (x, y) => { if (!R || x < 0 || y < 0 || x >= bw || y >= bh) return false; const o = wallOwner[y * bw + x]; if (!o) return false; const Q = lv.patches[o - 1]; return !!Q && !Q.raised && !Q.notch && Q.z >= standZ && (x < (Q.x0 - Q.y0) * 16 + gx ? R.x1 <= Q.x0 && R.y0 < Q.y1 : R.y1 <= Q.y0 && R.x0 < Q.x1); };      // left of its corner the pixel is its side wall's, right of it its back wall's
+            const wallAhead = (x, y) => { if (!R || x < 0 || y < 0 || x >= bw || y >= bh) return false; const o = wallOwner[y * bw + x]; if (!o) return false; const Q = lv.patches[o - 1]; if (!Q || Q.raised || Q.notch) return false; const side = x < (Q.x0 - Q.y0) * 16 + gx;
+                /* how high this pixel of the wall stands: a wall that comes up no higher than the floor under the thing doesn't hide it (the cap of a lower part's
+                   wall at a floor's edge), but one standing taller than that floor does, wherever its own floor is (29 Nov 2026, his: Basement 46,15, a railing's
+                   post on the end of the pit's tall wall) */
+                const t = side ? Q.x0 - (x - gx) / 16 : (x - gx) / 16 + Q.y0, footY = side ? (Q.x0 + t) * 8 + gy - Q.z : (t + Q.y0) * 8 + gy - Q.z;
+                if (Q.z + footY - y <= standZ + WALL_CAP) return false;
+                return side ? R.x1 <= Q.x0 && R.y0 < Q.y1 : R.y1 <= Q.y0 && R.x0 < Q.x1; };      // left of its corner the pixel is its side wall's, right of it its back wall's      // left of its corner the pixel is its side wall's, right of it its back wall's
             layer.set = function (x, y, c) { if (wallAhead(x, y)) return false; was.call(layer, x, y, c); if (x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x; furniX[i] = s.tx; furniY[i] = s.ty; furniRun[i] = s.run || 0; touched.push(i); } };
             s.draw();
             if (own) layer.set = was; else delete layer.set;
