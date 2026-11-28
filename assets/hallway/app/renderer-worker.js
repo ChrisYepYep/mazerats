@@ -4108,6 +4108,11 @@ function build(cfg) {
             }
             return false;
         };
+        /* Is this pixel a wall of a part on the lowest floor that stands in front of R? Those walls go on first, before any raised part, so
+           what is drawn later and lies behind them must leave their pixels alone: a raised part (drawPatch) and a drop's wall alike. The drop's
+           wall didn't ask, and the face of a raised floor further back painted its moulding across the top of a nearer wall's end (28 Nov 2026,
+           his: the Events Gallery's Basement, the framed wall at x54 where it meets the raised floor's corner at 46,16) */
+        const lowWallInFront = (x, y, R) => { if (x < 0 || y < 0 || x >= bw || y >= bh) return false; const o = wallOwner[y * bw + x]; if (!o) return false; const Q = lv.patches[o - 1]; return !Q.raised && !Q.notch && (R.x1 <= Q.x0 && R.y0 < Q.y1 || R.y1 <= Q.y0 && R.x0 < Q.x1); };
         /* every drop, as a straight stretch of wall on the lower floor, drawn with what stands on the floors so the higher floor can't paint over it */
         if (uneven) {
             const T = w.wallTop, stepsOn = (axis, line, t) => ((lv.src && lv.src.steps) || []).some(st => st.axis !== axis && st.dir !== "front" && st.line === line && t >= st.a && t < st.b);
@@ -4151,7 +4156,7 @@ function build(cfg) {
                         const under = Object.prototype.hasOwnProperty.call(layer, "set") ? layer.set : null;
                         layer.set = function (x, y, c) {
                             const d = (x - gx) / 16, X = axis === "x" ? line + d : line, Y = axis === "x" ? line : line - d, z = (X + Y) * 8 + gy - y;
-                            if (coveredByFloor(X, Y, z)) return;
+                            if (coveredByFloor(X, Y, z) || lowWallInFront(x, y, runRect)) return;
                             /* going down after its floor now, it would cover a railing or furniture already drawn there: they stay on top, as when it went first */
                             if (part === "slope" && x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x, p = i * 4; if (furniX[i] !== NO_FURNI && ((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) === furniC[i]) return; }
                             if (under) under.call(layer, x, y, c); else Buf.prototype.set.call(layer, x, y, c);
@@ -4388,9 +4393,9 @@ function build(cfg) {
                     raw.call(layer, x, y, c);
                 };
             } else if (P.raised) {
-                const raw = Buf.prototype.set, patches = lv.patches;
+                const raw = Buf.prototype.set;
                 layer.set = function (x, y, c) {
-                    if (x >= 0 && y >= 0 && x < bw && y < bh) { const o = wallOwner[y * bw + x]; if (o) { const Q = patches[o - 1]; if (!Q.raised && !Q.notch && (P.x1 <= Q.x0 && P.y0 < Q.y1 || P.y1 <= Q.y0 && P.x0 < Q.x1)) return false; } }
+                    if (lowWallInFront(x, y, P)) return false;
                     raw.call(layer, x, y, c);
                 };
             } else delete layer.set;
