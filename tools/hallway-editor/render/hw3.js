@@ -1908,8 +1908,12 @@ function ghWood(U, V, near) {
 }
 function ghStoneAt(X, Y, dx, dy, hasTile) {
     const u = (dx + 2 * dy) / 2, v = (2 * dy - dx) / 2;
-    const near = (v < 2.6 && hasTile && !hasTile(X, Y - 1)) || (u < 2.6 && hasTile && !hasTile(X - 1, Y));
-    return ghWood(16 * X + u, 16 * Y + v, near);
+    /* where it meets a wall: a crisp dark joint, then the bricks' lit edge, as the Hallway's parquet meets its walls; the soft shadow it had there
+       ran into the wall's dark plinth, so the foot of every wall read as a dark smear (29 Nov 2026, his: "every floor edge by the walls looks strange") */
+    const back = hasTile && !hasTile(X, Y - 1), side = hasTile && !hasTile(X - 1, Y), d = Math.min(back ? v : 99, side ? u : 99);
+    if (d < 1) return GH_JOINT;
+    if (d < 2) return GH_WOOD[4];
+    return ghWood(16 * X + u, 16 * Y + v, false);
 }
 /* small steps in the same wood: their tread grain is the floor's, the lit edge, the shade and the dark line its tones */
 const ghGrain = (x, y) => ghWood(x * 16, y * 16, false);
