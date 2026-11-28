@@ -336,7 +336,7 @@
                 const lift = document.getElementById("liftPanel"); if (lift && !lift.hidden) { if (window.HallwayWindow) HallwayWindow.open("Screensaver", "<p>Not just now. Step out of the lift first.</p>"); return; }
                 /* not over a maze room: it bounced round the hidden hallway and covered the room (15 Nov scan, rooms 5) */
                 if (window.__hallway && window.__hallway.roomSession) { if (window.HallwayWindow) HallwayWindow.open("Screensaver", "<p>Not while you're in a room.</p>"); return; }
-                if (!S.start() && window.HallwayWindow) HallwayWindow.open("Screensaver", "<p>Not from down here. Head back upstairs first.</p>"); });
+                if (!S.start() && window.HallwayWindow) HallwayWindow.open("Screensaver", "<p>Not just now. Try again in a moment.</p>"); });
             item(menu, "Your Habbo", "Choose your Habbo", () => { done(); picker(); });
             if (extra.length) { sep(menu); for (const x of extra) item(menu, x.label, x.title, () => { done(); x.fn(); }); }
         });

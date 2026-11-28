@@ -19,6 +19,9 @@ html, body { background: #000; overflow: hidden; }
 #playBar .play-row .play-group { flex: 1; }
 #playBar .play-row .play-group > .mr-btn { flex: 1; }
 #playBar .play-wide { flex: 1; }
+/* Mute | Playlist and Follow | Manual split at the same point, so the pairs line up down the card: each sized itself by its words, 7px apart (28 Nov scan).
+   52px fits Mute and Follow and leaves Playlist its 68; the narrow card below keeps its own layout */
+@media (min-width: 701px) and (min-height: 521px) { #playBar .play-row[data-row="Music"] .play-group > .mr-btn:first-child, #playBar .play-row[data-row="Camera"] .play-group > .mr-btn:first-child { flex: 0 0 52px; } }
 /* the card's buttons, all one height and one look, each row's buttons sharing its width (9 Nov 2026, his: "sit neater and cleaner") */
 #playBar .mr-btn { height: 22px; min-height: 0; padding: 0 6px; color: #f3dcaa; background: linear-gradient(#3e2b17, #24170b); border: 1px solid #0b0603; box-shadow: inset 0 1px 0 rgba(229, 180, 92, .35); font: 400 9px/20px 'Volter Goldfish', monospace; text-shadow: 0 1px 0 #000; }
 #playBar .mr-btn:hover { color: #fff3d0; background: linear-gradient(#4c3520, #2c1c0e); }

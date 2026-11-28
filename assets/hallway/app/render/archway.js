@@ -51,11 +51,25 @@ function joins(ms) {
     }));
     return out;
 }
+/* ---- where two cross in the middle, a + (28 Nov 2026 fixes, item 8, his pick "shared post at the crossing"): their lintels ran straight
+   through each other with nothing under them. One post now stands on the crossing tile, the same pillar as a join's, and each lintel
+   meets it as it meets its end posts. Only a tile in the middle of both runs: where an end is, its own post or join already stands.
+   crossings(ms) -> per archway, [{ k (tiles along its run), tile, with }] ---- */
+function crossings(ms) {
+    const out = ms.map(() => []);
+    ms.forEach((a, i) => ms.forEach((b, j) => {
+        if (j <= i || !!a.alongY === !!b.alongY) return;
+        const t = a.alongY ? [a.x, b.y] : [b.x, a.y], ka = a.alongY ? t[1] - a.y : t[0] - a.x, kb = b.alongY ? t[1] - b.y : t[0] - b.x;
+        if (ka <= 0 || ka >= a.n - 1 || kb <= 0 || kb >= b.n - 1) return;
+        out[i].push({ k: ka, tile: t, with: j }); out[j].push({ k: kb, tile: t, with: i });
+    }));
+    return out;
+}
 /* the archways that touch, as groups (indices into ms) */
 function groups(ms) {
-    const J = joins(ms), seen = new Set(), out = [];
+    const J = joins(ms), X = crossings(ms), seen = new Set(), out = [];
     ms.forEach((m, i) => { if (seen.has(i)) return; const g = [], stack = [i]; seen.add(i);
-        while (stack.length) { const k = stack.pop(); g.push(k); for (const e of J[k]) if (e && !seen.has(e.with)) { seen.add(e.with); stack.push(e.with); } }
+        while (stack.length) { const k = stack.pop(); g.push(k); for (const e of [...J[k], ...X[k]]) if (e && !seen.has(e.with)) { seen.add(e.with); stack.push(e.with); } }
         out.push(g.sort((a, b) => a - b)); });
     return out;
 }
@@ -133,6 +147,11 @@ function group(ms) {
         if (near) { near.X0 = Math.min(near.X0, sq.X0); near.X1 = Math.max(near.X1, sq.X1); near.Y0 = Math.min(near.Y0, sq.Y0); near.Y1 = Math.max(near.Y1, sq.Y1); endInfo[i][e] = near; return; }
         pillars.push(sq); endInfo[i][e] = sq;
     }));
+    /* a post where two cross, shared by both */
+    const XS = crossings(ms), crossAt = new Map();
+    XS.forEach((list, i) => list.forEach(c => { const q = c.tile[0] + "," + c.tile[1]; if (crossAt.has(q)) return;
+        const o = T(c.tile[0], c.tile[1]), sq = { X0: o[0] + S.p0, X1: o[0] + S.p1, Y0: o[1] + S.p0, Y1: o[1] + S.p1, member: i };
+        crossAt.set(q, pillars.find(p => !p.wall && p.X0 <= sq.X0 && p.X1 >= sq.X1 && p.Y0 <= sq.Y0 && p.Y1 >= sq.Y1) || (pillars.push(sq), sq)); }));
     for (const p of pillars) {
         owner = p.member; const e = p.wall ? 0 : 1, wx = p.wall && !ms[p.member].alongY, wy = p.wall && ms[p.member].alongY;
         const k = S.foot;
@@ -158,21 +177,25 @@ function group(ms) {
         const straight = (e) => { const j = J[i][e]; return j && j.kind === "merged" && ms[j.with].alongY === ay; };
         if (straight(0)) s0 = Math.min(s0, ay ? t0[1] : t0[0]);
         if (straight(1)) { const tb = endTiles(m)[1], ob = T(tb[0], tb[1]); s1 = Math.max(s1, (ay ? ob[1] : ob[0]) + 16); }
-        const in0 = hi(A), in1 = lo(B), R = Math.min(S.R, Math.max(2, (in1 - in0) / 2 - 1));
         const bx = (a0, a1, z0, z1, tex, carve, e) => ay ? box(c0 - (e || 0), c1 + (e || 0), a0, a1, z0, z1, tex, carve, true) : box(a0, a1, c0 - (e || 0), c1 + (e || 0), z0, z1, tex, carve, false);
-        if (in1 - in0 > 2) {
+        /* its openings: between its end posts, split by any post where another crosses it (item 8), each with its own rounded corners and panels */
+        const mids = XS[i].map(c => crossAt.get(c.tile[0] + "," + c.tile[1])).sort((p, q) => lo(p) - lo(q)), ups = [A, ...mids, B];
+        const opens = []; for (let k = 0; k + 1 < ups.length; k++) { const in0 = hi(ups[k]), in1 = lo(ups[k + 1]), span = Math.max(1, in1 - in0), bays = Math.max(1, Math.round((span - 4) / 24));
+            opens.push({ in0, in1, R: Math.min(S.R, Math.max(2, (in1 - in0) / 2 - 1)), span, bayW: (span - 4) / bays }); }
+        for (const { in0, in1, R } of opens) if (in1 - in0 > 2) {
             const corner = (u, Z) => { const l = u - in0, r = in1 - u; if (l < R) return Math.hypot(R - l, S.open - R - Z) >= R || Z >= S.open - .01; if (r < R) return Math.hypot(R - r, S.open - R - Z) >= R || Z >= S.open - .01; return false; };
             const cTex = (f, a, b, B2, b2) => panel(f, a, b + 40, 99, { X0: -1e9, X1: 1e9, Y0: -1e9, Y1: 1e9 });
             bx(in0, in0 + R, S.open - R, S.open, cTex, corner); bx(in1 - R, in1, S.open - R, S.open, cTex, corner);
         }
         /* the lintel: a frame, and a row of recessed panels evenly along its opening (no sign: his) */
-        const span = Math.max(1, in1 - in0), bays = Math.max(1, Math.round((span - 4) / 24)), bayW = (span - 4) / bays, top = S.open + S.beam;
+        const top = S.open + S.beam;
         const lintel = (f, a, b, B2, b2) => {
             const front = ay ? f === 1 : f === 0;
             if (!front) return panel(f, a, b, B2, b2);
             const k = LIGHT[f];
             if (b > B2 - 2) return shade(C.w5, k);                                        // the top moulding
             if (b < 1.5) return shade(C.w2, k);                                          // its underside edge
+            const o = opens.length === 1 ? opens[0] : opens.find(p => a >= p.in0 && a <= p.in1) || { in0: 0, span: -1e9, bayW: 1 }, { in0, span, bayW } = o;
             const u = a - in0 - 2, q = u - Math.floor(u / bayW) * bayW, inBay = u > 0 && u < span - 4 && b > 4 && b < B2 - 4;
             if (inBay && q > 2 && q < bayW - 2) return q < 3.5 || b > B2 - 5 ? shade(C.w2, k) : b < 5 ? shade(C.w5, k) : shade(C.w3, k);
             const g = ((Math.floor(a) % 4) + 4) % 4; return shade(g === 0 ? C.w3 : C.w4, k);
@@ -208,12 +231,43 @@ function group(ms) {
     memo.set(key, res); if (memo.size > 300) memo.delete(memo.keys().next().value);
     return res;
 }
+/* ---- WHAT AN ARCHWAY STANDS ON: one rule for the editor's ghost and the map picture (28 Nov 2026 fixes, items 6 and 7) ----
+   The editor's ghost and render/hw3.js each had their own test for "a wall behind the start", and they differed (the editor knew No wall
+   edges but not stairwells; the picture knew stairwells but drew a pilaster against a No wall edge), so the ghost could show a pilaster
+   where the picture drew a post. Each now tells these what it knows of the floor, from its own data (the editor's cells, the picture's
+   patches), as q:
+     floor(x, y)   this storey's floor is there (not a stairwell's hole in it)
+     slot(x, y)    a stairwell's slot cut back into this storey (the stairs up from it)
+     hole(x, y)    a stairwell's hole in this storey's floor (the stairs from below come up through it)
+     stands(axis, x, y)  a wall can stand on the open edge behind tile (x, y): it doesn't look out over the floor below, or a door or his
+                   Show wall holds it up
+     none(axis, line, t)  his No wall on that edge, or a portal's opening (the entrance, a theatre, a tunnel)
+   standing(m, q): how many of its tiles, from the start, stand on floor. A run that went off the floor drew its far post and lintel out
+   in the air (28 Nov scan, renderer 1), so it's drawn only that far, its far post on the last floor tile; its stored length stays. */
+function standing(m, q) {
+    let k = 0; while (k < m.n && q.floor(m.alongY ? m.x : m.x + k, m.alongY ? m.y + k : m.y)) k++;
+    return Math.max(1, k);
+}
+function wallBehind(m, q) {
+    const ay = !!m.alongY, bx = ay ? m.x : m.x - 1, by = ay ? m.y - 1 : m.y, axis = ay ? "x" : "y", line = ay ? m.y : m.x, t = ay ? m.x : m.y;
+    const onSlot = !!q.slot(m.x, m.y);
+    if (!onSlot && !q.floor(m.x, m.y)) return false;                       // not on this storey's floor at all
+    if (q.floor(bx, by) || q.slot(bx, by) || q.hole(bx, by)) return false; // the floor, or a stairwell, carries on behind it
+    if (q.none(axis, line, t)) return false;
+    return onSlot || !!q.stands(axis, m.x, m.y);                          // a stairwell's slot is walled all round
+}
+/* a portal's opening (the entrance, a theatre, a tunnel: 8 tiles of wall each), as render/hw3.js fromMap takes them */
+function portalAt(map, id, axis, line, t) {
+    const ok = q => !!q && (q.axis === "x" || q.axis === "y") && Number.isFinite(q.line) && Number.isFinite(q.at);
+    const list = [map && map.entrance, ...(map && Array.isArray(map.theatres) ? map.theatres.filter(ok) : []), ...(map && Array.isArray(map.tunnels) ? map.tunnels.filter(ok) : [])];
+    return list.some(q => !!q && q.level === id && q.axis === axis && q.line === line && t >= q.at && t < q.at + 8);
+}
 /* where along its run, in tiles, each of an archway's uprights stands (avoiding them is the editor's walking): a joined end's pillar
    may run to the tile's edge */
 function posts(n, wallA, joinedA, joinedB) {
     return { a: wallA ? [0, S.pil / 16] : joinedA ? [0, 1] : [S.p0 / 16, S.p1 / 16], b: joinedB ? [n - 1, n] : [n - 1 + S.p0 / 16, n - 1 + S.p1 / 16] };
 }
-const api = { group, groups, joins, posts, HEIGHT, S };
+const api = { group, groups, joins, crossings, posts, standing, wallBehind, portalAt, HEIGHT, S };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 if (typeof window !== "undefined") window.Archway = api;
 })();

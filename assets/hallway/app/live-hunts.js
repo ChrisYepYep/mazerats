@@ -95,7 +95,7 @@
         const p = prog(); if (p && p.get()) { const st = (p.get().hunts || {})[h.id] || {}; if (!st.done) p.save({ hunts: { [h.id]: { found: st.found || [] } }, key: p.get().key }); } }
     function board() {
         const list = hunts(), b = el("div", "hunts"); if (!list.length) b.appendChild(el("p", "", "Nothing's pinned up just now.")); let w = null;
-        for (const h of list) { const row = el("button", "h"); row.type = "button"; row.append(el("b", "", h.name), el("span", "", doneOf(h) ? "Found" : (h.clues || []).length + " clues")); row.addEventListener("click", () => { if (w) w.shut(); if (doneOf(h)) return; start(h); }); b.appendChild(row); }
+        for (const h of list) { const row = el("button", "h"); row.type = "button"; row.append(el("b", "", h.name), el("span", "", doneOf(h) ? "Found" : (h.clues || []).length + " clues")); row.addEventListener("click", () => { if (w) w.shut(); if (doneOf(h)) { win().open(h.name, "<p>You've already finished this hunt. Well found!</p>"); return; } start(h); });      /* a finished one says so: it shut the board without a word (28 Nov scan) */ b.appendChild(row); }
         w = win().open("Hunts", b);
     }
     /* the page's buttons */

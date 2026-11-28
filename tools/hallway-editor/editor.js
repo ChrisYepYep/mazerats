@@ -688,6 +688,22 @@ function wallSpot(w, l, px, py) {
 }
 /* the picture's own rectangle on the map, wherever its origin is */
 function wallItemRect(l, q) { const c = wallItemCentre(l, q); if (q.k === "i_window") { const b = windowBox(q); return { x0: c[0] - b.w / 2, y0: c[1] - b.h / 2, w: b.w, h: b.h }; } const def = wallItemOf(q.k), box = def && (q.axis === "x" ? def.x : def.y); if (!box) return null; const L = box.layers[0]; return { x0: c[0] + L.x, y0: c[1] + L.y, w: box.w, h: box.h }; }
+/* (28 Nov fixes, item 11) a wall item hung across an opening in its own wall: a door, a tunnel, the entrance, a theatre's arch or a lift.
+   Allowed (his call: a warning, not a refusal); says which, or null. Only the opening itself counts (the 3 middle tiles of an 8-tile arch,
+   a door's 2, a lift's 3), and only up to its top: the banners flanking the F2 tunnel's arch, or a picture light over a door, are fine */
+function wallItemOpening(l, q) {
+    const r = wallItemRect(l, q); if (!r) return null;
+    const c = wallItemCentre(l, q), foot = (q.axis === "x" ? P(q.at, q.line, wallZ(l, q)) : P(q.line, q.at, wallZ(l, q)))[1], low = foot - (r.y0 + r.h);      // its bottom, this high up the wall
+    const d0 = (r.x0 - c[0]) / 16, d1 = (r.x0 + r.w - c[0]) / 16, a0 = q.axis === "x" ? q.at + d0 : q.at - d1, a1 = q.axis === "x" ? q.at + d1 : q.at - d0;
+    const over = (o0, o1, top) => a0 < o1 - .25 && a1 > o0 + .25 && low < top;      // a quarter tile in: a picture's box has a few clear pixels round it
+    for (const d of (l.doors || [])) if (d.axis === q.axis && d.line === q.line && (d.axis === "x" ? over(d.at, d.at + 2, 68) : over(d.at - 2, d.at, 68))) return d.spare || !d.name ? "a door" : `the door to ${doorName(d) || d.name}`;
+    const arch = (e, what) => e && e.level === l.id && e.axis === q.axis && e.line === q.line && over(e.at + 3, e.at + 6, 104) ? what : null;
+    for (const t of (map.tunnels || [])) { const s = arch(t, "the tunnel"); if (s) return s; }
+    { const s = arch(map.entrance, "the entrance"); if (s) return s; }
+    for (const t of (map.theatres || [])) { const s = arch(t, "the theatre's arch"); if (s) return s; }
+    for (const f of (map.lifts || [])) if (f.level === l.id && liftAxis(f) === q.axis && liftLine(f) === q.line && over(liftAlong(f), liftAlong(f) + 3, 80)) return "the lift";
+    return null;
+}
 const wallItemCentre = (l, q) => { const a = q.axis === "x" ? P(q.at, q.line, wallZ(l, q)) : P(q.line, q.at, wallZ(l, q)); const def = wallItemOf(q.k); return [Math.round(a[0]), Math.round(a[1] - (q.k === "i_window" ? ((q.top === undefined ? 128 : q.top) + (q.b || 0)) / 2 : (def && def.locked) || q.h === undefined ? (def && def.h) || 100 : q.h))]; };
 const windowBox = q => ({ w: (q.w || 32) + 12, h: (q.top || 128) - (q.b || 0) + Math.round((q.w || 32) / 2) + 10 });
 function windowHandles(l, q) { const c = wallItemCentre(l, q), W = q.w || 32, Hh = (q.top || 128) - (q.b || 0), s = q.axis === "x" ? 1 : -1; return { r: [c[0] + W / 2 + 4, c[1] + s * (W / 4)], l: [c[0] - W / 2 - 4, c[1] - s * (W / 4)], t: [c[0], c[1] - Hh / 2 - 4], b: [c[0], c[1] + Hh / 2 + 4] }; }
@@ -1864,7 +1880,9 @@ function drawPiece(g, alpha) {
         /* the archway itself as it will stand, joined to any it meets (27 Nov 2026): render/archway.js's picture of the whole group */
         const ms = archMembers(level, g), me = ms.length - 1, grp = Archway.groups(ms).find(q => q.includes(me)), art = Archway.group(grp.map(i => ms[i])), cv = archGhost(art), s0 = P(g.x, g.y, z);
         ctx.imageSmoothingEnabled = false; ctx.globalAlpha = alpha >= 1 ? 1 : alpha < .5 ? alpha : .85;      /* faint where it won't fit (alpha .3), as every other piece's ghost is; it was always .85, so a refused spot looked fine (28 Nov scan) */ ctx.drawImage(cv, ox + (s0[0] - (g.x - g.y) * 16 - art.ox) * zoom, oy + (s0[1] - (g.x + g.y) * 8 - art.oy) * zoom, art.w * zoom, art.h * zoom); ctx.globalAlpha = 1; void n; void alongY; void at; void path; }
-    else if (isRope(g.k)) { for (const [X, Y, c] of ropeArt(level, g).list) { ctx.fillStyle = "rgb(" + c + ")"; ctx.fillRect(ox + X * zoom, oy + Y * zoom, zoom, zoom); } }
+    /* (28 Nov fixes, item 5) as nearly solid as the archway's ghost: in daylight the map draws a rope's own colours unchanged (measured: drawn
+       over art 0.92 to 1.02 a channel), so at .7 it was the floor showing through that made the ghost darker. Faint (.3) where it won't fit */
+    else if (isRope(g.k)) { ctx.globalAlpha = alpha < .5 ? alpha : Math.max(alpha, .85); for (const [X, Y, c] of ropeArt(level, g).list) { ctx.fillStyle = "rgb(" + c + ")"; ctx.fillRect(ox + X * zoom, oy + Y * zoom, zoom, zoom); } ctx.globalAlpha = alpha; }
     else if (g.k === "lamp") { const a = P(g.x + .5, g.y + .5, tileZ(level, g.x, g.y)); put(spriteImg("art/lamp-" + (g.style || lampStyle) + ".png"), a[0] - 40, a[1] - 96, false); }
     /* the tall pillar reaches up to the floor above: its shaft stretched by the same sum as hw3's tallBy and hw.js stretched() (10 Nov scan, editor 11) */
     else if (g.k === "pillartall") { const up = map.levels.find(q => q.k === level.k + 1), z0 = tileZ(level, g.x, g.y), c = Math.floor(g.x / 2) + "," + Math.floor(g.y / 2), by = up ? Math.max(0, levelZ(up) + ((up.rise && up.rise[c]) || 0) - 12 - z0 - 94) : 0, SHAFT = 30;
@@ -1911,7 +1929,9 @@ function act(px, py) {
         });
         return;
     }
-    if (isWallItemTool(tool)) { if (w) { const q = wallSpot(w, level, px, py); place(() => (level.wallItems = level.wallItems || []).push({ k: tool.slice(3), axis: w.axis, at: (() => { const t = { k: tool.slice(3), at: q.at, axis: w.axis }; snapWallItem(t); return t.at; })(), line: w.line, h: stairH(w, w.stair ? q.h : (() => { const d0 = wallItemOf(tool.slice(3)); return d0 && d0.locked ? d0.h : wallH.item; })()), ...(tool === "wi:i_window" ? { w: 32, b: 0, top: 128 } : {}) })); } return; }
+    if (isWallItemTool(tool)) { if (w) { const q = wallSpot(w, level, px, py); place(() => (level.wallItems = level.wallItems || []).push({ k: tool.slice(3), axis: w.axis, at: (() => { const t = { k: tool.slice(3), at: q.at, axis: w.axis }; snapWallItem(t); return t.at; })(), line: w.line, h: stairH(w, w.stair ? q.h : (() => { const d0 = wallItemOf(tool.slice(3)); return d0 && d0.locked ? d0.h : wallH.item; })()), ...(tool === "wi:i_window" ? { w: 32, b: 0, top: 128 } : {}) }));
+        /* placed all the same; just said (28 Nov fixes, item 11) */
+        const it = (level.wallItems || [])[(level.wallItems || []).length - 1], across = it && it.k === tool.slice(3) && wallItemOpening(level, it); if (across) flash(`${(wallItemOf(it.k) || {}).name || "That"} hangs across ${across}. Drag it along the wall if that's not meant.`); } return; }
     if (tool === "sconce") { if (w) place(() => (level.lamps = level.lamps || []).push({ axis: w.axis, at: w.at + .5, line: w.line, ...lampField(lampHeight(level, w, px, py)) })); return; }
     if (tool === "globelight") { if (w) place(() => (level.lamps = level.lamps || []).push({ axis: w.axis, at: w.at + .5, line: w.line, style: "globe", ...lampField(lampHeight(level, w, px, py)) })); return; }
     if (tool === "lift") {
@@ -4018,20 +4038,53 @@ function archMembers(l, extra) {
        the ghost joined the archway to itself, both ends a shared pillar (28 Nov scan) */
     const same = q => !!extra && q.x === extra.x && q.y === extra.y && !((q.rot || 0) & 1) === !((extra.rot || 0) & 1) && Parts.lengthOf(q) === Parts.lengthOf(extra);
     const ps = (l.props || []).filter(q => q.k === "archway" && q !== extra && !same(q)); if (extra) ps.push(extra);
-    return ps.map(p => { const n = Parts.tiles(p).length, alongY = !!((p.rot || 0) & 1); return { p, x: p.x, y: p.y, n, alongY, wall: alongY ? !hasFloor(l, p.x, p.y - 1) && wallStands(l, p.x, p.y - 1, "x") && !isNone(l, "x", p.y, p.x) : !hasFloor(l, p.x - 1, p.y) && wallStands(l, p.x - 1, p.y, "y") && !isNone(l, "y", p.x, p.y) }; });
+    /* pilaster or post, and how far it stands on floor: render/archway.js decides both, from what this floor is, as render/hw3.js asks it (28 Nov fixes, items 6 and 7) */
+    const q = archFloor(l);
+    return ps.map(p => { const m = { p, x: p.x, y: p.y, n: Parts.tiles(p).length, alongY: !!((p.rot || 0) & 1) }; m.n = Archway.standing(m, q); m.wall = Archway.wallBehind(m, q); return m; });
+}
+/* this floor as render/archway.js asks about it (its q): stairwell holes in it and the slots its own stairs cut back into it are the ones
+   render/hw3.js cutStairs makes; a wall stands where wallStands says, and a portal's opening is no wall */
+function archFloor(l) {
+    const hs = holes(l), slots = [];
+    for (const st of map.stairs) { if (st.low !== l.id) continue;
+        if (st.kind === "straight") slots.push({ x0: st.a, x1: st.b, y0: st.y - 10, y1: st.y });
+        else if (st.kind === "turn") slots.push({ x0: st.a, x1: st.b, y0: st.y - 10, y1: st.y }, { x0: st.a - 4, x1: st.a, y0: st.y - 10, y1: st.y - 6 });
+        else if (st.kind === "sideturn") slots.push(...sideTurnRects(st.x, st.a));
+        else slots.push({ x0: st.x - 10, x1: st.x, y0: st.a, y1: st.b }); }
+    const hole = (x, y) => hs.some(r => inRect(r, x, y));
+    return { floor: (x, y) => hasFloor(l, x, y) && !hole(x, y), slot: (x, y) => slots.some(r => inRect(r, x, y)), hole,
+        stands: (axis, x, y) => axis === "x" ? wallStands(l, x, y - 1, "x") : wallStands(l, x - 1, y, "y"), none: (axis, line, t) => isNone(l, axis, line, t) || Archway.portalAt(map, l.id, axis, line, t) };
 }
 /* (27 Nov 2026) an end that meets another archway's pillar joins it, so only an unjoined start against a wall is a pilaster */
-function archEnds(l, p) { const ts = Parts.tiles(p), n = ts.length, alongY = !!((p.rot || 0) & 1), ms = archMembers(l), i = ms.findIndex(m => m.p === p), J = i >= 0 ? Archway.joins(ms)[i] : [null, null], wall = i >= 0 && ms[i].wall; return { ts, n, alongY, wallA: wall && !J[0], wallB: false, joinedA: !!J[0], joinedB: !!J[1] }; }
-function archPosts(l, p) { const e = archEnds(l, p), out = []; if (!e.wallA) out.push(e.ts[0]); if (!e.wallB) out.push(e.ts[e.n - 1]); return out; }
+/* (28 Nov fixes, item 7) as far as it stands on floor, as it's drawn: its far post on the last floor tile */
+function archEnds(l, p) { const ms = archMembers(l), i = ms.findIndex(m => m.p === p), ts = Parts.tiles(p).slice(0, i >= 0 ? ms[i].n : undefined), n = ts.length, alongY = !!((p.rot || 0) & 1), J = i >= 0 ? Archway.joins(ms)[i] : [null, null], wall = i >= 0 && ms[i].wall; return { ts, n, alongY, wallA: wall && !J[0], wallB: false, joinedA: !!J[0], joinedB: !!J[1], cross: i >= 0 ? Archway.crossings(ms)[i].map(c => c.k) : [] }; }
+/* (28 Nov fixes, item 8) and the post where another crosses it */
+function archPosts(l, p) { const e = archEnds(l, p), out = []; if (!e.wallA) out.push(e.ts[0]); if (!e.wallB) out.push(e.ts[e.n - 1]); for (const k of e.cross) out.push(e.ts[k]); return out; }
 /* walking behind it, its posts and beam stand in front of you: their shapes on its plane, through the middle of its row */
 function cutArchways(c, l, ax, ay, nearby) {
     for (const p of (l.props || [])) { if (p.k !== "archway") continue; const e = archEnds(l, p), behind = e.alongY ? ax < p.x : ay < p.y; if (!behind) continue;
-        const within = e.alongY ? ay > p.y - 3 && ay < p.y + e.n + 2 : ax > p.x - 3 && ax < p.x + e.n + 2; if (!within) continue;
-        const z = tileZ(l, p.x, p.y), at = (along, up) => e.alongY ? P(p.x + .5, p.y + along, z + up) : P(p.x + along, p.y + .5, z + up), quad = (a0, a1, u0, u1) => cutPoly(c, [at(a0, u0), at(a1, u0), at(a1, u1), at(a0, u1)]);
+        /* (28 Nov fixes, item 16) no "beside it" window along its row: behind its line, whatever of it shares your columns is nearer (an
+           archway 8 long cut nobody standing 6 rows back from its end, F3 102,-40, though its beam crossed their head) */
+        const z = tileZ(l, p.x, p.y), at = (along, up, across = .5) => e.alongY ? P(p.x + across, p.y + along, z + up) : P(p.x + along, p.y + across, z + up);
         if (!nearby(at(e.n / 2, 0))) continue;
-        const H = Archway.HEIGHT + 2, ps = Archway.posts(e.n, e.wallA, e.joinedA, e.joinedB);
-        quad(0, e.n, Archway.S.open - Archway.S.R, H);                 // the lintel and its rounded corners
-        quad(ps.a[0] - .1, ps.a[1] + .15, 0, H); quad(ps.b[0] - .1, ps.b[1] + .15, 0, H);   // the posts, their plinths a step proud
+        /* (28 Nov fixes, item 16) its pieces as render/archway.js builds them, in pixels: each shape on its own plane (along, up) swept through
+           its depth a pixel at a time, so the beam's top and front faces are cut, not only its middle (a strip of the beam's top showed over a
+           head behind it). The opening under the beam is left open: a band 9 high along
+           the whole beam was cut before (its rounded corners are only at the posts) */
+        const S = Archway.S, H = Archway.HEIGHT, ps = Archway.posts(e.n, e.wallA, e.joinedA, e.joinedB), T = 16;
+        /* a pixel more at each end and half a pixel on top for its outline: measured against the drawn map on F3, more cut nobody and less left the beam's ends and top edge showing */
+        const sweep = (pts, c0, c1) => { for (let k = c0; k <= c1 + .001; k++) cutPoly(c, pts.map(([a, u]) => at(a / T, u, k / T))); };
+        const box = (a0, a1, u0, u1, c0, c1) => sweep([[a0 - 1, u0], [a1 + 1, u0], [a1 + 1, u1 + .5], [a0 - 1, u1 + .5]], c0, c1);
+        const ups = [ps.a, ...e.cross.map(k => [k + S.p0 / T, k + S.p1 / T]), ps.b].map(q => [q[0] * T, q[1] * T]).sort((q, r) => q[0] - r[0]);
+        box(ups[0][0], ups[ups.length - 1][1], S.open, S.open + S.beam, S.p0, S.p1);                  // the lintel
+        box(ups[0][0] - 1, ups[ups.length - 1][1] + 1, S.open + S.beam, H, S.p0 - 1, S.p1 + 1);      // its cornice, a step proud
+        for (const [a0, a1] of ups) {                                                                // the posts, plinth and collar a step proud
+            box(a0, a1, 0, S.open, S.p0, S.p1); box(a0 - 1, a1 + 1, 0, S.plinth, S.p0 - 1, S.p1 + 1); box(a0 - 1, a1 + 1, S.dado, S.dado + S.collar, S.p0 - 1, S.p1 + 1);
+        }
+        /* the rounded corners inside each opening: the wood between the post, the beam and a quarter circle */
+        for (let k = 0; k + 1 < ups.length; k++) { const in0 = ups[k][1], in1 = ups[k + 1][0]; if (in1 - in0 <= 2) continue;
+            const R = Math.min(S.R, Math.max(2, (in1 - in0) / 2 - 1)), arc = (cx, sgn) => { const pts = [[cx - sgn * R, S.open + 1], [cx - sgn * R - sgn, S.open + 1], [cx - sgn * R - sgn, S.open - R]]; for (let d = 0; d <= 8; d++) { const t = Math.PI - d / 8 * Math.PI / 2; pts.push([cx + sgn * R * Math.cos(t) + sgn * .5, S.open - R + R * Math.sin(t)]); } return pts; };
+            sweep(arc(in0 + R, 1), S.p0, S.p1); sweep(arc(in1 - R, -1), S.p0, S.p1); }
     }
 }
 function inFrontOfYou(X, Y, ax, ay) {
@@ -4039,6 +4092,85 @@ function inFrontOfYou(X, Y, ax, ay) {
     if (youBehind !== itBehind) return youBehind;
     return X + Y > ax + ay;
 }
+/* ---- what hangs on the walls, in front of you (28 Nov fixes, item 16: the Habbo stood over the hanging Lost Property sign at G 45,16, and
+   over a wall light reaching past a wall's corner, because nothing here knew about anything on a wall: only the wall itself was cut, and a
+   blade sign, a stair's plaque or a lamp stands out past its wall's outline). On one screen column a point is nearer than you exactly when
+   it's further along x (and y), so a thing flat on a wall is in front when you're behind that wall's line, and a sign standing straight out
+   from its wall is in front when you're behind the line it stands on. Each is cut by its own shape, as render/hw3.js draws it. ---- */
+/* his pole on the hanging signs (art/signs/stair-sign-floor-2-pole.png), placed as render/hw3.js stairPoleArt finds it against the board:
+   worked out once from hw3's own sums (28 Nov), and stretched for other widths as its drawStairPole does */
+const SIGN_POLE = { dx: -63, dy: -109, wRef: 53, split: [14, 49] };
+let signPolePx = null;
+function signPolePixels() {
+    if (signPolePx) return signPolePx;
+    const img = spriteImg("art/signs/stair-sign-floor-2-pole.png"); if (!img.complete || !img.naturalWidth) return null;
+    const cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight; const g = cv.getContext("2d"); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, cv.width, cv.height).data, px = []; for (let j = 0; j < cv.height; j++) for (let i = 0; i < cv.width; i++) if (d[(j * cv.width + i) * 4 + 3] >= 128) px.push([i, j]);
+    return (signPolePx = px);
+}
+/* a hanging sign's outline from its wall point: the board Wd by Hd with its top and end edges and the black line round them (hw3's
+   stairPlaque and customSign), then the pole, poleDy lower (a one-line sign's board is lower). put(dx, dy) gets each pixel */
+function hangingSignShape(Wd, Hd, poleDy, put) {
+    const off = PLAQUE.off, L = -off - Wd, B = -PLAQUE.h + Math.floor((Wd + off) / 2), at = (s, t) => [L + s, B - Math.floor(s / 2) - t];
+    const key = (x, y) => (x + 2048) * 8192 + (y + 4096), seen = new Set(), mark = q => seen.add(key(q[0], q[1]));
+    for (let d = 1; d <= 2; d++) { for (let s = 0; s < Wd; s++) { const q = at(s, Hd - 1); mark([q[0] - d, q[1] - Math.ceil(d / 2)]); } for (let t = 0; t < Hd; t++) { const q = at(0, t); mark([q[0] - d, q[1] - Math.ceil(d / 2)]); } }
+    for (let s = 0; s < Wd; s++) for (let t = 0; t < Hd; t++) mark(at(s, t));
+    const all = new Set(seen); for (const k of seen) { const x = Math.floor(k / 8192) - 2048, y = k % 8192 - 4096; for (const [p, q] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) all.add(key(x + p, y + q)); }
+    for (const k of all) put(Math.floor(k / 8192) - 2048, k % 8192 - 4096);
+    const pole = signPolePixels(); if (!pole) return;
+    const diff = Wd - SIGN_POLE.wRef, D = diff - (diff & 1), [m0, m1] = SIGN_POLE.split, pp = (i, j) => put(SIGN_POLE.dx + i, SIGN_POLE.dy + j + poleDy), cols = new Map();
+    for (const [i, j] of pole) { if (i > m1) pp(i, j); else if (i < m0) pp(i - D, j + D / 2); else { if (!cols.has(i)) cols.set(i, []); cols.get(i).push(j); } }
+    for (let t = m0 - D; t <= m1; t++) { let src = t, lift = 0; while (src < m0) { src += 2; lift++; } for (const j of cols.get(src) || []) pp(t, j + lift); }
+}
+/* the sign font's letter widths (render/hw.js VOL.vb), for the walk page, which has no /api/names to send them (fontW stays empty there, and
+   every letter came out 5 wide: the Lost Property board 52 across instead of 65) */
+const VB_WIDTHS = { 3: "!',.:;il", 4: "1`j", 5: "()I[]", 6: " \"-<>^frt{}~", 7: "023456789*+=?ABCDEFGHJKLNOPQRSTUVXYZabcdeghknopqsuvxyz", 8: "M_", 9: "#&/W\\mw", 10: "$|", 11: "%@" };
+const VB_W = new Map(Object.entries(VB_WIDTHS).flatMap(([w, s]) => [...s].map(ch => [ch, Number(w)])));
+const signTextW = t => { if (Object.keys(fontW).length) return textW(t); let w = 0; for (const ch of t) w += VB_W.get(ch) || 7; return w; };
+/* a sign with your own words (and the Lost Property sign, which is one with its own): its board's size, as hw3's customSign works it out */
+function customSignSize(q) {
+    const it = q.k === "i_lpsign" ? { text: "Lost|Property" } : q, arrow = it.arrow === "left" || it.arrow === "right" ? it.arrow : "", same = !!arrow && (!!it.oneLine || !!it.arrowSame);
+    let lines = String(it.text || "Your words").split(/\n|\|/).map(t => t.trim()).filter(Boolean); if (!lines.length) lines = [" "];
+    lines = it.oneLine ? [lines.join(" ")] : lines.slice(0, arrow && !same ? 1 : 2);
+    const room = 400 - 12 - (same ? 13 : 0), widest = Math.max(arrow && !same ? 9 : 0, ...lines.map(t => Math.min(room, signTextW(t)) + (same ? 13 : 0)));
+    return { Wd: Math.min(400, Math.max(50, widest + 12)), Hd: lines.length + (arrow && !same ? 1 : 0) > 1 ? 30 : 18 };
+}
+function cutHungInFront(c, l, ax, ay, x0, y0, pastDoor) {
+    const near = (x, y, r) => Math.abs(x - (x0 + 16)) < r + 40 && y > y0 - r - 20 && y < y0 + 56 + r + 20;
+    for (const lv of map.levels) {
+        if (lv.k > l.k) continue;
+        for (const q of (lv.wallItems || [])) {
+            const def = wallItemOf(q.k); if (!def || q.k === "i_window" || (def.xmas && !window.hallwayXmas)) continue;      // a window lies inside its wall, which is cut already
+            if (lv === l && (q.axis === "x" ? pastDoor(q.at, q.line) : pastDoor(q.line, q.at))) continue;
+            const blade = q.k === "i_custsign" || q.k === "i_lpsign";
+            if (!(blade ? (q.axis === "y" ? ay + .5 < q.at : ax + .5 < q.at) : (q.axis === "x" ? ay + .5 < q.line : ax + .5 < q.line))) continue;
+            const m = wallItemCentre(lv, q); if (!near(m[0], m[1], blade ? 420 : 160)) continue;
+            if (blade) { const sz = customSignSize(q), up = q.k === "i_lpsign" ? 0 : 12, s = q.axis === "x" ? 1 : -1; hangingSignShape(sz.Wd, sz.Hd, 29 - sz.Hd, (dx, dy) => c.fillRect(m[0] + s * dx, m[1] + dy - up, 1, 1)); continue; }
+            const box = q.axis === "x" ? def.x : def.y; if (!box) continue;
+            for (const L of box.layers) cutSprite(c, spriteImg("art/wall/" + L.f), m[0] + L.x, m[1] + L.y, !!L.flip);
+        }
+        /* the wall lights: hw.js's lamp and the globe, where the editor draws them */
+        for (const q of (lv.lamps || [])) {
+            if (!(q.axis === "x" ? ay + .5 < q.line : ax + .5 < q.line)) continue;
+            if (lv === l && (q.axis === "x" ? pastDoor(q.at, q.line) : pastDoor(q.line, q.at))) continue;
+            const zw = wallZ(lv, q), a = q.axis === "x" ? P(q.at, q.line, zw + (q.h || 106)) : P(q.line, q.at, zw + (q.h || 106)); if (!near(a[0], a[1], 60)) continue;
+            const globe = q.style === "globe", img = spriteImg(globe ? (q.axis === "x" ? "art/sconce-globe-x.png" : "art/sconce-globe-y.png") : "art/lamps/wall-light.png?" + (artAt || 0)); if (!img.complete || !img.naturalWidth) continue;
+            if (globe) c.drawImage(img, a[0] - 20, a[1] - 25); else c.drawImage(img, q.axis === "x" ? 0 : 40, 0, 40, 40, a[0] - 20, a[1] - 25, 40, 40);
+        }
+    }
+    /* a stair's plaque stands straight out from its wall, as the blade signs do */
+    for (const s of (map.stairs || [])) {
+        const lv = byId(s.low); if (!lv || lv.k > l.k || (s.sign && s.sign.hide)) continue;
+        if (!(ax + .5 < stairSignX(s) + (((s.sign && s.sign.u) || 0) / 16))) continue;
+        const b = signBox(lv, s); if (!b || !b.stair) continue; const o = b.at(0, 0); if (!near(o[0], o[1], 420)) continue;
+        const words = stairSignName(s).split(" "), Wd = Math.min(400, Math.max(50, words.reduce((a, t) => a + signTextW(t), 0) + (words.length - 1) * 4 + 12));     // hw3's plaqueWidth
+        hangingSignShape(Wd, PLAQUE.H, 0, (dx, dy) => c.fillRect(o[0] + dx, o[1] + dy, 1, 1));
+    }
+}
+/* how far a full wall's picture reaches above its line: hw.js wallRunX/wallRunY draw the wall art (hw3's SEAMX/SEAMY, their "above" rows
+   included) from row wallTop (101 + 49) at the floor, and its top rows, the cap and its black edge, come out 4 to 5 px over WALL in every
+   column (measured from the art, 28 Nov); 5 and the cut's own straight edge covers the cap's 4/5 step */
+const WALL_CAP_UP = 5;
 /* soft: keep the canvas's own soft pixels (the window snow, the festoons' glow, halos and shadow); everything else gets hard edges, as below */
 function cutInFront(c, x0, y0, soft) {
     const ax = walker.x, ay = walker.y;
@@ -4103,6 +4235,7 @@ function cutInFront(c, x0, y0, soft) {
             for (const q of EdgeItems.pixels({ ...run, a: a2, b: b2 }, (fx, fy) => P(fx, fy, zv), lift)) c.fillRect(q[0], q[1], 1, 1);
         }
     }
+    cutHungInFront(c, l, ax, ay, x0, y0, pastDoor);
     /* in a lift: its doors are in front of you, as far as they've closed */
     const inLift = walker.l.stair && walker.l.stair.lift;
     if (inLift) {
@@ -4119,8 +4252,9 @@ function cutInFront(c, x0, y0, soft) {
     for (let X = tx - R; X <= tx + R; X++) for (let Y = ty - R; Y <= ty + R; Y++) {
         if (!hasFloor(l, X, Y) || pastDoor(X, Y)) continue;
         const zt = tileZ(l, X, Y), zw = zt - ((l.floorLift && l.floorLift[cellKey(X, Y)]) || 0);      // a wall stands where its rise puts it, under a floor raised on its own
-        if (Y > ay && open(X, Y - 1, "x") && !inOpening(X, Y, "x")) { const hw = isNone(l, "x", Y, X) ? 0 : isHalf(l, "x", Y, X) ? HALF_WALL : WALL; cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y, zw + hw), P(X, Y, zw + hw)]); }
-        if (X > ax && open(X - 1, Y, "y") && !inOpening(X, Y, "y")) { const hw = isNone(l, "y", X, Y) ? 0 : isHalf(l, "y", X, Y) ? HALF_WALL : WALL; cutPoly(c, [P(X, Y, zt), P(X, Y + 1, zt), P(X, Y + 1, zw + hw), P(X, Y, zw + hw)]); }
+        /* (28 Nov fixes, item 9) a full wall's cap stands WALL_CAP_UP above its line, as hw.js draws the wall's picture: the Habbo's hair showed through it */
+        if (Y > ay && open(X, Y - 1, "x") && !inOpening(X, Y, "x")) { const hw = isNone(l, "x", Y, X) ? 0 : isHalf(l, "x", Y, X) ? HALF_WALL : WALL + WALL_CAP_UP; cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y, zw + hw), P(X, Y, zw + hw)]); }
+        if (X > ax && open(X - 1, Y, "y") && !inOpening(X, Y, "y")) { const hw = isNone(l, "y", X, Y) ? 0 : isHalf(l, "y", X, Y) ? HALF_WALL : WALL + WALL_CAP_UP; cutPoly(c, [P(X, Y, zt), P(X, Y + 1, zt), P(X, Y + 1, zw + hw), P(X, Y, zw + hw)]); }
         /* a raised part of the floor in front covers you */
         if (zt > walker.z + 2 && X + Y > ax + ay && !stepsAt(l, X, Y)) cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y + 1, zt), P(X, Y + 1, zt)]);
     }
@@ -4262,6 +4396,10 @@ function runChecks(only) {
           else if (!q.to) card(`A tunnel on ${lv.name} doesn't lead anywhere yet. Show it.`, "", show(lv, q));
           const so = solid(lv); if (entranceTiles(q).every(t => { const x = q.axis === "x" ? t : q.line, y = q.axis === "x" ? q.line : t; return !hasFloor(lv, x, y) || so.has(x + "," + y); })) card(`Every tile in front of a tunnel on ${lv.name} is taken, so nobody can come out of it. Show it.`, "err", show(lv, q));
       } }
+    /* a picture, frame or sign hung across a door, a tunnel or the entrance: a warning, not a problem (28 Nov fixes, item 11) */
+    { const across = []; for (const lv of map.levels) for (const q of (lv.wallItems || [])) { const s = wallItemOpening(lv, q); if (s) across.push({ lv, q, s }); }
+      for (const a of across.slice(0, 8)) card(`${(wallItemOf(a.q.k) || {}).name || "A wall item"} on ${a.lv.name} hangs across ${a.s}. Show it.`, "", () => { level = a.lv; buildLevels(); const c = wallItemCentre(a.lv, a.q); cam.x = c[0]; cam.y = c[1]; setTool("select"); select({ type: "wallitem", l: a.lv, o: a.q }); paint(); });
+      if (across.length > 8) card(`And ${across.length - 8} more wall items hang across a door, tunnel or entrance.`, ""); }
     /* every room layout's problems, not only the one on screen in Rooms (10 Nov scan b, rooms 8) */
     { const rp = window.RoomsEditor && RoomsEditor.allProblems && mapNow === "hallway" ? RoomsEditor.allProblems(root) : [];
       if (rp.length) card(`${rp.length} room layout${rp.length === 1 ? " has" : "s have"} problems: ${rp.slice(0, 3).map(p => p.name + " (" + p.msgs[0].replace(/\.$/, "").toLowerCase() + ")").join("; ")}${rp.length > 3 ? ", and more" : ""}. Open Rooms.`, "err", () => { if ($("roomsBtn")) $("roomsBtn").click(); }); }

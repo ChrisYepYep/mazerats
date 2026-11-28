@@ -2388,6 +2388,11 @@ function build(cfg) {
         for (const k of ((lv.src && lv.src.halfWalls) || [])) { const [ax, ln, c] = k.split("|"); halfSet.add(ax + "|" + ln + "|" + (+c * 2)); halfSet.add(ax + "|" + ln + "|" + (+c * 2 + 1)); }
         const noneSet = new Set((lv.src && lv.src.noWalls) || []), portalTiles = new Set();
         for (const q of (lv.portals || [])) for (let t = 0; t < 8; t++) { const k = q.axis + "|" + q.line + "|" + (q.at + t); noneSet.add(k); portalTiles.add(k); }
+        /* what an archway stands on, told to render/archway.js just as the editor tells it, so its ghost and this picture agree on pilaster
+           or post and on where a run leaves the floor (28 Nov 2026 fixes, items 6 and 7). backWall/sideWall drew a pilaster against a No
+           wall edge, which the editor didn't */
+        const archQ = { floor: (X, Y) => { const Q = tileAt(X, Y); return !!Q && !Q.notch; }, slot: (X, Y) => { const Q = tileAt(X, Y); return !!Q && !!Q.notch; }, hole: (X, Y) => !!holeAt(X, Y),
+            stands: (axis, X, Y) => axis === "x" ? !airBelow(X, Y - 1) || doorEdge("x", X, Y) || shown("x", Y, X) : !airBelow(X - 1, Y) || doorEdge("y", X, Y) || shown("y", X, Y), none: (axis, line, t) => noneSet.has(axis + "|" + line + "|" + t) };
         const halfOf = (axis, line) => {
             if (!halfSet.size && !noneSet.size) return {};
                         return axis === "x"
@@ -2589,12 +2594,13 @@ function build(cfg) {
                 }
                 return top;
             };
-            const tiled = axis => { const out = new Map(); for (const [key, Q] of tileOf) { if (Q.notch) continue; const [X, Y] = key.split(",").map(Number), B = tileOf.get(axis === "x" ? X + "," + (Y - 1) : (X - 1) + "," + Y); if (!B || B.notch || B.z <= Q.z) continue; const line = axis === "x" ? Y : X, t = axis === "x" ? X : Y; if (stepsOn(axis, line, t)) continue; if (!out.has(line)) out.set(line, []); out.get(line).push({ t, z: Q.z, top: B.z }); } return out; };
+            const tiled = axis => { const out = new Map(); for (const [key, Q] of tileOf) { if (Q.notch) continue; const [X, Y] = key.split(",").map(Number), B = tileOf.get(axis === "x" ? X + "," + (Y - 1) : (X - 1) + "," + Y); if (!B || B.notch || B.z <= Q.z) continue; const line = axis === "x" ? Y : X, t = axis === "x" ? X : Y; if (stepsOn(axis, line, t)) continue; if (!out.has(line)) out.set(line, []); out.get(line).push({ t, z: Q.z, top: B.z, B }); } return out; };
             for (const axis of ["x", "y"]) for (const [line, list] of tiled(axis)) {
                 list.sort((p, q) => p.t - q.t);
                 for (let i = 0; i < list.length;) {
                     let j = i + 1; while (j < list.length && list[j].t === list[j - 1].t + 1 && list[j].z === list[i].z && list[j].top === list[i].top) j++;
-                    const a = list[i].t, b = list[j - 1].t + 1, zr = list[i].z, drop = list[i].top - zr; i = j;
+                    /* tops: the raised parts behind it, whose front face it is (28 Nov fixes, item 17) */
+                    const a = list[i].t, b = list[j - 1].t + 1, zr = list[i].z, drop = list[i].top - zr, tops = [...new Set(list.slice(i, j).map(e => e.B))]; i = j;
                     if (cut !== null && zr + drop > cut) continue;
                     const hasDoor = doorsOn.some(d => d.axis === axis && d.line === line && (axis === "x" ? d.at < b && d.at + 2 > a : d.at - 2 < b && d.at > a)), H = hasDoor ? Math.max(drop, DOOR_WALL) : drop;
                     const col = colOf(axis, line), capped = H > drop, state = t => { const k = axis + "|" + line + "|" + t; return noWall.has(k) ? "none" : lowWall.has(k) ? "half" : "full"; };
@@ -2606,7 +2612,8 @@ function build(cfg) {
                        that part (over): going down with the rest of the wall, before that floor when the order had to be broken, the floor's edge
                        painted over the top of the slope and showed as a light triangle of tiles between the moulding and the wall below (14 Nov 2026,
                        his, the Ground's y34 flight by x122). The level rest of the wall keeps its place, or a flight beside its end lost its corner. */
-                    for (const part of sloped ? ["level", "slope"] : ["all"]) (lv.later = lv.later || []).push({ withFloor: true, depth: Math.min((axis === "x" ? a + line : line + a) - .2, ...liftBy), tx: axis === "x" ? a : line, ty: axis === "x" ? line : a, ...(sloped ? { rect: axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b } } : {}), ...(part === "slope" ? { over: axis === "x" ? { x0: sa, x1: sb, y0: line - 1, y1: line } : { x0: line - 1, x1: line, y0: sa, y1: sb } } : {}), draw: () => tagged(() => {
+                    const runRect = axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b };
+                    for (const part of sloped ? ["level", "slope"] : ["all"]) (lv.later = lv.later || []).push({ withFloor: true, tops, runRect, depth: Math.min((axis === "x" ? a + line : line + a) - .2, ...liftBy), tx: axis === "x" ? a : line, ty: axis === "x" ? line : a, ...(sloped ? { rect: axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b } } : {}), ...(part === "slope" ? { over: axis === "x" ? { x0: sa, x1: sb, y0: line - 1, y1: line } : { x0: line - 1, x1: line, y0: sa, y1: sb } } : {}), draw: () => tagged(() => {
                         const zs = w.z; w.z = zr;
                         /* However the order comes out, a floor nearer on the line of sight covers this wall: a part of the same height diagonally in front of the one above it mustn't get its corner painted over */
                         const under = Object.prototype.hasOwnProperty.call(layer, "set") ? layer.set : null;
@@ -2775,11 +2782,12 @@ function build(cfg) {
                        pillar side by side, corners too). Only a run's start can meet a wall, and only one that's really drawn there: a floor's walls
                        are on its back edges alone, and an edge that looks out over the floor below has none. Drawn a tile at a time, each slice
                        sorted with its own tile, so what stands in front of it covers it (his: it overlapped the furniture in front) */
-                    const all = ((lv.src && lv.src.props) || []).filter(q => q.k === "archway").map(q => { const ay = !!((q.rot || 0) & 1); return { x: q.x, y: q.y, n: Parts.lengthOf(q), alongY: ay, wall: ay ? !!backWall(q.x, q.y) : !!sideWall(q.x, q.y) }; });
+                    /* n: only as far as it stands on floor (its stored length, len, stays: 28 Nov fixes, item 7) */
+                    const all = ((lv.src && lv.src.props) || []).filter(q => q.k === "archway").map(q => { const m = { x: q.x, y: q.y, n: Parts.lengthOf(q), len: Parts.lengthOf(q), alongY: !!((q.rot || 0) & 1) }; m.n = Archway.standing(m, archQ); m.wall = Archway.wallBehind(m, archQ); return m; });
                     /* itself by its start, its way and its length: two archways can start on one pillar, and the second found the first and drew
                        nothing (27 Nov 2026, his: "adding a third/fourth archway coming off a pillar doesn't work, the archway just disappears") */
                     const myY = !!((p[5] || 0) & 1), myN = Parts.lengthOf({ k, len: p[4], rot: p[5] });
-                    const me = all.findIndex(q => q.x === x && q.y === y && q.alongY === myY && q.n === myN);
+                    const me = all.findIndex(q => q.x === x && q.y === y && q.alongY === myY && q.len === myN);
                     /* at its own floor's height: w.z was whatever the last thing drawn left it at, so an archway drew too high, behind the floor
                        (27 Nov 2026, his: it drew fine while placing it, then mostly disappeared) */
                     if (me >= 0 && w.partAt({ x, y })) {
@@ -3208,6 +3216,11 @@ function build(cfg) {
                 if (A.P && B.P) { if (i < j) before(A, B, !(patchBehind(A.P, B.P) || (A.P.x0 < B.P.x1 && A.P.x1 > B.P.x0 && A.P.y0 < B.P.y1 && A.P.y1 > B.P.y0))); continue; }
                 /* a stair's handrail top goes after the floors under it and behind it; after any other floor only as a last resort (weak, tier 2): what
                    stands on that floor in front of the rail goes after the rail, and the floor before what stands on it, a circle (27 Nov 2026) */
+                /* a drop's wall goes before a raised part nearer than it, which meets its end at a corner: that part's edge and the wall's top
+                   share a pixel or two. Nothing said so: the order fell to which of the two was ready first, which hung on what else the picture
+                   took in, so the part's edge painted over the wall's top in the whole picture and not in its squares (28 Nov scan, renderer 3:
+                   local F2 22,3) */
+                if (A.q && B.P && A.q.runRect && patchBehind(A.q.runRect, B.P) && !A.q.tops.includes(B.P)) { before(A, B); continue; }
                 if (A.P && B.q) { if (B.q.afterFloors) { const R = B.q.rect || B.foot, P0 = A.P, firm = !R || (R.x0 < P0.x1 && R.x1 > P0.x0 && R.y0 < P0.y1 && R.y1 > P0.y0) || patchBehind(P0, R); before(A, B, firm ? 0 : 2); continue; } const R = B.q.rect || B.foot, O = B.q.over; if ((R && R.x0 < A.P.x1 && R.x1 > A.P.x0 && R.y0 < A.P.y1 && R.y1 > A.P.y0) || (O && O.x0 < A.P.x1 && O.x1 > A.P.x0 && O.y0 < A.P.y1 && O.y1 > A.P.y0)) before(A, B); continue; }
                 if (A.q && B.P) { if (A.q.afterFloors) continue; const R = A.q.rect || A.foot; if (R && !(R.x0 < B.P.x1 && R.x1 > B.P.x0 && R.y0 < B.P.y1 && R.y1 > B.P.y0) && patchBehind(R, B.P) && !A.q.withFloor) before(A, B); continue; }
                 /* Between a tile of small steps and furniture, each is exactly its tile, with no grace. With it, a tile of steps counted as behind a railing beside the

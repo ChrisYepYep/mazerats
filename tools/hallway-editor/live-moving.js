@@ -128,8 +128,7 @@
         const map = LIVE.map; if (!map || screensaver.on || !LIVE.walker) return false;
         /* never inside a maze room (15 Nov scan, rooms R5): the Menu says so itself (play.js) */
         if (window.__hallway && __hallway.roomSession) return false;
-        /* not from the Basement: it has no route of its own, and gliding off to Ground from there is wrong */
-        if (LIVE.floor && LIVE.floor.k < 0) return false;
+        /* from any floor of either map, the Basement too (28 Nov 2026, his): the old "not from the Basement" dated from when it followed a route per floor */
         if (!map.rect) return false;
         /* the bounce (dvdTick): zoomed to 2x where you were looking, then off in one of the four slanted ways */
         const cam = LIVE.cam, z0 = LIVE.zoom || 1;
