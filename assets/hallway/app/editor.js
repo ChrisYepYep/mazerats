@@ -1696,7 +1696,8 @@ let lampStyle = localStorage.getItem("hallway-lamp") || "hotel"; if (!LAMP_STYLE
 const samePieceKey = p => [p.k, p.x, p.y, Parts.rotOf(p), Parts.ROWS[p.k] ? Parts.lengthOf(p) : 0, p.z || 0, p.ox || 0, p.oy || 0].join("|");
 const hasTwin = (l, p, self) => { const k = samePieceKey(p); return (l.props || []).some(q => q !== self && samePieceKey(q) === k); };
 /* ---- planter corners (28 Nov 2026, his: "I need corner sprites for planters, and the ability to draw that easily too") ----
-   Where a planter run along x and one along y of the same kind meet in an L, the corner is laid out here after every change, so runs drawn
+   Where a planter run along x and one along y of the same kind meet end to end in an L (one's end tile beside the other's, never just near
+   it), the corner is laid out here after every change, so runs drawn
    with the brush, placed, moved, stretched or deleted always join up (furni-parts.js has the pieces, make-planter-corners.js the art):
      front corner (the one nearest you) and back corner (furthest): a corner piece on its own tile, both runs ending there with no cap (ends);
      left and right corners: no piece of their own: the run in front owns the corner tile with its usual end, the run behind stops a tile
@@ -1727,12 +1728,13 @@ function joinPlanters(l, base = l) {
         for (const eX of [0, 1]) for (const eY of [0, 1]) {
             if (isUsed(X, eX) || isUsed(Y, eY)) continue;
             const side = SIDE[eX + "," + eY], C = past(X, eX);
-            /* the corner tile between them, free */
+            /* the corner tile between them: only where their corner piece already stands, the two having met end to end before. Runs that
+               merely end near each other, a tile apart on the slant, stay as they are (28 Nov 2026, his: "If i place two separate planters near
+               each other, but their edges don't touch, they shouldn't auto create a corner") */
             if (same(C, past(Y, eY))) {
-                if (taken.has(key(C)) || !hasFloor(base, C[0], C[1]) || tileZ(base, C[0], C[1]) !== tileZ(base, ...endOf(X, eX)) || tileZ(base, C[0], C[1]) !== tileZ(base, ...endOf(Y, eY))) continue;
-                if (side === "front" || side === "back") { corner(X, side, C); open(X, eX); open(Y, eY); }
-                else if (side === "left") { grow(X, eX); open(Y, eY); }
-                else { grow(Y, eY); open(X, eX); }
+                if (side !== "front" && side !== "back") continue;
+                if (!was.has(X.k + (side === "front" ? "_cf" : "_cb") + "|" + C[0] + "," + C[1]) || taken.has(key(C))) continue;
+                corner(X, side, C); open(X, eX); open(Y, eY);
                 use(X, eX); use(Y, eY); continue;
             }
             /* the x run on the corner tile, the y run's end beside it */
