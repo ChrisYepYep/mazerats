@@ -1608,9 +1608,26 @@ function snapRect(a, b) {
 const FURNI = ["ghsofa", "ghchair", "ghlowtable", "ghoval", "gh_plinth_marble", "gh_plinth_black", "gh_plinth_column", "gh_placard", "mark_year", "mark_year_steel", "plant_yukka", "plant_fruittree", "plant_bigcactus", "plant_minibonsai", "plant_pineapple", "leetstand", "leetstand2", "barstool", "plant_palm", "plant_orange", "plant_bonsai", "plant_roses", "plant_cactus", "plant_bay", "plant_sunflower", "archway", "mark_arrow", "arcade_ff", "arcade_pura", "arcade_guess", "arcade_odd", "arcade_scout", "arcade_quiz", "tablelamp", "xmastree", "xmassmalltree", "snowman", "xmaslantern", "xmasdrinks", "xmasduck", "xmasfir", "xmasfir2", "xmasfir4", "gift1", "gift2", "gift3", "gift4", "gift5", "gift6", "gift7", "gift8", "gift9", "gift10", "gift11", "sofa", "chair", "table", "smtable", "ballpost", "rope", "lamp", "plant", "ero", "ero_stone", "ero_walnut", "ero_evergreen", "ero_flower", "pillar", "pillartall", "statue", "fountain", "shelf", "cabinet", "water", "rarecase", "trophy", "mark_scuff", "mark_tile"];
 const Parts = window.FurniParts;
 let placeRot = 0;                // which way round the next piece goes, set with R
-const fits = (l, p) => Parts.tiles(p).every(t => placeable(l, t[0], t[1]));       // every tile it stands on: the two-by-two ones too (10 Nov scan)
+/* Half a tile off the grid (28 Nov 2026, his): hold Z while placing, dragging or nudging a piece and it goes in half-tile steps. Kept as
+   ox / oy = .5 beside its whole tile x, y, so everything that goes by tile (its floor, light, sitting, Lost Property) still works; hw3 draws it
+   shifted. Dragged or nudged without Z it keeps its half and moves by whole tiles. The arrow tile is a floor tile and stays on the grid. */
+let halfHeld = false;
+/* Z down (no Ctrl: that's undo) and not typing in a box */
+window.addEventListener("keydown", e => { if ((e.key === "z" || e.key === "Z") && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target && e.target.matches && e.target.matches("input, textarea, [contenteditable]")) && !halfHeld) { halfHeld = true; if (map) paint(); } });
+window.addEventListener("keyup", e => { if ((e.key === "z" || e.key === "Z") && halfHeld) { halfHeld = false; if (map) paint(); } });
+window.addEventListener("blur", () => { halfHeld = false; });
+const HALF_OK = k => !!k && k !== "mark_arrow";
+const halfOf = o => [(o && o.ox) || 0, (o && o.oy) || 0];
+const setOffGrid = (o, hx, hy) => { if (hx && HALF_OK(o.k)) o.ox = .5; else delete o.ox; if (hy && HALF_OK(o.k)) o.oy = .5; else delete o.oy; };
+const splitHalf = v => { const s = Math.round(v * 2) / 2, w = Math.floor(s); return [w, s - w]; };
+/* the piece's tile and half from the mouse: the one whose middle is nearest */
+const halfAt = (px, py) => { const f = tileIn(level, px, py), a = splitHalf(f[0] - .5), b = splitHalf(f[1] - .5); return [a[0], b[0], a[1], b[1]]; };
+/* every tile a piece covers: half a tile across takes in one more on that axis */
+const coverTiles = p => { const [hx, hy] = halfOf(p), out = [], seen = new Set(); for (const [a, b] of Parts.tiles(p)) for (const u of hx ? [0, 1] : [0]) for (const v of hy ? [0, 1] : [0]) { const k = (a + u) + "," + (b + v); if (!seen.has(k)) { seen.add(k); out.push([a + u, b + v]); } } return out; };
+const fits = (l, p) => coverTiles(p).every(t => placeable(l, t[0], t[1]));       // every tile it stands on: the two-by-two ones too (10 Nov scan), and both halves of a piece off the grid
 /* what you'd get dragging from tile a to tile b: stops at the edge of the floor. A click is a drag of nothing. */
-function furniRun(a, b) {
+function furniRun(a, b, h) {
+    if (h && (h[0] || h[1]) && HALF_OK(tool)) { const g = furniRun(a, b); setOffGrid(g, h[0], h[1]); if (g.ok) g.ok = fits(level, g); return g; }      // h: [hx, hy], half a tile off the grid (Z held)
     const k = tool, r = Parts.ROWS[k];
     if (!r) return { k, x: a[0], y: a[1], rot: placeRot, ok: fits(level, { k, x: a[0], y: a[1], rot: placeRot }) };       // every tile it stands on (10 Nov scan, editor 4: a 2x2 went half off the floor)
     const dx = b[0] - a[0], dy = b[1] - a[1], clicked = !dx && !dy;
@@ -1638,11 +1655,11 @@ const raiseZAt = (l, x, y, k, self) => k === "tablelamp" ? lampZAt(l, x, y) : ta
 const landRaised = (l, p) => { if (!RAISE(p.k)) return; const z = raiseZAt(l, p.x, p.y, p.k, p); if (z) p.z = z; else delete p.z; };
 let lampStyle = localStorage.getItem("hallway-lamp") || "hotel"; if (!LAMP_STYLES[lampStyle]) lampStyle = "hotel";
 /* the same piece, the same way round, as long and as high, on the same tile: it draws as one, so a second is never placed (15 Nov scan, editor 5) */
-const samePieceKey = p => [p.k, p.x, p.y, Parts.rotOf(p), Parts.ROWS[p.k] ? Parts.lengthOf(p) : 0, p.z || 0].join("|");
+const samePieceKey = p => [p.k, p.x, p.y, Parts.rotOf(p), Parts.ROWS[p.k] ? Parts.lengthOf(p) : 0, p.z || 0, p.ox || 0, p.oy || 0].join("|");
 const hasTwin = (l, p, self) => { const k = samePieceKey(p); return (l.props || []).some(q => q !== self && samePieceKey(q) === k); };
 function placeRun(run) {
     if (!run.ok) { flash("There isn't room for that here."); paint(); return; }
-    const p = { k: run.k, x: run.x, y: run.y }; if (run.k === "mark_arrow") { p.x -= p.x & 1; p.y -= p.y & 1; p.id = "ar" + Date.now().toString(36); } if (run.len) p.len = run.len; if (run.rot) p.rot = run.rot; if (run.k === "lamp" && lampStyle !== "hotel") p.style = lampStyle; landRaised(level, p);
+    const p = { k: run.k, x: run.x, y: run.y }; setOffGrid(p, run.ox, run.oy); if (run.k === "mark_arrow") { p.x -= p.x & 1; p.y -= p.y & 1; p.id = "ar" + Date.now().toString(36); } if (run.len) p.len = run.len; if (run.rot) p.rot = run.rot; if (run.k === "lamp" && lampStyle !== "hotel") p.style = lampStyle; landRaised(level, p);
     if (hasTwin(level, p)) { flash("There's one just like it on this tile already."); paint(); return; }
     snapshot();
     (level.props = level.props || []).push(p);
@@ -1746,7 +1763,7 @@ function ghostPiece() {
     }
     if (drag && drag.kind === "furni") return drag.run;
     if (drag || !hover || !hover.tile || hover.l !== level) return null;
-    if (FURNI.includes(tool)) { const g = furniRun(hover.tile, hover.tile); if (RAISE(tool)) { const z = raiseZAt(level, g.x, g.y, tool); if (z) g.z = z; } return g; }
+    if (FURNI.includes(tool)) { const h = halfHeld && lastMouse && HALF_OK(tool) ? halfAt(lastMouse[0], lastMouse[1]) : null, g = h ? furniRun([h[0], h[1]], [h[0], h[1]], [h[2], h[3]]) : furniRun(hover.tile, hover.tile); if (RAISE(tool)) { const z = raiseZAt(level, g.x, g.y, tool); if (z) g.z = z; } return g; }
     if (tool === "tele") return { tele: true, x: hover.tile[0], y: hover.tile[1], flip: !hasFloor(level, hover.tile[0] - 1, hover.tile[1]) !== !!(placeRot & 1), ok: true };
     return null;
 }
@@ -1856,7 +1873,12 @@ function drawGhost() {
     const g = ghostPiece(); if (!g || !REGS) return;
     drawPiece(g, g.ok ? .7 : .3);
 }
+/* a piece half a tile off the grid: its ghost drawn shifted the same 16 x 8 (map pixels) per half that hw3 shifts it */
 function drawPiece(g, alpha) {
+    const [hx, hy] = halfOf(g); if (!hx && !hy) return drawPieceAt(g, alpha);
+    ctx.save(); ctx.translate((hx - hy) * 16 * zoom, (hx + hy) * 8 * zoom); try { drawPieceAt(g, alpha); } finally { ctx.restore(); }
+}
+function drawPieceAt(g, alpha) {
     if (g.k === "tablelamp") { const fp = floorPiece("tablelampArt"); if (!fp) return; const im = pieceImg(fp.f), a = P(g.x + .5, g.y + .5, tileZ(level, g.x, g.y) + (g.z || 0)), ox = Math.round(canvas.width / 2 - cam.x * zoom), oy = Math.round(canvas.height / 2 - cam.y * zoom); if (im.complete && im.naturalWidth) { ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = alpha; ctx.drawImage(im, ox + (a[0] - fp.ox) * zoom, oy + (a[1] - fp.oy) * zoom, fp.w * zoom, fp.h * zoom); ctx.restore(); } return; }
     const z = levelZ(level), ox = Math.round(canvas.width / 2 - cam.x * zoom), oy = Math.round(canvas.height / 2 - cam.y * zoom);
     const put = (img, x, y, flip) => {
@@ -1901,7 +1923,7 @@ function act(px, py) {
     }
     if (w && w.drop && (isWallItemTool(tool) || ["lift", "stair", "turn", "side", "sideturn"].includes(tool) || ((tool === "sconce" || tool === "globelight") && !lampFits(level, w)))) { flash("That wall's only as tall as the drop, too short for that."); return; }
     if (w && (isWallItemTool(tool) || ["door", "sconce", "globelight", "lift", "stair", "turn", "side", "sideturn"].includes(tool)) && isHalf(level, w.axis, w.line, wallTile(w))) { flash("That's a half wall. Put it back to full height first, with the Half wall tool."); return; }
-    if (FURNI.includes(tool)) { const t = furniTile(px, py); if (placeable(level, t[0], t[1])) placeRun(furniRun(t, t)); return; }      // placeRun refuses a run that doesn't fit
+    if (FURNI.includes(tool)) { if (halfHeld && HALF_OK(tool)) { const h = halfAt(px, py); placeRun(furniRun([h[0], h[1]], [h[0], h[1]], [h[2], h[3]])); return; } const t = furniTile(px, py); if (placeable(level, t[0], t[1])) placeRun(furniRun(t, t)); return; }      // placeRun refuses a run that doesn't fit
     if (tool === "tele") { if (hasFloor(level, X, Y)) place(() => (level.teles = level.teles || []).push({ x: X, y: Y, flip: !hasFloor(level, X - 1, Y) !== !!(placeRot & 1) })); return; }
     if (tool === "hunt_clue" || tool === "hunt_scrap") { const u = floorUnder(px, py); if (window.HallwayHuntsEditor) HallwayHuntsEditor.placeTool(tool, u ? { level: u[0].stair ? u[0].stair.low.id : u[0].id, px, py, x: u[1], y: u[2] } : { level: level.id, px, py }); return; }
     if (tool === "medal") { if (hasFloor(level, X, Y)) place(() => { const m = { x: X - 2, y: Y - 2 }; (level.medals = level.medals || []).push(m); }); return; }
@@ -2181,14 +2203,14 @@ const TALL = { ghsofa: [16, 30], ghchair: [16, 30], ghlowtable: [16, 16], ghoval
 function pickIn(l, px, py) {
     const [fx, fy] = tileIn(l, px, py), X = Math.floor(fx), Y = Math.floor(fy);
     /* upright things first, front-most first, by what you can actually see of them */
-    const upright = [...(l.props || []).map(o => ({ type: "prop", o, k: o.k })), ...(l.teles || []).map(o => ({ type: "tele", o, k: "statue" }))].sort((a, c) => (c.o.x + c.o.y) - (a.o.x + a.o.y));
+    const upright = [...(l.props || []).map(o => ({ type: "prop", o, k: o.k })), ...(l.teles || []).map(o => ({ type: "tele", o, k: "statue" }))].sort((a, c) => (c.o.x + c.o.y + (c.o.ox || 0) + (c.o.oy || 0)) - (a.o.x + a.o.y + (a.o.ox || 0) + (a.o.oy || 0)));
     for (const u of upright) {
         if (seeHidden(l, heightAt(l, u.o.x, u.o.y))) continue;
         if (u.type === "prop" && XMAS_PROP(u.k) && !window.hallwayXmas) continue;          // not drawn while Christmas is off: nothing to click (10 Nov scan, editor 9)
         const [w, h] = u.k === "lamp" && u.o.style === "globe" ? [8, 28] : u.k === "pillar" && u.o.lights ? [18, 110] : u.k === "pillartall" && u.o.lights ? [18, 150] : TALL[u.k] || [14, 40], row = u.type === "prop" && Parts.ROWS[u.k];
         /* every tile it stands on (a two-by-two too), and as high as it's raised: a present on a stack, a lamp on a table (10 Nov scan, editor 8) */
         for (const t of row || u.k === "mark_arrow" || u.k === "statue" || u.k === "fountain" || u.k === "xmasfir4" ? Parts.tiles(u.o) : [[u.o.x, u.o.y]]) {
-            const a = P(t[0] + .5, t[1] + .5, tileZ(l, t[0], t[1]) + (u.type === "prop" ? (u.o.z || 0) : 0));
+            const a = P(t[0] + .5 + (u.o.ox || 0), t[1] + .5 + (u.o.oy || 0), tileZ(l, t[0], t[1]) + (u.type === "prop" ? (u.o.z || 0) : 0));      // where it's drawn, half a tile off the grid too
             if (Math.abs(px - a[0]) <= (row ? 17 : w) && py <= a[1] + 8 && py >= a[1] - h) return { type: u.type, l, o: u.o };
         }
     }
@@ -2637,7 +2659,11 @@ function moveSelected(d, px, py) {
         if (d.moved) { requestArt(); paint(); }
         return;
     }
-    if (s.type === "prop" || s.type === "tele") { const nx = g.x + dx, ny = g.y + dy; if (s.type === "prop" ? fits(l, { ...o, x: nx, y: ny }) : hasFloor(l, nx, ny)) { const moved = o.x !== nx || o.y !== ny; o.x = nx; o.y = ny; if (s.type === "tele") o.flip = !hasFloor(l, nx - 1, ny); else if (moved && !ctrlNow) landRaised(l, o); } }
+    if (s.type === "prop" || s.type === "tele") { let nx = g.x + dx, ny = g.y + dy, hx = g.ox || 0, hy = g.oy || 0;
+        /* Z held: half-tile steps from where it was, so it can land half off the grid or back on it */
+        if (s.type === "prop" && halfHeld && HALF_OK(o.k)) { const a = splitHalf(g.x + hx + (fx - d.fx)), b = splitHalf(g.y + hy + (fy - d.fy)); [nx, hx] = a; [ny, hy] = b; }
+        const want = s.type === "prop" ? { ...o, x: nx, y: ny } : null; if (want) setOffGrid(want, hx, hy);
+        if (s.type === "prop" ? fits(l, want) : hasFloor(l, nx, ny)) { const moved = o.x !== nx || o.y !== ny || (o.ox || 0) !== (want ? want.ox || 0 : 0) || (o.oy || 0) !== (want ? want.oy || 0 : 0); o.x = nx; o.y = ny; if (want) setOffGrid(o, hx, hy); if (s.type === "tele") o.flip = !hasFloor(l, nx - 1, ny); else if (moved && !ctrlNow) landRaised(l, o); } }
     /* the crest and rugs stay on the floor: off it they'd stay in the map, never seen (15 Nov scan, editor 13) */
     else if (s.type === "medal") { if (hasFloor(l, g.x + dx + 2, g.y + dy + 2)) { o.x = g.x + dx; o.y = g.y + dy; } }
     else if (s.type === "rug") {
@@ -2705,6 +2731,8 @@ function nudgeSelected(dx, dy) {
     const s = selected; if (!s || !["prop", "tele", "medal", "rug"].includes(s.type)) return false;
     const o = s.o;
     if (s.type === "rug") { if (!rugOnFloor(s.l, { x0: o.x0 + dx, x1: o.x1 + dx, y0: o.y0 + dy, y1: o.y1 + dy })) return true; snapshot(); o.x0 += dx; o.x1 += dx; o.y0 += dy; o.y1 += dy; }
+    /* Z held: half a tile a press (28 Nov 2026) */
+    else if (s.type === "prop" && halfHeld && HALF_OK(o.k)) { const a = splitHalf(o.x + (o.ox || 0) + dx / 2), b = splitHalf(o.y + (o.oy || 0) + dy / 2), want = { ...o, x: a[0], y: b[0] }; setOffGrid(want, a[1], b[1]); if (!fits(s.l, want)) return true; snapshot(); o.x = a[0]; o.y = b[0]; setOffGrid(o, a[1], b[1]); }
     else { if (s.type === "prop" ? !fits(s.l, { ...o, x: o.x + dx, y: o.y + dy }) : s.type === "medal" ? !hasFloor(s.l, o.x + dx + 2, o.y + dy + 2) : !hasFloor(s.l, o.x + dx, o.y + dy)) return true; snapshot(); o.x += dx; o.y += dy; }
     changed(); return true;
 }
@@ -2737,8 +2765,8 @@ function drawSelection() {
     else if (s.type === "medal") areaQuad(s.l, { x0: o.x, y0: o.y, x1: o.x + 4, y1: o.y + 4 }, f, c);
     else if (s.type === "prop" || s.type === "tele") {
         /* every tile it stands on: a two-by-two piece (the statue, the fountain, the big tree) showed only its first (10 Nov scan) */
-        const run = s.type === "prop" ? Parts.tiles(o) : [[o.x, o.y]], xs = run.map(t => t[0]), ys = run.map(t => t[1]);
-        quad(Math.min(...xs), Math.min(...ys), Math.max(...xs) + 1, Math.max(...ys) + 1, z, f, c);
+        const run = s.type === "prop" ? Parts.tiles(o) : [[o.x, o.y]], xs = run.map(t => t[0]), ys = run.map(t => t[1]), hx = o.ox || 0, hy = o.oy || 0;      // half a tile off the grid: the outline where it stands
+        quad(Math.min(...xs) + hx, Math.min(...ys) + hy, Math.max(...xs) + 1 + hx, Math.max(...ys) + 1 + hy, z, f, c);
     }
     else if (s.type === "door") { if (o.axis === "x") line(o.at, o.line, o.at + 2, o.line, z, c, 4); else line(o.line, o.at, o.line, o.at - 2, z, c, 4); }
     else if (s.type === "lamp") { if (o.axis === "x") line(o.at - .5, o.line, o.at + .5, o.line, z, c, 4); else line(o.line, o.at - .5, o.line, o.at + .5, z, c, 4); }
@@ -2889,8 +2917,9 @@ canvas.addEventListener("pointerdown", e => {
         drag = { kind: "rect", a, z: zr, rect: snapRect(a, a) }; paint(); return;
     }
     if (Parts.ROWS[tool]) {
-        const a = furniTile(px, py);
-        if (placeable(level, a[0], a[1])) { drag = { kind: "furni", a, run: furniRun(a, a) }; paint(); }
+        /* Z held as the drag starts: the whole run goes half a tile off the grid */
+        const hh = halfHeld && HALF_OK(tool) ? halfAt(px, py) : null, a = hh ? [hh[0], hh[1]] : furniTile(px, py), h = hh ? [hh[2], hh[3]] : null;
+        if (placeable(level, a[0], a[1])) { drag = { kind: "furni", a, h, run: furniRun(a, a, h) }; paint(); }
         return;
     }
     act(px, py);
@@ -2933,7 +2962,7 @@ canvas.addEventListener("pointermove", e => {
         if (drag.edge.b) r.h = Math.max(MH, Math.round(py) - r.y);
         showMapInfo(); paint(); return;
     }
-    if (drag && drag.kind === "furni") { drag.run = furniRun(drag.a, furniTile(px, py)); paint(); return; }
+    if (drag && drag.kind === "furni") { drag.run = furniRun(drag.a, furniTile(px, py), drag.h); paint(); return; }
     if (drag && drag.kind === "laysteps") {
         const f = tileIn(level, px, py), run = edgeRun(level, drag.edge.axis, drag.edge.line, drag.edge.t), t = Math.max(run.a, Math.min(run.b - 1, Math.floor(drag.edge.axis === "y" ? f[0] : f[1])));
         drag.st.a = Math.min(drag.edge.t, t); drag.st.b = Math.max(drag.edge.t, t) + 1; drag.st2 = stepsRoundCorner(level, drag.edge, run, f); paint(); return;
@@ -3112,7 +3141,7 @@ function clampCam() {
 const nodeKey = (l, x, y) => l.id + "|" + x + "|" + y;
 function solid(l) {
     const s = new Set();
-    for (const p of (l.props || [])) { if (p.k.startsWith("mark_") || (p.k === "rope" && p.night && !p.open && realNight()) || (tool === "walk" && !window.hallwayXmas && XMAS_PROP(p.k))) continue; if (p.k === "archway") { for (const t of archPosts(l, p)) s.add(t[0] + "," + t[1]); continue; } if (p.k === "rope" && p.open) { const run = Parts.tiles(p); for (const i of RopeBarrier.poleTiles({ ...p, len: run.length })) s.add(run[i][0] + "," + run[i][1]); continue; } for (const t of Parts.tiles(p)) s.add(t[0] + "," + t[1]); }   // scuffs and a lifted tile are only marks on the floor
+    for (const p of (l.props || [])) { if (p.k.startsWith("mark_") || (p.k === "rope" && p.night && !p.open && realNight()) || (tool === "walk" && !window.hallwayXmas && XMAS_PROP(p.k))) continue; if (p.k === "archway") { for (const t of archPosts(l, p)) s.add(t[0] + "," + t[1]); continue; } if (p.k === "rope" && p.open) { const run = Parts.tiles(p); for (const i of RopeBarrier.poleTiles({ ...p, len: run.length })) s.add(run[i][0] + "," + run[i][1]); continue; } for (const t of coverTiles(p)) s.add(t[0] + "," + t[1]); }   // half a tile off the grid blocks both tiles it's across (28 Nov 2026, his). scuffs and a lifted tile are only marks on the floor
     for (const t of (l.teles || [])) s.add(t.x + "," + t.y);
     if (window.hallwayXmas) for (const p of (l.props || [])) if (p.k === "statue") treeKeepOut(p, (x, y) => s.add(x + "," + y));
     return s;
@@ -4184,7 +4213,7 @@ function cutInFront(c, x0, y0, soft) {
         if (lv.k > l.k) continue;
         const lz = levelZ(lv);
         const nearby = a => !(Math.abs(a[0] - (x0 + 16)) > 90 || a[1] < y0 - 40 || a[1] > y0 + 180);
-        for (const p of (lv.props || [])) {
+        for (const p of (lv.props || [])) { const hh = halfOf(p); if (hh[0] || hh[1]) { c.save(); c.translate((hh[0] - hh[1]) * 16, (hh[0] + hh[1]) * 8); } try {      // half a tile off the grid: cut where it's drawn
             if (lv === l && pastDoor(p.x, p.y)) continue;
             if (p.k === "lamp") {
                 if (lv === l && p.x + p.y <= ax + ay) continue;
@@ -4214,7 +4243,7 @@ function cutInFront(c, x0, y0, soft) {
                     cutSprite(c, img, q.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], ly - reg[1], q.flip);
                 }
             }
-        }
+        } finally { if (hh[0] || hh[1]) c.restore(); } }
         for (const t of (lv.teles || [])) {
             if (lv === l && t.x + t.y <= ax + ay) continue;
             const a = P(t.x, t.y, lz), n = "s_doorD_b_0_1_1_4_0", reg = REGS.tele[n], img = spriteImg("art/tele/hh_furni_special_50/" + n + ".png"), lx = a[0] - 16, ly = a[1] + 8;
@@ -4291,7 +4320,8 @@ function drawWalker() {
     let img = avatarImg(nameNow);
     if ((!img.complete || !img.naturalWidth) && avatarWas[nameNow] && avatarWas[nameNow].naturalWidth) img = avatarWas[nameNow];      // the old look until the new one's here
     if (!img.complete || !img.naturalWidth) return;
-    const p = P(walker.x + .5, walker.y + .5, walker.z), feetX = Math.round(p[0]), feetY = Math.round(p[1]), x0 = feetX - 16, y0 = feetY - 50;
+    const so = walker.seat && walker.seat.p ? halfOf(walker.seat.p) : [0, 0];      // sat on a seat half a tile off the grid: sit where it's drawn
+    const p = P(walker.x + .5 + so[0], walker.y + .5 + so[1], walker.z), feetX = Math.round(p[0]), feetY = Math.round(p[1]), x0 = feetX - 16, y0 = feetY - 50;
     avCtx.clearRect(0, 0, 33, 56);
     /* a soft pixel shadow under the feet, on the floor: in the figure's own picture, so what hides the feet hides it too (10 Nov scan, live 7: it
        sat on the face of a wall in front) */

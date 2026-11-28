@@ -3554,7 +3554,7 @@ function fromMap(map, names) {
         for (const q of (l.wallItems || [])) { const P = onWall(q.axis, q.at, q.line); if (P) P.wi.push(q); else report.lost.push((q.k || "wall item") + " " + q.axis + q.at + " on " + l.id); }
         /* each tile of a Christmas garland goes with the part of the floor whose wall it hangs on */
         for (const g of (l.garlands || [])) for (let t = g.a; t < g.b; t++) { const P = onWall(g.axis, t + .5, g.line); if (P) P.gar.push({ g, t }); }
-        for (const p of (l.props || [])) { const run = Parts.tiles(p), end = run[run.length - 1], P = onLanding(p.x, p.y) || (Parts.ROWS[p.k] && at(end[0], end[1])) || at(p.x, p.y); if (!P) report.lost.push(p.k + " at " + p.x + "," + p.y + " on " + l.id); const P2 = P || real2[0]; if (!P2) continue; const c = new Set(l.cells), against = !c.has(Math.floor(p.x / 2) + "," + Math.floor((p.y - 2) / 2)) || !c.has(Math.floor((p.x - 2) / 2) + "," + Math.floor(p.y / 2)); P2.props.push([p.k, p.x, p.y, !against, p.len, p.rot, p.style, p.colour, p.lights, p.lightUp, p.noCard, !!p.night, p.rare, p.z || 0, p.treeOut || 0, p.open || 0]); }
+        for (const p of (l.props || [])) { const run = Parts.tiles(p), end = run[run.length - 1], P = onLanding(p.x, p.y) || (Parts.ROWS[p.k] && at(end[0], end[1])) || at(p.x, p.y); if (!P) report.lost.push(p.k + " at " + p.x + "," + p.y + " on " + l.id); const P2 = P || real2[0]; if (!P2) continue; const c = new Set(l.cells), against = !c.has(Math.floor(p.x / 2) + "," + Math.floor((p.y - 2) / 2)) || !c.has(Math.floor((p.x - 2) / 2) + "," + Math.floor(p.y / 2)); P2.props.push([p.k, p.x, p.y, !against, p.len, p.rot, p.style, p.colour, p.lights, p.lightUp, p.noCard, !!p.night, p.rare, p.z || 0, p.treeOut || 0, p.open || 0, p.ox || 0, p.oy || 0]); }
 
     }
     for (const q of (map.lifts || (map.lift ? [map.lift] : []))) {
@@ -4127,6 +4127,10 @@ function build(cfg) {
                 if (landingOf) w.z = landZ;
                 w.sprites = landingOf ? landingQueue : (lv.later = lv.later || []);      // one queue for every part of a floor, or a raised part's things paint over what stands on the part next to it      // all in one queue, or what stands against a wall gets painted over by what is behind it
                 const from = w.sprites.length; let partsNow = null;
+                /* Half a tile off the grid (p.ox / p.oy = .5, placed holding Z, 28 Nov 2026): the piece stays on its own tile for everything that goes by
+                   tile (which part of the floor, its light, what it blocks) and is only drawn shifted, by moving where w.S puts things while it's built */
+                const hx = p[16] || 0, hy = p[17] || 0, S0 = (hx || hy) ? w.S : null;
+                if (S0) { const dx = (hx - hy) * 16, dy = (hx + hy) * 8; w.S = function (a, b) { const s = S0.call(this, a, b); return [s[0] + dx, s[1] + dy]; }; }
                 if (k === "lamp") floorLamp(w, x, y, p[6], p[7]);
                 else if (k === "tablelamp") { if (w.partAt({ x, y })) floorLamp(w, x, y, "tableglobe", p[7], p[13] || 0); }
                 else if (k === "leetstand" || k === "leetstand2") {
@@ -4201,6 +4205,7 @@ function build(cfg) {
                 }
                 else for (const q of partsNow = Parts.parts({ k, x, y, len: p[4], rot: p[5] })) w.partAt(q) && H.furni(w, q.names, q.x, q.y, { flip: q.flip, dz: k === "statue" || k === "fountain" ? 1.5 : 0, stretch: k === "pillartall" ? tallBy(q.x, q.y, w.z) : 0, keepColour: k.startsWith("gh") || k === "pillar" || k === "pillartall" || k === "ero" || k.startsWith("ero_") || k === "smtable" || k === "ballpost" || k === "shelf" || k === "sofa" || k === "table" || k === "chair", tint: k === "ballpost" || ((k === "pillar" || k === "pillartall") && (wayOf(cfg.single || lv.way) || {}).planks) ? floorTint(cfg.single || lv.way) : (k === "sofa" || k === "chair") && (lv.k !== 0 || (lv.src && lv.src.colour)) ? cushionTint(cfg.single || lv.way) : null });
                 if ((k === "pillar" || k === "pillartall") && p[8]) for (const f of p[8]) pillarLight(w, x, y, f, p[7], p[9]);
+                if (S0) { w.S = S0; for (let i = from; i < w.sprites.length; i++) w.sprites[i].depth += (hx + hy) * .5; }      // and sorts a half step on
                 w.z = P.z;
                 for (let i = from; i < w.sprites.length; i++) { const q = w.sprites[i]; q.tx = q.ftx === undefined ? x : q.ftx; q.ty = q.fty === undefined ? y : q.fty; q.furni = true; q.run = partsNow && partsNow.length > 1 ? (partsNow[1].x !== partsNow[0].x ? 1 : 2) : 0; if (k === "statue" || k === "fountain") q.foot = { x0: x - 1, x1: x + 2, y0: y - 1, y1: y + 2 }; }      // Ground's sofas and chairs keep their original red
             }
