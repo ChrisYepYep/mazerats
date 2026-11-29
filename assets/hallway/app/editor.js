@@ -1594,6 +1594,8 @@ window.HallwayLive = {
     realNight: () => realNight(), enterRoom(target, axis) { if (!walker || roomSession) return false; const me = walker; me.busy = true; me.pts = []; me.walking = false; roomSession = RoomView.enter($("stage"), { room: target.room, facts: target.facts, edge: axis === "x" ? "y" : "x", zoom: () => zoom, wheel: d => setZoom(zoom + (d < 0 ? 1 : -1)), onLeave: () => { roomSession.close(); roomSession = null; me.busy = false; paint(); } }); return true; },
     editorApi: () => ({ lostSpotReachable: (l, x, y) => lostSpotReachable(l, x, y), lostSeatsBeside: (l, x, y) => lostSeatsBeside(l, x, y), snapshot, changed, setTool, paint, flash: t => flash(t), setFloor: l => setFloor(l), toPx: (cx, cy) => toPx(cx, cy), tileAt(cx, cy) { const [px, py] = toPx(cx, cy), u = floorUnder(px, py); return u ? { level: u[0].stair ? u[0].stair.low.id : u[0].id, x: u[1], y: u[2] } : null; }, get tool() { return tool; }, pickOnce(f) { pickNext = f || null; if (f) flash("Click the spot on the map. Esc cancels."); }, get level() { return level; } }),
     onClick(f) { liveClicks.add(f); return () => liveClicks.delete(f); }, cheats: () => cheats,
+    /* f(walker) after every step of a walk, as it's taken (30 Nov 2026, live-arrows.js): emptying walker.pts and clearing walking stops it there */
+    onStep(f) { stepHooks.add(f); return () => stepHooks.delete(f); },
     sitOn(l, x, y, then) { if (!walker || walker.busy) return false; const u = seatOnTile(l, x, y); return u ? !!sitOn(u, then) : false; },
     walkTo(l, x, y, then) { if (!walker || walker.busy) return false; const s = walkerStart(), path = graphFrom(s.l, s.x, s.y, [l, x, y]); if (!path) return false; followRoute(path, s.here, then || null); return true; },
     get graphLevels() { return stairLevels().list; },
@@ -4260,6 +4262,8 @@ function walkTo(px, py) {
 }
 /* typed cheats from play.js: speed multiplies the walk, travel jumps to the clicked tile */
 const cheats = { speed: 1, travel: false };
+/* told each step of the walk (HallwayLive.onStep, 30 Nov 2026) */
+const stepHooks = new Set();
 const MS_PER_TILE = 500, WALK_FRAME_MS = 84;     // the game's own: a tile takes half a second, whichever way
 function stepWalk(now) {
     if (!walker || !walker.walking) return;
@@ -4274,6 +4278,9 @@ function stepWalk(now) {
         walker.x += dx / d * step; walker.y += dy / d * step; walker.z += (n.z - walker.z) * step / d;
         budget -= step;
         if (step >= d - 1e-6) { walker.x = n.x; walker.y = n.y; walker.z = n.z; if (n.l) walker.l = n.l; walker.st = n.st || null; if (n.seat) { walker.seat = n.seat; walker.dir = n.seat.dir; } walker.pts.shift(); }
+        /* what the walk steps onto, told as it's stepped on (an arrow tile, live-arrows.js, 30 Nov 2026): the same moment whether the walk
+           ends there or goes on past, and never skipped by a fast walk. A hook that stops the walk (pts emptied) ends this frame's steps */
+        if (stepHooks.size) { const me = walker; for (const f of stepHooks) { try { f(me); } catch (err) { console.error(err); } } if (walker !== me || !me.walking) { paintFrame(); return; } }
     }
     if (!walker.pts.length) {
         walker.walking = false; walker.st = null;

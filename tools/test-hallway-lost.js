@@ -185,6 +185,22 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
       await call("POST", { act: "cancel" });
       me = { id: "g1" }; r = await call("POST", { act: "start", v: gv.slice(0, -2) + "xx" }); assert.equal(r.status, 200, "a forged token is ignored, not an error");
       me = { id: "h1" }; const hKs = seenOf("h1").ks.length; r = await call("POST", { act: "start", v: gv }); assert.equal(seenOf("h1").ks.length, hKs, "nor any other");
+      await call("POST", { act: "cancel" });
+      /* (30 Nov 2026 scan, item 36, his approval) a guest who signs in mid-search hands it in on the account: the search comes with them, on its
+         own clock and clues, once; it doesn't come over a search of their own, a forged token, or one that's run out */
+      players.g3 = { nick: "Midway" }; players.g4 = { nick: "Second" }; const openOf = id => store.hallway_lost_open.find(x => x.playerId === id);
+      me = null; net = "netM"; r = await call("POST", { act: "start" }); const mv = r.body.v, ms = r.body, mvid = "visitor:" + readV(mv); clock += 20e3; r = await call("POST", { act: "hint", v: mv }); assert.equal(r.body.hints, 1);
+      const mt0 = openOf(mvid).t0; clock += 120e3;
+      me = { id: "g3" }; r = await call("POST", { act: "found", k: ms.k, at: ms.spot, v: mv }); assert.equal(r.status, 200, "handed in on the account, not 'Not counted'"); assert.ok(r.body.points > 0, "and it scores");
+      assert.equal(r.body.hints, 1, "its clue came with it"); assert.equal(r.body.secs, Math.round((clock - mt0) / 1000), "on its own clock"); assert.equal(openOf(mvid), undefined, "gone from the guest");
+      assert.ok(seenOf("g3").ks.includes(ms.k), "on the account's found list"); assert.equal(prog("g3").lost.streak, 1, "and in the account's record");
+      r = await call("POST", { act: "found", k: ms.k, at: ms.spot, v: mv }); assert.equal(r.status, 409, "only once");
+      /* the account's own search stands: the guest's stays the guest's */
+      me = null; r = await call("POST", { act: "start", v: mv }); const ms2 = r.body; assert.ok(openOf(mvid), "a second guest search");
+      me = { id: "g4" }; r = await call("POST", { act: "start" }); const own = r.body; r = await call("POST", { act: "hint", v: mv }); assert.equal(openOf("g4").k, own.k, "their own search is kept"); assert.ok(openOf(mvid), "the guest's isn't taken over it");
+      await call("POST", { act: "cancel" }); clock += 1000e3;
+      r = await call("POST", { act: "hint", v: mv.slice(0, -2) + "xx" }); assert.ok(openOf(mvid), "a forged token takes nothing");
+      r = await call("POST", { act: "start", v: mv }); assert.ok(!r.body.resumed && r.body.k !== undefined, "a run-out guest search isn't carried: a fresh one"); assert.ok(openOf(mvid), "and the run-out one is left where it was"); void ms2;
       await call("POST", { act: "cancel" }); me = { id: "p1" }; net = "netA"; }
     /* (29 Nov 2026, his) hustle's seat: one clock for everybody, a new seat every 60 to 120 minutes, never the same one twice running */
     { const { hustleSlot, HUSTLE_EPOCH } = require(path.join(__dirname, "hallway-editor", "live-lost.js"));

@@ -37,7 +37,190 @@
         }
         const e = pts[pts.length - 1]; return { x: e.x, y: e.y, z: e.z, l: e.l, st: null, dir: e.seat ? e.seat.dir : dir, walking: false, done: true, seat: e.seat || null, i: pts.length - 1, frame: 0 };
     }
-    if (typeof module !== "undefined" && module.exports) module.exports = { vincentSlot, V_EPOCH, LEAD_MS, along, lengthOf, MS_PER_TILE };
+    /* ---------- his clues (30 Nov 2026, his design: "every one clearly helpful, with a human touch and fun") ----------
+       spotFacts(root, spot) works out, from the map alone, three true things about where something lies:
+         area      which part of the map: the floor, and the big landmark it's nearest (the Theatredrome, a lift, a staircase, the Lost
+                   Property desk, the Gallery tunnel, the entrance, the bar, the arcade machines, the statue, a sign...)
+         near      what it's right by: the piece itself, whether it's under, behind, in front of or beside it, and something that tells that
+                   piece apart from others like it nearby; with nothing standing by it, the rug, the wall and what hangs on it, a wall lamp, or
+                   the nearest thing on the floor. Never "nothing much"
+         landmark  the nearest named door on the floor, whatever the distance, and how far ("a few steps", "about ten paces"...); only on a
+                   floor with no named door at all, the nearest lift, staircase or sign
+       clueWords(f, n, pick) words clue n (1 to 3) in his voice, and the summary (n 4 and on), pick choosing one of a few wordings. Pure: the
+       page calls it with its map (HallwayLost.clueFacts), and node can write every hiding spot's clues out to be read
+       (.claude/vincent-clues-2026-11-30.md). */
+    const NODE_PARTS = typeof window === "undefined" ? (() => { try { return require("./furni-parts.js"); } catch (e) { return null; } })() : null;
+    const partTiles = p => { const P = NODE_PARTS || (typeof window !== "undefined" && window.FurniParts); try { return P && P.tiles ? P.tiles(p) : [[p.x, p.y]]; } catch (e) { return [[p.x, p.y]]; } };
+    const XMAS_K = k => /^(xmas|gift\d|snowman)/.test(k);
+    /* what each piece is called, as he'd say it: [singular, plural] */
+    const NOUN = { table: ["table", "tables"], smtable: ["little round table", "little round tables"], ghlowtable: ["low table", "low tables"], ghoval: ["oval table", "oval tables"], sofa: ["sofa", "sofas"], ghsofa: ["lobby sofa", "lobby sofas"], chair: ["chair", "chairs"], ghchair: ["armchair", "armchairs"], shelf: ["bookcase", "bookcases"], lamp: ["floor lamp", "floor lamps"], plant: ["pot plant", "pot plants"], plant_yukka: ["yukka palm", "yukka palms"], plant_fruittree: ["little fruit tree", "fruit trees"], water: ["water cooler", "water coolers"], pillar: ["pillar", "pillars"], pillartall: ["tall pillar", "tall pillars"], ballpost: ["brass post", "brass posts"], statue: ["big statue", "statues"], rarecase: ["glass display case", "glass display cases"], archway: ["archway", "archways"], gh_placard: ["placard", "placards"], leetstand2: ["Leet Show poster stand", "poster stands"], ero: ["green leafy planter", "planters"], ero_evergreen: ["evergreen planter", "planters"], ero_flower: ["flower planter", "planters"], ero_walnut: ["walnut planter", "planters"], ero_stone: ["stone planter", "planters"], arcade: ["arcade machine", "arcade machines"], xmasfir: ["Christmas tree", "Christmas trees"] };
+    const ARCADE = { arcade_ff: "Fallin' Furni", arcade_pura: "Pura Panic", arcade_guess: "Guess the Maze", arcade_odd: "Odd One Out", arcade_scout: "green", arcade_quiz: "purple" };
+    const famOf = k => /^ero/.test(k) ? k.replace(/_c[bf]$/, "") : /^arcade_/.test(k) ? "arcade" : /^xmasfir/.test(k) ? "xmasfir" : k;
+    const LOW = new Set(["table", "smtable", "ghlowtable", "ghoval", "chair", "ghchair", "sofa", "ghsofa"]);      // things it can be under
+    const RANK = ["statue", "arcade", "rarecase", "water", "shelf", "smtable", "table", "ghlowtable", "ghoval", "sofa", "ghsofa", "ero_flower", "ero_evergreen", "ero_walnut", "ero_stone", "ero", "plant_yukka", "plant_fruittree", "plant", "lamp", "xmasfir", "pillartall", "pillar", "archway", "ghchair", "chair", "ballpost", "leetstand2", "gh_placard"];
+    const nounOf = p => { const f = famOf(p.k); if (f === "lamp") return p.style === "tiffany" ? "stained-glass lamp" : p.style === "globe" ? "globe lamp" : "floor lamp"; if (f === "arcade") return ARCADE[p.k] && !/green|purple/.test(ARCADE[p.k]) ? "the " + ARCADE[p.k] + " machine" : "the " + (ARCADE[p.k] || "") + " arcade machine"; return (NOUN[f] || NOUN[p.k] || [String(p.k).replace(/_/g, " ")])[0]; };
+    const a_ = w => (/^the /.test(w) ? w : (/^[aeiou]/i.test(w) ? "an " : "a ") + w);
+    /* a colour in words, for the rugs (the floor's own carpet colour: render/hw3.js way) */
+    const WAY_WORD = { oxblood: "deep red", slate: "blue-grey", sage: "sage green", mauve: "mauve", ochre: "mustard", teal: "teal", clay: "terracotta", ash: "grey" };
+    function colourWord(hex) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return null; const n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, s = mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1)); let h = 0;
+        if (mx !== mn) h = mx === r ? ((g - b) / (mx - mn) + 6) % 6 * 60 : mx === g ? ((b - r) / (mx - mn) + 2) * 60 : ((r - g) / (mx - mn) + 4) * 60;
+        if (s < .15) return l < .3 ? "dark grey" : "grey"; const dark = l < .25 ? "dark " : "";
+        if (h >= 10 && h < 22) return "rusty red"; if (h < 10 || h >= 345) return l < .35 ? "deep red" : "red"; if (h < 45) return l < .4 ? "golden-brown" : "orange";      /* as the rugs come out drawn: F1 #72481c golden-brown, F2 #652209 rusty red (30 Nov 2026, looked at) */ if (h < 70) return l < .4 ? "olive" : "mustard";
+        if (h < 170) return dark + "green"; if (h < 200) return dark + "teal"; if (h < 255) return dark + "blue"; if (h < 330) return dark + "purple"; return dark + "pink";
+    }
+    const rugColour = l => (l.colour && colourWord(l.colour)) || WAY_WORD[l.way] || "red";
+    const PICTURE = { p_old_mountains: "the painting of the old mountains", p_still_life: "the still life painting", p_moonlit_maze: "the painting of the moonlit maze", p_calm_seas: "the painting of the calm sea", p_gentleman_rat: "the portrait of the gentleman rat", p_gilt_trio: "the three little gilt pictures", h_painting1: "a painting", i_photo: "the old photos", i_photo_es: "the old photos", i_photo_br: "the old photos", i_window: "a window", i_board: "the notice board", i_bar: "the bar", i_leet_poster: "the Leet Show poster", i_lpsign: "the Lost Property sign", i_desk: "the Lost Property desk", g_frame_modern_S: "one of the framed pictures", g_frame_walnut_M: "one of the framed pictures", g_frame_gilt_M: "one of the gilt-framed pictures", g_banner_plum: "the plum banner", g_banner_cream: "a cream banner" };
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const cheb = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+    /* a wall item's or door's tile on the floor, in front of the wall it's on */
+    const onWall = q => q.axis === "x" ? [Math.floor(q.at) + 1, q.line] : [q.line, Math.floor(q.at) + 1];
+    const doorTile = d => d.axis === "x" ? [d.at + .5, d.line] : [d.line, d.at - 1.5];
+    function floorName(l, gallery, start) { const s = gallery ? (l.k === 0 ? "the Events Gallery" : "the Events Gallery's " + l.name) : l.k === 0 ? "the Ground floor" : l.name; return start ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+    function floorsOf(root) { const g = root && root.gallery; return [...((root && root.levels) || []).map(l => ({ l, gallery: false })), ...((g && g.levels) || []).map(l => ({ l, gallery: true }))]; }
+    /* the big things a part of a floor is known by: [{ name, short?, type, at: [x, y] }] */
+    function landmarksOf(root, l, gallery, xmas) {
+        const out = [], byId = id => floorsOf(root).find(f => f.l.id === id), nm = (id, start) => { const f = byId(id); return f ? floorName(f.l, f.gallery, start) : "another floor"; };
+        const src = gallery ? root.gallery : root;
+        for (const q of (src.theatres || [])) if (q.level === l.id) out.push({ name: "the Theatredrome", short: "Theatredrome", type: "theatre", at: q.axis === "x" ? [q.at + 4, q.line] : [q.line, q.at + 4] });
+        for (const q of (src.lifts || [])) if (q.level === l.id) out.push({ name: "the lift", short: "lift", type: "lift", at: [q.x, q.y] });
+        for (const st of (src.stairs || [])) { if (!st || (st.low !== l.id && st.up !== l.id)) continue; const side = st.kind === "side" || st.kind === "sideturn", c = side ? [st.x - 5, (st.a + st.b) / 2] : [(st.a + st.b) / 2, st.y - 5];
+            out.push({ name: st.low === l.id ? "the stairs up to " + nm(st.up) : "the stairs down to " + nm(st.low), type: "stairs", flavour: st.low === l.id ? "stairsUp" : "stairsDown", at: c }); }
+        for (const q of (src.tunnels || [])) if (q.level === l.id) out.push({ name: gallery ? "the tunnel back to the Hallway" : "the tunnel to the Events Gallery", type: "tunnel", at: q.axis === "x" ? [q.at + 2, q.line] : [q.line, q.at + 2] });
+        if (!gallery && root.entrance && root.entrance.level === l.id) { const e = root.entrance; out.push({ name: "the way in", short: "entrance", type: "entrance", at: e.axis === "x" ? [e.at + 1, e.line] : [e.line, e.at + 1] }); }
+        for (const q of (l.wallItems || [])) {
+            if (q.k === "i_desk") out.push({ name: "the Lost Property desk", type: "desk", at: onWall(q) });
+            else if (q.k === "i_bar") out.push({ name: "the bar", short: "bar", type: "bar", at: onWall(q) });
+            else if (q.k === "i_leet_poster") out.push({ name: "the Leet Show poster", type: "sign", at: onWall(q) });
+            else if (q.k === "i_board") out.push({ name: "the notice board", type: "sign", at: onWall(q) });
+            else if (q.k === "i_custsign" && q.text) out.push({ name: "the " + q.text + " sign", type: "sign", at: onWall(q) });
+        }
+        const arc = (l.props || []).filter(p => /^arcade_/.test(p.k)); if (arc.length) out.push({ name: "the arcade machines", short: "arcade", type: "arcade", at: [arc.reduce((s, p) => s + p.x, 0) / arc.length, arc.reduce((s, p) => s + p.y, 0) / arc.length] });
+        /* two staircases to the same floor (G to Floor 1 has three): each is told by the named door nearest it */
+        const named = (l.doors || []).filter(d => d && d.name && !d.spare);
+        for (const m of out) if (m.type === "stairs" && out.filter(o => o.name === m.name).length > 1 && named.length) { const d = named.map(q => ({ q, g: dist(doorTile(q), m.at) })).sort((a, b) => a.g - b.g)[0]; m.by = d.q.name; }
+        for (const m of out) if (m.by) m.name += ", the ones by the door to " + m.by;
+        for (const p of (l.props || [])) if (p.k === "statue") out.push({ name: xmas ? "the big Christmas tree" : "the big statue", type: "statue", at: [p.x + 1, p.y + 1] });
+        const rc = (l.props || []).filter(p => p.k === "rarecase"); if (rc.length) out.push({ name: "the glass display cases", type: "cases", at: [rc.reduce((s, p) => s + p.x, 0) / rc.length, rc.reduce((s, p) => s + p.y, 0) / rc.length] });
+        return out;
+    }
+    const hasFloorAt = (l, x, y) => (l.cells || []).includes(Math.floor(x / 2) + "," + Math.floor(y / 2));
+    function spotFacts(root, spot, opts) {
+        const xmas = !!(opts && opts.xmas), f = floorsOf(root).find(q => q.l.id === spot.level); if (!f) return null; const l = f.l, gallery = f.gallery, S = [spot.x, spot.y];
+        const floor = floorName(l, gallery), Floor = floorName(l, gallery, true);
+        /* 1. the area */
+        const marks = landmarksOf(root, l, gallery, xmas).map(m => ({ ...m, d: dist(S, m.at) })).sort((a, b) => a.d - b.d);
+        /* and which part of the floor as you look at it (the screen runs x - y across, x + y into it), for a spot with no big landmark near */
+        let a0 = Infinity, a1 = -Infinity, d0 = Infinity, d1 = -Infinity; for (const c of (l.cells || [])) { const [cx, cy] = c.split(",").map(Number); for (const [x, y] of [[cx * 2, cy * 2], [cx * 2 + 1, cy * 2 + 1], [cx * 2 + 1, cy * 2], [cx * 2, cy * 2 + 1]]) { a0 = Math.min(a0, x - y); a1 = Math.max(a1, x - y); d0 = Math.min(d0, x + y); d1 = Math.max(d1, x + y); } }
+        const ta = (S[0] - S[1] - a0) / Math.max(1, a1 - a0), td = (S[0] + S[1] - d0) / Math.max(1, d1 - d0);
+        const part = ta < .25 ? "the left-hand end" : ta > .75 ? "the right-hand end" : td < .3 ? "the back" : td > .7 ? "the front" : "the middle";
+        const area = { floor, Floor, mark: marks[0] || null, part };
+        /* 2. what it's right by */
+        const props = (l.props || []).filter(p => p && typeof p.k === "string" && !/^mark_|^rope|^tablelamp$/.test(p.k) && (xmas || !XMAS_K(p.k)) && (NOUN[famOf(p.k)] || famOf(p.k) === "arcade"));
+        const tiles = new Map(props.map(p => [p, partTiles(p)])), gap = p => Math.min(...tiles.get(p).map(t => cheb(S, t))), centre = p => { const t = tiles.get(p); return [t.reduce((s, q) => s + q[0], 0) / t.length + .5, t.reduce((s, q) => s + q[1], 0) / t.length + .5]; };
+        const lamps = (l.props || []).filter(p => p.k === "tablelamp"), lampOn = p => lamps.some(q => tiles.get(p).some(t => t[0] === q.x && t[1] === q.y));
+        const rank = p => { const i = RANK.indexOf(famOf(p.k)); return i < 0 ? 99 : i; };
+        const by = props.map(p => ({ p, g: gap(p) })).filter(q => q.g <= 1).sort((a, b) => a.g - b.g || rank(a.p) - rank(b.p));
+        let near;
+        if (by.length) {
+            const p = by[0].p, c = centre(p), noun = nounOf(p), fam = famOf(p.k);
+            const rel = by[0].g === 0 ? (LOW.has(fam) ? "under" : /^ero|plant|xmasfir/.test(fam) ? "in among" : "right up against") : c[0] + c[1] > S[0] + S[1] + 1 ? "behind" : c[0] + c[1] < S[0] + S[1] - 1 ? "just in front of" : "beside";
+            near = { kind: "piece", what: noun, rel, piece: p, tell: tellApart(p, fam, props, tiles, centre, lampOn, l) };
+        } else {
+            const rug = (l.rugs || []).find(r => S[0] >= r.x0 && S[0] < r.x1 && S[1] >= r.y0 && S[1] < r.y1);
+            const wallBack = !hasFloorAt(l, S[0] - 1, S[1]) || !hasFloorAt(l, S[0], S[1] - 1);
+            const hung = (l.wallItems || []).filter(q => PICTURE[q.k] && cheb(S, onWall(q)) <= 1).sort((a, b) => dist(S, onWall(a)) - dist(S, onWall(b)))[0];
+            const sconce = (l.lamps || []).find(q => cheb(S, onWall(q)) <= 1);
+            const closest = props.map(p => ({ p, g: gap(p) })).sort((a, b) => a.g - b.g)[0];
+            if (rug) near = { kind: "rug", what: rug.style === "small" ? "the little chequered tiles" : "the " + rugColour(l) + " rug", rel: "on", hung: hung ? PICTURE[hung.k] : null, closest: closest && closest.g <= 3 ? { what: nounOf(closest.p), g: closest.g } : null };
+            else if (hung) near = { kind: "wall", what: PICTURE[hung.k], rel: "under" };
+            else if (sconce) near = { kind: "wall", what: "one of the wall lamps", rel: "under" };
+            else if (wallBack) near = { kind: "wall", what: "the wall", rel: "right up against", closest: closest && closest.g <= 4 ? { what: nounOf(closest.p), g: closest.g } : null };
+            else near = { kind: "open", what: closest ? nounOf(closest.p) : "the stairs", g: closest ? closest.g : 0, rel: "out on the open floor near" };
+        }
+        /* 3. a named door and how far: whatever the distance (his: "there are doors all over really"); only with none on the floor, the
+           nearest lift, staircase or sign */
+        const doors = (l.doors || []).filter(d => d && d.name && !d.spare).map(d => ({ name: "the door to " + d.name, type: "door", d: dist(S, doorTile(d)) })).sort((a, b) => a.d - b.d);
+        const landmark = doors[0] || marks.filter(m => m.type === "lift" || m.type === "stairs" || m.type === "sign" || m.type === "tunnel" || m.type === "desk")[0] || marks[0] || null;
+        return { floor, Floor, area, near, landmark, k: l.k, level: l.id };
+    }
+    /* what tells this piece apart from others like it near by: a sentence, or "" */
+    function tellApart(p, fam, props, tiles, centre, lampOn, l) {
+        const c = centre(p), same = props.filter(q => q !== p && famOf(q.k) === fam && dist(centre(q), c) <= 10);
+        const plural = (NOUN[fam] || ["", "ones"])[1] || "ones";
+        if (!same.length) return pickOne(["It's the only " + nounOf(p) + " round there, you can't miss it.", "There's just the one " + nounOf(p) + " there."], p);
+        if (/table|ghoval/.test(fam)) { const mine = lampOn(p), others = same.map(lampOn); if (mine && others.some(x => !x)) return "The one with the lamp on it, not the empty one."; if (!mine && others.some(x => x)) return "The empty one, not the one with the lamp on it."; }
+        if (/^(sofa|ghsofa|table)$/.test(fam)) { const len = q => q.len | 0 || 1, mine = len(p); if (same.every(q => len(q) < mine)) return "The long one."; if (same.every(q => len(q) > mine)) return "The short one, not the long one."; }
+        /* a seat at a table: which side of it, as you look at it, and the table told apart if it needs to be */
+        const touching = (a, b) => Math.min(...tiles.get(a).map(t => Math.min(...tiles.get(b).map(u => cheb(t, u))))) <= 1;
+        if (/^(chair|ghchair|sofa|ghsofa)$/.test(fam)) { const tb = props.find(q => /table|ghoval/.test(famOf(q.k)) && touching(p, q));
+            if (tb) { const side = q => { const a = centre(q), b = centre(tb), dx = a[0] - b[0], dy = a[1] - b[1], deep = dx + dy, across = dx - dy; return Math.abs(deep) >= Math.abs(across) ? (deep < 0 ? "on the far side of" : "on the near side of") : (across < 0 ? "at the left-hand end of" : "at the right-hand end of"); };
+                const mine = side(p), alike = props.filter(q => q !== p && famOf(q.k) === fam && touching(q, tb) && side(q) === mine).length, tables = props.filter(q => q !== tb && famOf(q.k) === famOf(tb.k) && dist(centre(q), centre(tb)) <= 10);
+                const which = nounOf(tb) + (tables.length && lampOn(tb) && tables.some(q => !lampOn(q)) ? " with the lamp on it" : tables.length && !lampOn(tb) && tables.some(lampOn) ? " without a lamp" : "");
+                return (alike ? "One of the " + plural + " " : "The one ") + mine + " the " + which + "."; } }
+        /* what stands by it that doesn't stand by the others */
+        const nb = q => props.filter(o => o !== q && famOf(o.k) !== fam && Math.min(...tiles.get(o).map(t => Math.min(...tiles.get(q).map(u => cheb(t, u))))) <= 1);
+        const mineNb = nb(p).sort((a, b) => (RANK.indexOf(famOf(a.k)) + 100) % 200 - (RANK.indexOf(famOf(b.k)) + 100) % 200);
+        for (const o of mineNb) { const of = famOf(o.k); if (same.some(q => nb(q).some(x => famOf(x.k) === of))) continue; const w = nounOf(o) + (/table/.test(of) && lampOn(o) ? " with the lamp on it" : ""); return "The one next to the " + w + "."; }
+        const door = (l.doors || []).filter(d => d && d.name && !d.spare).map(d => ({ d, g: dist(doorTile(d), c) })).sort((a, b) => a.g - b.g)[0];
+        if (door && door.g <= 3 && !same.some(q => dist(doorTile(door.d), centre(q)) <= 3)) return "The one by the door to " + door.d.name + ".";
+        /* where it stands in a row of them, as you look at them (the screen runs x - y across, x + y into it) */
+        const row = same.filter(q => dist(centre(q), c) <= 4);
+        if (row.length >= 2) { const ac = q => { const z = centre(q); return z[0] - z[1]; }, dp = q => { const z = centre(q); return z[0] + z[1]; }, A = ac(p), D = dp(p);
+            if (row.every(q => ac(q) > A + .5)) return "The one at the left-hand end of the row."; if (row.every(q => ac(q) < A - .5)) return "The one at the right-hand end of the row.";
+            if (row.every(q => dp(q) > D + .5)) return "The one at the back."; if (row.every(q => dp(q) < D - .5)) return "The one at the front.";
+            return "One of the middle ones of that lot."; }
+        /* the left- or right-hand one of the two, or the one further back or nearer */
+        const o = same.sort((a, b) => dist(centre(a), c) - dist(centre(b), c))[0], oc = centre(o), across = (c[0] - c[1]) - (oc[0] - oc[1]), deep = (c[0] + c[1]) - (oc[0] + oc[1]);
+        if (Math.abs(across) >= Math.abs(deep) && Math.abs(across) >= 1) return across < 0 ? "The left-hand one of the " + plural + " there." : "The right-hand one of the " + plural + " there.";
+        if (Math.abs(deep) >= 1) return deep < 0 ? "The one further back." : "The one nearer the front.";
+        return "";
+    }
+    const pickOne = (list, p) => list[(Math.abs((p.x | 0) * 31 + (p.y | 0) * 17)) % list.length];
+    /* how far, honestly, in paces (a tile a pace) */
+    const howFar = d => d <= 3.5 ? "two or three steps from" : d <= 6.5 ? "a few steps from" : d <= 15 ? "about ten paces from" : d <= 30 ? "a short walk from" : "a fair way down from";
+    const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const FLAVOUR = { theatre: [" Where all the posh lot hang about.", " You can hear the show from there."], lift: [" I was waiting ages for one, so I had a good look round."], desk: [" Right under hustle's nose!"], bar: [" I may have stopped for a quick one."], arcade: [" I was only watching, honest."], entrance: [" I'd only just come in."], statue: [" You can't miss that thing."], tunnel: [" On my way through from the Gallery."], stairsDown: [" I'd just come up them, puffing a bit."], stairsUp: [" I was getting my breath back before the climb."], sign: [""], cases: [" I was having a nose at the rares."] };
+    function whereWords(near) {
+        if (near.kind === "piece") return near.rel + " " + a_(near.what);
+        if (near.kind === "rug") return "on " + near.what;
+        if (near.kind === "wall") return near.rel + " " + near.what;
+        return "out in the open near " + a_(near.what);
+    }
+    /* clue n in his words: pick(list) chooses one. A maze's own name can end in its own "?" or "!" ("Das Awesome Maze, No?"): no "." after it */
+    const clueWords = (f, n, pick) => clueText(f, n, pick).replace(/([?!])\./g, "$1");
+    function clueText(f, n, pick) {
+        pick = pick || (list => list[0]);
+        if (n === 1) { const m = f.area.mark, F = f.Floor;
+            if (!m) return pick([F + ", no doubt about it. I had a good look round up there.", "It was on " + f.floor + ", I'm certain of that."]);
+            const fv = FLAVOUR[m.flavour || m.type], fl = fv ? pick(fv) : "";
+            const part = f.area.part, ofFloor = part === "the middle" ? "the middle of the floor" : part === "the back" || part === "the front" ? part + " of the floor" : part;
+            if (m.d > 22) return pick([F + ", I'm sure of it. Over at " + ofFloor + ", as you look at it.", "It was on " + f.floor + ", " + (/end$/.test(ofFloor) ? "down " : "in ") + ofFloor + ", as you look along it."]);
+            const end = m.short ? [F + ", no doubt about it. Down the " + m.short + " end." + fl] : [];
+            if (m.d > 12) return pick([...end, "It was on " + f.floor + ", I'm certain. Somewhere round " + m.name + "." + fl, F + ", over " + (/end$/.test(ofFloor) ? "at " : "in ") + ofFloor + ", towards " + m.name + "." + fl].map(s => s.replace(/\.\./g, ".").trim()));
+            return pick([...end, F + ", over by " + m.name + "." + fl, "It was on " + f.floor + ", I'm certain. Right by " + m.name + "." + fl].map(s => s.replace(/\.\./g, ".").trim()));
+        }
+        if (n === 2) { const q = f.near, t = q.tell ? " " + q.tell : "";
+            if (q.kind === "piece") { const w = q.rel + " " + a_(q.what);
+                if (q.rel === "under") return pick(["Tucked right under " + a_(q.what) + "." + t, "Under " + a_(q.what) + ", I'm sure of it." + t, "Have a look under " + a_(q.what) + "." + t]);
+                if (q.rel === "behind") return pick(["Behind " + a_(q.what) + ". You'll have to peer round the back." + t, "It was tucked behind " + a_(q.what) + "." + t]);
+                if (q.rel === "in among") return pick(["In among the leaves of " + a_(q.what) + "." + t, "Hiding in " + a_(q.what) + ", would you believe." + t]);
+                return pick([cap(w) + ", plain as day." + t, "It was " + w + ", I'm nearly sure." + t, cap(w) + ". Easy to walk straight past, mind." + t]); }
+            if (q.kind === "rug") { const extra = q.hung ? " Right under " + q.hung + "." : q.closest ? " A step or two from " + a_(q.closest.what) + "." : "";
+                return pick(["Just sat on " + q.what + ", bold as brass." + extra, "Out on " + q.what + ". Easy to walk straight past, mind." + extra, "Lying on " + q.what + ", plain as anything." + extra]); }
+            if (q.kind === "wall") { const extra = q.closest ? " Not far from " + a_(q.closest.what) + "." : "";
+                return pick([cap(q.rel) + " " + q.what + "." + extra, "It was " + q.rel + " " + q.what + ", I'm nearly sure." + extra]); }
+            return pick(["Out on the open floor, " + (q.g <= 2 ? "a step or two" : "a few steps") + " from " + a_(q.what) + ".", "Just lying out in the open, near " + a_(q.what) + ". Bold as brass."]);
+        }
+        if (n === 3) { const m = f.landmark; if (!m) return pick(["I'd have to walk you there, honestly. It's on " + f.floor + "."]);
+            const far = howFar(m.d);
+            return pick([cap(far) + " " + m.name + ". I nearly tripped over it, to be honest.", "It was " + far + " " + m.name + ", give or take.", cap(far) + " " + m.name + ", if my memory serves."].map(s => m.d > 6.5 ? s.replace(" I nearly tripped over it, to be honest.", m.d > 15 ? " I'm good with distances, me." : " I counted, more or less.") : s)); }
+        const m = f.landmark, place = whereWords(f.near) + (m ? ", " + howFar(m.d) + " " + m.name : "");
+        return pick(["That's everything I've got, I swear. " + f.Floor + ", " + place + ". Go get it!", "All I know, in one go: " + f.floor + ", " + place + ". Off you go!"]);
+    }
+    if (typeof module !== "undefined" && module.exports) module.exports = { vincentSlot, V_EPOCH, LEAD_MS, along, lengthOf, MS_PER_TILE, spotFacts, clueWords };
+    if (typeof window !== "undefined") window.HallwayClues = { spotFacts, clueWords };      // for HallwayLost.clueFacts
     const LIVE = typeof window !== "undefined" && window.HallwayLive; if (!LIVE) return;
     const PLAY = !!window.HALLWAY_PLAY, LOST = () => window.HallwayLost, H = () => window.__hallway, V = "Vincent";
     const tilesOf = p => window.FurniParts && FurniParts.tiles ? FurniParts.tiles(p) : [[p.x, p.y]];
@@ -215,19 +398,25 @@
     const theThing = r => { const L = LOST(); return L && L.nameOf ? L.nameOf(r.thing) : "it"; };
     /* what he saw, in his own words: the floor, what it was near, the door nearby */
     const SAW = { sofa: "It was down by one of the sofas, I think.", chair: "I spotted it near a chair.", table: "It was by a table, I'm nearly sure.", planter: "There were plants right next to it.", steps: "It was near some small steps." };
-    function menu() { const r = roundNow(); if (!r) return; const list = []; if ((r.hints | 0) < 3) list.push([(r.hints | 0) ? "Anything else?" : "Where did you see it?", giveClue]); list.push(["What was it again?", () => { const q = roundNow(); if (q) { say(V, "hustle's after " + theThing(q) + ". He'll want it handed in at the Lost Property desk."); menu(); } }]); list.push(["Thanks!", () => say(V, "Good luck finding it!")]); replies(list); }
+    function menu() { const r = roundNow(); if (!r) return; const list = []; list.push([(r.hints | 0) >= 3 ? "Remind me?" : (r.hints | 0) ? "Anything else?" : "Where did you see it?", giveClue]);      /* a 4th ask: everything in one go (30 Nov 2026) */ list.push(["What was it again?", () => { const q = roundNow(); if (q) { say(V, "hustle's after " + theThing(q) + ". He'll want it handed in at the Lost Property desk."); menu(); } }]); list.push(["Thanks!", () => say(V, "Good luck finding it!")]); replies(list); }
     async function giveClue() {
-        const r = roundNow(); if (!r) return; if ((r.hints | 0) >= 3) { say(V, "That's everything I saw, honest. It's out there somewhere!"); menu(); return; }
+        const r = roundNow(); if (!r) return; if ((r.hints | 0) >= 3) { summary(); return; }
         const L = LOST(); if (!L || !L.clueFacts) return; busy = true; let f; try { f = await L.clueFacts(r); } finally { busy = false; }
         if (roundNow() !== r || mode !== "search") return;      // the search ended, or changed, while he thought
         if (f.error) { say(V, f.error === "ended" ? "Hmm, I don't think that search is still on." : "Sorry, it's gone right out of my head. Ask me again in a moment."); menu(); return; }
-        say(V, f.n === 1 ? "I'm sure I saw it somewhere on " + f.floor + "." : f.n === 2 ? SAW[f.kind] || "It was just out on the open floor, not by anything much." : f.n === 3 ? (f.door ? "Oh, and it wasn't far from the door to " + f.door + "." : "There weren't any doors near it, if that helps.") : "That's everything I saw, honest. It's out there somewhere!");
+        /* (30 Nov 2026, his design) each clue narrows it its own way: where on the map, what it's right by, a named door and how far */
+        say(V, f.area ? words(f, Math.min(f.n, 4)) : f.n === 1 ? "I'm sure I saw it somewhere on " + f.floor + "." : f.n === 2 ? SAW[f.kind] || "It was down on the floor, near enough the middle." : "That's everything I saw, honest. It's out there somewhere!");
         menu();
     }
+    /* his wording for clue n, a different one from last time where there's a choice */
+    const lastWording = new Map();
+    function words(f, n) { const C = window.HallwayClues; return C.clueWords(f, n, list => { let i = Math.floor(Math.random() * list.length); if (list.length > 1 && i === lastWording.get(n)) i = (i + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length; lastWording.set(n, i); return list[i]; }); }
+    /* once all three are used: the lot in one go, not asked of the server, so not counted */
+    function summary() { const r = roundNow(), L = LOST(); const f = r && L && L.spotFacts ? L.spotFacts(r) : null; say(V, f && f.area ? words(f, 4) : "That's everything I saw, honest. It's out there somewhere!"); menu(); }
     function talk() {
         const r = roundNow(), a = seated(); if (!r || !a || busy) return; talked = true;
         { const w = LIVE.walker; if (w && !w.seat) { const D = dirOf(a.x - Math.round(w.x), a.y - Math.round(w.y)); if (D >= 0) { w.dir = D; LIVE.wake(); } } }
-        if ((r.hints | 0) >= 3) { say(V, "Still looking? I've told you all I saw, sorry. You'll find it!"); replies([["Thanks!", () => say(V, "Good luck!")]]); return; }
+        if ((r.hints | 0) >= 3) { say(V, "Still looking? I've told you all I saw. Want it again, all in one go?"); menu(); return; }
         say(V, "Hi! You're looking for " + theThing(r) + "? I heard hustle say it's gone missing. I think I saw it on my way in."); menu();
     }
     /* sat down, out for a search: where he is, else null */

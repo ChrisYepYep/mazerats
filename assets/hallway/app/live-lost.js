@@ -104,10 +104,10 @@
         let pick;
         /* the server isn't asked until this page knows the things it might name: a start without the list spent the clock, and a swap */
         if (PLAY && !(things && things.length)) { await loadThings(); if (!(things && things.length)) return "nolist"; }
-        if (PLAY) { const r = await lostPost({ act: swap ? "swap" : "start" }); if (!r || r.error) { if (r && r.onlyOne && round) return "onlyone"; if (r && r.noSwaps && round) { round.swapsLeft = 0; return "noswaps"; } return r && r.status === 429 ? "busy" : r && (r.error === "offline" || r.status >= 500) ? "offline" : null; } pick = fromServer(r);      // out of reach isn't "nothing missing" (15 Nov scan, live L7)
+        if (PLAY) { const r = await lostPost({ act: swap ? "swap" : "start" }); if (!r || r.error) { if (r && r.onlyOne && round) { round.onlyOne = true; return "onlyone"; } if (r && r.noSwaps && round) { round.swapsLeft = 0; return "noswaps"; } return r && r.status === 429 ? "busy" : r && (r.error === "offline" || r.status >= 500) ? "offline" : null; } pick = fromServer(r);      // out of reach isn't "nothing missing" (15 Nov scan, live L7)
             /* a thing this page's list doesn't know (the two lists drifted apart): swapped for one it does, on the same clock (10 Nov scan, server finding 21) */
             if (!pick && r.swapsLeft > 0) { const r2 = await lostPost({ act: "swap" }); if (r2 && !r2.error) pick = fromServer(r2); } }
-        else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k, !!swap); if (!c && was && ducks().filter(t => !shelfSet().has(t.k)).length === 1 && !isCoin(was.thing)) return "onlyone"; if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now(), swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
+        else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k, !!swap); if (!c && was && ducks().filter(t => !shelfSet().has(t.k)).length === 1 && !isCoin(was.thing)) { was.onlyOne = true; return "onlyone"; } if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now(), swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
         if (!pick) return null; round = pick; saveRound(); tellTabs(swap ? "swap" : "start"); window.hwTrack(swap ? "hallway_lost_swap" : "hallway_lost_start"); thingImg(pick.thing.f); tick(); LIVE.wake(); return pick;
     }
     /* coming back: a search you left has ended (his: go back to hustle). What you were carrying you still have. */
@@ -331,8 +331,11 @@
         const r = await lostPost({ act: "hint" }); if (PLAY && !(r && typeof r.hints === "number")) return { error: r && r.status === 409 ? "ended" : "blank" };
         t.hints = r && typeof r.hints === "number" ? r.hints : (t.hints || 0) + 1; if (t.hints <= 3) window.hwTrack("hallway_lost_clue"); const sp = t.spot;
         let best = null, bd = 1e9; for (const d of (sp.l.doors || [])) { const nm = d.name || (LIVE.doorName && LIVE.doorName(d)); if (!nm || d.spare) continue; const dx = (d.axis === "x" ? d.at : d.line) - sp.x, dy = (d.axis === "x" ? d.line : d.at) - sp.y, dd = Math.hypot(dx, dy); if (dd < bd) { bd = dd; best = nm; } }
-        return { n: t.hints, floor: floorWords(sp.l), kind: kindOf(sp), door: best && bd <= 12 ? best : null };
+        return { n: t.hints, floor: floorWords(sp.l), kind: kindOf(sp), door: best && bd <= 12 ? best : null, ...spotFacts(t) };
     }
+    /* Vincent's clues (30 Nov 2026, his design): { area, near: { what, rel, tell }, landmark: { name, d } } and the rest, worked out from the
+       map (live-vincent.js spotFacts); also for his summary, which isn't a clue and isn't counted */
+    function spotFacts(t) { const C = window.HallwayClues, sp = t && t.spot; if (!C || !sp || !sp.l) return {}; try { return C.spotFacts(LIVE.root || LIVE.map, { level: sp.l.id, x: sp.x, y: sp.y }, { xmas: !!window.hallwayXmas }) || {}; } catch (e) { console.error("Vincent's clues:", e); return {}; } }
     async function clue(t) {
         const f = await clueFacts(t); if (f.error) return f.error === "ended" ? "I'm not sure that search is still on. Come and ask me again." : "Sorry, my mind's gone blank. Ask me again in a moment.";
         if (f.n === 1) return "I'm fairly sure I was on " + f.floor + " when I lost it.";
@@ -343,7 +346,7 @@
     const NOT_NOW = ["Not right now", () => say(H, vary("notnow", ["No problem. I'll be sat here.", "No worries. You know where I am.", "Fair enough. Come back any time.", "That's fine. I'm not going anywhere. Well, not far."]))];
     /* no clues from hustle, and no "What was it again?" (29 Nov 2026, his: "Only vincent can give clues"; what it is, he says each time you come back) */
     const onIt = () => vary("onit", ["Good luck. Mind the rats.", "Good luck!", "Thanks! The clock's ticking.", "Off you go then. Good luck!"].concat(vincentAbout() ? ["Good luck. If you get stuck, Vincent might have seen something.", "If you're stuck, find Vincent. He's always wandering about, he might have seen it."] : []));
-    function chatMenu() { const list = []; if (round && !carrying) { list.push(["I'm on it", () => say(H, onIt())]); if (round.swapsLeft !== 0) list.push(["Ask for a different one", async () => { busy = true; const again = await newSearch(true).finally(() => { busy = false; }); if (again === "noswaps") say(H, "No, that's the last one I can swap. Keep looking for that one, the clock's still going."); else if (again === "onlyone") say(H, "That's the only one still missing, I'm afraid. Keep looking for it, the clock's still going."); else if (again === "offline" || again === "nolist") say(H, "I can't reach the Lost Property office just now. Keep looking for that one."); else if (again && again !== "busy") say(H, "Fine, forget that one. " + asking(again) + (again.swapsLeft === 0 ? " That's the last swap, mind." : "")); else say(H, "I can't think of another just now. Keep looking for that one."); chatMenu(); }]); } list.push(["Lost Property record", () => { ledger(); chatMenu(); }]); replies(list); }
+    function chatMenu() { const list = []; if (round && !carrying) { list.push(["I'm on it", () => say(H, onIt())]); if (round.swapsLeft !== 0 && !round.onlyOne) list.push(["Ask for a different one"      /* not once he's said it's the only one left (30 Nov scan, item 37) */, async () => { busy = true; const again = await newSearch(true).finally(() => { busy = false; }); if (again === "noswaps") say(H, "No, that's the last one I can swap. Keep looking for that one, the clock's still going."); else if (again === "onlyone") say(H, "That's the only one still missing, I'm afraid. Keep looking for it, the clock's still going."); else if (again === "offline" || again === "nolist") say(H, "I can't reach the Lost Property office just now. Keep looking for that one."); else if (again && again !== "busy") say(H, "Fine, forget that one. " + asking(again) + (again.swapsLeft === 0 ? " That's the last swap, mind." : "")); else say(H, "I can't think of another just now. Keep looking for that one."); chatMenu(); }]); } list.push(["Lost Property record", () => { ledger(); chatMenu(); }]); replies(list); }
     let talked = false, busy = false;
     function talk() {
         if (busy) return; talked = true;
@@ -525,7 +528,7 @@
         hustleSeatsSoon(ms) { const out = [], now = hustleSeat(); if (now) out.push(now); scheduledSeat(); if (seatsOk.length && forced === null) for (let t = Date.now(), end = t + (ms || 0); ; ) { const s = hustleSlot(t, seatsOk.length); out.push(seatsOk[s.seat]); if (s.to > end) break; t = s.to; } return out; },
         hustleSlot, allDucksIn, get seats() { scheduledSeat(); return seatsOk; }, seatNow() { scheduledSeat(); return seatsOk.length ? hustleSlot(Date.now(), seatsOk.length) : null; }, forceSeat(i) { forced = i === null || i === undefined ? null : i; LIVE.wake(); },
         /* for Vincent (live-vincent.js, 29 Nov 2026): a counted clue for the search on now, a thing's name as hustle says it, and the clock */
-        clueFacts, nameOf: t => the(t), LIMIT_MS, GRACE_MS,
+        clueFacts, spotFacts, nameOf: t => the(t), LIMIT_MS, GRACE_MS,
         /* for the lift key (live-key.js, 29 Nov 2026): the same speech bubble over your Habbo, the same flash, and the same pick-up rules */
         say, flash, reachFrom: spot => reachFrom(spot), underFurni: spot => underFurni(spot)
     };

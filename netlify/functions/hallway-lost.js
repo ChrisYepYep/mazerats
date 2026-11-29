@@ -244,6 +244,21 @@ async function foldVisitor(db, pid, tok) {
     await seenCol.updateOne({ playerId: pid }, { $addToSet: { ks: { $each: vrow.ks.filter(k => typeof k === "string" && ID.test(k)).slice(0, 400) } }, $unset: { at: "" } }, { upsert: true });
 }
 
+/* A GUEST'S SEARCH FOLLOWS THEM IN TOO (30 Nov 2026 scan, his approval: item 36). Started as a Visitor, signed in, then handed in: the search
+   was filed under the Visitor and the desk looked under the account, so it was "Not counted". On any ask from a signed-in player with no
+   search running of their own, the search still running under the Visitor this browser sends (its own signed token) moves to the account,
+   on its own clock, clues and swaps. Taken off the Visitor in one step (findOneAndDelete), so it can only ever move once. */
+async function carrySearch(opens, pid, tok, now) {
+    const had = readVisitor(tok); if (!had) return;
+    const live = now - (LIMIT_SECS + GRACE_SECS) * 1000;
+    const mine = await opens.findOne({ playerId: pid }, { projection: { _id: 0, t0: 1 } });
+    if (mine && mine.t0 > live) return;      // their own search is on: that one stands
+    const gone = await opens.findOneAndDelete({ playerId: "visitor:" + had.v, t0: { $gt: live } });
+    const v = gone && (gone.value !== undefined ? gone.value : gone); if (!v || !v.k || !v.spot) return;
+    const row = { k: v.k, spot: v.spot, t0: v.t0, hints: v.hints || 0, swaps: v.swaps || 0, cancelled: v.cancelled || 0, at: v.at || new Date(v.t0) };
+    await opens.updateOne({ playerId: pid }, { $set: { playerId: pid, ...row } }, { upsert: true });
+}
+
 /* A SIGNED-IN PLAYER'S RECORD, ADDED TO HERE (29 Nov 2026 launch scan, his approval). Their Lost Property record (hallway_progress
    lost.points, best, streak = how many brought back, coins by kind) was sent by the page as running totals, and the server keeps the
    larger: with two tabs open each added its own finds to what it had read, so one tab's finds were lost. Now each hand-in is added here,
@@ -375,6 +390,8 @@ async function handler(event) {
         await ensureUniqueIndex(col, ["playerId", "week"]);
         await ensureUniqueIndex(seenCol, ["playerId"]);
     } catch (e) { console.error("hallway-lost: unique index unavailable", e); return json(503, { error: "Couldn't save just now" }); }
+    /* signed in mid-search: the Visitor's search comes with them (carrySearch, 30 Nov 2026) */
+    if (who.player) await carrySearch(opens, id, body.v, now).catch(e => console.error("hallway-lost: guest's search", e));
     /* (15 Nov scan, server finding 10) rows nobody tidied: an open search goes OPEN_TTL_DAYS after its start, and what a player has found
        VISITOR_IDLE_DAYS after their last find, as a Visitor's number does. Once per warm instance. */
     if (!tidyIndexes) {
