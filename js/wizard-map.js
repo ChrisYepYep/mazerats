@@ -111,10 +111,16 @@ window.WizardMap = function WizardMap(options) {
         };
     }
 
+    /* The stage size the view was last drawn in (30 Nov 2026, the scan): a
+       resize finds the middle the reader was looking at from this, not from
+       the stage's new size, which by then has already changed under the pan. */
+    let drawnIn = null;
+
     function clampPan() {
         const held = clampedPan(panX, panY, zoom);
         panX = held.x;
         panY = held.y;
+        drawnIn = stageSize();
     }
 
     /* ---------- gliding ----------
@@ -1887,7 +1893,11 @@ window.WizardMap = function WizardMap(options) {
             // The map keeps its middle across a resize rather than its pan,
             // which after a rotate or a window drag is what somebody was
             // actually looking at.
-            const { w, h } = stageSize();
+            /* The middle as it was drawn: the stage's size from then, since the
+               pan is still the one placed for it. Measured now, the new width
+               put the middle half the change in width off, and the map kept
+               its left edge instead (30 Nov 2026, the scan). */
+            const { w, h } = drawnIn || stageSize();
             const scale = fit * zoom;
             const midX = ((w / 2 - panX) / scale) / map.width * 100;
             const midY = ((h / 2 - panY) / scale) / map.height * 100;
