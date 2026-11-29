@@ -74,9 +74,9 @@ async function main() {
     const tiles = {}, used = new Set();
     /* Christmas from the data, not a hand list (9 Nov scan: garlands, the giant tree and i_swag didn't count). The Basement's
        blackout gets a Christmas set of its own where the two meet, so its garlands and window snow go dark rather than vanish */
-    const FP = require("./furni-parts.js"), lightsOf = m => { const hasXmas = FP.hasXmas(m), xmasSq = hasXmas ? FP.xmasTiles(m) : new Set(), failingX = [...FP.basementTiles(m)].some(k => xmasSq.has(k));
-        return [...MOODS, "failing", ...(hasXmas ? MOODS.map(q => q + "+x") : []), ...(failingX ? ["failing+x"] : [])]; };
-    const jobs = [...lightsOf(mapPart(text, "hallway")).map(light => ({ which: "hallway", light })), ...(map.gallery && (map.gallery.levels || []).length ? lightsOf(mapPart(text, "gallery")).map(light => ({ which: "gallery", light })) : [])];
+    const FP = require("./furni-parts.js"), lightsOf = (m, gallery) => { const hasXmas = FP.hasXmas(m), xmasSq = hasXmas ? FP.xmasTiles(m) : new Set(), failingX = !gallery && [...FP.basementTiles(m)].some(k => xmasSq.has(k));
+        return [...MOODS, ...(gallery ? [] : ["failing"]), ...(hasXmas ? MOODS.map(q => q + "+x") : []), ...(failingX ? ["failing+x"] : [])]; };
+    const jobs = [...lightsOf(mapPart(text, "hallway")).map(light => ({ which: "hallway", light })), ...(map.gallery && (map.gallery.levels || []).length ? lightsOf(mapPart(text, "gallery"), true).map(light => ({ which: "gallery", light })) : [])];
     const lights = jobs.map(j => j.which + "|" + j.light), steps = lights.length + 1;
     /* each lighting set drawn in a thread of its own, several at once (8 Nov 2026: one after another took five minutes), each square
        written as it's drawn; the same squares, named by their contents, as before */

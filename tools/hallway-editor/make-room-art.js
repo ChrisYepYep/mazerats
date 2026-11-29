@@ -1,5 +1,6 @@
 /* The art for the maze rooms, cut from the client's own files into art/rooms/, with art/rooms/index.json saying how each
-   piece sits on its tile. Run it when a piece changes or a maze is added: node tools/hallway-editor/make-room-art.js
+   piece sits on its tile. Run it when one of these pieces changes (a new maze needs nothing from it): node tools/hallway-editor/make-room-art.js
+   It keeps the index entries it doesn't make itself, such as make-ideas-art.js's staff pieces.
 
      the bookcases     hh_room_library's are one-tile strips, so they come in any length
      the oak table     hh_furni Glukko's 2x2 in oak, its broken near leg replaced by a copy of a good one
@@ -96,5 +97,14 @@ const BG = lib("library_backround");
     save("window-r", m);
     index.window = { w: im.w, h: im.h };
 }
-fs.writeFileSync(path.join(OUT, "index.json"), JSON.stringify(index));
+/* what other scripts put in the index stays: make-ideas-art.js adds the staff corridors' st_* pieces to it, and a rewrite without
+   them left those corridors bare and unwalkable (29 Nov scan, rooms, approval 1). Only what this script makes is replaced */
+function keepOthers(fresh, file) {
+    let had = null; try { had = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { return fresh; }
+    if (!had || typeof had !== "object") return fresh;
+    for (const [k, v] of Object.entries(had.sprites || {})) if (!(k in fresh.sprites)) fresh.sprites[k] = v;
+    for (const k of Object.keys(had)) if (!(k in fresh)) fresh[k] = had[k];
+    return fresh;
+}
+fs.writeFileSync(path.join(OUT, "index.json"), JSON.stringify(keepOthers(index, path.join(OUT, "index.json"))));
 console.log("room art:", Object.keys(index.sprites).length, "pieces");

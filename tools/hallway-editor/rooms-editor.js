@@ -43,7 +43,7 @@
             ...(window.WALL_ITEMS || []).filter(i => !i.tell && !/^g_frame_/.test(i.id)).map(i => [i.name, { k: "painting", id: i.id, up: i.locked ? i.h : 62 }, "art/wall/" + i.x.layers[0].f])
         ]]
     ];
-    const Z_MAX = 120, KEEP = "hallway-rooms-view";
+    const Z_MAX = 120, KEEP = "hallway-rooms-view", thumbBoxes = new Map();
     /* where a picture's frame can hang on its wall and stay whole (see fitFrame below) */
     function frameBoundsIn(r, it) {
         const W = (it.w || 34) + 6, Hh = (it.h || 26) + 6, q = W / 4, left = it.wall === "l", len = left ? r.h : r.w, half = Math.min(len / 2, (W / 2 + 2) / 16);
@@ -51,7 +51,7 @@
         return { atLo: half, atHi: len - half, upLo, upHi };
     }
     /* one layout's problems. Out here, so the hallway's Problems tab can ask about every layout, not only the one on screen (10 Nov scan b, rooms 8) */
-    function problemsOf(V, r, size) {
+    function problemsOf(V, r, size, withArt) {
         const solid = V.solidSet(r), msgs = [];
         for (const e of ["x", "y"]) for (const t of V.arrowTiles(r, e)) if (solid.has(t[0] + "," + t[1])) msgs.push("Something stands on a way in.");
         if (!SPECIAL[size]) {
@@ -70,7 +70,11 @@
                 if (!out.some(q => free(q[0], q[1]) && reach(q[0], q[1]))) msgs.push(it.k === "frame" ? "A picture has nowhere to stand in front of it. It opens from across the room." : "The " + it.k + " can't be walked up to.");
             }
         }
-        const slots = r.items.filter(q => q.k === "frame").map(q => q.slot); if (new Set(slots).size !== slots.length) msgs.push("Two pictures on the wall show the same picture.");
+        const slots = r.items.filter(q => q.k === "frame").map(q => q.slot); if (new Set(slots).size !== slots.length) msgs.push("Two pictures on the wall ask for the same picture, so the second shows the next one along.");      // the room no longer repeats it (29 Nov visual scan 5)
+        /* a picture that furniture stands in front of can't really be seen (29 Nov visual scan 11 and 12) */
+        /* by the drawn art, so only here in the Rooms window, where it is in: the hallway's Problems tab runs before it comes and isn't
+           told when it does, so there it would come and go */
+        if (withArt && V.hiddenShare) for (const it of r.items) if (it.k === "frame" && it.wall) { const s = V.hiddenShare(r, it); if (s >= .04) msgs.push("The picture on the " + (it.wall === "l" ? "left" : "right") + " wall at " + it.at + " is " + Math.round(s * 100) + "% hidden behind furniture."); }
         for (const it of r.items) if (it.k === "frame" && it.wall) { const b = frameBoundsIn(r, it); if (it.at < b.atLo - .05 || it.at > b.atHi + .05 || (it.up || 0) < b.upLo || (it.up || 0) > b.upHi) msgs.push("A picture hangs past the end or the top of its wall."); }
         return [...new Set(msgs)];
     }
@@ -117,7 +121,10 @@
         undoB.title = "Ctrl+Z"; redoB.title = "Ctrl+Y"; saveB.title = "Ctrl+S";
         const none = el("option", "", "No maze"); none.value = ""; seeSel.appendChild(none);
         const lab = (t, e) => { const l = el("label", "re-lab"); l.append(el("span", "", t), e); return l; };
-        bar.append(el("strong", "", "Rooms"), tabLayout, tabMazes, lab("Size", sizeSel), lab("Layout", nums), lab("Floor", floorSel), lab("Walls", wallSel), lab("Show with", seeSel), undoB, redoB, el("span", "re-spacer"), saveB, done);
+        /* Save and Done in their own end of the bar: the rest may wrap, but never them (29 Nov visual scan 2: at 1400 wide Done went under Rooms, over the palette) */
+        const barMain = el("div", "re-bar-main"), barEnd = el("div", "re-bar-end"); sizeSel.classList.add("re-give"); seeSel.classList.add("re-give");      // these two narrow first
+        barMain.append(el("strong", "", "Rooms"), tabLayout, tabMazes, lab("Size", sizeSel), lab("Layout", nums), lab("Floor", floorSel), lab("Walls", wallSel), lab("Show with", seeSel), undoB, redoB); barEnd.append(saveB, done);
+        bar.append(barMain, barEnd);
         const numBtns = [0, 1, 2].map(i => { const b = el("button", "re-num", String(i + 1)); b.type = "button"; b.addEventListener("click", () => { n = i; sel = null; carry = null; lockTile = null; sync(); }); nums.appendChild(b); return b; });
         sizeSel.addEventListener("change", () => { size = sizeSel.value; sel = null; carry = null; lockTile = null; userZoom = null; pan = { x: 0, y: 0 }; sync(); });
         floorSel.addEventListener("change", () => editing(L => { L.floor = floorSel.value; }));
@@ -149,13 +156,26 @@
         const tools = el("div", "re-tools"); left.appendChild(tools);
         const selectB = el("button", "re-tool wide", "Select and move"); selectB.type = "button"; selectB.addEventListener("click", () => { pick(null); });
         const toolBtns = [];
+        /* a thumbnail shows its art's own box, not the empty picture round it: the floor lamps are 80 x 112 with a 15 to 23 px lamp
+           in the middle, and came out as specks (29 Nov visual scan 16). Drawn on a canvas in the img's place, pixel for pixel */
+        function trimThumb(src, i) {
+            const put = t => { if (!t || !i.parentNode) return; const c = el("canvas"); c.width = t.width; c.height = t.height; c.getContext("2d").drawImage(t, 0, 0); i.replaceWith(c); };
+            if (thumbBoxes.has(src)) { put(thumbBoxes.get(src)); return; }
+            const im = new Image(); im.onload = () => {
+                const w = im.naturalWidth, h = im.naturalHeight, g = document.createElement("canvas"); g.width = w; g.height = h; const x = g.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0);
+                let d; try { d = x.getImageData(0, 0, w, h).data; } catch (e) { thumbBoxes.set(src, null); return; }
+                let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) if (d[(y * w + X) * 4 + 3] > 8) { if (X < x0) x0 = X; if (X > x1) x1 = X; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+                const tw = x1 - x0 + 1, th = y1 - y0 + 1; if (x1 < 0 || tw * th > w * h * .6) { thumbBoxes.set(src, null); return; }      // nothing much round it: the picture as it is
+                const t = document.createElement("canvas"); t.width = tw; t.height = th; t.getContext("2d").drawImage(g, x0, y0, tw, th, 0, 0, tw, th); thumbBoxes.set(src, t); put(t);
+            }; im.src = src;
+        }
         function pick(it) { tool = it; sel = null; carry = null; placeTurn = 0; placeZ = 0; drag = null; say(""); sync(); }
         function buildPalette() {
             tools.textContent = ""; tools.appendChild(selectB); toolBtns.length = 0; const q = search.value.trim().toLowerCase();
             for (const [title, list] of GROUPS) {
                 const shown = list.filter(x => !q || x[0].toLowerCase().includes(q)); if (!shown.length) continue;
                 tools.appendChild(el("h4", "", title)); const grid = el("div", "re-grid"); tools.appendChild(grid);
-                for (const [name, it, thumb] of shown) { const b = el("button", "re-tool"); b.type = "button"; b.title = name; if (thumb) { const i = el("img"); i.src = thumb; i.alt = ""; b.appendChild(i); } b.appendChild(el("span", "", name)); b.addEventListener("click", () => pick(it)); grid.appendChild(b); toolBtns.push([b, it]); }
+                for (const [name, it, thumb] of shown) { const b = el("button", "re-tool"); b.type = "button"; b.title = name; if (thumb) { const i = el("img"); i.src = thumb; i.alt = ""; b.appendChild(i); trimThumb(thumb, i); } b.appendChild(el("span", "", name)); b.addEventListener("click", () => pick(it)); grid.appendChild(b); toolBtns.push([b, it]); }
             }
         }
         search.addEventListener("input", () => { buildPalette(); sync(); });
@@ -310,7 +330,7 @@
         const strays = () => { const out = []; const L = V.layouts(api.map()); for (const s of Object.keys(L)) L[s].forEach((lay, k) => { for (const it of lay.items) if (!V.isWall(it) && !V.isRug(it) && !V.footprint(it)) out.push([s, k, it]); }); return out; };
         function checks() {
             issues.textContent = ""; const r = roomNow(), msgs = [];
-            msgs.push(...problemsOf(V, r, size));
+            msgs.push(...problemsOf(V, r, size, true));
             for (const m of [...new Set(msgs)]) issues.appendChild(el("p", "", m));
             const st = V.indexOf && V.indexOf() ? strays() : [];
             if (st.length) {
@@ -553,7 +573,8 @@
             tabLayout.setAttribute("aria-pressed", String(tab === "layout")); tabMazes.setAttribute("aria-pressed", String(tab === "mazes"));
             panel(); checks(); syncUndo(); paintSoon();
         }
-        V.onArt = paintSoon;
+        /* art arriving can change what a picture is hidden behind, so the list is looked at again too */
+        let artChecks = 0; V.onArt = () => { paintSoon(); clearTimeout(artChecks); artChecks = setTimeout(() => { if (host) checks(); }, 250); };
         say(""); syncUndo();
         V.load().then(() => { buildPalette(); sync(); return V.mazes(); }).then(list => {
             /* by the name on its door, A to Z (18 Nov scan: the archive's own, "[ ª ] A Horrible Maze [ ª ]", sorted the decorated ones first) */

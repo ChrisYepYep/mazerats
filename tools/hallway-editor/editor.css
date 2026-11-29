@@ -308,6 +308,10 @@ body.hw-screensaver .hw-lost-hud, body.hw-screensaver .hw-lost-flash { visibilit
 .hw-lost-flash.out { opacity: 0; }
 @keyframes hw-lost-in { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .hw-lost-flash, .hw-lost-hud.very-low { animation: none; } }
+/* under reduced motion the screensaver's card and plate come and go at once, as its dimmed view does (29 Nov visual scan, R3) */
+@media (prefers-reduced-motion: reduce) { .hw-ss-title { transition: none; } }
+/* a window's X with the keyboard on it: the windows' own brass ring (rooms.css .mr-btn), not the editor's cyan one (29 Nov visual scan, R9) */
+.mr-close:focus-visible { outline: 2px solid #ab8b64; outline-offset: 0; border-radius: 4px; }
 
 .hw-lp-window .hw-sheet-body { max-width: none; width: min(600px, 88vw); padding: 12px 14px 14px; }
 .hw-lp-now { display: flex; gap: 14px; align-items: center; padding: 10px 12px; background: linear-gradient(#2c2218, #221a12); border: 1px solid #000; border-radius: 6px; box-shadow: inset 0 1px 0 #4d3a26; }
@@ -410,7 +414,20 @@ body.hw-screensaver .hw-clue { visibility: hidden; }
 #top .top-end { display: flex; align-items: center; gap: inherit; margin-left: auto; }
 #top .spacer { flex: 1 0 0; min-width: 0; }
 /* below the width where it all fits with "Back to last save" showing, it's always two rows, so the map doesn't jump when an edit shows that button */
-@media (max-width: 1760px) { #top .spacer { flex-basis: 100%; height: 0; } #top { row-gap: 0; } #top .top-end { margin-top: 3px; } }
+/* (29 Nov visual scan, R17) Between 1400 and 1760 that left a second row with only the right-hand buttons and an empty band beside them. There
+   the bar now fits one row, "Back to last save" included: the words the lists already say go (the gold "Hallway" beside the Hallways/Events
+   Gallery list, and "Map", "Floor" and "Time" before theirs; each keeps its tooltip and name for a screen reader), and the spacing tightens */
+@media (max-width: 1760px) {
+    #top .brand, #top .floor-pick > .dim, #top .time-word { display: none; }
+    #top { gap: 3px; }
+    #top .group:not(.zoom) { gap: 3px; }
+    #top .spacer { display: none; }
+    #top .toggle { padding: 0 5px; }
+    #top .btn { padding: 0 8px; }
+    #top .zoom-val { width: 28px; }
+    #top .floor-pick { gap: 4px; }
+}
+@media (max-width: 1399px) { #top .spacer { display: block; flex-basis: 100%; height: 0; } #top { row-gap: 0; } #top .top-end { margin-top: 3px; } }
 #floorSel { max-width: 170px; text-overflow: ellipsis; }
 .time-pick select { max-width: none; }
 /* the save's own slot in the status bar: a failed save stays red until one goes through (15 Nov scan, editor 3) */
@@ -419,6 +436,8 @@ body.hw-screensaver .hw-clue { visibility: hidden; }
 #st-save[data-state="busy"] { color: var(--text-2); }
 /* the Keys box scrolls when the window is short (125% zoom) */
 .modal-box { max-height: calc(100vh - 24px); overflow-y: auto; }
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); }
-.tabs .tab { flex: none; min-width: 0; height: auto; min-height: 32px; padding: 4px 2px; white-space: normal; line-height: 1.15; }
+/* (29 Nov visual scan, R13) In an even grid of four the eight tabs' words wrapped: "Lost Property" on two lines, Problems' count under it, so
+   the second row's labels sat at three heights. Each tab is now as wide as its words, on one line, and each row stretches to fill the panel */
+.tabs { display: flex; flex-wrap: wrap; column-gap: 0; row-gap: 2px; }
+.tabs .tab { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 6px; white-space: nowrap; line-height: 30px; }
 #huntsBox .hx-small { font-size: 11px; margin: 2px 0 6px; }

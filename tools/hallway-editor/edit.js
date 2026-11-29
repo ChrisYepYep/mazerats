@@ -183,8 +183,9 @@
             for (const p of parts) {
                 p.text = JSON.stringify(p.m);
                 const hasXmas = window.FurniParts.hasXmas(p.m), xmasTiles = hasXmas ? window.FurniParts.xmasTiles(p.m) : new Set();
-                p.onlyBasement = window.FurniParts.basementTiles(p.m); p.failingX = [...p.onlyBasement].filter(k => xmasTiles.has(k)); p.xmasTiles = xmasTiles;
-                p.DRAW = [...MOODS, "failing", ...(hasXmas ? MOODS.map(m => m + "+x") : []), ...(p.failingX.length ? ["failing+x"] : [])];
+                p.onlyBasement = p.which === "gallery" ? new Set() : window.FurniParts.basementTiles(p.m);      /* the blackout is the Hallways' only (live-basement.js): no failing squares for the gallery (29 Nov scan, gallery 2) */
+                p.failingX = [...p.onlyBasement].filter(k => xmasTiles.has(k)); p.xmasTiles = xmasTiles;
+                p.DRAW = [...MOODS, ...(p.which === "gallery" ? [] : ["failing"]), ...(hasXmas ? MOODS.map(m => m + "+x") : []), ...(p.failingX.length ? ["failing+x"] : [])];
             }
             while (workers.length < POOL) freshWorker();
             const tiles = {}, lift = {}, sent = new Map();      // each picture by its name, to send again if another publish tidied it away meanwhile

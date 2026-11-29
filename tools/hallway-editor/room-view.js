@@ -119,6 +119,17 @@
         const slots = []; slots[0] = ent || rest[0] || null; slots[1] = fin || (ent ? rest[0] : rest[1]) || null; const used = new Set(slots.filter(Boolean).map(p => p.url)); let n = 2; for (const p of rest) if (!used.has(p.url)) slots[n++] = p;
         return { name: String(m.name || "").trim(), m, slots, pictures: [...wall.filter(w => !all.some(a => a.url === w.url)), ...all] };
     }
+    /* Which picture each frame shows: its own slot's, unless a frame before it already shows that one, when it takes the first picture
+       no frame wants. So a room never shows one picture twice while the maze has others (29 Nov visual scan 5: 16 x 8 layout 3 has two
+       frames on slot 0, and the big left one repeated the entrance). A frame with nothing left over stays bare, as one past the pictures does */
+    function framePic(r, facts, it) {
+        if (!facts) return null;
+        const frames = r.items.filter(q => q.k === "frame"), claimed = new Set(), got = new Map();
+        for (const f of frames) { const p = facts.slots[f.slot]; if (p && !claimed.has(p.url)) { claimed.add(p.url); got.set(f, p); } }
+        const spare = facts.slots.filter(p => p && !claimed.has(p.url));
+        for (const f of frames) if (!got.has(f) && facts.slots[f.slot] && spare.length) got.set(f, spare.shift());
+        return got.get(it) || null;
+    }
     const wallPics = new Map();
     function wallPic(url) { let i = wallPics.get(url); if (!i) { i = new Image(); i.onload = artArrived; i.src = url; wallPics.set(url, i); } return i; }
     /* The albums a maze needs: a stretch of pictures to each table it has */
@@ -188,7 +199,7 @@
     const FRAME = 3;
     function drawFrame(ctx, r, it, facts, zoomNow) {
         const c = it.wall === "l" ? scr(r, 0, it.at) : scr(r, it.at, 0), W = it.w + FRAME * 2, Hh = it.h + FRAME * 2, sl = it.wall === "l" ? -.5 : .5;
-        const entry = facts ? facts.slots[it.slot] : { none: true }; if (facts && !entry) return;
+        const entry = facts ? framePic(r, facts, it) : { none: true }; if (facts && !entry) return;
         ctx.save(); ctx.transform(1, sl, 0, 1, c[0] - W / 2, c[1] - it.up - Hh);
         ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(2, 2, W, Hh);
         ctx.fillStyle = "#1e1008"; ctx.fillRect(0, 0, W, Hh); ctx.fillStyle = "#3a2212"; ctx.fillRect(1, 1, W - 2, Hh - 2); ctx.fillStyle = "#bc9448"; ctx.fillRect(FRAME - 1, FRAME - 1, it.w + 2, it.h + 2); ctx.fillStyle = "#0b0a08"; ctx.fillRect(FRAME, FRAME, it.w, it.h);
@@ -307,6 +318,15 @@
     const onMask = (m, X, Y) => { X = Math.floor(X); Y = Math.floor(Y); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = X + dx, y = Y + dy; if (x >= 0 && y >= 0 && x < m.w && y < m.h && m.a[y * m.w + x]) return true; } return false; };
     /* the drawn box of a piece, in the room's own pixels (for the editor's selection) */
     const drawnBox = (r, it) => { const m = maskOf(r, it); return m ? m.box : null; };
+    /* how much of a wall thing the furniture in front of it covers, 0 to 1, by what's drawn (29 Nov visual scan 11 and 12: frames behind
+       bookcases and a lamp). 0 while the art isn't in */
+    function hiddenShare(r, it) {
+        const m = maskOf(r, it); if (!m) return 0;
+        const over = r.items.filter(q => !isWall(q) && !isRug(q)).map(q => maskOf(r, q)).filter(Boolean); if (!over.length) return 0;
+        let n = 0, hid = 0; const [x0, y0, w0, h0] = m.box;
+        for (let y = y0; y < y0 + h0; y++) for (let x = x0; x < x0 + w0; x++) { const i = y * m.w + x; if (!m.a[i]) continue; n++; if (over.some(o => o.a[i])) hid++; }
+        return n ? hid / n : 0;
+    }
     /* is this pixel on the way-out arrow's own shape (not just its tiles)? */
     const onArrow = (r, edge, X, Y) => { const c = arrowPicture(r, edge), x = Math.floor(X), y = Math.floor(Y); if (x < 0 || y < 0 || x >= c.width || y >= c.height) return false; return c.getContext("2d").getImageData(x, y, 1, 1).data[3] > 0; };
     const HALL_UP = { statue: 90, fountain: 60, pillar: 110, pillartall: 174, plant: 46, shelf: 70, cabinet: 70, water: 50, sofa: 34, table: 24, chair: 36, smtable: 24, ballpost: 34, lamp: 70 };
@@ -405,7 +425,8 @@
     function openBook(host, facts, what, onClose) {
         if (what.kind === "picture") return pictureWindow(host, what.pic, facts.name, onClose);
         const back = el("div", "rb-back"), book = el("div", "rb-book"), left = el("div", "rb-page"), right = el("div", "rb-page"); back.setAttribute("role", "dialog"); back.setAttribute("aria-label", what.kind === "ledger" ? "The ledger" : "An album");
-        book.append(left, right); back.appendChild(book); const close = el("button", "mr-btn rb-close", "Close"); close.type = "button"; back.appendChild(close); host.appendChild(back);
+        /* Close sits on the book's own top corner, doubled with it, not in the screen's far corner 500 px away (29 Nov visual scan 15) */
+        book.append(left, right); back.appendChild(book); const close = el("button", "mr-btn rb-close", "Close"); close.type = "button"; book.appendChild(close); host.appendChild(back);
         const fit = () => { book.style.zoom = host.clientWidth >= 980 && host.clientHeight >= 580 ? 2 : 1; }; fit(); addEventListener("resize", fit);
         let shutPic = null;
         const shut = () => { if (shutPic) shutPic(); back.remove(); removeEventListener("resize", fit); document.removeEventListener("keydown", key, true); if (onClose) onClose(); };
@@ -526,13 +547,14 @@
                 let what = null;
                 if (it.k === "ledger") what = { kind: "ledger" };
                 if (it.k === "album") { const a = albumsOf(r, facts).get(it); if (a) what = { kind: "album", album: a }; }
-                if (it.k === "frame") { const p = facts.slots[it.slot]; if (p) what = { kind: "picture", pic: p }; }
-                if (what && !bookOpen) bookOpen = openBook(host, facts, what, () => { bookOpen = null; });
+                if (it.k === "frame") { const p = framePic(r, facts, it); if (p) what = { kind: "picture", pic: p }; }
+                /* the room's name hides while a book or picture is open: under the dimmer it showed cut off at the book's edge, "Christm" (29 Nov visual scan 10) */
+                if (what && !bookOpen) { label.hidden = true; bookOpen = openBook(host, facts, what, () => { bookOpen = null; label.hidden = false; }); }
             });
         };
         /* a staff door (a wall picture, i_staffdoor) is a way out, as the arrow is */
         const isExitDoor = it => !!it && it.k === "painting" && it.id === "i_staffdoor";
-        const usable = it => it && (it.k === "ledger" || (it.k === "album" && albumsOf(r, facts).has(it)) || (it.k === "frame" && facts.slots[it.slot]) || isExitDoor(it));
+        const usable = it => it && (it.k === "ledger" || (it.k === "album" && albumsOf(r, facts).has(it)) || (it.k === "frame" && framePic(r, facts, it)) || isExitDoor(it));
         c.addEventListener("pointermove", e => { const p = toPx(e), t = tileAt(r, p[0], p[1]), it = itemAt(r, p[0], p[1]); c.style.cursor = usable(it) ? "pointer" : "default"; const was = hover; hover = !usable(it) && t[0] >= 0 && t[1] >= 0 && t[0] < r.w && t[1] < r.h && !solidSet(r).has(t[0] + "," + t[1]) ? t : null; if (String(was) !== String(hover)) wake(); });
         c.addEventListener("pointerleave", () => { if (hover) { hover = null; wake(); } });
         c.addEventListener("wheel", e => { e.preventDefault(); if (opts.wheel) opts.wheel(e.deltaY, fitZoom()); wake(); }, { passive: false });
@@ -561,5 +583,5 @@
             test: { go, useIt, toPx }
         };
     }
-    const RoomView = window.RoomView = { special, route, load, layouts, roomFor, mazes, mazeFacts, enter, paintRoom, sizeOf, scr, tileAt, itemAt, footprint, exitTiles, arrowTiles, solidSet, isWall, isRug, floorPixel, FURNI, ghost, drawnBox, onArrow, hallImg, indexOf: () => index, onArt: null, regs: null };
+    const RoomView = window.RoomView = { special, route, load, layouts, roomFor, mazes, mazeFacts, enter, paintRoom, sizeOf, scr, tileAt, itemAt, footprint, exitTiles, arrowTiles, solidSet, isWall, isRug, floorPixel, FURNI, ghost, drawnBox, onArrow, hallImg, hiddenShare, framePic, indexOf: () => index, onArt: null, regs: null };
 })();

@@ -12,6 +12,9 @@ const WALL_ITEM = new Map(require("../wall-items.js").map(i => [i.id, i]));
 const HallWindow = require("./hall-window.js");
 const FLOOR_PIECES = (() => { try { return require("../wall-items.js").floor || {}; } catch (e) { return {}; } })();
 const glowsAfterDark = c => (c[0] === 46 && c[1] === 224 && c[2] === 124) || (c[0] === 255 && c[1] === 255 && c[2] === 255);
+/* a gallery light's lit art: the pixels it changes from the unlit art (its glass and flame) are the ones that glow. glowsAfterDark's two colours
+   aren't in them, so the egg lights went grey at night with their lamps on (29 Nov 2026 scan, gallery 3) */
+const litGlowMemo = new Map(), litGlow = (f, lf) => { const key = f + "|" + lf; if (!litGlowMemo.has(key)) { const a = wallArt(f), b = wallArt(lf), m = new Uint8Array(b.w * b.h); if (a.w === b.w && a.h === b.h) for (let i = 0; i < m.length; i++) { const q = i * 4; m[i] = a.rgba[q] !== b.rgba[q] || a.rgba[q + 1] !== b.rgba[q + 1] || a.rgba[q + 2] !== b.rgba[q + 2] ? 1 : 0; } litGlowMemo.set(key, m); } return litGlowMemo.get(key); };
 const wallArtCache = new Map(), wallArt = f => { if (!wallArtCache.has(f)) wallArtCache.set(f, H_readPng(require("path").join(__dirname, "../art/wall", f))); return wallArtCache.get(f); };
 const H_readPng = require("path").resolve(__dirname, "../../png-decode.js") && require("../../png-decode.js").readPng;
 const W2 = require("./hw2.js");
@@ -1317,6 +1320,9 @@ function portalArchTop(axis, at, k, T) {
 function drawPortal(w, axis, line, at, part, theatre, frameOnly, clip) {
     const b = w.b, T = w.wallTop, ph = ((at % 8) + 8) % 8, art = theatre === "tunnel" ? tunnelArt(ph, axis, part)      /* the original tunnel in the Events Gallery too, the gallery's own wall and dado round it (14 Nov 2026, his) */ : theatre ? theatreArt(ph, axis, part, T) : portalArt(ph)[axis][part];
     const p = axis === "x" ? w.S(at, line) : w.S(line, at), x0 = axis === "x" ? p[0] : p[0] - 138;
+    /* the arch's own copy of the alcove's floor (a few pixels at the left jamb's foot): the tunnel's floor, as the alcove draws it. In the wall's
+       palette it was a gold and tan dot on the floor (29 Nov 2026 scan: gallery 25,-18) */
+    const alc = GHP && theatre === "tunnel" && part === "arch" ? portalArt(ph)[axis].alcove : null, alcFloor = q => alc && alc.w === art.w && alc.rgba[q + 3] >= 128 && alc.rgba[q] === art.rgba[q] && alc.rgba[q + 1] === art.rgba[q + 1] && alc.rgba[q + 2] === art.rgba[q + 2];
     /* the wall carries straight on either side, so its pieces' end posts aren't wanted */
     const i0 = axis === "x" ? 0 : 10, i1 = axis === "x" ? 128 : 138;
     for (let j = 0; j < art.h; j++) for (let i = i0; i < i1; i++) {
@@ -1328,7 +1334,7 @@ function drawPortal(w, axis, line, at, part, theatre, frameOnly, clip) {
         let c = [art.rgba[q], art.rgba[q + 1], art.rgba[q + 2]];
         /* the Events Gallery's tunnel floor is its own herringbone, shaded as the tunnel's parquet was (14 Nov 2026, his: "Floor is bugged") */
         const grp = GROUPS.get((c[0] << 16) | (c[1] << 8) | c[2]);
-        if (GHP && theatre === "tunnel" && part === "alcove" && (grp === "parquet" || (grp === undefined && (c[0] || c[1] || c[2]) && c[0] > c[2] && c[0] * .3 + c[1] * .59 + c[2] * .11 < 95))) {
+        if (GHP && theatre === "tunnel" && (part === "alcove" || (grp === "parquet" && alcFloor(q))) && (grp === "parquet" || (grp === undefined && (c[0] || c[1] || c[2]) && c[0] > c[2] && c[0] * .3 + c[1] * .59 + c[2] * .11 < 95))) {
             const rx = x0 + i - w.ox, ry = p[1] - T + j - w.oy + w.z, fx = (rx + 2 * ry) / 32, fy = (2 * ry - rx) / 32, deep = axis === "x" ? line - fy : line - fx, across = (axis === "x" ? fx : fy) - at - 2, k = Math.max(.42, Math.min(.95, .95 - .13 * deep)),      /* darker the further in, not the parquet's own stripes and joints */ wd = ghWood(fx * 16, fy * 16, false);
             /* only where it is the tunnel's floor: its inner walls share the parquet's colours, but they lie outside its footprint on the floor */
             if (across > -.4 && across < 4.4 && deep > -1.5 && deep < 4.6) c = [Math.round(wd[0] * k), Math.round(wd[1] * k), Math.round(wd[2] * k)];
@@ -2515,7 +2521,7 @@ function build(cfg) {
         try { doorOrBook0(w, x, y, o, it); } finally { if (own) layer.set = was; else delete layer.set; } };
     const doorOrBook0 = (w, x, y, o, it) => { const fp = it && it.kind === "book" && FLOOR_PIECES.bookdoor; if (!fp) return H.door(w, x, y, o); const flip = !o.mapY, s = flip ? w.S(x - .5, y) : w.S(x, y - 2.5), im = wallArt(fp.f), a0 = Math.round(s[0]), a1 = Math.round(s[1]); for (let j = 0; j < im.h; j++) for (let i = 0; i < im.w; i++) { const q = (j * im.w + i) * 4; if (im.rgba[q + 3] < 128) continue; const sx = a0 - fp.ox + i + BKX, X = flip ? 2 * a0 - sx - 1 : sx, Y = a1 - fp.oy + j - BKY, c = [im.rgba[q], im.rgba[q + 1], im.rgba[q + 2]]; layer.set(X, Y, c); if (X >= 0 && Y >= 0 && X < bw && Y < bh) w.keep[Y * bw + X] = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; } };
     /* a tint or see-through pixel of a new piece: remembered with what's under it now, and worked out after the colouring, on whatever colour the wall ends up. If something's gone over it by then, it's dropped */
-    const pieceTint = (X, Y, c, A) => { if (X < 0 || Y < 0 || X >= bw || Y >= bh || furniX[Y * bw + X] !== NO_FURNI) return; const p = (Y * bw + X) * 4; w.tints.push([X, Y, c, A, (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]]); };
+    const pieceTint = (X, Y, c, A) => { if (X < 0 || Y < 0 || X >= bw || Y >= bh || furniX[Y * bw + X] !== NO_FURNI) return; const p = (Y * bw + X) * 4; w.tints.push([X, Y, c, A, (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2], wallPaint[Y * bw + X]]); };
     const furniX = new Int16Array(bw * bh), furniY = new Int16Array(bw * bh), furniC = new Int32Array(bw * bh), furniRun = new Uint8Array(bw * bh), NO_FURNI = -32768;
     /* what hangs on a wall (pictures, posters, garlands): never wallpaper, whatever is done to its colour afterwards, so the wall going up
        under a floor above never copies it upwards (9 Nov 2026, his: the Leet Show poster's top showed again above it under a ledge) */
@@ -2525,6 +2531,8 @@ function build(cfg) {
     const portalPx = new Uint8Array(bw * bh); let portalOn = false;
     /* stairPatch: which stairwell (1 + its index in the floor's parts) drew a stair pixel, so the wall going up under a floor above can tell a flight behind it from one in front */
     const wallOwner = new Uint16Array(bw * bh), stairPx = new Uint8Array(bw * bh), stairPatch = new Uint16Array(bw * bh), railUnder = new Map();
+    /* how many times a wall has painted each pixel: a tint (pieceTint) a wall painted over after it went down is under that wall, and is dropped */
+    const wallPaint = new Uint32Array(bw * bh);
     const mask = new Uint8Array(bw * bh), zb = new Int16Array(bw * bh), fc = new Int32Array(bw * bh), done = new Uint8Array(bw * bh);
     const gx = oxx - view[0], gy = oyy - view[1];
     GH_OX = gx;
@@ -3147,7 +3155,7 @@ function build(cfg) {
             const beforeWalls = Object.prototype.hasOwnProperty.call(layer, "set") ? layer.set : null, ownerId = lv.patches.indexOf(P) + 1;
             /* a wall painted over a piece that keeps its own colours isn't that piece any more: where the wall's colour matched the piece's (the tall
                pillar's dark wood is the dado's own), the recolouring took it for the piece and left raw specks in the dado (28 Nov scan, renderer) */
-            if (ownerId) { const was = layer.set; layer.set = function (x, y, c) { if (was.call(layer, x, y, c) === false) return false; if (x >= 0 && y >= 0 && x < bw && y < bh) { wallOwner[y * bw + x] = ownerId; stairPx[y * bw + x] = 0; w.keep[y * bw + x] = 0; } }; }
+            if (ownerId) { const was = layer.set; layer.set = function (x, y, c) { if (was.call(layer, x, y, c) === false) return false; if (x >= 0 && y >= 0 && x < bw && y < bh) { wallOwner[y * bw + x] = ownerId; wallPaint[y * bw + x]++; stairPx[y * bw + x] = 0; w.keep[y * bw + x] = 0; } }; }
             /* every pixel of this part's walls as drawn, painted or refused (a nearer wall in front): a wall climbing small steps is lifted from
                these, so what a nearer wall hid at its foot still comes up with it, and goes on only where nothing nearer is (14 Nov 2026, his) */
             const drawn = ownerId && ((lv.src && lv.src.steps) || []).some(st => st.a === (st.axis === "y" ? P.x0 : P.y0)) ? new Map() : null;
@@ -3251,7 +3259,7 @@ function build(cfg) {
                         const i = y * bw + sx; if (!lowCopy.has(i)) continue;
                         const j = (y - liftC) * bw + sx; lowCopy.add(j);
                         layer.d[j * 4] = layer.d[i * 4]; layer.d[j * 4 + 1] = layer.d[i * 4 + 1]; layer.d[j * 4 + 2] = layer.d[i * 4 + 2];
-                        wallOwner[j] = ownerId; if (wallTag) { wallTag[j] = wallTag[i]; wallC[j] = wallC[i]; } if (drawn && drawn.has(i)) drawn.set(j, drawn.get(i));
+                        wallOwner[j] = ownerId; wallPaint[j]++; if (wallTag) { wallTag[j] = wallTag[i]; wallC[j] = wallC[i]; } if (drawn && drawn.has(i)) drawn.set(j, drawn.get(i));
                     }
                 }
                 for (const { d, exact, sx, foot, low } of cols) {
@@ -3262,7 +3270,7 @@ function build(cfg) {
                         const j = (y - lift) * bw + sx;
                         if (q) { const ok = layer.set(sx, y - lift, [q[0] >> 16, (q[0] >> 8) & 255, q[0] & 255]) !== false; drawn.set(j, q); if (ok && wallTag) { wallTag[j] = q[1]; wallC[j] = q[0]; } continue; }
                         layer.d[j * 4] = layer.d[i * 4]; layer.d[j * 4 + 1] = layer.d[i * 4 + 1]; layer.d[j * 4 + 2] = layer.d[i * 4 + 2];
-                        wallOwner[j] = ownerId; if (wallTag) { wallTag[j] = wallTag[i]; wallC[j] = wallC[i]; }
+                        wallOwner[j] = ownerId; wallPaint[j]++; if (wallTag) { wallTag[j] = wallTag[i]; wallC[j] = wallC[i]; }
                     }
                 }
             }
@@ -3368,13 +3376,13 @@ function build(cfg) {
                     if (it.k === "i_scrawl") { const s = scrawlPixels(it); for (const [dx, dy, a] of s.pts) pieceTint(cx + dx, cy + dy, s.c, 1 + Math.round(a * 100)); return; }
                     if (it.k === "i_garland" && def.spots) { const BAUB = { red: ["c8352a", "ff8a78", "7a1b16"], gold: ["d6ad56", "fff4c8", "86601f"], blue: ["3a7ad6", "a8d0ff", "1f4a90"], silver: ["c9cdd4", "ffffff", "7a808a"], purple: ["8a3ac8", "d0a0ff", "4e1f7a"], pink: ["e0568c", "ffb0cc", "8a2450"], teal: ["2aa8a0", "a0f0e8", "146a64"] }, hx = s => [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)], chosen = ((cfg.map && cfg.map.baubles) || Object.keys(BAUB)).filter(n => BAUB[n]), use = chosen.length ? chosen : Object.keys(BAUB), lay = (it.axis === "x" ? def.x : def.y).layers[0], ROW = ["..c..", ".KKK.", "KHGGK", "KGGGK", "KGGDK", ".KKK."], iw = wallArt(lay.f).w; (() => def.spots.forEach((q, n) => { const B = BAUB[use[n % use.length]], X = cx + lay.x + (lay.flip ? iw - 1 - q[0] : q[0]) - 2, Y = cy + lay.y + q[1]; ROW.forEach((r, j) => { for (let u = 0; u < 5; u++) { const ch = r[u]; if (ch === ".") continue; layer.set(X + u, Y + j, ch === "K" ? [0, 0, 0] : ch === "c" ? hx("d6ad56") : ch === "H" ? hx(B[1]) : ch === "D" ? hx(B[2]) : hx(B[0])); } }); }))(); }
                     for (const l of (it.axis === "x" ? def.x : def.y).layers) {
-                        const im = wallArt(litNow && l.litF ? l.litF : l.f);
+                        const im = wallArt(litNow && l.litF ? l.litF : l.f), glowPx = litNow && l.litF && def.kind === "gallery" ? litGlow(l.f, l.litF) : null;
                         for (let j = 0; j < im.h; j++) for (let i = 0; i < im.w; i++) {
                             const q = (j * im.w + i) * 4, A = im.rgba[q + 3]; if (def.tell ? !A : A < 128) continue;
                             const X = cx + l.x + (l.flip ? im.w - 1 - i : i), Y = cy + l.y + j, c = [im.rgba[q], im.rgba[q + 1], im.rgba[q + 2]];
                             if (def.tell && A < 255) { pieceTint(X, Y, c, A); continue; }
                             layer.set(X, Y, c);
-                            if (X >= 0 && Y >= 0 && X < bw && Y < bh) { const v = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; w.keep[Y * bw + X] = v; if (litNow && glowsAfterDark(c)) w.glowing[Y * bw + X] = v; }
+                            if (X >= 0 && Y >= 0 && X < bw && Y < bh) { const v = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; w.keep[Y * bw + X] = v; if (litNow && (glowsAfterDark(c) || (glowPx && glowPx[j * im.w + i]))) w.glowing[Y * bw + X] = v; }
                         }
                     }
                     if (litNow) { const g = def.lit.at, flip = it.axis === "x", gu = flip ? -(g[0] - g[1]) : g[0] - g[1], gv = (g[0] + g[1]) / 2 - g[2]; w.lamps.push({ x: Math.round(base0[0] + gu), y: Math.round(base0[1] + gv), tx: it.axis === "x" ? it.at : P.x0, ty: it.axis === "x" ? P.y0 : it.at, i: w.lamps.length, colour: def.lit.colour, axisY: it.axis !== "x", lz: zHere, sign: true }); }
@@ -3762,7 +3770,9 @@ function build(cfg) {
                 /* the higher floor's first column shares its pixels with the lower tile, whose moulding hung on there below the higher one's: cleared to the same depth as the higher floor's */
                 { const u = dir > 0 ? -1 : 0, sx = (axis === "x" ? (at - line) : (line - at)) * 16 + u + gx, base = ((axis === "x" ? at + line : line + at) * 8) + gy - lo + (axis === "x" ? Math.floor(u / 2) : -Math.ceil(u / 2));
                   const edgeC = new Set(FLOOR_EDGE.map(c => (c[0] << 16) | (c[1] << 8) | c[2]));
-                  for (let y = base + 1 - drop + FLOOR_EDGE.length; y <= base + FLOOR_EDGE.length; y++) { if (!inB(sx, y)) continue; const i = y * bw + sx, q = i * 4; if (furniX[i] !== NO_FURNI || !edgeC.has((layer.d[q] << 16) | (layer.d[q + 1] << 8) | layer.d[q + 2])) continue; layer.d[q] = VOID[0]; layer.d[q + 1] = VOID[1]; layer.d[q + 2] = VOID[2]; } }
+                  /* ...and the lower tile's own corner, its last two pixels of floor on that column: left there, they floated in the void under the
+                     edge as a 2px tan dot (29 Nov 2026 scan: Hallway G 165,23 and F1 107,-2) */
+                  for (let y = base + 1 - drop + FLOOR_EDGE.length; y <= base + FLOOR_EDGE.length; y++) { if (!inB(sx, y)) continue; const i = y * bw + sx, q = i * 4, v = (layer.d[q] << 16) | (layer.d[q + 1] << 8) | layer.d[q + 2]; if (furniX[i] !== NO_FURNI || !(edgeC.has(v) || (mask[i] && zb[i] === lo && fc[i] === v))) continue; layer.d[q] = VOID[0]; layer.d[q + 1] = VOID[1]; layer.d[q + 2] = VOID[2]; } }
                 for (let n = 0; n < L; n++) {
                     /* n pixels along from the junction: u is the screen column from the point (at, line) */
                     const u = dir > 0 ? n : -1 - n, along = axis === "x" ? (u + .5) / 16 : -(u + .5) / 16;
@@ -3850,7 +3860,8 @@ function build(cfg) {
         const colour = cfg.single || lv.way;
         /* only what's still showing: furniture or a nearer wall may have gone over it since */
         for (const [i, c] of lampPx) { const p = i * 4; if (((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) !== c) lampPx.delete(i); }
-        const tintsLeft = w.tints.filter(t => { const p = (t[1] * bw + t[0]) * 4; return ((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) === t[4] || furniX[t[1] * bw + t[0]] === NO_FURNI; });
+        /* ...nor a wall: the rare-item case's glass stayed on the wall drawn in front of it (29 Nov 2026 scan, Hallway F3 154,-50) */
+        const tintsLeft = w.tints.filter(t => { const p = (t[1] * bw + t[0]) * 4; return wallPaint[t[1] * bw + t[0]] === t[5] && (((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) === t[4] || furniX[t[1] * bw + t[0]] === NO_FURNI); });
         recolour(layer, colour, [0, 0, bw, bh], w.keep, wallTag ? { tag: wallTag, ways: wallWays } : null);
         for (const [X, Y, c, A] of tintsLeft) { const p = (Y * bw + X) * 4; if (A === 200) { for (let k = 0; k < 3; k++) layer.d[p + k] = Math.min(255, layer.d[p + k] * c[k] / 128); } else { const m = (A - 1) / 100; for (let k = 0; k < 3; k++) layer.d[p + k] = layer.d[p + k] * (1 - m) + c[k] * m; } }
         /* a lamp's foot shadow, on the floor only: after the colouring, since a darkened pixel isn't one of the floor's colours any more */

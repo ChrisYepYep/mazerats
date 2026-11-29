@@ -1553,7 +1553,9 @@ window.HallwayLive = {
     sitOn(l, x, y, then) { if (!walker || walker.busy) return false; const u = seatOnTile(l, x, y); return u ? !!sitOn(u, then) : false; },
     walkTo(l, x, y, then) { if (!walker || walker.busy) return false; const s = walkerStart(), path = graphFrom(s.l, s.x, s.y, [l, x, y]); if (!path) return false; followRoute(path, s.here, then || null); return true; },
     get graphLevels() { return stairLevels().list; },
-    get busy() { return !!roomSession || !$("liftPanel").hidden || !!(walker && (walker.walking || walker.busy)) || !!document.querySelector(".hw-sheet:not([hidden]), #picker:not([hidden]), #playPicker:not([hidden]), .hw-clue:not([hidden])"); }
+    /* not the hunt's clue card: it stays up for the whole hunt, so counting it kept the screensaver (and the Basement's scare) off for good. The
+       screensaver hides it while it runs and it comes back after (play.css, editor.css body.hw-screensaver .hw-clue) (29 Nov visual scan) */
+    get busy() { return !!roomSession || !$("liftPanel").hidden || !!(walker && (walker.walking || walker.busy)) || !!document.querySelector(".hw-sheet:not([hidden]), #picker:not([hidden]), #playPicker:not([hidden])"); }
 };
 function overlay() {
     const z = levelZ(level);
@@ -3516,6 +3518,8 @@ function liftTile() {
     const e = map.entrance, le = e && byId(e.level);
     if (le) { const m = entranceTiles(e)[1]; return e.axis === "x" ? [le, m, e.line] : [le, e.line, m]; }
     const q = map.lifts[0], l = q && byId(q.level); if (l) return [l, ...liftPt(q, 1, 0)];
+    /* the Events Gallery has no entrance or lift: visitors come in by its tunnel from the Hallways, so Walk it starts in front of that (29 Nov scan, gallery 1: it started in a corner of the first floor square) */
+    if (mapNow === "gallery") for (const t of (map.tunnels || [])) { const f = findTunnel(t.to), tl = byId(t.level); if (!f || f.place !== "hallway" || !tl) continue; const m = entranceTiles(t)[1], p = t.axis === "x" ? [m, t.line] : [t.line, m]; if (hasFloor(tl, p[0], p[1])) return [tl, p[0], p[1]]; }
     const g = map.levels.find(l => l.k === 0 && l.cells.length) || map.levels.find(l => l.cells.length), c = g.cells[0].split(",").map(Number); return [g, c[0] * 2, c[1] * 2];
 }
 /* Everywhere a Habbo can get to: on foot from where they arrive, and from any lift once they can walk to one, since any lift goes to all the
@@ -3889,8 +3893,9 @@ function drawDoorways(ox, oy) {
 async function enterDoor(low, d) {
     const me = walker; if (!me || me.busy || !window.RoomView) return; me.busy = true; me.pts = []; me.walking = false;
     /* a slow archive says so, rather than leaving you gone into a dark doorway; RoomView.mazes gives up at 8 seconds (15 Nov scan, rooms 7) */
-    const slow = setTimeout(() => { if (walker === me && me.busy && !roomSession) flash("Fetching the archive..."); }, 1500);
-    let list = []; try { await RoomView.load(); list = await RoomView.mazes(); } catch (e) { list = []; } finally { clearTimeout(slow); const t = $("toast"); if (t && t.textContent === "Fetching the archive...") t.classList.remove("show"); }
+    /* a door with d.to (staff corridor, passage, the Lounge) needs no maze: it opens at once, not after up to 8 s of archive (29 Nov scan, rooms approval 6) */
+    const slow = d.to ? 0 : setTimeout(() => { if (walker === me && me.busy && !roomSession) flash("Fetching the archive..."); }, 1500);
+    let list = []; try { await RoomView.load(); if (!d.to) list = await RoomView.mazes(); } catch (e) { list = []; } finally { clearTimeout(slow); const t = $("toast"); if (t && t.textContent === "Fetching the archive...") t.classList.remove("show"); }
     const maze = d.to ? null : list.find(m => FurniParts.mazeName(m.name) === FurniParts.mazeName(d.name)), target = d.to ? doorTarget(d) : null;
     if (walker !== me) return;
     const backOut = () => { const f = doorFront(d), free = q => !(low.props || []).some(p => Parts.tiles(p).some(t => t[0] === q[0] && t[1] === q[1])), t = f.find(q => free(q) && (d.axis === "x" ? q[0] === me.x : q[1] === me.y)) || f.find(free) || f[0]; me.l = low; me.x = t[0]; me.y = t[1]; me.z = tileZ(low, t[0], t[1]); me.st = null; me.dir = d.axis === "x" ? 4 : 2; me.busy = false; };
@@ -4671,7 +4676,7 @@ function runChecks(only) {
     if (hidden.length > 8) card(`And ${hidden.length - 8} more doors are hidden by the floor above.`, "err");
     const fromWhere = mapNow === "gallery" ? "the tunnels from the Hallways" : "the entrance";
     if (!cut.length) card("Every door can be reached from " + fromWhere + ", on foot or by lift", "ok");
-    for (const c of cut.slice(0, 8)) card(`A door on ${c.lv.name} can't be reached from ${fromWhere}, on foot or by lift. Show it.`, "err", () => { level = c.lv; buildLevels(); const a = P(c.tx, c.ty, levelZ(c.lv)); cam.x = a[0]; cam.y = a[1]; setTool("select"); select({ type: "door", l: c.lv, o: c.d }); });
+    for (const c of cut.slice(0, 8)) card(`${doorName(c.d) || "A door"} on ${c.lv.name}, at ${Math.floor(c.tx)}, ${Math.floor(c.ty)}, can't be reached from ${fromWhere}, on foot or by lift. Show it.`, "err", () => { level = c.lv; buildLevels(); const a = P(c.tx, c.ty, levelZ(c.lv)); cam.x = a[0]; cam.y = a[1]; setTool("select"); select({ type: "door", l: c.lv, o: c.d }); });
     if (cut.length > 8) card(`And ${cut.length - 8} more doors can't be reached.`, "err");
     /* a Lost Property spot nobody can get to, or under furniture with no free tile beside it that anyone can get to, can only end in a miss (9 Nov scan, content finding 1) */
     /* each spot nobody can get to is marked in the map (noReach), so the server never deals it even if he publishes anyway: it can't walk the
@@ -4717,9 +4722,11 @@ function runChecks(only) {
           if (!toHere.length) card(mapNow === "hallway" ? "The Events Gallery has no tunnel to the Hallways, so nobody can get in. Link a tunnel there to one here." : "No tunnel in the Hallways leads here, so nobody can get in. Link one.", "err");
           const dead = (there.tunnels || []).filter(t => t.to && !findTunnel(t.to)).length; if (dead) card(`${dead} tunnel${dead === 1 ? "" : "s"} in ${nameThere} lead${dead === 1 ? "s" : ""} to one that isn't there any more. Switch to it to see.`, "err");
           const E = window.GalleryExhibits, seen = new Map(), go = (lv, q, wall) => () => { if (mapNow !== "gallery") setPlace("gallery"); level = lv; buildLevels(); const a = wall ? wallItemCentre(lv, q) : P(q.x + .5, q.y + .5, tileZ(lv, q.x, q.y)); cam.x = a[0]; cam.y = a[1]; setTool("select"); select(wall ? { type: "wallitem", l: lv, o: q } : { type: "prop", l: lv, o: q }); paint(); };
+          /* each line says where, as the other cards do: seven placards with no event were seven identical lines (29 Nov visual scan, R14) */
+          const spot = (q, wall) => wall ? (q.axis === "x" ? [q.at, q.line] : [q.line, q.at]).map(Math.floor).join(", ") : q.x + ", " + q.y;
           for (const lv of G.levels) {
-              for (const q of lv.wallItems || []) if (/^g_frame_/.test(q.k)) { if (!q.ev) card(`A frame on ${lv.name} in the Events Gallery has no event yet. Show it.`, "", go(lv, q, true)); else { if (seen.has(q.ev)) card(`${(E && E.eventOf(q.ev) || {}).title || q.ev} is hung twice. Show it.`, "", go(lv, q, true)); seen.set(q.ev, q); } }
-              for (const p of lv.props || []) if (p.k === "gh_placard" && !p.ev) card(`A placard on ${lv.name} in the Events Gallery has no event, so it opens nothing. Show it.`, "", go(lv, p, false));
+              for (const q of lv.wallItems || []) if (/^g_frame_/.test(q.k)) { if (!q.ev) card(`A frame on ${lv.name} in the Events Gallery, at ${spot(q, true)}, has no event yet. Show it.`, "", go(lv, q, true)); else { if (seen.has(q.ev)) card(`${(E && E.eventOf(q.ev) || {}).title || q.ev} is hung twice, the second time on ${lv.name} at ${spot(q, true)}. Show it.`, "", go(lv, q, true)); seen.set(q.ev, q); } }
+              for (const p of lv.props || []) if (p.k === "gh_placard" && !p.ev) card(`A placard on ${lv.name} in the Events Gallery, at ${spot(p)}, has no event, so it opens nothing. Show it.`, "", go(lv, p, false));
           }
           if (E && E.events.length) for (const [k, q] of seen) if (!E.eventOf(k)) card(`An exhibit is for an event that isn't on the site any more (${k}). Show it.`, "err", go(G.levels.find(l => (l.wallItems || []).includes(q)), q, true));
           /* a placard's own event gone too: clicking it only walked you up to it (29 Nov scan) */

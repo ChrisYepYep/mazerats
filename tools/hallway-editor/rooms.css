@@ -55,7 +55,8 @@
 .rb-turn { padding: 0; color: #705032; background: none; border: 0; font: inherit; cursor: url('art/rooms/pointer.png') 2 0, pointer; }
 .rb-turn[hidden] { display: none; }
 .rb-turn:hover { color: #7a1c16; }
-.rb-close { position: absolute; top: 44px; right: 12px; z-index: 1; }
+/* on the book's top right corner, just above it, doubled with the book where it's doubled (29 Nov visual scan 15: it sat in the screen's corner) */
+.rb-close { position: absolute; right: 0; bottom: 100%; z-index: 1; margin-bottom: 3px; padding: 1px 7px; line-height: 1.4; }
 /* a phone held upright (15 Nov scan, rooms 3): the two pages one above the other, each its own size, so the book is never cut off at the
    right; the spine runs across. The page turners get a bigger touch area without moving */
 @media (max-width: 459px) {
@@ -64,7 +65,7 @@
     .rb-page:first-child { border-right: 2px solid #ac946c; border-bottom: 0; background: linear-gradient(to top, #b9a27c 0, #d4c096 5px, #dfcca3 10px, #e2d0a8 13px); }
     .rb-page:nth-child(2) { padding-left: 13px; border-left: 2px solid #ac946c; border-top: 0; background: linear-gradient(to bottom, #b9a27c 0, #d4c096 5px, #dfcca3 10px, #e2d0a8 13px); }
 }
-@media (pointer: coarse) { .rb-turn { margin: -10px -6px; padding: 10px 6px; } }
+@media (pointer: coarse) { .rb-turn { margin: -10px -6px; padding: 10px 6px; } .rb-close { padding: 5px 12px; } }
 
 /* the editor */
 .re-host { position: fixed; inset: 0; z-index: 90; display: grid; grid-template: 48px 1fr / 190px 1fr 260px; color: #e8e4dc; background: #101114; font: 13px system-ui, sans-serif; }
@@ -123,3 +124,19 @@
 .re-maze { grid-template-columns: 1fr auto auto auto; }
 .re-maze .btn { height: 24px; padding: 0 7px; font-size: 11px; }
 .re-issues .btn { height: 24px; margin: 2px 0 6px; padding: 0 8px; font-size: 11px; }
+
+/* (29 Nov visual scan 2) Done wrapped under Rooms at 1400 wide, over the palette: Save and Done keep the bar's right end, and only
+   the rest may wrap, which at 1280 and up it doesn't */
+.re-bar { flex-wrap: nowrap; align-items: flex-start; gap: 12px; }
+.re-bar-main { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.re-bar-end { display: flex; flex: none; align-items: center; gap: 8px; min-height: 32px; }
+.re-bar-main > * { flex: none; }
+.re-bar-main > strong { margin-right: 2px; }
+/* the Size and Show with lists give way first, down to a short name, so it all stays one row */
+.re-bar .re-lab { gap: 5px; white-space: nowrap; }
+.re-bar .re-lab select { max-width: 150px; }
+.re-bar-main > .re-lab:has(.re-give) { flex: 0 1 auto; min-width: 0; }
+.re-bar .re-lab select.re-give { flex: 0 1 auto; min-width: 72px; }
+@media (max-width: 1219px) { .re-bar-main { flex-wrap: wrap; } }
+/* (29 Nov visual scan 16) a thumbnail cut to its art's box is a canvas in the img's place, sized the same */
+.re-grid .re-tool canvas { width: 44px; height: 40px; object-fit: contain; image-rendering: pixelated; }
