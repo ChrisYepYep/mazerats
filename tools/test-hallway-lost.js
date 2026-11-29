@@ -82,6 +82,11 @@ const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open 
       assert.equal(fn._for.choose(spots, one, last, false).k, last, "the last duck again, after its search ran out");
       assert.equal(fn._for.choose(spots, one, last, true), null, "no other duck to swap the last one for");
       assert.ok(isDuck(fn._for.choose(spots, new Set(), "CF_1_coin_bronze", false).k), "ducks first, whatever came before"); }
+    /* (29 Nov launch scan) the handler with the last duck out: a swap is "no swaps" (409), not the 503 the page read as "can't reach the office" */
+    { const row = store.hallway_lost_seen.find(x => x.playerId === "p1"), ks = row.ks.slice(), last = fn._for.DUCKS[0].k; row.ks = ks.filter(k => k !== last);
+      r = await call("POST", { act: "start" }); assert.equal(r.body.k, last, "the last duck"); const before = r.body.swapsLeft;
+      r = await call("POST", { act: "swap" }); assert.equal(r.status, 409, "nothing to swap the last duck for"); assert.equal(r.body.noSwaps, true); assert.equal(r.body.onlyOne, true); assert.equal(r.body.swapsLeft, before, "the swap isn't spent");
+      assert.equal(store.hallway_lost_open.find(x => x.playerId === "p1").k, last, "the search is the same one"); await call("POST", { act: "cancel" }); store.hallway_lost_open.splice(store.hallway_lost_open.findIndex(x => x.playerId === "p1"), 1); row.ks = ks; }
     r = await call("POST", { act: "start" }); assert.equal(r.status, 200, "then coins");
     /* start again while it's open: the same search, clock running (9 Nov scan, finding 2) */
     const before = r.body; assert.equal(before.swapsLeft, 2); clock += 50e3; r = await call("POST", { act: "start" }); assert.equal(r.body.k, before.k, "asking again gives the same thing"); assert.deepStrictEqual(r.body.spot, before.spot); assert.equal(r.body.resumed, true); assert.equal(r.body.left, 850e3, "on its own clock");

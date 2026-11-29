@@ -364,6 +364,9 @@ async function handler(event) {
             if (act === "start" && live && live.k && live.spot) { if (live.cancelled) await opens.updateOne({ playerId: id, t0: live.t0 }, { $set: { cancelled: 0 } }); return answer(live, { resumed: true }); }
             if (act === "swap" && (live.swaps || 0) >= MAX_SWAPS) return json(409, { error: "No more swaps for this one", noSwaps: true, swapsLeft: 0 });
             const pick = choose(await liveSpots(), seen, was && was.k, act === "swap", act === "swap" && live ? live.spot : null);
+            /* (29 Nov launch scan) a swap with nothing else to give (the last duck still out, or a coin with one spot to put it) isn't the
+               server being down: it was a 503, and the page had hustle say he couldn't reach the office. Now it's "no swaps", the swap not spent */
+            if (!pick && act === "swap") return json(409, { error: "Nothing else to swap it for", noSwaps: true, onlyOne: true, swapsLeft: Math.max(0, MAX_SWAPS - (live.swaps || 0)) });
             if (!pick) return json(503, { error: "Nothing to find just now" });
             const spot = { level: pick.spot.level, name: pick.spot.name, x: pick.spot.x, y: pick.spot.y };
             /* a fresh start clears the last search's `cancelled` (15 Nov scan, server finding 1: leave mid-search, come back after the 15
