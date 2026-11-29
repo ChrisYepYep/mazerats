@@ -163,5 +163,27 @@ const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open 
       const t = Date.UTC(2026, 11, 3, 15, 7); assert.deepStrictEqual(hustleSlot(t, 5), hustleSlot(t, 5), "the same answer every time"); delete require.cache[require.resolve(path.join(__dirname, "hallway-editor", "live-lost.js"))];
       assert.deepStrictEqual(require(path.join(__dirname, "hallway-editor", "live-lost.js")).hustleSlot(t, 5), hustleSlot(t, 5), "and on another page (a fresh load)");
       assert.equal(hustleSlot(t, 1).seat, 0, "one seat: always that one"); }
+    /* (29 Nov 2026, his) Vincent's walk from Mirage Manor to the Theatredrome: one clock for everybody, every 60 to 120 minutes; and where a
+       walk has got to, a tile per half second, as the Habbo walks (live-vincent.js) */
+    { const V = require(path.join(__dirname, "hallway-editor", "live-vincent.js")), { vincentSlot, V_EPOCH, along, lengthOf, MS_PER_TILE } = V;
+      let t = V_EPOCH + 11 * 864e5 + 777, prev = null; const lens = new Set();
+      for (let i = 0; i < 400; i++) { const s = vincentSlot(t), len = (s.to - s.from) / 60e3; assert.ok(len >= 60 && len <= 120 && Number.isInteger(len), "60 to 120 whole minutes: " + len); assert.ok(s.from <= t && t < s.to, "the time is inside its stretch");
+        if (prev) { assert.equal(s.from, prev.to, "stretches meet"); assert.equal(s.i, prev.i + 1, "numbered in turn"); } lens.add(len);
+        assert.deepStrictEqual(vincentSlot(s.from + 1), vincentSlot(s.to - 1), "the same all through a stretch"); prev = s; t = s.to; }
+      assert.ok(lens.size > 20, "not always the same gap");
+      const t1 = Date.UTC(2026, 11, 3, 15, 7), a = vincentSlot(t1); assert.deepStrictEqual(vincentSlot(t1), a, "the same answer every time");
+      assert.deepStrictEqual(vincentSlot(Date.UTC(2026, 11, 3, 9)) && vincentSlot(t1), a, "asked earlier first, the same"); delete require.cache[require.resolve(path.join(__dirname, "hallway-editor", "live-vincent.js"))];
+      assert.deepStrictEqual(require(path.join(__dirname, "hallway-editor", "live-vincent.js")).vincentSlot(t1), a, "and on another page (a fresh load)");
+      assert.equal(vincentSlot(V_EPOCH - 1).i, -1, "nothing before the clock starts");
+      { const { hustleSlot } = require(path.join(__dirname, "hallway-editor", "live-lost.js")); let same = 0; for (let k = 0, u = V_EPOCH; k < 50; k++) { const v = vincentSlot(u); if (hustleSlot(u, 3).from === v.from) same++; u = v.to; } assert.ok(same < 5, "his clock isn't hustle's"); }
+      /* along: a straight step, a diagonal, an L; the frames run at 84 ms; at the end he stands (or sits) facing the way he came */
+      const L = { id: "F" }, pts = [{ l: L, x: 0, y: 0, z: 0 }, { l: L, x: 1, y: 0, z: 0 }, { l: L, x: 2, y: 1, z: 0 }, { l: L, x: 2, y: 3, z: 8 }];
+      assert.equal(lengthOf(pts), 4); const t0 = 1e6;
+      let q = along(pts, t0, t0); assert.ok(q.walking && q.x === 0 && q.dir === 2, "starts walking east");
+      q = along(pts, t0, t0 + MS_PER_TILE * 1.5); assert.ok(Math.abs(q.x - 1.5) < 1e-9 && Math.abs(q.y - .5) < 1e-9 && q.dir === 3, "half way down the diagonal, facing south east");
+      q = along(pts, t0, t0 + MS_PER_TILE * 3); assert.ok(q.x === 2 && Math.abs(q.y - 2) < 1e-9 && Math.abs(q.z - 4) < 1e-9 && q.dir === 4, "the height eased along");
+      assert.equal(along(pts, t0, t0 + 84 * 5 + 1).frame, 1, "frame 5 of the legs is the second picture"); q = along(pts, t0, t0 + MS_PER_TILE * 9); assert.ok(q.done && !q.walking && q.x === 2 && q.y === 3 && q.dir === 4, "arrived, standing");
+      const sat = [...pts.slice(0, 2), { l: L, x: 2, y: 0, z: 3, seat: { dir: 6 } }]; q = along(sat, t0, t0 + 5e3); assert.ok(q.done && q.seat && q.dir === 6, "sat, facing the way the seat does");
+      assert.ok(along(pts, t0, t0 - 5e3).x === 0, "before it starts: at the start"); }
     Date.now = realNow; console.log("hallway-lost: all good (" + THINGS.length + " things, first find " + first + ")");
 })().catch(e => { console.error(e); process.exit(1); });

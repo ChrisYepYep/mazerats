@@ -6,6 +6,8 @@
    - hustle's seats (map.hustleSeats [{ level, x, y }]): "Pick seats", then click chairs and sofas to add or take them off. He moves to
      another every 60 to 120 minutes, the same for everybody (live-lost.js hustleSlot). Click a seat in the list to sit him there and look.
      With none picked he sits where he used to (map.hustle), or else by the desk.
+   - Vincent's seats (map.vincentSeats [{ level, x, y }], 29 Nov 2026): picked the same way. During a search he comes out of the
+     Theatredrome to one and gives clues (live-vincent.js). Click one in the list to sit him there and look.
    - hiding spots (map.lostSpots [{ level, x, y, skip }]): "Add or remove spots", then click floor tiles. The list is this floor's (or every
      floor's with "All floors"); click a spot, or its marker on the map, to pick it; drag a marker to move it.
    - the picked spot: "Any duck" or "Small ducks only" (the big ones go in its skip list), and every thing to look at there in a strip, each
@@ -69,6 +71,11 @@
     let forcedI = null;      // a seat picked in the list: he sits there while the tab's open
     function forceSeat(i) { forcedI = i; const L = LOST(); if (!L) return; if (i === null) { L.forceSeat(null); return; } const ok = seats().map((s, j) => [s, j]).filter(([s]) => seatOk(s)); L.forceSeat(ok.findIndex(q => q[1] === i)); }
     const hhmm = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    /* ---------- Vincent's seats (29 Nov 2026, live-vincent.js): map.vincentSeats [{ level, x, y }]. During a search he comes out of the
+       Theatredrome and sits on one of these; click one in the list to sit him there and look ---------- */
+    const vseats = () => LIVE.map.vincentSeats || [], VIN = () => window.HallwayVincent;
+    let vForced = null;
+    function forceV(i) { vForced = i; if (VIN()) VIN().forceSeat(i); }
 
     /* ---------- the parts of the tab, made once ---------- */
     let box = null; const ui = {};
@@ -83,6 +90,13 @@
         const sr = el("div", "btn-row"); ui.pickSeats = btn("Pick seats", () => setMode(mode === "seats" ? null : "seats")); ui.clock = btn("Back to his clock", () => { forceSeat(null); seatRows(); }, "ghost"); sr.append(ui.pickSeats, ui.clock);
         ui.seatList = el("ol", "lp-list lp-seat-list");
         se.s.append(ui.seatHint, sr, ui.seatList);
+
+        /* Vincent's seats */
+        const ve = section("Vincent's seats", "lp-seats lp-vseats"); ui.vSeatN = ve.n;
+        ui.vSeatHint = el("p", "hint");
+        const vr = el("div", "btn-row"); ui.pickV = btn("Pick seats", () => setMode(mode === "vseats" ? null : "vseats")); ui.vBack = btn("Stop showing him", () => { forceV(null); vSeatRows(); }, "ghost"); vr.append(ui.pickV, ui.vBack);
+        ui.vSeatList = el("ol", "lp-list lp-seat-list");
+        ve.s.append(ui.vSeatHint, vr, ui.vSeatList);
 
         /* hiding spots */
         const sp = section("Hiding spots", "lp-spots-sec"); ui.spotN = sp.n;
@@ -113,13 +127,14 @@
         const th = el("details", "lp-sec lp-things"), sum = el("summary", ""), grid = el("div", "lp-thing-grid"); ui.thingsSum = sum;
         th.append(sum, el("p", "hint", "Every duck in Habbo Origins goes missing first, one each, then only Habloon coins: copper often, silver less, gold rarely. Made by make-ideas-art.js from the client's own pictures."), grid); ui.thingGrid = grid;
 
-        box.append(ui.picking, se.s, sp.s, dt, dk.s, th);
-        seatRows(); modeLine(); rows(); detail(); deskLine(); thingGrid();
+        box.append(ui.picking, se.s, ve.s, sp.s, dt, dk.s, th);
+        seatRows(); vSeatRows(); modeLine(); rows(); detail(); deskLine(); thingGrid();
     }
     function modeLine() {
         ui.add.classList.toggle("primary", mode === "spots"); ui.add.textContent = mode === "spots" ? "Adding spots" : "Add or remove spots";
         ui.pickSeats.classList.toggle("primary", mode === "seats"); ui.pickSeats.textContent = mode === "seats" ? "Picking seats" : "Pick seats";
-        ui.picking.hidden = !mode; ui.pickWords.textContent = mode === "spots" ? "Click floor tiles to add spots, beside furniture or under it. Click a spot again to take it away." : mode === "seats" ? "Click chairs and sofas to give hustle a seat. Click one again to take it off." : "";
+        ui.pickV.classList.toggle("primary", mode === "vseats"); ui.pickV.textContent = mode === "vseats" ? "Picking seats" : "Pick seats";
+        ui.picking.hidden = !mode; ui.pickWords.textContent = mode === "spots" ? "Click floor tiles to add spots, beside furniture or under it. Click a spot again to take it away." : mode === "seats" ? "Click chairs and sofas to give hustle a seat. Click one again to take it off." : mode === "vseats" ? "Click chairs and sofas to give Vincent a seat. Click one again to take it off." : "";
         ui.spotHint.textContent = "Click a spot to look at it, or its marker on the map. Drag a marker to move its spot.";
     }
     function seatRows() {
@@ -134,6 +149,16 @@
             b.addEventListener("click", () => { forceSeat(i); const l = levelOf(s); if (l) go(l, s.x, s.y); seatRows(); });
             const meta = el("span", "lp-meta", seatKind(s) + (now && now.i === i && forcedI === null ? " · now" : ""));
             li.append(el("span", "lp-num", String(i + 1)), b, meta, btn("×", () => removeSeat(i), "ghost lp-x")); ui.seatList.appendChild(li); });
+    }
+    function vSeatRows() {
+        const all = vseats(), theatre = (LIVE.map.theatres || []).length > 0;
+        ui.vSeatN.textContent = all.length ? String(all.length) : "";
+        ui.vSeatHint.textContent = !theatre ? "There's no Theatredrome on this map: he comes out of its tunnel." : all.length ? "During a Lost Property search he comes out of the Theatredrome and sits on one of these, and offers clues. Every hour or two he also walks from Mirage Manor's door into the Theatredrome." : "None picked yet: he only does his walk from Mirage Manor to the Theatredrome. Pick a few seats and he comes out to one during a search.";
+        ui.vBack.hidden = vForced === null;
+        ui.vSeatList.textContent = ""; ui.vSeatList.hidden = !all.length;
+        all.forEach((s, i) => { const li = el("li", "lp-row" + (i === vForced ? " on" : "") + (seatOk(s) ? "" : " bad")), b = el("button", "lp-name", place(s)); b.type = "button"; b.title = "Sit him here and look";
+            b.addEventListener("click", () => { forceV(i); const l = levelOf(s); if (l) go(l, s.x, s.y); vSeatRows(); });
+            li.append(el("span", "lp-num", String(i + 1)), b, el("span", "lp-meta", seatKind(s)), btn("×", () => removeVSeat(i), "ghost lp-x")); ui.vSeatList.appendChild(li); });
     }
     /* the list: this floor's spots, or every floor's; rebuilt only when that changes, its scroll kept; the picked one just lit */
     let rowsSig = "", showAll = false;
@@ -190,17 +215,19 @@
     async function recheckAll() { flash("Working out every spot's ducks again..."); const got = new Map(); for (const s of shown()) got.set(keyOf(s), { g: await skipsAt(s), small: smallOnly(s) });
         edit(() => { for (const s of list()) { const q = got.get(keyOf(s)); if (q) s.skip = [...new Set([...q.g.skip, ...(q.small ? bigKs() : [])])]; } }); const q = selKey && got.get(selKey); if (q) showFits(selKey, q.g.f); else rows(); detail(); flash("Done: every spot worked out again."); }
     function removeSeat(i) { edit(m => { if (m.hustleSeats) { m.hustleSeats.splice(i, 1); if (!m.hustleSeats.length) delete m.hustleSeats; } }); if (forcedI !== null) forceSeat(null); seatRows(); LIVE.wake(); }
+    function removeVSeat(i) { edit(m => { if (m.vincentSeats) { m.vincentSeats.splice(i, 1); if (!m.vincentSeats.length) delete m.vincentSeats; } }); if (vForced !== null) forceV(null); vSeatRows(); LIVE.wake(); }
     function setMode(m) { mode = m; if (m) arm(); else api().pickOnce(null); modeLine(); }
     /* adding: one click after another, until Done */
-    function arm() { if (!mode) return; const was = mode; api().pickOnce(hit => { if (mode !== was) return; if (mode === "seats") seatClick(hit); else spotClick(hit); arm(); }); }
-    function seatClick(hit) {
-        const l = hit && LIVE.map.levels.find(q => q.id === hit.level);
+    function arm() { if (!mode) return; const was = mode; api().pickOnce(hit => { if (mode !== was) return; if (mode === "seats" || mode === "vseats") seatClick(hit, mode === "vseats"); else spotClick(hit); arm(); }); }
+    function seatClick(hit, vin) {
+        const l = hit && LIVE.map.levels.find(q => q.id === hit.level), list = vin ? vseats() : seats(), field = vin ? "vincentSeats" : "hustleSeats";
         if (!hit || hit.x === undefined || !l) { flash("Click a chair or a sofa."); return; }
-        const i = seats().findIndex(s => s.level === hit.level && s.x === hit.x && s.y === hit.y);
-        if (i >= 0) { removeSeat(i); flash("Seat taken off."); return; }
+        const i = list.findIndex(s => s.level === hit.level && s.x === hit.x && s.y === hit.y);
+        if (i >= 0) { if (vin) removeVSeat(i); else removeSeat(i); flash("Seat taken off."); return; }
         if (!seatProp(l, hit.x, hit.y)) { flash("That's not a chair or a sofa."); return; }
         if (l.k < 0) { flash("Not in the Basement."); return; }
-        edit(m => { (m.hustleSeats = m.hustleSeats || []).push({ level: hit.level, x: hit.x, y: hit.y }); }); seatRows(); LIVE.wake();
+        if (vin && !(api().lostSpotReachable ? api().lostSpotReachable(l, hit.x, hit.y) : true)) { flash("Nobody can walk up to that seat."); return; }
+        edit(m => { (m[field] = m[field] || []).push({ level: hit.level, x: hit.x, y: hit.y }); }); if (vin) vSeatRows(); else seatRows(); LIVE.wake();
     }
     function spotClick(hit) {
         const l = hit && LIVE.map.levels.find(q => q.id === hit.level);
@@ -254,14 +281,19 @@
         seats().forEach((s, i) => { const l = levelOf(s); if (!l || (!showAll && lv && l !== lv)) return; const p = LIVE.mapPoint(s.x + .5, s.y + .5, LIVE.nodeZ(l, s.x, s.y) || 0), X = ox + p[0] * z, Y = oy + (p[1] - 60) * z, r = Math.max(8, 5 * z), here = i === onI, ok = seatOk(s);
             c.save(); c.beginPath(); c.arc(X, Y, r, 0, Math.PI * 2); c.fillStyle = !ok ? "#ff6a5c" : here ? "#f2cc4e" : "#4fd1ff"; c.fill(); c.lineWidth = Math.max(1.5, z * .75); c.strokeStyle = "rgba(0,0,0,.8)"; c.stroke();
             c.fillStyle = "#111"; c.font = "bold " + Math.round(r * 1.2) + "px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(i + 1), X, Y + .5); c.restore(); });
+        /* Vincent's: a green square with his letter and number, so the two men's seats can't be mixed up */
+        vseats().forEach((s, i) => { const l = levelOf(s); if (!l || (!showAll && lv && l !== lv)) return; const p = LIVE.mapPoint(s.x + .5, s.y + .5, LIVE.nodeZ(l, s.x, s.y) || 0), X = ox + p[0] * z, Y = oy + (p[1] - 60) * z - (seats().some(q => q.level === s.level && q.x === s.x && q.y === s.y) ? Math.max(18, 12 * z) : 0), r = Math.max(9, 6 * z), ok = seatOk(s);
+            c.save(); c.fillStyle = !ok ? "#ff6a5c" : i === vForced ? "#f2cc4e" : "#7ee081"; c.fillRect(X - r, Y - r * .8, r * 2, r * 1.6); c.lineWidth = Math.max(1.5, z * .75); c.strokeStyle = "rgba(0,0,0,.8)"; c.strokeRect(X - r, Y - r * .8, r * 2, r * 1.6);
+            c.fillStyle = "#111"; c.font = "bold " + Math.round(r * .95) + "px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("V" + (i + 1), X, Y + .5); c.restore(); });
     } });
     /* the preview and "sit him here" go when the tab does; an undo or a reload of the map brings the lists up to date, and the seat line keeps
        its "until" time right */
-    let wasOpen = false, mapWas = null, seatSig = "", floorWas = null;
+    let wasOpen = false, mapWas = null, seatSig = "", floorWas = null, vSig = "";
     setInterval(() => { if (!box || !ui.list) return; const o = tabOpen();
-        if (o !== wasOpen) { wasOpen = o; if (!o) { setMode(null); if (LOST()) LOST().setPreview(null); forceSeat(null); } else { seatRows(); rows(); detail(); show(); deskLine(); } LIVE.wake(); }
-        if (o && LIVE.map !== mapWas) { mapWas = LIVE.map; rowsSig = ""; seatRows(); rows(); detail(); show(); deskLine(); }
+        if (o !== wasOpen) { wasOpen = o; if (!o) { setMode(null); if (LOST()) LOST().setPreview(null); forceSeat(null); forceV(null); } else { seatRows(); vSeatRows(); rows(); detail(); show(); deskLine(); } LIVE.wake(); }
+        if (o && LIVE.map !== mapWas) { mapWas = LIVE.map; rowsSig = ""; if (vForced !== null) forceV(null); seatRows(); vSeatRows(); rows(); detail(); show(); deskLine(); }
+        if (o) { const vs = JSON.stringify(vseats()) + vForced; if (vs !== vSig) { vSig = vs; if (vForced !== null && !vseats()[vForced]) forceV(null); vSeatRows(); } }
         if (o) { const n = seatNow(), sig = JSON.stringify(seats()) + (n ? n.i + "/" + n.to : "") + forcedI; if (sig !== seatSig) { seatSig = sig; seatRows(); } const lv = api().level; if (lv !== floorWas) { floorWas = lv; rows(); } } }, 300);      // the list is the floor on show
-    window.HallwayLostEditor = { pick, step, get selected() { return sel(); }, setSmall, forceSeat, setMode };
+    window.HallwayLostEditor = { pick, step, get selected() { return sel(); }, setSmall, forceSeat, setMode, forceV, seatClick, get mode() { return mode; } };
     const wait = setInterval(() => { box = document.getElementById("lostBox"); if (box && LIVE.map && LOST() && LOST().things && LOST().things.length) { clearInterval(wait); build(); } }, 400);
 })();
