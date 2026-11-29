@@ -86,6 +86,7 @@
         /* it moved on while you walked over (and the grace is up): it's somewhere else now */
         if (!keyThereAt(rootNow(), at, Date.now())) { if (LOST() && LOST().say) LOST().say("You", "Huh? It's gone.", false, 3000); LIVE.wake(); return; }
         p.save({ key: true, keyAt: at });      // the server checks keyAt against the clock (hallway-progress.js)
+        if (window.hwTrack) window.hwTrack("hallway_key_found");      // the Warren's Activity page (29 Nov 2026, his)
         const L = LOST(); if (L && L.say) L.say("You", "Found a key!", false, 3000);
         if (L && L.flash) L.flash("Found a key!", "It turns in the lift's B slot, down to the Basement.");
         LIVE.wake();

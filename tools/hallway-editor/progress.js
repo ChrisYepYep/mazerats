@@ -35,7 +35,9 @@
             if (!r.ok) return state;
             let online; try { online = await r.json(); } catch (e) { return state; }
             signedIn = true;
-            const had = state, both = merge(online, had);
+            /* the lift key isn't carried over from a guest's browser (29 Nov 2026, his: they find it again): the server only takes it from the
+               spot it lies on now, so a carried one was refused and then lost on the next visit, kept for this one only. Signed in, it's the account's */
+            const had = { ...state, key: false }, both = merge(online, had);
             state = both; tell();
             /* anything found as a guest goes up once, then the browser's copy is done with */
             if (JSON.stringify(both) !== JSON.stringify(merge(blank(), online))) { try { const v = await post(both); state = merge(state, v); localStorage.removeItem(KEY); tell(); catchUp(v); } catch (e) { /* kept in the browser for next time */ } } else { try { localStorage.removeItem(KEY); } catch (e) { /* fine */ } }
