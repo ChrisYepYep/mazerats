@@ -431,9 +431,15 @@
         });
         dAdd.addEventListener("submit", e => {
             e.preventDefault();
-            const name = dAddInput.value.trim();
+            /* Tidied and matched as the server's draw does (event-entries.js
+               oneLine and nameFold; 30 Nov 2026 scan): only trimmed, a name
+               typed with a doubled space never matched the server's winner,
+               and one that folded onto an entrant ("B ob" beside "Bob") had
+               every spin refused as "on the wheel twice". */
+            const name = dAddInput.value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+            const fold = s => String(s || "").normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[\p{Cf}\p{M}\p{Co}\p{Cs}\s]/gu, "").toLowerCase();
             if (!name || mode !== "idle") return;
-            if (all.some(x => x.name.toLowerCase() === name.toLowerCase())) { dAddInput.select(); return; }
+            if (!fold(name) || all.some(x => fold(x.name) === fold(name))) { dAddInput.select(); return; }
             const who = makeEntrant({ name, entryIds: [] });
             who.byHand = true;
             all.push(who);
@@ -573,15 +579,25 @@
         draw = null;
         runSpin(wheel[winIndex], { from: rot, where, turns: 6 + fairIndex(3), decel: 8.6 + 1.6 * fairUnit() });
     }
+    /* A failed ask keeps its draw's id for "Try again" on the same wheel
+       (30 Nov 2026 scan): the server answers a repeated id with the draw it
+       already made, but a fresh id each time meant an answer lost on the way
+       back (a timeout, a dropped line) left a logged, saveable winner nobody
+       saw spin, and the retry rolled a second one. A changed wheel or event
+       gets a new id. */
+    let retryDraw = null;
     async function askSpin() {
         const at = openNo, field = wheel.slice(), n = field.length;
         mode = "asking";
         ui.spinBtn.disabled = true;
-        const d = newDraw(null, n);
+        const sig = JSON.stringify([opts.eventId || "", ui.evPrize.textContent, skipWinners && all.some(x => x.won && x.on), field.map(w => [w.name, w.entryIds])]);
+        const d = retryDraw && retryDraw.sig === sig ? retryDraw.d : newDraw(null, n);
+        retryDraw = null;
         let res;
         try {
             res = await opts.spinDraw(d, field.map(w => ({ name: w.name, entryIds: w.entryIds.slice() })), rot);
         } catch (err) {
+            retryDraw = { sig, d };
             if (at !== openNo) return;
             mode = "idle";
             ui.spinBtn.disabled = false;

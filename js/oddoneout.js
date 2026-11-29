@@ -1654,13 +1654,19 @@
                 state = null;
             }
             if (remote) takeAccountStats(await remote);
+            const picksBefore = state && !claimed ? state.picks.length : 0;
             await refreshDay(claimed ? null : early);
             step(0.8, 0.9);
             /* Not over a press made while the server was answering: "See
                today's results" on the splash standing there was undone a
                second later (4 Nov 2026, as js/guess.js). Unless what came back
-               left nothing to go on to (a day given back). */
-            if (!leftSplash || !state.picks.length) showSplash = state.picks.length === 0 || state.done;
+               left nothing to go on to (a day given back: a claimed reset, or
+               picks in hand that the server's record took away). A fresh day's
+               "Show me the first four" counts too: it was undone because the
+               day had no picks yet, with its clock already running (30 Nov
+               2026 scan). */
+            const givenBack = claimed || (picksBefore > 0 && !state.picks.length);
+            if (!leftSplash || givenBack) showSplash = state.picks.length === 0 || state.done;
             /* Ended full rather than vanishing — unless the round in hand is
                next and its pictures are still coming, when the same bar
                carries on for them (holdForPictures). */

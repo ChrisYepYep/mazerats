@@ -207,20 +207,34 @@
        the Image below is then served from the cache rather than fetched again.
        Anything that goes wrong here is left for the Image to find out: it
        has always been what decides whether a picture loaded. */
+    /* A read that goes quiet for 15s is given up (30 Nov 2026 scan): a stalled
+       body used to hold the room's preparing flag for good, so the Image never
+       started, the room never became unloadable and its guesses were ignored
+       until a reload. Timed from the last bytes, so a slow line still gets
+       there. */
+    const READ_STALL_MS = 15000;
     async function readWithProgress(src, onShare) {
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        let stall = 0;
+        const quiet = () => {
+            clearTimeout(stall);
+            if (ctl) stall = setTimeout(() => ctl.abort(), READ_STALL_MS);
+        };
         try {
-            const res = await fetch(src, { credentials: "same-origin" });
+            quiet();
+            const res = await fetch(src, ctl ? { credentials: "same-origin", signal: ctl.signal } : { credentials: "same-origin" });
             const total = Number(res.headers.get("content-length"));
             if (!res.ok || !res.body || !total) return;
             const reader = res.body.getReader();
             let got = 0;
             for (;;) {
+                quiet();
                 const { done, value } = await reader.read();
                 if (done) return;
                 got += value.length;
                 onShare(Math.min(1, got / total));
             }
-        } catch (e) { /* the Image's to report */ }
+        } catch (e) { /* the Image's to report */ } finally { clearTimeout(stall); }
     }
     async function loadImage(src, onShare) {
         if (onShare) await readWithProgress(src, onShare);
@@ -1842,6 +1856,11 @@
            elsewhere today, or signed in part-way through. Kept in memory
            only (accountStats), never saved over this device's own record. */
         const remote = await Account.fetchState();
+        /* The deal can be thrown away while that was read ("Play today's
+           rooms", a reopen after midnight, a claimed reset): nothing below
+           has a day to draw then, and renderSummary read a null state
+           (30 Nov 2026 scan). */
+        if (!state || state.day !== forDay) return;
         if (remote && remote.stats) {
             accountStats = fromAccount(remote.stats);
             renderSummary();
@@ -2351,6 +2370,11 @@
             el.play.textContent = "Try again";
             el.splashFoot.textContent = "The archive is not answering just now, so there is nothing to deal.";
             el.splashFoot.hidden = false;
+            /* The deck placed on the splash (30 Nov 2026 scan): on a first
+               open nothing had placed it yet, so the results sheet, last in
+               the markup, lay over the splash and this message and button
+               with them, and the window was blank. */
+            if (view === "intro") layout();
             return;
         }
         if (!deal.rounds.length) {
