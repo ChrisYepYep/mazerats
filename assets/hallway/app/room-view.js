@@ -402,7 +402,6 @@
     /* The ledger's facts, written as a person keeps a ledger: "Very Hard", not "very-hard"; "23 June 2024", not "2024-06-23" (29 Nov 2026, his:
        lower-case status and type "doesn't look good"). Names are kept as they were typed */
     const DIFFICULTY = { easy: "Easy", medium: "Medium", hard: "Hard", "very-hard": "Very Hard", extreme: "Extreme", impossible: "Impossible" };
-    const HOTEL = { COM: "Habbo.com", ES: "Habbo.es", BR: "Habbo.com.br" };
     const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
     const niceDate = s => { s = String(s || "").trim(); const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(s); if (!m || !MONTHS[+m[2] - 1]) return s; return (m[3] && +m[3] ? +m[3] + " " : "") + MONTHS[+m[2] - 1] + " " + m[1]; };
@@ -414,7 +413,7 @@
         const status = st ? capital(st) + (m.collab ? " · Collab" : "") : m.collab ? "Collab" : "";
         const tags = (Array.isArray(m.tags) ? m.tags : []).map(tagName).filter(Boolean);
         return [["Status", status], ["Difficulty", DIFFICULTY[d] || (d ? capital(d.replace(/-/g, " ")) : "")], [tags.length > 1 ? "Types" : "Type", tags.join(", ")],
-            ["Opened", niceDate(m.added)], ["Hotel", HOTEL[hotel.toUpperCase()] || hotel], ["Pictures", facts.pictures.length ? String(facts.pictures.length) : ""]]
+            ["Opened", niceDate(m.added)], ["Hotel", hotel.toUpperCase()]      /* COM, ES or BR, as the website shows it (30 Nov 2026, his) */, ["Pictures", facts.pictures.length ? String(facts.pictures.length) : ""]]
             .filter(r => r[1] && !/^(undefined|null)$/i.test(r[1]));
     }
 
