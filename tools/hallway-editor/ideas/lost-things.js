@@ -16,14 +16,19 @@ const fs = require("fs"), path = require("path");
 const R = path.resolve(__dirname, "../../..").replace(/\\/g, "/") + "/";
 const L = require("./lib.js");
 
-const NOT_DUCKS = new Set(["ff_tile_duck"]), ALSO = ["ff_c25_durector"], STATE = { genieduck: "1", qt_val11_holoduck: "2" };
-const NAMES = { laduck: "Bunny Duck" };
+/* left out by his call (29 Nov 2026): "Rubber Duck Globe, Quackzar the Genie, Holo-Duck and Duck Director". The plain laduck is left out too:
+   it's only ever sold in its colours (LADUCK) */
+const NOT_DUCKS = new Set(["ff_tile_duck", "duck_globe", "genieduck", "qt_val11_holoduck", "laduck"]), ALSO = [], STATE = {};
+const NAMES = {};
+/* the laduck in every colour furnidata has (laduck*1 .. *37, his: "all the 'laduck' items, it comes in a variety of colours"): the client
+   multiplies each part by its partcolor, so each is the small sprite with its parts tinted. Keyed laduck_c<n>, since a key can't hold a "*" */
+const LADUCK = () => { const fd = require(R + "netlify/functions/_furnidata.json").items; return Object.keys(fd).filter(k => /^laduck\*\d+$/.test(k)).map(k => ({ n: +k.split("*")[1], pc: fd[k].pc || [] })).sort((a, b) => a.n - b.n); };
 const COINS = [["CF_1_coin_bronze", "copper"], ["CF_5_coin_silver", "silver"], ["CF_10_coin_gold", "gold"]];
 
 function library() { const was = global.window; global.window = global.window || {}; try { delete require.cache[require.resolve(R + "js/furni-library.js")]; require(R + "js/furni-library.js"); return global.window.FurniLibrary; } finally { if (was === undefined) delete global.window; } }
 
 /* the small sprite of a class, its parts put together: { w, h, rgba, src } (src: the one file it is, when it's a single part as it stands) */
-function compose(LIB, cls) {
+function compose(LIB, cls, pc) {
     const e = LIB["s_" + cls]; if (!e) throw new Error("no s_" + cls + " in furni-library.js");
     const state = STATE[cls] || "0", st = e.s[state], dir = ["4", "2", "0", "6"].find(d => st[d]), b = st[dir], parts = [];
     for (const p of b.p) { const f = R + "assets/furni/s_" + cls + "_" + (p.f || (state + "_" + dir)) + "_" + p.k + ".png"; if (!fs.existsSync(f)) throw new Error("missing " + f); parts.push({ p, f, im: L.loadPng(f), bl: e.bl && e.bl[p.k] }); }
@@ -32,10 +37,11 @@ function compose(LIB, cls) {
         const X = q.p.ox + x, Y = q.p.oy + y; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
         const s = (y * q.im.w + x) * 4, o = (Y * w + X) * 4; let a = q.im.rgba[s + 3] / 255; if (!a) continue; if (q.bl) a *= q.bl / 100;
         const da = rgba[o + 3] / 255, oa = a + da * (1 - a);
-        for (let k = 0; k < 3; k++) rgba[o + k] = Math.round((q.im.rgba[s + k] * a + rgba[o + k] * da * (1 - a)) / oa);
+        const tint = pc && pc["abcdefgh".indexOf(q.p.k)], t = tint ? [1, 3, 5].map(i => parseInt(tint.slice(i, i + 2), 16) / 255) : [1, 1, 1];
+        for (let k = 0; k < 3; k++) rgba[o + k] = Math.round((q.im.rgba[s + k] * t[k] * a + rgba[o + k] * da * (1 - a)) / oa);
         rgba[o + 3] = Math.round(oa * 255);
     }
-    const one = parts.length === 1 && !parts[0].bl && parts[0].p.ox === 0 && parts[0].p.oy === 0 && parts[0].im.w === w && parts[0].im.h === h;
+    const one = !pc && parts.length === 1 && !parts[0].bl && parts[0].p.ox === 0 && parts[0].p.oy === 0 && parts[0].im.w === w && parts[0].im.h === h;
     return { w, h, rgba, src: one ? path.basename(parts[0].f) : null };
 }
 
@@ -54,7 +60,10 @@ function list() {
     const ducks = Object.keys(LIB).filter(k => !k.startsWith("s_") && (/duck/i.test(k) || ALSO.includes(k)) && !NOT_DUCKS.has(k)).map(k => {
         const art = compose(LIB, k), big = art.w >= 19 || art.h >= 20;
         return { k, name: nameOf(k), kind: "duck", ...(big ? { big: true } : {}), w: art.w, h: art.h, f: art.src || "s_" + k + "_lost.png", art };
-    }).sort((a, b) => a.name.localeCompare(b.name));
+    });
+    for (const v of LADUCK()) { const art = compose(LIB, "laduck", v.pc), big = art.w >= 19 || art.h >= 20, k = "laduck_c" + v.n;
+        ducks.push({ k, name: nameOf("laduck*" + v.n), kind: "duck", ...(big ? { big: true } : {}), w: art.w, h: art.h, f: "s_" + k + "_lost.png", art }); }
+    ducks.sort((a, b) => a.name.localeCompare(b.name));
     const coins = COINS.map(([k, coin]) => { const art = compose(LIB, k); return { k, name: nameOf(k), kind: "coin", coin, w: art.w, h: art.h, f: art.src || "s_" + k + "_lost.png", art }; });
     return [...ducks, ...coins];
 }
