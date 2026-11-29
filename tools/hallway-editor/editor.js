@@ -4685,8 +4685,13 @@ function cutInFront(c, x0, y0, soft) {
            its top was cut above, so a Habbo lower than it and behind its line (on small steps beside a raised part, or on the floor of a pit)
            was drawn over its face. Where small steps take the drop instead there's no face, their treads are */
         const doorLine = (axis, line) => !!inDoor && inDoor.axis === axis && inDoor.line === line;      // the drop wall you're walking through a door in: the doors below leave it
-        if (Y > ay && isDrop(l, "x", Y, X) && !doorLine("x", Y) && !stepsAt(l, X, Y) && !stepsAt(l, X, Y - 1)) { const zh = tileZ(l, X, Y - 1); if (zh > walker.z + 2) cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y, zh), P(X, Y, zh)]); }
-        if (X > ax && isDrop(l, "y", X, Y) && !doorLine("y", X) && !stepsAt(l, X, Y) && !stepsAt(l, X - 1, Y)) { const zh = tileZ(l, X - 1, Y); if (zh > walker.z + 2) cutPoly(c, [P(X, Y, zt), P(X, Y + 1, zt), P(X, Y + 1, zh), P(X, Y, zh)]); }
+        /* (29 Nov 2026, his second and third pictures: F3 99,-57 by the dining platform's face, which still drew over the Habbo) only steps
+           that take THIS drop, running across its line, stand in for its face. A tile of steps going the other way, a flight climbing along
+           under the face (F3's x 100 flight under the platform's y -56 face), used to count too, and those columns of the face were never cut */
+        const stepsCross = (axis, line, t) => (l.steps || []).some(s => s.axis !== axis && s.line === line && t >= s.a && t < s.b);
+        /* in front of you: its line is beyond the middle of you (ay + .5), so halfway along a step you're judged where you stand, not by the tile you left */
+        if (Y > ay + .5 && isDrop(l, "x", Y, X) && !doorLine("x", Y) && !stepsCross("x", Y, X)) { const zh = tileZ(l, X, Y - 1); if (zh > walker.z + 2) cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y, zh), P(X, Y, zh)]); }
+        if (X > ax + .5 && isDrop(l, "y", X, Y) && !doorLine("y", X) && !stepsCross("y", X, Y)) { const zh = tileZ(l, X - 1, Y); if (zh > walker.z + 2) cutPoly(c, [P(X, Y, zt), P(X, Y + 1, zt), P(X, Y + 1, zh), P(X, Y, zh)]); }
     }
     for (const q of (l.doors || [])) {
         if (q === inDoor) continue;
