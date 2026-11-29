@@ -540,7 +540,11 @@
         ctx.setData(ref, pick.snap);
         ctx.insert(line);
         if (pick.snap.rebuilt) {
-            await ctx.tell("This draw is from before the wheel kept its slice order, so its replay is rebuilt: the real winner and prize, with the event's entrants as they are today in an order of their own. The article says so under the wheel.");
+            /* Either cause (30 Nov 2026 scan, the owner's fix-all): a draw
+               from before the wheel kept its slice order, or one of more
+               than 400 names, which the server never keeps the order of
+               (event-entries.js REPLAY_MAX). This named only the first. */
+            await ctx.tell("This draw's slice order wasn't recorded (it's from before the wheel kept one, or it had more than 400 names), so its replay is rebuilt: the real winner and prize, with the event's entrants as they are today in an order of their own. The article says so under the wheel.");
         }
     }
 

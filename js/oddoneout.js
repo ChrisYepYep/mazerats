@@ -381,6 +381,11 @@
                none at all, clears a day an administrator has given back
                (see refreshDay). */
             if (reply.status === 409) return refreshDay().then(() => { render(); settleFocus(); });
+            /* A ban or a nickname to change (30 Nov 2026 scan, the owner's
+               fix-all): js/account.js has its window up saying why, and a
+               retry note under it ("did not reach the server… try it
+               again") contradicted it with a retry that cannot work. */
+            if (reply.status === 403 && (body.banned || body.nickRequired || body.nickToPlay)) return;
             pickFailed(index);
             return;
         }
@@ -870,6 +875,10 @@
             pics.delete(url);
         }
         wantedPictures().forEach(url => { if (!pics.has(url)) loadPicture(url); });
+        /* A waiter held for pictures just let go of is answered now the
+           wanted set is the new deal's, rather than only when one of the new
+           pictures happens to report in (30 Nov 2026 scan). */
+        notePictures();
     }
 
     function loadPicture(url) {
@@ -995,12 +1004,16 @@
         const bar = el.deck.querySelector(":scope > .daily-wait .daily-bar.is-progress");
         const stood = bar ? parseFloat(bar.style.getPropertyValue("--fill")) : 0;
         barFrom = Number.isFinite(stood) ? Math.min(0.95, Math.max(0, stood)) : 0;
-        const forDay = day();
         syncPictures();
         await new Promise(resolve => { pictureWaiters.push(resolve); notePictures(); });
         await (Daily.finishWaiting ? Daily.finishWaiting(el.deck) : Daily.waiting(el.deck, false));
         holding = false;
-        if (!state || state.day !== forDay || !el.overlay.classList.contains("open")) return;
+        /* Drawn whatever day is in hand now (30 Nov 2026 scan, the owner's
+           fix-all): a wait begun for a deal swapped meanwhile (closed during
+           the load across midnight, reopened, Start) returned here without
+           drawing, so the bar finished over the splash and Start needed a
+           second press. render draws the state as it is. */
+        if (!state || !el.overlay.classList.contains("open")) return;
         render();
         settleFocus();
     }
@@ -1046,6 +1059,25 @@
             settleFocus();
         } else if (sheet) {
             Daily.waiting(el.deck, false);
+            /* Round 0 refused, said as what it was (30 Nov 2026 scan, the
+               owner's fix-all): a lapsed or expired sign-in (401, or 403
+               "sign in to play") is asked to sign in again; a ban or a
+               nickname lock has js/account.js's window saying why, so no
+               retry is offered under it. Anything else is the retry below. */
+            const refused = index === 0 && window.Daily.openingRefusal ? window.Daily.openingRefusal("odd", forDay) : null;
+            const why = (refused && refused.body) || {};
+            if (refused && (refused.status === 401 || (refused.status === 403 && why.signInToPlay))) {
+                sheet.inner.innerHTML = `
+                <p class="daily-note">You've been signed out, so today's rounds can't be dealt to you. Sign in again to play.</p>
+                <button type="button" class="guess-btn" data-odd-signin>Sign in again</button>`;
+                const again = sheet.inner.querySelector("[data-odd-signin]");
+                if (again) again.addEventListener("click", () => { if (window.Account && Account.signIn) Account.signIn(); });
+                return;
+            }
+            if (refused && refused.status === 403 && (why.banned || why.nickRequired || why.nickToPlay)) {
+                sheet.inner.innerHTML = `<p class="daily-note">${escapeHtml(String(why.error || "You can't play just now."))}</p>`;
+                return;
+            }
             sheet.inner.innerHTML = `
                 <p class="daily-note">This round's pictures could not be had just now.</p>
                 <button type="button" class="guess-btn" data-odd-refetch>Try again</button>`;
@@ -1860,7 +1892,9 @@
         if (!el.overlay) return;
         stopFootTimer();
         el.overlay.classList.remove("open");
-        document.body.classList.remove("modal-open");
+        // Not while another window is still up under this one (30 Nov 2026
+        // scan, the owner's fix-all; as js/leaderboards.js).
+        if (!document.querySelector(".modal-overlay.open")) document.body.classList.remove("modal-open");
         if (window.PageMeta) window.PageMeta.restore("odd");
         /* Back to whatever opened the window, as guess.js's close() does —
            closing used to leave focus on a button that had just been hidden,
@@ -1995,10 +2029,14 @@
         if (!saved || !ours(saved) || saved.day !== window.Daily.today() || !Array.isArray(saved.picks) || practiceOver) {
             return { started: false, done: 0, total: ROUNDS, finished: false, points: 0 };
         }
+        /* The rounds this day was dealt, where the deal is in hand (30 Nov
+           2026 scan, the owner's fix-all): a day dealt short said "3 of 5"
+           here and "of 4" in the game. */
+        const dealtNow = deal && deal.day === saved.day && Array.isArray(deal.rounds) && deal.rounds.length ? deal.rounds.length : ROUNDS;
         return {
             started: saved.picks.length > 0,
             done: saved.picks.length,
-            total: ROUNDS,
+            total: dealtNow,
             finished: Boolean(saved.done),
             points: saved.picks.filter(p => p && p.right).length * POINTS_EACH
         };

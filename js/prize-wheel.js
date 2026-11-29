@@ -620,6 +620,7 @@
             return;
         }
         draw = Object.assign(d, { name: row.name, entryIds: Array.isArray(row.entryIds) ? row.entryIds.slice() : [], logged: true, drawnAt: row.drawnAt || d.drawnAt });
+        voidEarlier(d.id);
         mergeRow(row);
         runSpin(who, p);
     }
@@ -962,6 +963,27 @@
         if (typeof opts.spinDraw !== "function") return;
         keepDraw(d);
         syncDraw(d);
+    }
+
+    /* SPUN AGAIN IS VOID (30 Nov 2026, the owner's call in the scan's
+       fix-all, as LOG in the header has always said): once the server has
+       made a new draw, every earlier draw of this event still standing as
+       drawn — neither saved nor void — is voided "spun again", so the log
+       never holds two winners waiting to be saved. Not one being saved
+       just now, nor a kept one the host chose to save (its save failed and
+       waits to be tried again). */
+    function voidEarlier(newId) {
+        if (typeof opts.voidDraw !== "function") return;
+        logRows().forEach(r => {
+            if (r.id === newId || saving.has(r.id) || r.logged === false) return;
+            const standing = r.kept ? r.want === "drawn" : r.status === "drawn";
+            if (!standing) return;
+            const d = Object.assign({ logged: true, want: "drawn", reason: "", error: "" }, r);
+            delete d.kept;
+            if (!Array.isArray(d.entryIds)) d.entryIds = [];
+            d.eventId = opts.eventId;
+            voidDraw(d, "respin");
+        });
     }
 
     /* Saved as the winner: logged first if it wasn't, then every approved
@@ -1430,6 +1452,8 @@
         if (mode !== "idle" || busyEvent || typeof opts.loadEvent !== "function") { closePick(true); return; }
         busyEvent = true;
         ui.dPick.disabled = true;
+        // The event in hand, put back if the new one can't be had (below).
+        const was = { all, wheel, draws, rot };
         all = []; wheel = []; diskDirty = true;
         draws = [];
         renderDrawer();
@@ -1448,8 +1472,16 @@
             loadDraws();
         } catch (err) {
             if (at !== openNo) return;
-            ui.dList.textContent = "";
-            ui.dList.appendChild(el("p", "pw-drawer-empty", err && err.status === 401
+            /* The event still shown gets its wheel and log back (30 Nov 2026
+               scan, the owner's fix-all): they were left empty under its
+               title, and picking it again did nothing, as it was "already"
+               the one shown. The reason goes above its entrants. */
+            ({ all, wheel, draws, rot } = was);
+            diskDirty = true;
+            ui.spinBtn.disabled = !wheel.length;
+            renderDrawer();
+            paintLog();
+            ui.dList.prepend(el("p", "pw-drawer-empty", err && err.status === 401
                 ? "Your Warren session has ended. Sign in again, then open the wheel."
                 : `Couldn't load them: ${(err && err.message) || "something went wrong"}`));
         } finally {
@@ -1564,7 +1596,13 @@
     }
 
     async function askClose() {
-        if (mode === "spinning" || mode === "landing") {
+        /* While the server is making the draw too (30 Nov 2026 scan, the
+           owner's fix-all): closing then dropped the answer, and the server
+           had logged a winner nobody saw spin. */
+        if (mode === "asking") {
+            const ok = await confirmInStage("The draw is being made. Close the wheel anyway?", "Close it", "Keep waiting");
+            if (!ok) return;
+        } else if (mode === "spinning" || mode === "landing") {
             const ok = await confirmInStage("Close the wheel in the middle of a spin?", "Close it", "Keep spinning");
             if (!ok) return;
         }

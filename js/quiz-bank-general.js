@@ -79,7 +79,6 @@ window.QUIZ_QUESTIONS.general = [
     ["Which English city did the Romans call Aquae Sulis?","Bath","York","Chester","Colchester"],
     ["Who was the queen of the Iceni tribe who rose up against the Romans?","Boudica","Cartimandua","Cleopatra","Matilda"],
     ["Which Egyptian queen was romantically linked to both Julius Caesar and Mark Antony?","Cleopatra","Nefertiti","Hatshepsut","Boudica"],
-    ["How many wives did Henry VIII have?","6","5","7","8"],
     ["Elizabeth I was the daughter of Henry VIII and which of his wives?","Anne Boleyn","Jane Seymour","Catherine Parr","Catherine of Aragon"],
     ["Who was Henry VIII's sixth and last wife?","Catherine Parr","Catherine Howard","Jane Seymour","Anne of Cleves"],
     ["Which monarch was on the throne when the Spanish Armada was defeated in 1588?","Elizabeth I","Mary I","Henry VIII","Edward VI"],
@@ -173,7 +172,6 @@ window.QUIZ_QUESTIONS.general = [
     ["Who wrote The Gruffalo?","Julia Donaldson","Jacqueline Wilson","Judith Kerr","Michael Rosen"],
     ["Which author created Peter Rabbit?","Beatrix Potter","Enid Blyton","A. A. Milne","Kenneth Grahame"],
     ["In The Wind in the Willows, what kind of animal is Ratty really?","A water vole","A brown rat","An otter","A shrew"],
-    ["Winnie-the-Pooh lives in which wood?","The Hundred Acre Wood","The Thousand Acre Wood","The Ten Acre Wood","The Fifty Acre Wood"],
     ["What is the name of Winnie-the-Pooh's gloomy donkey friend?","Eeyore","Piglet","Tigger","Roo"],
     ["Who wrote Treasure Island?","Robert Louis Stevenson","Daniel Defoe","Jules Verne","Walter Scott"],
     ["In Treasure Island, what is the name of the one-legged pirate?","Long John Silver","Captain Flint","Blackbeard","Captain Hook"],
@@ -256,7 +254,6 @@ window.QUIZ_QUESTIONS.general = [
     ["In the British version of Cluedo, who is the murder victim?","Dr Black","Professor Plum","Reverend Green","Mr Brown"],
     ["Which of these is one of the original weapons in Cluedo?","Spanner","Hammer","Axe","Crowbar"],
     ["In Cluedo, where are the three secret cards hidden?","In an envelope","Under the board","In the box lid","In a hat"],
-    ["Which of these letters is worth 10 points in English Scrabble?","Z","X","J","K"],
     ["In a traditional British pack of cards, which ace is the most decorated?","Spades","Hearts","Diamonds","Clubs"],
     ["In whist or bridge, what is the suit that beats all others called?","Trumps","Aces","Jokers","Wilds"],
     ["In poker, what is the best possible hand?","Royal flush","Four of a kind","Full house","Straight"],
@@ -359,6 +356,5 @@ window.QUIZ_QUESTIONS.general = [
     ["On a British beach, what does the area between red and yellow flags mark?","A lifeguarded swimming area","A surfing-only zone","A dog-free area","A boat launching spot"],
     ["Which stretch of coastline in Dorset and Devon is famous for fossils?","The Jurassic Coast","The Fossil Coast","The Granite Coast","The Saxon Shore"],
     ["What are London's Pearly Kings and Queens famous for covering their clothes in?","Buttons","Sequins","Feathers","Badges"],
-    ["Which BBC radio station broadcasts the Shipping Forecast?","Radio 4","Radio 1","Radio 2","Radio 5 Live"],
-    ["What is a Yorkshire pudding made from?","Batter","Pastry","Bread dough","Suet"]
+    ["Which BBC radio station broadcasts the Shipping Forecast?","Radio 4","Radio 1","Radio 2","Radio 5 Live"]
 ];

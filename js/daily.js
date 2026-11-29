@@ -722,8 +722,15 @@ window.Daily = (function () {
        that one fell over, by sending the start once more here. Answers the
        round ({ round: 0, ... }) or null. (The second ask also answered a
        signed-out page the round, unrecorded, until 10 Oct 2026.) */
+    /* WHY ROUND 0 WAS REFUSED (30 Nov 2026 scan, the owner's fix-all): the
+       last start reply that handed out no round 0, per "game:day", for
+       openingRefusal below. A null round 0 used to be all a game heard, so a
+       lapsed sign-in, a closed day or a lock all read "couldn't be dealt
+       just now, try again" instead of the game's own answer for each. */
+    const openingRefusals = new Map();
     async function opening(game, day, url) {
         const key = game + ":" + day;
+        openingRefusals.delete(key);
         if (!openings.has(key)) await start(game, day, url);
         if (openings.has(key)) return openings.get(key);
         const { status, body } = await post(url || SCORES_URL, { game, day, action: "start" });
@@ -732,7 +739,13 @@ window.Daily = (function () {
             if (body.started) startConfirmed.add(key);
         }
         if (status === 200 && body && body.started && Array.isArray(body.rounds)) wholeDays.set(key, body.rounds);
+        if (!openings.has(key)) openingRefusals.set(key, { status, body });
         return openings.get(key) || null;
+    }
+    /* The { status, body } of the start that left opening() with no round 0
+       — the same shape as begin()'s answer, read the same way — or null. */
+    function openingRefusal(game, day) {
+        return openingRefusals.get(game + ":" + day) || null;
     }
 
     /* THE WHOLE DAY ONCE THE CLOCK IS RUNNING (18 Nov 2026, the bug scan).
@@ -1442,7 +1455,7 @@ window.Daily = (function () {
 
     return {
         today, now, setServerNow, seededRandom, dayBefore, request,
-        claimReset, deal, move, afterPractice, submit, filed, fileable, start, opening, startedRounds, begin, takeRound, mergeRounds,
+        claimReset, deal, move, afterPractice, submit, filed, fileable, start, opening, openingRefusal, startedRounds, begin, takeRound, mergeRounds,
         forgetStarts, track, loadingHtml, waiting, fill, progress, finishWaiting,
         clock, scoreCell, rightCell, orderLine, spanLine, weekLine, player, nextUp, boards, ranks, isMine,
         foundCell, foundOrderLine, roomsGrid, rememberFiled, filedTotal,

@@ -520,18 +520,33 @@
        once per day (the guard), and the day is always sent; sending a day
        the server already has is answered "already" and changes nothing, so
        there is no double-counting on either side. */
+    /* COUNTED ONCE FILED (30 Nov 2026 scan, the owner's fix-all). The streak
+       and totals used to be counted here, before the day was sent, so a day
+       the server then answered "unfinished" (rooms it had not recorded, the
+       day reopened to play them) was already in the streak, the day count
+       and the GTA banner — and for a Guest Rat, whose figures are this
+       browser's alone, stayed there if the day was never finished. Now
+       submitDay counts it (countFiled) once the server has it; a failed send
+       counts when the owed day is sent again. Nobody to file for (no account
+       and no Guest Rat) still counts here, as there is nothing to wait on. */
     function bankDay() {
+        if (!whoPlays()) countFiled(state.day);
+        submitDay();
+    }
+    function countFiled(forDay) {
+        if (!state || state.day !== forDay || !state.done) return;
         // Fresh from storage first: another tab may have banked this day
         // already, and the guard below only sees that in a fresh copy.
         localStats = loadStats();
         // A practice run is not a day played: the real one after the launch
         // cut is what the streak and totals count (30 Sept 2026).
         const fresh = localStats.lastDay !== state.day && !state.practice;
-        if (fresh) countDay();
-        submitDay();
+        if (!fresh) return;
+        countDay();
+        if (view === "results") renderSummary();
         /* Said once per day finished (18 Nov 2026), for a skin that marks it:
            the GTA skin's "Mission passed" banner. Nothing else listens. */
-        if (fresh) try {
+        try {
             document.dispatchEvent(new CustomEvent("mazerats:daily-done", { detail: {
                 game: "guess", solved: state.results.filter(r => r.won).length, rounds: ROUNDS, points: dayPoints() } }));
         } catch (e) { /* an old browser: no banner */ }
@@ -782,7 +797,13 @@
         pictureBar(i, 0.03, PICTURE_BAR_FROM);
         let reply = null;
         if (i === 0) {
-            Daily.takeRound(list, await Daily.opening("guess", forDay, BOARDS_URL));
+            const first = await Daily.opening("guess", forDay, BOARDS_URL);
+            Daily.takeRound(list, first);
+            /* Refused, the start's own answer is read below like begin()'s
+               (30 Nov 2026 scan): a lapsed sign-in (401, or 401 signedOut
+               from an expired one) gets the sign-in prompt, a closed day
+               its note, rather than "couldn't be dealt" for all of them. */
+            if (!first && Daily.openingRefusal) reply = Daily.openingRefusal("guess", forDay);
         } else {
             // A page left open across a deploy: the old daily.js has no begin.
             if (!Daily.begin) { location.reload(); return; }
@@ -790,6 +811,20 @@
             if (reply.status === 200 && reply.body) Daily.takeRound(list, reply.body.next);
         }
         fetchingRound = -1;
+        /* The same day's deal read again meanwhile (another tab's save, a
+           reopen) swaps in a new list without a new generation (30 Nov 2026
+           scan, the owner's fix-all): the room this reply handed out went
+           into the old list and the sheet stayed busy under its bar. The
+           room is carried over and the sheet let go; one not handed out is
+           asked for once more on the new list. */
+        if (gen === dealGen && state && state.day === forDay && picks() !== list) {
+            Daily.mergeRounds(picks(), unplayed(list));
+            setBusy(i, false);
+            clearPictureBar(i);
+            if (picks()[i]) { keepDealt(); renderRound(i); }
+            prepareRound(i);
+            return;
+        }
         if (gen !== dealGen || !state || state.day !== forDay || picks() !== list) return;
         setBusy(i, false);
         if (list[i]) {
@@ -811,6 +846,8 @@
                 signInLapsed(sheet);
                 return;
             }
+            // A ban or a nickname lock: js/account.js's window says why.
+            if (reply.status === 403 && (body.banned || body.nickRequired || body.nickToPlay)) return;
             if (reply.status === 409) {
                 await refreshDay();
                 renderAll();
@@ -956,6 +993,10 @@
                 if (sheet) dayClosed(sheet, "so that guess can't count.");
                 return;
             }
+            /* A ban or a nickname to change (30 Nov 2026 scan, the owner's
+               fix-all): js/account.js has its window up saying why, and the
+               retry line below contradicted it with a retry that cannot work. */
+            if (reply.status === 403 && (body.banned || body.nickRequired || body.nickToPlay)) return;
             if (sheet) {
                 sheet.refs.status.textContent = "That guess did not reach the server, so it has not counted. Try it again.";
                 sheet.refs.status.hidden = false;
@@ -1812,6 +1853,8 @@
            worth doing for a day the server has not got. */
         const outcome = Daily.filed(status, body, forDay);
         const sent = outcome.ok;
+        // On the board now (or already): the streak and totals count it.
+        if (sent) countFiled(forDay);
         // The filed day's base and bonus — just now, or already on file —
         // for the line under the points.
         if (sent && body && Number.isFinite(body.points)) {
@@ -2664,7 +2707,9 @@
 
     function close() {
         el.overlay.classList.remove("open");
-        document.body.classList.remove("modal-open");
+        // Not while another window is still up under this one (30 Nov 2026
+        // scan, the owner's fix-all; as js/leaderboards.js).
+        if (!document.querySelector(".modal-overlay.open")) document.body.classList.remove("modal-open");
         if (window.PageMeta) window.PageMeta.restore("guess");
         clearInterval(countdownTimer);
         /* Back to whatever opened the window, as js/oddoneout.js does. This
