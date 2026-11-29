@@ -10675,6 +10675,8 @@ body[data-page="admin"] .search-box input {
    paint. (Wider, it may sit beside the brand and needs no room held.) */
 @media (max-width: 440px) {
     .header-events-group:not(:has(> .header-events[style*="block"])) { flex: 0 0 100%; min-height: 31px; }
+    /* none to show on a phone (29 Nov 2026): no row held for it (js/site.js header-events-quiet) */
+    .header-events-group.header-events-quiet:not(:has(> .header-events[style*="block"])) { flex: 0 0 auto; min-height: 0; }
 }
 @media (max-width: 640px) {
     /* .site-header never had its own narrow-viewport handling — brand-text

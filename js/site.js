@@ -909,8 +909,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         return out;
     }
 
+    /* ON A PHONE (29 Nov 2026, the owner's): real events only. With none, the
+       ticker goes from the top bar rather than saying "No upcoming events", and
+       the extras a skin adds (the Christmas countdown) aren't shown there. */
+    const phoneTicker = window.matchMedia ? window.matchMedia("(max-width: 640px)") : { matches: false };
     function currentUpcoming() {
-        return tickerExtras().concat(currentEvents());
+        return (phoneTicker.matches ? [] : tickerExtras()).concat(currentEvents());
     }
     function currentEvents() {
         return events
@@ -938,6 +942,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     // is rebuilt and an event has dropped out of it, "the one after the
     // current one" has to be found again rather than assumed to be index+1.
     let showing = upcoming[0] || null;
+    /* a phone turned to landscape, or a window made narrow: the list taken again */
+    if (phoneTicker.addEventListener) phoneTicker.addEventListener("change", () => { upcoming = currentUpcoming(); index = 0; showing = upcoming[0] || null; writeSlide(showing); });
 
     /* Every write of the slide goes through here, for two things the bare
        innerHTML did not do.
@@ -954,6 +960,9 @@ document.addEventListener("DOMContentLoaded", async () => {
        The rewrite at the foot of this file runs once at DOMContentLoaded,
        before this slide exists, so it is run again on every slide written. */
     function writeSlide(event) {
+        const quiet = phoneTicker.matches && !event;
+        widget.style.display = quiet ? "none" : "block";
+        if (widget.parentElement) widget.parentElement.classList.toggle("header-events-quiet", quiet);
         const hadFocus = widget.contains(document.activeElement);
         slideEl.innerHTML = slideMarkup(event);
         if (typeof pointGatedLinksHome === "function") pointGatedLinksHome(slideEl);
