@@ -252,6 +252,10 @@
             }
         } catch (e) {
             if (!quiet || !data) say("Couldn't read the speed checks. Reload to try again.", true);
+            /* A failed read while waiting for a Measure now keeps waiting (30 Nov
+               2026, the scan): the watch was only re-armed by a read that worked,
+               so one blip stopped it and the card said "Asked" until a reload. */
+            if (pollUntil) watch();
         }
         paint();
     }
