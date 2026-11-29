@@ -16,7 +16,8 @@ const KEPT_QUERY = new Set([
     "profile-intro",                                                  // js/account.js
     "skin-preview",                                                   // the Warren's skin switch (js/skin-wear.js)
     "landing",                                                        // js/welcome.js
-    "edit", "debug", "embed"                                          // Fallin' Furni, when it reaches this function
+    "edit", "debug", "embed",                                         // Fallin' Furni, when it reaches this function
+    "ssdebug", "sscap", "ssstep", "ssspeed", "ssdim"                 // the Hallway screensaver's test switches (js/hallway.js)
 ]);
 
 // Name and value pairs as they were asked: rawUrl keeps repeats and the order.

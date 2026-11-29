@@ -429,9 +429,11 @@
 
 # The Hallway (6 Nov 2026): the homepage, which opens it itself at /hallway
 # (js/hallway.js), so the archive can slide away from around it.
+# Through the share function since 29 Nov 2026, for its own preview card
+# (FIXED_PAGES hallway, by its switch: Hidden is the archive's own card).
 [[redirects]]
   from = "/hallway"
-  to = "/home.html"
+  to = "/.netlify/functions/share"
   status = 200
 
 # Scout's Trail (15 Oct 2026; Ariadne's Thread from 13 Oct, Rat Race before

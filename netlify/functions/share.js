@@ -93,7 +93,7 @@ function slugFromPath(event) {
     }
     // A window's own address (1 Oct 2026): see FIXED_PAGES below.
     // /articles: the Articles list (2 Nov 2026).
-    const page = /^\/(guess|odd|guides|profiles?|purapanic|scout|glyphs|fallinfurni|timeline|furni|news|articles)\/?$/.exec(pathname);
+    const page = /^\/(guess|odd|guides|profiles?|purapanic|scout|glyphs|fallinfurni|timeline|furni|news|articles|hallway)\/?$/.exec(pathname);      // hallway: 29 Nov 2026
     // /profiles is /profile by another name (4 Oct 2026).
     if (page) return { page: page[1] === "profiles" ? "profile" : page[1] };
     const m = /^\/(maze|event|guides|article)\/([^/]+)\/?$/.exec(pathname);
@@ -523,6 +523,12 @@ const FIXED_PAGES = {
         description: "Find any Maze Rat: the Habbo Origins mazes they have completed, the badges they have earned and their daily game streaks.",
         image: "og-profiles.png"
     },
+    /* The Hallway (29 Nov 2026, his picture: the plaque over the Ground floor), by its switch (SWITCHED below) */
+    hallway: {
+        title: "The Maze Rats Hallway",
+        description: "Walk the halls of the Maze Rats archive: open the doors to the mazes, find lost property and explore the Events Gallery.",
+        image: "og-hallway.jpg"
+    },
     /* Pura Panic (6 Oct 2026), the archive's iso-Tetris of Pura seats. */
     purapanic: {
         title: "Pura Panic",
@@ -615,7 +621,9 @@ const SWITCHED = {
     scout: { field: "ratRaceState", read: v => (["maintenance", "live", "hidden"].includes(v) ? v : "maintenance") },
     /* Pura Panic too (scan 18 Nov evening): its card could be indexed while the game was in maintenance and left out of the sitemap.
        settings.js's puraState: "live" only when set so, else maintenance. Its card stays as it is, kept out while not live. */
-    purapanic: { field: "puraPanicState", read: v => (v === "live" ? "live" : "maintenance") }
+    purapanic: { field: "puraPanicState", read: v => (v === "live" ? "live" : "maintenance") },
+    /* The Hallway (29 Nov 2026): settings.js's hallwayState, "hidden" by default. Hidden: the archive's own page and card, as /scout */
+    hallway: { field: "hallwayState", read: v => (["coming-soon", "maintenance", "live"].includes(v) ? v : "hidden") }
 };
 const FF_NOT_LIVE = {
     "coming-soon": "Look up before you sit down. Furni will soon be dropping from the ceiling, and you'll sit on every seat in the order it landed. Coming soon to Maze Rats.",
@@ -632,6 +640,7 @@ function switchState(page, doc, unread) {
 function switchedPage(page, state, origin) {
     const live = state === "live";
     if (page === "scout" && state !== "live" && state !== "maintenance") return { tags: null, noindex: true };
+    if (page === "hallway" && state === "hidden") return { tags: null, noindex: true };
     const tags = fixedTags(page, origin);
     if (page === "fallinfurni" && FF_NOT_LIVE[state]) tags.description = FF_NOT_LIVE[state];
     return { tags, noindex: !live };
