@@ -163,11 +163,13 @@
        meets, as the DVD logo does: no easing, no slowing (his: "it slows right down to a stutter"). At 2x it moves in whole steps of exactly
        two screen pixels across and one down, counted in screen pixels, so every line in the picture moves together and nothing shimmers (the
        flicker was across and down rounding at different moments). First it zooms to 2x where you were, slowly, easing in and out. */
-    /* test switches for his big monitor's flicker (29 Nov 2026), from the address or localStorage hallway-<name>: ssspeed (screen px a
-       second), ssstep=1 (one pixel across at a time, a pixel down every second one, instead of two across and one down together), ssdim=0
-       (no dimming) */
+    /* one pixel across at a time, a pixel down every second one, by default since 29 Nov 2026: the two-across-one-down jumps strobed on his
+       32" VA monitor (MSI MAG 325QF, at 180Hz and at 60Hz alike, dimmed or not), and one-pixel steps were "smooth !!!" there. Each step
+       still only ever goes the way it's travelling, so the old zig-zag shimmer doesn't come back.
+       Test switches, from the address or localStorage hallway-<name>: ssstep=2 (the old 2-across steps), ssspeed (screen px a second),
+       ssdim=0 (no dimming) */
     const ssOpt = k => { try { return new URLSearchParams(location.search).get(k) || localStorage.getItem("hallway-" + k); } catch (e) { return null; } };
-    const SS_STEP1 = ssOpt("ssstep") === "1", SS_NODIM = ssOpt("ssdim") === "0";
+    const SS_STEP1 = ssOpt("ssstep") !== "2", SS_NODIM = ssOpt("ssdim") === "0";
     const DVD_SPEED = Math.max(4, Math.min(200, +ssOpt("ssspeed") || 34)), ZOOM_IN_S = 4;          // screen pixels across a second, at 2x; how long the zoom takes
     const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
     function dvdBounds(z) {
