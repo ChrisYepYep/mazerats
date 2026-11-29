@@ -202,7 +202,7 @@ http.createServer(async (req, res) => {
             const o = JSON.parse(await body(req));
             if (!o || !o.map || typeof o.map !== "object" || !Array.isArray(o.map.levels)) return json(res, 400, { error: "No map to draw." });
             const text = JSON.stringify(o.map);
-            const v = crypto.createHash("sha1").update(text + (o.liftOpen ? "1" : "0") + names.length + artAt + JSON.stringify(o.cut || 0)).digest("hex").slice(0, 16);
+            const v = crypto.createHash("sha1").update(text + (o.liftOpen ? "1" : "0") + names.join("\u0001") + artAt + JSON.stringify(o.cut || 0)).digest("hex").slice(0, 16);
             if (!versions.has(v)) { versions.set(v, { text, liftOpen: !!o.liftOpen, cut: o.cut || null }); while (versions.size > 14) { const oldV = versions.keys().next().value; versions.delete(oldV); for (const k of cache.keys()) if (k.startsWith(oldV + "|")) cache.delete(k); } }
             let report = null;
             try { report = W.fromMap(JSON.parse(text), names).report; } catch (e) { report = { error: String(e.message || e) }; }

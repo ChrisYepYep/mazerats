@@ -19,7 +19,7 @@ const { blobStore } = require("./_blobs.js");
 const auth = require("./_auth.js");
 const { SECURITY_HEADERS } = require("./_headers");
 
-const STORE = "hallway", MAX_MAP = 4 * 1024 * 1024, MAX_TILE = 3 * 1024 * 1024, HASH = /^[a-f0-9]{20}$/, FRESH_MS = 10 * 60e3;
+const STORE = "hallway", MAX_MAP = 4 * 1024 * 1024, MAX_TILE = 3 * 1024 * 1024, HASH = /^[a-f0-9]{20}$/, FRESH_MS = 10 * 60e3, MAX_NAMES = 20000;
 const reply = (statusCode, body, extra) => ({ statusCode, headers: { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...(extra || {}) }, body: typeof body === "string" ? body : JSON.stringify(body) });
 /* What Netlify's cache may keep (15 Nov scan, server finding 2). A picture or a map by version is named by its contents, so the edge and
    the durable layer keep it for good; without `durable` each edge node kept its own copy and 9 in 10 asks ran the function (_cache.js:26).
@@ -182,7 +182,11 @@ async function handle(event) {
     if (body.action === "publish") {
         const m = body.manifest;
         /* null is an "object" too, and Object.values(null) throws: a 400, not a 500 (9 Nov scan, finding 8) */
-        if (!looksLikeMap(body.map) || !m || !m.tiles || !m.lift || typeof m.tiles !== "object" || typeof m.lift !== "object") return reply(400, { error: "Not something to publish" });
+        if (!looksLikeMap(body.map) || !m || !m.tiles || !m.lift || typeof m.tiles !== "object" || typeof m.lift !== "object" || Array.isArray(m.tiles) || Array.isArray(m.lift)) return reply(400, { error: "Not something to publish" });
+        /* (29 Nov scan) the picture lists held to a size, as the map is: 50,000 names went live as a 1.5 MB manifest every visitor loads.
+           The real one names about 450. */
+        const names = [...Object.keys(m.tiles), ...Object.keys(m.lift)];
+        if (names.length > MAX_NAMES || names.some(k => k.length > 80)) return reply(413, { error: "That names too many pictures" });
         const mapText = JSON.stringify(body.map); if (mapText.length > MAX_MAP) return reply(413, { error: "That map is too big" });
         if (body.base) { const was = await readDraft(store); if (was && sha(was) !== body.base && was !== mapText) return reply(409, { error: "It's been saved from somewhere else" }); }
         /* (15 Nov scan, finding 9) the rest of the manifest checked as the map is: a picture name that isn't a string was a 503 where a 400 is

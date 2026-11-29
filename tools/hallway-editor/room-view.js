@@ -78,7 +78,7 @@
         for (let i = 0; i < r.w * 16; i++) { const X = o.ox + i, b = o.oy + Math.floor((i + 1) / 2); for (let up = 0; up < WALL_H; up++) wallPx("r", i, up, X, b - up); }
         const eL = scr(r, 0, r.h), eR = scr(r, r.w, 0);
         for (let k = 0; k < 6; k++) { for (let up = 0; up < WALL_H; up++) { set(eL[0] - 1 - k, eL[1] + (k >> 1) - up, [30, 30, 30]); set(eR[0] + k, eR[1] - (k >> 1) + 1 - up, [24, 24, 24]); } set(eL[0] - 1 - k, eL[1] + (k >> 1) - WALL_H, [130, 126, 118]); set(eR[0] + k, eR[1] - (k >> 1) + 1 - WALL_H, [120, 116, 108]); }
-        x.putImageData(im, 0, 0); shells.set(key, c); return c;
+        x.putImageData(im, 0, 0); if (slate || r.floor === "wood") shells.set(key, c); return c;      // a slate floor drawn before its pattern came in is flat grey: not kept
     }
 
     /* ---------- what's where ---------- */
@@ -133,7 +133,9 @@
     /* ---------- drawing ---------- */
     function mirrored(ctx, im, x, y, flip) { if (!flip) { ctx.drawImage(im, x, y); return; } ctx.save(); ctx.translate(x + im.naturalWidth, y); ctx.scale(-1, 1); ctx.drawImage(im, 0, 0); ctx.restore(); }
     /* a turned piece is the client's own mirrored about its tile, as the game does it */
-    function spriteAt(ctx, name, r, x, y, z, flip) { const s = index.sprites[name], p = scr(r, x, y, z || 0), ax = flip ? s.w - s.ax - 32 : s.ax; mirrored(ctx, img(name), p[0] - 16 - ax, p[1] + 8 - s.ay, flip); }
+    /* nothing until art/rooms/index.json is in, and nothing for a piece it doesn't list: a staff corridor opened from behind a peeled
+       poster before any maze door threw here on every frame and stayed black (29 Nov scan, rooms) */
+    function spriteAt(ctx, name, r, x, y, z, flip) { const s = index && index.sprites[name]; if (!s) return; const p = scr(r, x, y, z || 0), ax = flip ? s.w - s.ax - 32 : s.ax; mirrored(ctx, img(name), p[0] - 16 - ax, p[1] + 8 - s.ay, flip); }
     const hallImgs = new Map();
     const hallImg = n => { let i = hallImgs.get(n); if (!i) { i = new Image(); i.onload = artArrived; i.src = n; hallImgs.set(n, i); } return i; };
     const TALL_BY = 64;
@@ -165,7 +167,8 @@
         if (it.k === "album" || it.k === "ledger") {
             spriteAt(ctx, "table", r, it.x, it.y, 0, it.flip);
             const a = albums && albums.get(it), book = it.k === "ledger" ? "ledger" : a ? "book-" + a.colour : albums ? null : "book-oxblood";
-            if (book) { const sp = index.sprites[book], c = scr(r, it.x + 1, it.y + 1); mirrored(ctx, img(book), c[0] - (sp.w >> 1), c[1] - 13 - (sp.h >> 1) - 2, it.flip); }
+            const sp = book && index && index.sprites[book];
+            if (sp) { const c = scr(r, it.x + 1, it.y + 1); mirrored(ctx, img(book), c[0] - (sp.w >> 1), c[1] - 13 - (sp.h >> 1) - 2, it.flip); }
             return;
         }
         if (it.k === "lamp") { const s = scr(r, it.x + .5, it.y + .5); ctx.drawImage(img("lamp"), s[0] - 7, s[1] - 40); return; }
@@ -196,7 +199,7 @@
     function drawWallThing(ctx, r, it, facts, zoomNow) {
         if (it.k === "frame") return drawFrame(ctx, r, it, facts, zoomNow);
         const c = it.wall === "l" ? scr(r, 0, it.at) : scr(r, it.at, 0);
-        if (it.k === "window") { const i = img("window-" + it.wall), w = index.window; ctx.drawImage(i, c[0] - (w.w >> 1), c[1] - 100); }
+        if (it.k === "window") { const i = img("window-" + it.wall), w = index && index.window; if (w) ctx.drawImage(i, c[0] - (w.w >> 1), c[1] - 100); }
         if (it.k === "sconce") { const i = hallImg((it.style === "globe" ? "art/sconce-globe-" : "art/sconce-") + (it.wall === "r" ? "x" : "y") + ".png"); if (i.complete && i.naturalWidth) ctx.drawImage(i, c[0] - 20, c[1] - it.up - 25); }
         if (it.k === "painting") {
             const def = (window.WALL_ITEMS || []).find(q => q.id === it.id), box = def && (it.wall === "r" ? def.x : def.y); if (!box) return;
@@ -355,7 +358,8 @@
     function special(map, size, n) { const list = layouts(map)[size]; if (!list) return null; const b = list[n] || list[0], [w, h] = size.split("x").map(Number); return { room: { w, h, floor: b.floor, walls: b.walls, items: b.items, exitAt: b.exitAt }, facts: { name: b.walls === "staff" ? "Staff only" : "", m: { creator: "" }, slots: [], pictures: [] } }; }
     function roomFor(map, maze) {
         const facts = mazeFacts(maze), slug = maze.slug || facts.name, a = map && map.rooms && map.rooms.assign && map.rooms.assign[slug], L = layouts(map);
-        const size = (a && a.size) || window.RoomStarter.sizeFor(facts.pictures.length), list = L[size], n = a && a.layout !== undefined ? a.layout : hash(hashText(slug), 7) % list.length;
+        /* a chosen size or layout that isn't there (a hand-edited file) falls back, rather than throwing with the walker left busy in the doorway (29 Nov scan, rooms) */
+        const size = a && a.size && L[a.size] ? a.size : window.RoomStarter.sizeFor(facts.pictures.length), list = L[size], own = a && Number.isInteger(a.layout) && list[a.layout] ? a.layout : null, n = own !== null ? own : hash(hashText(slug), 7) % list.length;
         const [w, h] = size.split("x").map(Number), base = list[n] || list[0];
         return { room: { w, h, floor: base.floor, walls: base.walls, items: base.items, exitAt: base.exitAt }, facts, size, layout: n };      // its walls too: Staff walls never showed (10 Nov scan b, rooms 2)
     }
@@ -487,6 +491,7 @@
         const loop = now => { raf = 0; if (dead) return; if (w.walking) step(now); paint(now); if (w.walking) raf = requestAnimationFrame(loop); };
         const wake = () => { if (!dead && !raf) raf = requestAnimationFrame(loop); };
         artWatchers.add(wake); addEventListener("resize", wake);
+        if (!index) load().then(wake, wake);      // a way in that didn't load the art first (a peeled poster's door): it comes, then the room is drawn whole
         const sized = window.ResizeObserver ? new ResizeObserver(wake) : null; if (sized) sized.observe(host);
         const step = now => {
             const dt = Math.min(200, now - w.last); w.last = now; let budget = dt / MS_PER_TILE;

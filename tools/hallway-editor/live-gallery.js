@@ -193,12 +193,18 @@
         const def = defOf(q.k), fr = def && def.frame; q.ev = pending.ev;
         if (withLight && fr) { l.wallItems.push({ k: "g_piclight", axis: q.axis, line: q.line, at: q.at, h: (q.h || def.h || 80) + Math.ceil((fr.ph + 2 * fr.pad) / 2) + 8 }); }
         const px = q.axis === "x" ? Math.floor(q.at) : q.line + 1, py = q.axis === "x" ? q.line + 1 : Math.floor(q.at - .5), rot = q.axis === "x" ? 0 : 1;
-        const taken = (l.props || []).some(p => window.FurniParts.tiles(p).some(t => t[0] === px && t[1] === py));
+        /* nor where there's no floor to stand it on: a stairwell, the stairs' own tiles, or past the floor's edge (29 Nov scan) */
+        const taken = (l.props || []).some(p => window.FurniParts.tiles(p).some(t => t[0] === px && t[1] === py)) || !LIVE.tileFree(l)(px, py);
         if (!taken) (l.props = l.props || []).push({ k: "gh_placard", x: px, y: py, rot, ev: pending.ev });
         const ev = eventOf(pending.ev); pending = null; api().changed(); api().setTool("select"); render();
         api().flash(taken ? "Hung. No room for its placard in front: put one down with the Placard piece and pick the event on it." : "Hung" + (ev ? ": " + ev.title : "") + ".");
     }
+    /* the list follows the map: an Undo, a Redo or a frame deleted puts its event back in the list, and an event picked on a frame takes it
+       out, without clicking the tab again (29 Nov scan: after undoing a Hang the event stayed off the list) */
+    const hungSig = () => [...hung()].sort().join("|");
+    let shownSig = null;
     setInterval(() => {
+        if (box && box.isConnected && box.offsetParent && events.length && hungSig() !== shownSig) render();
         if (!pending) return; const m = LIVE.map; if (!m || LIVE.place !== "gallery") return;
         for (const l of m.levels) for (const q of l.wallItems || []) if (q.k === pending.k && !q.ev && !pending.before.has(frameKey(l, q))) return finish(l, q);
         if (api().tool !== "wi:" + pending.k) { pending = null; render(); }
@@ -225,7 +231,7 @@
         box.append(fieldSel("Frame", STYLES, style, v => { style = v; localStorage.setItem("gallery-frame", v); }), fieldSel("Size", SIZES, size, v => { size = v; localStorage.setItem("gallery-size", v); }));
         { const f = el("label", "field"), n = el("span", "f-label", "Picture light"), c = el("span", "f-ctl"), t = el("input"); t.type = "checkbox"; t.checked = withLight; t.addEventListener("change", () => { withLight = t.checked; localStorage.setItem("gallery-light", withLight ? "1" : "0"); }); c.appendChild(t); f.append(n, c); box.appendChild(f); }
         if (!events.length) { box.appendChild(el("p", "hint", asked ? "Fetching the events…" : "Couldn't fetch the events.")); if (!asked) box.appendChild(btn("Try again", () => { load(true).then(render); })); return; }
-        const done = hung(), left = events.filter(e => !done.has(e.key));
+        const done = hung(), left = events.filter(e => !done.has(e.key)); shownSig = [...done].sort().join("|");
         if (pending) { const ev = eventOf(pending.ev); box.appendChild(el("p", "hint", "Hanging " + (ev ? ev.title : pending.ev) + ": click a wall.")); }
         if (!left.length) box.appendChild(el("p", "hint", "Every event is hung."));
         let year = null;
@@ -252,7 +258,8 @@
     Exhibits.inspect = (hit, into) => {
         const isFrame = hit.type === "wallitem" && /^g_frame_/.test(hit.o.k), isCard = hit.type === "prop" && hit.o.k === "gh_placard"; if (!isFrame && !isCard) return;
         load(); const opts = [["", "None"]].concat(events.map(e => [e.key, (String(e.date).slice(0, 4) || "") + " · " + e.title]));
-        if (hit.o.ev && !eventOf(hit.o.ev)) opts.push([hit.o.ev, hit.o.ev + " (not in the site's list)"]);
+        /* "not in the site's list" only once the list has come: before that (or if it couldn't be fetched) every event would say so (29 Nov scan) */
+        if (hit.o.ev && !eventOf(hit.o.ev)) opts.push([hit.o.ev, hit.o.ev + (events.length ? " (not in the site's list)" : "")]);
         into.appendChild(fieldSel("Event", opts, hit.o.ev || "", v => { api().snapshot(); if (v) hit.o.ev = v; else delete hit.o.ev; api().changed(); render(); }));
         if (!events.length) asked && asked.then(() => { if (into.isConnected) api().paint(); });
     };

@@ -188,5 +188,6 @@
        Esc while picking clears the waiting line */
     let mapWas = null, toolWas = null; setInterval(() => { if (!box || !LIVE.map) return; if (LIVE.map !== mapWas) { const first = mapWas === null; mapWas = LIVE.map; if (!first) fill(); } const t = toolOn(); if (t !== toolWas) { toolWas = t; LIVE.wake(); } }, 300);
     document.addEventListener("keydown", e => { if (e.key === "Escape" && picking) { picking = null; setTimeout(fill, 0); } });
+    document.addEventListener("hw-pick-cancel", () => { if (picking) { picking = null; fill(); } });
     const wait = setInterval(() => { box = document.getElementById("huntsBox"); if (box && LIVE.map) { clearInterval(wait); fill(); } }, 400);
 })();

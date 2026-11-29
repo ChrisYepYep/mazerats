@@ -788,7 +788,7 @@ function rememberDraft() { try { const [k, b, a] = DRAFT_KEYS(TAB_ID); localStor
 const closePicker = () => { if (window.ColourPicker && ColourPicker.isOpen()) ColourPicker.close(true); };
 const syncLight = () => { const e = $("light"); if (e) e.value = map.light || "sconces"; };
 const stopWalkForChange = () => { if (tool === "walk") { setTool("select"); flash("Stopped walking: the map changed."); } };
-function restore(text) { stopWalkForChange(); closePicker(); carry = null; roomFloors = null; doorFrames.clear();      /* the door-swing floors follow the undo (10 Nov scan b, rooms 17) */
+function restore(text) { stopWalkForChange(); closePicker(); carry = null; doorCarry = null; roomFloors = null; doorFrames.clear();      /* a door on its way to another floor was the old map's: put down after an undo, it was a second copy (29 Nov scan) */      /* the door-swing floors follow the undo (10 Nov scan b, rooms 17) */
     const id = level && level.id; setTimeout(() => { try { showMapInfo(); } catch (e) { /* the Map tab follows Undo and Redo (10 Nov scan, editor 21) */ } }, 0); select(null); root = JSON.parse(text); if (!mapOf(mapNow)) mapNow = "hallway"; map = mapOf(mapNow); level = byId(id) || map.levels[0]; stairMemo = null; buildLevels(); syncPlace(); syncLight(); changed(); }
 function undo() { if (!undoStack.length) return; parked = null; const was = JSON.stringify(root); redoStack.push(was); restore(undoStack.pop()); sayOtherMapStep(was, "Undone"); }
 function redo() { if (!redoStack.length) return; parked = null; const was = JSON.stringify(root); undoStack.push(was); restore(redoStack.pop()); sayOtherMapStep(was, "Redone"); }
@@ -821,11 +821,12 @@ function makeGallery() {
    through it (opts.walking: a tunnel brought you here) */
 function setPlace(p, opts = {}) {
     if (p === mapNow && map === mapOf(p)) return;
+    putBack();      // a piece being carried (Alt-click) goes back where it was, as changing tool does: dropped here, it went from the map (29 Nov scan)
     let made = false;
     if (p === "gallery" && !root.gallery) { if (window.HALLWAY_PLAY) return; snapshot(); makeGallery(); made = true; }
     if (!opts.walking) stopWalkForChange();
     mapNow = p; map = mapOf(p);
-    select(null); carry = null; hover = null; seeCut = null; roomFloors = null; doorFrames.clear(); stairMemo = null; reachMemo = null; cellSets = new Map();
+    select(null); carry = null; doorCarry = null; hover = null; seeCut = null; roomFloors = null; doorFrames.clear(); stairMemo = null; reachMemo = null; cellSets = new Map();
     for (const c of inflight.values()) c.abort(); inflight.clear(); for (const c of moodInflight.values()) c.abort(); moodInflight.clear();
     tiles.clear(); moodTiles.clear(); tileWaits.clear(); version = null; lastVersionText = null;
     level = (opts.level && map.levels.includes(opts.level) ? opts.level : null) || map.levels.find(l => l.k === 0) || map.levels[0];
@@ -1705,6 +1706,8 @@ const hasTwin = (l, p, self) => { const k = samePieceKey(p); return (l.props || 
    Corner pieces are worked out afresh each time (any there are taken up first), so a corner whose runs have gone goes too. base: the floor
    to check against (the brush's preview joins its own runs on a stand-in level). Runs half a tile off the grid or raised are left alone. */
 const isPlanterRun = p => !!Parts.PLANTER_KINDS[p.k] && !p.ox && !p.oy && !p.z;
+/* a corner piece is laid out afresh after every change, so one moved off its corner went from the map with the change (29 Nov scan): it stays put */
+const CORNER_STAYS = "A planter corner stands where its two runs meet, and goes with them: move or shorten a run to change it. Delete takes it out.";
 function joinPlanters(l, base = l) {
     const props = l.props || []; if (!props.some(p => Parts.PLANTER_KINDS[p.k] || Parts.CORNERS[p.k])) return;
     const was = new Map(props.filter(p => Parts.CORNERS[p.k]).map(p => [p.k + "|" + p.x + "," + p.y, p]));      // a corner that stays is the same object (it may be selected)
@@ -1878,7 +1881,8 @@ function modClick(e, px, py) {
         else flash("Only furniture turns.");
         return true;
     }
-    if (hit.type === "prop" || hit.type === "tele") pickUp(hit);
+    if (hit.type === "prop" && Parts.CORNERS[hit.o.k]) { select(hit); flash(CORNER_STAYS); }
+    else if (hit.type === "prop" || hit.type === "tele") pickUp(hit);
     else { select(hit); drag = beginMove(hit, px, py); canvas.style.cursor = "move"; }
     return true;
 }
@@ -2063,6 +2067,7 @@ function act(px, py) {
         const lvl = level, list = lvl.doors || [], own = () => { lvl.doors = list; };
         if (doorCarry) {
             const c = doorCarry, at = fitDoor(level, w, c.o);
+            if (!map.levels.includes(c.from) || !(c.from.doors || []).includes(c.o)) { doorCarry = null; flash("That door isn't on its floor any more, so nothing moved."); return; }      // never a second copy of it
             if (at === null || at === undefined) { flash("Something's already on that stretch of wall."); return; }
             place(() => { c.from.doors.splice(c.from.doors.indexOf(c.o), 1); c.o.axis = w.axis; c.o.line = w.line; c.o.at = at; own(); list.push(c.o); });
             doorCarry = null; setTool("select"); select({ type: "door", l: level, o: c.o }); flash("Door moved to " + level.name + ".");
@@ -2576,6 +2581,7 @@ function select(hit) {
     else if (hit.type === "prop" || hit.type === "tele" || hit.type === "wallitem") {
         const long = hit.type === "prop" && Parts.ROWS[hit.o.k];
         if (hit.type === "wallitem") { const def = wallItemOf(hit.o.k); say((def ? def.name + ". " : "") + "Drag it along the wall or onto another wall. Ctrl-drag moves it up or down."); }
+        else if (hit.type === "prop" && Parts.CORNERS[hit.o.k]) say(CORNER_STAYS);
         else say((long ? `${Parts.lengthOf(hit.o)} tiles long. ` : "") + "Drag it to move it, or use the arrow keys to nudge it." + (hit.type === "tele" || Parts.turns(hit.o.k) > 1 ? " R turns it." : ""));
         if (hit.type === "tele" || (hit.type === "prop" && Parts.turns(hit.o.k) > 1)) btn("Rotate", rotateSelected);
         if (long) { btn("Shorter", () => resizeSelected(-1)); btn("Longer", () => resizeSelected(1)); }
@@ -2682,6 +2688,8 @@ function select(hit) {
     paint();
 }
 function showTab(name) {
+    /* a pick still waiting (a clue's spot, Sit him on a seat, Link to another arrow) ends with the tab it came from (29 Nov scan, editor 1: the next click on the map placed it instead of selecting) */
+    const was = document.querySelector(".tab.active"); if (pickNext && (!was || was.dataset.tab !== name)) { pickNext = null; document.dispatchEvent(new Event("hw-pick-cancel")); }
     document.querySelectorAll(".tab").forEach(t => { const on = t.dataset.tab === name; t.classList.toggle("active", on); t.setAttribute("aria-selected", String(on)); });
     for (const n of ["inspect", "floors", "map", "music", "hunts", "lost", "exhibits", "problems"]) if ($("tab-" + n)) $("tab-" + n).hidden = n !== name;
 }
@@ -2824,6 +2832,7 @@ function moveSelected(d, px, py) {
         if (d.moved) { requestArt(); paint(); }
         return;
     }
+    if (s.type === "prop" && Parts.CORNERS[o.k]) { if ((dx || dy) && !d.saidCorner) { d.saidCorner = true; flash(CORNER_STAYS); } return; }
     if (s.type === "prop" || s.type === "tele") { let nx = g.x + dx, ny = g.y + dy, hx = g.ox || 0, hy = g.oy || 0;
         /* Z held: half-tile steps from where it was, so it can land half off the grid or back on it */
         if (s.type === "prop" && halfHeld && HALF_OK(o.k)) { const a = splitHalf(g.x + hx + (fx - d.fx)), b = splitHalf(g.y + hy + (fy - d.fy)); [nx, hx] = a; [ny, hy] = b; }
@@ -2895,6 +2904,7 @@ function moveSelected(d, px, py) {
 function nudgeSelected(dx, dy) {
     const s = selected; if (!s || !["prop", "tele", "medal", "rug"].includes(s.type)) return false;
     const o = s.o;
+    if (s.type === "prop" && Parts.CORNERS[o.k]) { flash(CORNER_STAYS); return true; }
     if (s.type === "rug") { if (!rugOnFloor(s.l, { x0: o.x0 + dx, x1: o.x1 + dx, y0: o.y0 + dy, y1: o.y1 + dy })) return true; snapshot(); o.x0 += dx; o.x1 += dx; o.y0 += dy; o.y1 += dy; }
     /* Z held: half a tile a press (28 Nov 2026) */
     else if (s.type === "prop" && halfHeld && HALF_OK(o.k)) { const a = splitHalf(o.x + (o.ox || 0) + dx / 2), b = splitHalf(o.y + (o.oy || 0) + dy / 2), want = { ...o, x: a[0], y: b[0] }; setOffGrid(want, a[1], b[1]); if (!fits(s.l, want)) return true; snapshot(); o.x = a[0]; o.y = b[0]; setOffGrid(o, a[1], b[1]); }
@@ -4529,7 +4539,9 @@ function buildLevels() {
     $("way").value = level.way; $("lname").value = level.name;
     $("way").disabled = !!level.colour;
     const fc = $("floorColour"); fc.textContent = "";
-    colourRow(fc, "Own colour", () => level.colour || null, v => { const l = level; if (v) l.colour = v; else delete l.colour; $("way").disabled = !!l.colour; }, "#7a2230", "None, using the list");
+    /* this floor's, held from here (29 Nov scan): read from `level` when it changed, a colour still being picked when the floor changed
+       (Page Up, a click on something upstairs) went onto the new floor, and Cancel gave the new floor the old one's colour */
+    const L = level; colourRow(fc, "Own colour", () => L.colour || null, v => { if (v) L.colour = v; else delete L.colour; if (L === level) $("way").disabled = !!L.colour; }, "#7a2230", "None, using the list");
     $("delLevel").disabled = level.k === 0;
 }
 function setFloor(l) { if (l === level) return; setCut(null); level = l; hover = null;      /* X's cut was the old floor's heights */ buildLevels(); paint(); flash("Working on " + l.name); }
@@ -4564,8 +4576,10 @@ function showMapInfo() {
             sel.addEventListener("change", () => { if (sel.value === (map.style === "hallway2" ? "hallway2" : "gamehall")) return; closePicker(); snapshot(); map.style = sel.value; changed(); showMapInfo(); flash(sel.value === "hallway2" ? "The gallery now has Hallway II's walls, rugs, sofas and armchairs." : "The gallery is back to the Game Hall look."); });
             f.append(n, sel); box.appendChild(f);
             if (h2) { const p = document.createElement("p"); p.className = "hint dim"; p.textContent = "Walls, rugs and the lobby's sofas and armchairs are in Hallway II's own colours, and the floor stays the gallery's, so there are no colours to pick here. Pillars and ball posts each choose theirs on the Selected tab."; box.appendChild(p); } }
+        /* the gallery's own, held from here (29 Nov scan): a colour still being picked when the Map was switched went into the Hallways' map */
+        const G = map;
         if (mapNow === "gallery" && !h2) for (const [k, label, def] of [["wall", "Walls", "35574a"], ["dado", "Wood panelling", "4e321e"], ["floor", "Stone floor", "c2ae86"], ["rug", "Rugs", "4e3020"], ["thread", "Rugs' thread", "d8bc84"]])
-            colourRow(box, label, () => (map.gh && map.gh[k]) ? "#" + map.gh[k] : null, v => { if (v) (map.gh = map.gh || {})[k] = v.replace(/^#/, ""); else if (map.gh) { delete map.gh[k]; if (!Object.keys(map.gh).length) delete map.gh; } }, "#" + def, "As drawn"); } }
+            colourRow(box, label, () => (G.gh && G.gh[k]) ? "#" + G.gh[k] : null, v => { if (v) (G.gh = G.gh || {})[k] = v.replace(/^#/, ""); else if (G.gh) { delete G.gh[k]; if (!Object.keys(G.gh).length) delete G.gh; } }, "#" + def, "As drawn"); } }
     const r = map.rect, pw = 1440 / 2, ph = 774 / 2;
     $("mapInfo").textContent = `${(r.w / pw).toFixed(1)} pages wide, ${(r.h / ph).toFixed(1)} tall, at 2x.`;
 }
@@ -4708,6 +4722,8 @@ function runChecks(only) {
               for (const p of lv.props || []) if (p.k === "gh_placard" && !p.ev) card(`A placard on ${lv.name} in the Events Gallery has no event, so it opens nothing. Show it.`, "", go(lv, p, false));
           }
           if (E && E.events.length) for (const [k, q] of seen) if (!E.eventOf(k)) card(`An exhibit is for an event that isn't on the site any more (${k}). Show it.`, "err", go(G.levels.find(l => (l.wallItems || []).includes(q)), q, true));
+          /* a placard's own event gone too: clicking it only walked you up to it (29 Nov scan) */
+          if (E && E.events.length) for (const lv of G.levels) for (const p of lv.props || []) if (p.k === "gh_placard" && p.ev && !E.eventOf(p.ev)) card(`A placard on ${lv.name} in the Events Gallery is for an event that isn't on the site any more (${p.ev}), so it opens nothing. Show it.`, "err", go(lv, p, false));
       } }
     if (only) return problems;
     /* Publish sends both maps, so the other one's problems count too (15 Nov scan, editor 16) */
@@ -4929,6 +4945,9 @@ function buildUI() {
         if (e.key === "Shift") { if (!e.repeat) shiftAlone = placingNow(); return; }
         shiftAlone = false;
         const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+        /* undo, redo and Delete wait till the button's up too (29 Nov scan): mid-drag, the piece being dragged was swapped for the undone map's
+           copy and the drag carried on with one that's no longer in it, and Delete left two steps */
+        if (drag && drag.kind !== "pan" && ((mod && (key === "z" || key === "y")) || e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); return; }
         if (mod && key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
         if (mod && key === "y") { e.preventDefault(); redo(); return; }
         if (mod && key === "s") { e.preventDefault(); save(); return; }

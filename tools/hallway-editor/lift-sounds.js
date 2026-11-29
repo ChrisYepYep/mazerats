@@ -55,7 +55,8 @@
             felt(t + .12, 1.0, 110, 240, .13);                                     // the swing
             tone(t + .95, 70, .03, .05, .35);                                      // and its weight coming to rest
         },
-        resume() { if (ctx && ctx.state !== "running") ctx.resume().catch(() => {}); },
+        /* only while a sound is still due: woken by every click (editor.js soundBack), a rested engine ran on until the next lift (29 Nov scan) */
+        resume() { if (ctx && ctx.state !== "running" && ctx.currentTime < until) ctx.resume().catch(() => {}); },
         doorLocked() {
             if (!start()) return; const t = ctx.currentTime + .02;
             tone(t, 240, .06, .003, .05); tone(t + .07, 170, .05, .003, .06); tone(t + .17, 240, .05, .003, .05); tone(t + .24, 170, .04, .003, .06);      // the handle tried, twice

@@ -41,20 +41,23 @@ const linkedHabbo = row => (row && row.habbo && typeof row.habbo.name === "strin
 const sameName = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 const hotelOf = h => String((h && h.hotel) || "COM").toUpperCase();
 
-/* The frames of a look that aren't kept yet, fetched from Habbo a few at a time until the budget runs out; the rest are tried next visit */
-async function keepFrames(store, figure) {
+/* The frames of a look that aren't kept yet, fetched from Habbo a few at a time until the budget runs out; the rest are tried next visit.
+   (29 Nov scan) Counted in the network's asks of Habbo's imaging (_hallway-av.js imagingRoom), and the first frame Habbo won't give stops
+   the rest: an unchanged look isn't held to LOOKS_PER_DAY, so ten saves while Habbo's firewall was refusing asked it 480 times. */
+async function keepFrames(store, figure, event) {
     const prefix = "look/" + av.figureHash(figure) + "/";
     let have;
     try { have = new Set((await store.list({ prefix })).blobs.map(b => b.key)); } catch (e) { have = new Set(); }
     const missing = av.CORE_FRAMES.filter(x => !have.has(av.lookKey(figure, x.d, x.a, x.f, "")));
     const until = Date.now() + FETCH_BUDGET_MS, ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), FETCH_BUDGET_MS);
-    let saved = 0, i = 0;
+    let saved = 0, i = 0, refused = false;
     const worker = async () => {
-        while (i < missing.length && Date.now() < until) {
+        while (!refused && i < missing.length && Date.now() < until) {
+            if (!av.imagingRoom(event)) { refused = true; break; }
             const x = missing[i++];
             let b = null;
             try { b = await av.fetchFrame(av.frameUrl(figure, x.d, x.a, x.f, ""), ctl.signal); } catch (e) { b = null; }
-            if (!b) continue;
+            if (!b) { refused = true; break; }
             try { await store.set(av.lookKey(figure, x.d, x.a, x.f, ""), b.buffer.slice(b.byteOffset, b.byteOffset + b.length), { metadata: { at: Date.now() } }); saved++; } catch (e) { /* next visit */ }
         }
     };
@@ -112,7 +115,7 @@ exports.handler = async (event) => {
     } } });
 
     const store = blobStore(STORE);
-    const frames = await keepFrames(store, figure);
+    const frames = await keepFrames(store, figure, event);
     if (changed && was && was.figure) { try { await dropFrames(store, players, was.figure); } catch (e) { console.error("hallway-look: old frames", e.message); } }
     return reply(200, { saved: true, frames });
 };

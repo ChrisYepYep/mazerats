@@ -62,11 +62,18 @@ function flightsOf(map, l) {
 }
 function standableOn(map, l) {
     const cells = new Set(Array.isArray(l.cells) ? l.cells : []), solid = new Set(), add = (x, y) => solid.add(x + "," + y);
-    for (const p of (Array.isArray(l.props) ? l.props : [])) {      // a floor whose props isn't a list threw (15 Nov scan, finding 9)
-        if (!p || typeof p.k !== "string" || p.k.startsWith("mark_")) continue;
-        let ts; try { ts = Parts.tiles(p); } catch (e) { ts = [[p.x, p.y]]; }
-        if (p.k === "archway" && ts.length) ts = [ts[0], ts[ts.length - 1]];
-        for (const t of ts) add(t[0], t[1]);
+    const props = (Array.isArray(l.props) ? l.props : []).filter(p => p && typeof p.k === "string");      // a floor whose props isn't a list threw (15 Nov scan, finding 9)
+    /* (29 Nov scan) two archways crossing share a post on the crossing tile (editor.js archPosts, since 28 Nov), so a tile two archways
+       both cover counts as a post here: their ends, joins and crossings, and never fewer than the page has */
+    const archCount = new Map();
+    for (const p of props) if (p.k === "archway") for (const t of tilesOf(p)) archCount.set(t[0] + "," + t[1], (archCount.get(t[0] + "," + t[1]) || 0) + 1);
+    for (const p of props) {
+        if (p.k.startsWith("mark_")) continue;
+        let ts = tilesOf(p);
+        if (p.k === "archway" && ts.length) ts = ts.filter((t, i) => i === 0 || i === ts.length - 1 || archCount.get(t[0] + "," + t[1]) > 1);
+        /* (29 Nov scan) half a tile off the grid (ox/oy .5, hold Z, 28 Nov) it blocks both tiles it's across, as editor.js coverTiles has it */
+        const hx = p.ox ? 1 : 0, hy = p.oy ? 1 : 0;
+        for (const t of ts) for (let u = 0; u <= hx; u++) for (let v = 0; v <= hy; v++) add(t[0] + u, t[1] + v);
         if (p.k === "statue") { const n = Math.max(0, Math.min(6, p.treeOut || 0)); for (let x = p.x - n; x < p.x + 2 + n; x++) for (let y = p.y - n; y < p.y + 2 + n; y++) add(x, y); }
     }
     for (const t of (Array.isArray(l.teles) ? l.teles : [])) if (t) add(t.x, t.y);

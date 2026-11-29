@@ -57,6 +57,8 @@
     }
     function drawRat(c, ox, oy, now, nearer) {
         if (!rat || !LIVE.walker || !sheet) return; const r = ratNow(now); if (!r) return;
+        /* a trip on the other map (through the tunnel mid-run) isn't drawn on this one at that map's spot (29 Nov scan) */
+        if (!LIVE.map || !LIVE.map.levels.includes(rat.l)) return;
         const w = LIVE.walker, l = rat.l, nearerNow = r.x + r.y > w.x + w.y + 1; if (nearerNow !== nearer) return;
         const tx = Math.floor(r.x), ty = Math.floor(r.y), hole = r.first ? rat.a : r.last ? rat.b : null, base = hole ? front(hole) : [tx, ty], z = LIVE.nodeZ(l, base[0], base[1]) || 0, p = LIVE.mapPoint(r.x, r.y, z);
         const frames = sheet[r.dir], s = frames[Math.floor(now / 1000 * 26) % frames.length], X = Math.round(p[0]), Y = Math.round(p[1]), x0 = X - 16, y0 = Y - 50;
@@ -152,7 +154,7 @@
     }
     const stillSS = matchMedia("(prefers-reduced-motion: reduce)");
     function ssEnd() {
-        if (!screensaver.on) return; screensaver.on = false; cancelAnimationFrame(screensaver.raf); document.body.classList.remove("hw-screensaver"); if (screensaver.title) screensaver.title.classList.remove("on"); LIVE.forceMood(null); const w = screensaver.was;
+        if (!screensaver.on) return; screensaver.on = false; cancelAnimationFrame(screensaver.raf); document.body.classList.remove("hw-screensaver"); if (screensaver.title) screensaver.title.classList.remove("on"); const w = screensaver.was;      /* the light is left as it is: the screensaver never holds one, and clearing it turned the Basement's lights back on after its scare (29 Nov scan) */
         if (w.zoom && LIVE.zoomRaw) LIVE.zoomRaw(w.zoom);      /* your own zoom back */
         LIVE.camera(w.cam.x, w.cam.y); LIVE.holdCamera(false); LIVE.markActive(); LIVE.wake();
     }
@@ -210,7 +212,10 @@
     /* not on its own under reduced motion; from the Menu it's the still view (15 Nov scan, live M5) */
     setInterval(() => { if (!screensaver.on && !document.hidden && !stillSS.matches && LIVE.walker && LIVE.idleFor > IDLE_MS && !LIVE.busy) ssStart(); }, 1000);
     /* the tap that ends it goes no further, so it doesn't send you walking */
-    const stop = e => { if (!screensaver.on) return; e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); ssEnd(); };
+    /* nor the click that follows it: on a phone the tap's click landed on the bar, back under the finger once the screensaver let go, so
+       tapping where Menu or Leave sits opened the Menu or left the Hallway (29 Nov scan) */
+    const eatClick = () => { const f = ev => { ev.stopImmediatePropagation(); ev.preventDefault(); }; window.addEventListener("click", f, true); setTimeout(() => window.removeEventListener("click", f, true), 600); };
+    const stop = e => { if (!screensaver.on) return; e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); ssEnd(); if (e.type !== "keydown") eatClick(); };
     /* only a click, a tap or a key ends it: moving the mouse or the wheel doesn't */
     for (const ev of ["pointerdown", "mousedown", "keydown", "touchstart"]) window.addEventListener(ev, stop, { capture: true, passive: false });
     window.addEventListener("wheel", e => { if (screensaver.on) { e.preventDefault(); e.stopPropagation(); } }, { capture: true, passive: false });

@@ -2192,7 +2192,8 @@ function scrawlPixels(it) {
     });
     const Hh = lines.length * LH, mid = Math.floor(W / 2), out = { c: P.c, pts: [] };
     for (const [u, v, xs, a] of pts.values()) out.pts.push([u - mid, v - Math.floor(Hh / 2) + sgn * (Math.floor(xs / 2) - Math.floor(mid / 2)), a]);
-    scrawlMemo.set(key, out); return out;
+    scrawlMemo.set(key, out); if (scrawlMemo.size > 400) scrawlMemo.delete(scrawlMemo.keys().next().value);      // every version of the words typed is a new one: only the latest are kept (29 Nov scan, renderer)
+    return out;
 }
 /* ---- half-size stairs ---- */
 const TR = { run: [hex("510000"), hex("730000")], trim: [hex("bc5200"), hex("9d2500")] };
@@ -3279,9 +3280,22 @@ function dadoShortColumn(b, D, i, floorRow, sx, fy, H, edge) {
     }
 }
 /* the style for one build: the Hallway's pieces, or the Game Hall's made from them, or Hallway II's */
+/* Each look's colours make their own wall pieces, and the portal, tunnel, theatre, rail and dado art kept by STYLE: a drawing thread that
+   draws while he drags the Game Hall's colour picker kept every colour's set, about 4 MB a colour (29 Nov scan, renderer). Only the last
+   few looks are kept now; the Hallway's own ("") is never let go */
+const STYLES_KEPT = 6, stylesUsed = [];
+function forgetStyles(key) {
+    const at = stylesUsed.indexOf(key); if (at >= 0) stylesUsed.splice(at, 1); stylesUsed.push(key);
+    while (stylesUsed.length > STYLES_KEPT) {
+        const old = stylesUsed.shift(), json = old.slice(3);
+        (old.startsWith("h2:") ? h2Memo : ghMemo).delete(json);
+        for (const m of [portalMemo, tunnelMemo, theatreMemo, railMemo, dadoMemo]) for (const k of [...m.keys()]) if (k.startsWith(old)) m.delete(k);
+    }
+}
 function useStyle(map) {
     const s = ghStyleOf(map), P = s ? (s.h2 ? h2Pieces(s) : ghPieces(s)) : HW_PIECES;
     GHP = s ? P : null; STYLE = s ? P.key : "";
+    if (STYLE) forgetStyles(STYLE);
     TALLX = P.tallX; TALLY = P.tallY; SEAMX = P.seamX; SEAMY = P.seamY;
     LOWX = P.lowX || LOW_PIECES.x; LOWY = P.lowY || LOW_PIECES.y;
 }
@@ -3705,8 +3719,12 @@ function patchesByHeight(l) {
         const [r, lf] = k.split("|").map(Number); for (const q of rectify(cs)) out.push({ ...q, z: l.k * Z1 + r + lf, up: r + lf, floorLift: lf }); }      // not .lift: that names the lift standing on a patch
     return out;
 }
+/* a cell is "x,y" in whole numbers: anything else (a hand-edited or half-written map) made NaN-sized floors that stopped the whole build (29 Nov scan, renderer) */
+const CELL_OK = /^-?\d+,-?\d+$/;
 function fromMap(map, names) {
-    const real = [...map.levels].sort((a, c) => a.k - c.k);
+    const stepsOk = l => l.steps === undefined || (Array.isArray(l.steps) && l.steps.every(st => st && typeof st === "object"));
+    const real = (Array.isArray(map.levels) ? map.levels : []).filter(l => l && typeof l === "object").map(l => Array.isArray(l.cells) && l.cells.every(c => CELL_OK.test(c)) && stepsOk(l) ? l
+        : { ...l, cells: (Array.isArray(l.cells) ? l.cells : []).filter(c => CELL_OK.test(c)), steps: (Array.isArray(l.steps) ? l.steps : []).filter(st => st && typeof st === "object") }).sort((a, c) => a.k - c.k);
     const lvls = real.map(l => ({ id: l.id, name: l.name, way: l.colour ? "hex:" + l.colour : l.way, k: l.k, rugs: (l.rugs || []).filter(r => r.style !== "small").map(r => ({ ...r })), smalls: (l.rugs || []).filter(r => r.style === "small").map(r => ({ ...r })), arrows: (l.props || []).filter(p => p.k === "mark_arrow").map(p => ({ x: p.x - (p.x & 1), y: p.y - (p.y & 1), dir: (((p.rot || 0) % 4) + 4) % 4 })), medals: l.medals || [],
         patches: patchesByHeight(l).map(r => ({ ...r, l: [], props: [], teles: [], dn: [] })), src: l }));
     for (const l of lvls) l.below = lvls.find(q => q.k === l.k - 1) || null;
@@ -3744,7 +3762,9 @@ function fromMap(map, names) {
     for (const l of lvls.filter(q => q.k < 0).sort((a, c) => c.k - a.k)) seq.push(l);
 
     /* stairs: each one cuts its slot and its hole */
-    const stairs = (map.stairs || []).filter(st => byId(st.low) && byId(st.up)).map(st => ({ ...st, z: byId(st.low).k * Z1, label: st.label || byId(st.up).name }));
+    /* ...one with a missing or broken number is left out: a NaN-sized hole stopped the whole build (29 Nov scan, renderer) */
+    const stairOk = st => !!st && Number.isFinite(st.a) && Number.isFinite(st.b) && (st.kind === "straight" || st.kind === "turn" ? Number.isFinite(st.y) : Number.isFinite(st.x));
+    const stairs = (Array.isArray(map.stairs) ? map.stairs : []).filter(st => stairOk(st) && byId(st.low) && byId(st.up)).map(st => ({ ...st, z: byId(st.low).k * Z1, label: st.label || byId(st.up).name }));
     cutStairs(byId, stairs);
     for (const lv of lvls) for (const P of lv.patches) { P.l = []; P.props = []; P.teles = []; P.dn = []; P.wi = []; P.gar = []; }
 
@@ -3774,7 +3794,8 @@ function fromMap(map, names) {
         for (const q of (l.wallItems || [])) { const P = onWall(q.axis, q.at, q.line); if (P) P.wi.push(q); else report.lost.push((q.k || "wall item") + " " + q.axis + q.at + " on " + l.id); }
         /* each tile of a Christmas garland goes with the part of the floor whose wall it hangs on */
         for (const g of (l.garlands || [])) for (let t = g.a; t < g.b; t++) { const P = onWall(g.axis, t + .5, g.line); if (P) P.gar.push({ g, t }); }
-        for (const p of (l.props || [])) { const run = Parts.tiles(p), end = run[run.length - 1], P = onLanding(p.x, p.y) || (Parts.ROWS[p.k] && at(end[0], end[1])) || at(p.x, p.y); if (!P) report.lost.push(p.k + " at " + p.x + "," + p.y + " on " + l.id); const P2 = P || real2[0]; if (!P2) continue; const c = new Set(l.cells), against = !c.has(Math.floor(p.x / 2) + "," + Math.floor((p.y - 2) / 2)) || !c.has(Math.floor((p.x - 2) / 2) + "," + Math.floor(p.y / 2)); P2.props.push([p.k, p.x, p.y, !against, p.len, p.rot, p.style, p.colour, p.lights, p.lightUp, p.noCard, !!p.night, p.rare, p.z || 0, p.treeOut || 0, p.open || 0, p.ox || 0, p.oy || 0, p.colours || "", p.ends || 0]); }
+        /* a piece with no kind or no place can't be drawn, and stopped the whole build (29 Nov scan, renderer): it's reported lost instead */
+        for (const p of (Array.isArray(l.props) ? l.props : [])) { if (!p || typeof p.k !== "string" || !Number.isFinite(p.x) || !Number.isFinite(p.y)) { report.lost.push((p && p.k) + " with no place on " + l.id); continue; } const run = Parts.tiles(p), end = run[run.length - 1] || [p.x, p.y], P =onLanding(p.x, p.y) || (Parts.ROWS[p.k] && at(end[0], end[1])) || at(p.x, p.y); if (!P) report.lost.push(p.k + " at " + p.x + "," + p.y + " on " + l.id); const P2 = P || real2[0]; if (!P2) continue; const c = new Set(l.cells), against = !c.has(Math.floor(p.x / 2) + "," + Math.floor((p.y - 2) / 2)) || !c.has(Math.floor((p.x - 2) / 2) + "," + Math.floor(p.y / 2)); P2.props.push([p.k, p.x, p.y, !against, p.len, p.rot, p.style, p.colour, p.lights, p.lightUp, p.noCard, !!p.night, p.rare, p.z || 0, p.treeOut || 0, p.open || 0, p.ox || 0, p.oy || 0, p.colours || "", p.ends || 0]); }
 
     }
     for (const q of (map.lifts || (map.lift ? [map.lift] : []))) {
@@ -4734,7 +4755,7 @@ function build(cfg) {
                     w.z = zs;
                     const litNow = !!def.lit && !M.off;
                     /* the Lost Property sign is the same sign with its own words, so it has his new board and pole too (14 Nov 2026, his) */
-                    if (it.k === "i_custsign" || it.k === "i_lpsign") { const sg = it.k === "i_lpsign" ? { text: "Lost|Property", axis: it.axis } : it, key = JSON.stringify([sg.text, sg.arrow, sg.arrowSame, sg.oneLine, sg.axis]); let art = customSignMemo.get(key); if (!art) { art = customSign(sg, sg.axis === "x"); customSignMemo.set(key, art); }
+                    if (it.k === "i_custsign" || it.k === "i_lpsign") { const sg = it.k === "i_lpsign" ? { text: "Lost|Property", axis: it.axis } : it, key = JSON.stringify([sg.text, sg.arrow, sg.arrowSame, sg.oneLine, sg.axis]); let art = customSignMemo.get(key); if (!art) { art = customSign(sg, sg.axis === "x"); customSignMemo.set(key, art); if (customSignMemo.size > 200) customSignMemo.delete(customSignMemo.keys().next().value); }
                         const flip = it.axis === "x"; for (let j = 0; j < art.h; j++) for (let i = 0; i < art.w; i++) { const q = (j * art.w + i) * 4; if (art.rgba[q + 3] < 128) continue; const X = flip ? cx - (i - art.ax) : cx + (i - art.ax), Y = cy + (j - art.ay) - (it.k === "i_lpsign" ? LP_SIGN_UP : 12); layer.set(X, Y, [art.rgba[q], art.rgba[q + 1], art.rgba[q + 2]]); if (X >= 0 && Y >= 0 && X < bw && Y < bh) w.keep[Y * bw + X] = ((art.rgba[q] << 16) | (art.rgba[q + 1] << 8) | art.rgba[q + 2]) + 1; }
                         /* 12 up: its bracket meets the wall where the editor's stand-in does (8 Nov: they were 12px apart, so under a ledge it vanished into the floor above) */
                         return; }
