@@ -804,15 +804,23 @@ const spotlightLinkOk = link => typeof link === "string" && (spotlightOutside(li
     (link[0] === "/" && link[1] !== "/" && link.indexOf("\\") < 0));
 // This page: "/", "/index.html", with a ?query or #fragment or without.
 const spotlightHere = link => /^\/(?:index\.html)?(?:[?#]|$)/i.test(link || "");
+/* A link to the Hallway follows its switch (29 Nov 2026; as js/home.js's
+   takeCustoms): while it is Hidden, /hallway only sends a visitor on to the
+   archive, so the slide is left out. Coming soon and Maintenance show the
+   Hallway's own closed screen, with a way back; Live walks it. */
+let spotlightHallwayHidden = true;
+const spotlightToHallway = link => /^\/hallway\/?(?:[?#]|$)/i.test(link || "");
 function spotlightTakeCustom(settings) {
     if (!settings || settings.fromCache || !Array.isArray(settings.spotlights)) return false;
+    spotlightHallwayHidden = !["coming-soon", "maintenance", "live"].includes(settings.hallwayState);
     spotlightCustom = settings.spotlights
         .filter(s => s && typeof s.id === "string" && s.id && spotlightLinkOk(s.link))
         .map(s => Object.assign({}, s, { id: "spot:" + s.id, title: s.name || "", _link: s.link.trim() }));
     return true;
 }
 function spotlightCustomShown() {
-    return spotlightCustom.filter(s => spotlightArticlesOpen || spotlightOutside(s._link) || spotlightHere(s._link));
+    return spotlightCustom.filter(s => (spotlightArticlesOpen || spotlightOutside(s._link) || spotlightHere(s._link)) &&
+        !(spotlightHallwayHidden && spotlightToHallway(s._link)));
 }
 
 function spotlightSlide(ev) {

@@ -3752,7 +3752,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         function update(list) {
             if (!spotlightSlide) return;
-            const next = JSON.stringify(list.map(ev => [ev.id, ev.thumb || ev.thumbnail || ev.image || "", ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAtHome || "", ev.spotlightCaptionAt || "", ev.title || "", ev.slug || ""]));
+            const next = JSON.stringify(list.map(ev => [ev.id, ev.thumb || ev.thumbnail || ev.image || "", ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAtHome || "", ev.spotlightCaptionAt || "", ev.title || "", ev.slug || "", ev._link || ""]));
             el.hidden = !list.length;
             if (next === key) return;
             key = next;
@@ -13335,6 +13335,36 @@ document.addEventListener("DOMContentLoaded", () => {
         const articleSpots = () => (window.Articles && Articles.loaded() ? Articles.list() : [])
             .filter(a => a && a.spotlight === true)
             .map(a => Object.assign({}, a, { id: "article:" + a.id, thumb: Articles.thumbOf(a), _article: a, spotlightOrder: undefined }));
+        /* CUSTOM SPOTLIGHTS (29 Nov 2026, the owner's): the Warren's own
+           slides, a picture and a link (netlify/functions/_custom-spotlights.js),
+           here as on the landing page (spotlightTakeCustom in js/welcome.js),
+           in the same saved order. They come in the settings answer this page
+           reads anyway (Api.getSiteSettings), and again with the events every
+           three minutes. Each is event-shaped, its id marked "spot:", its link
+           kept as _link; one caption position serves both pages unless the
+           homepage's own was set.
+
+           A LINK TO THE HALLWAY (/hallway) follows the Hallway's own switch
+           (settings.hallwayState; js/hallway.js). Hidden: left out for
+           visitors, since /hallway then just sends them back to the archive,
+           a press that goes nowhere; an admin, who walks it in every state,
+           still sees it. Coming soon and Maintenance: shown, and the Hallway's
+           own closed screen says so and offers "Back to the archive", which
+           is what the menu row does too. Live: in. */
+        let customs = [];
+        let hallwayState = "hidden";
+        const outside = link => /^https?:\/\//i.test(link || "");
+        const linkOk = link => typeof link === "string" && (outside(link) || (link[0] === "/" && link[1] !== "/" && link.indexOf("\\") < 0));
+        const toHallway = link => /^\/hallway\/?(?:[?#]|$)/i.test(link || "");
+        function takeCustoms(s) {
+            if (!s || s.fromCache || !Array.isArray(s.spotlights)) return false;
+            hallwayState = ["coming-soon", "maintenance", "live"].includes(s.hallwayState) ? s.hallwayState : "hidden";
+            customs = s.spotlights
+                .filter(x => x && typeof x.id === "string" && x.id && linkOk(x.link))
+                .map(x => Object.assign({}, x, { id: "spot:" + x.id, title: x.name || "", _link: x.link.trim() }));
+            return true;
+        }
+        const customSpots = () => customs.filter(c => !toHallway(c._link) || hallwayState !== "hidden" || adminVerifiedNow());
         const isOpen = () => drawer.classList.contains("is-open");
         const slides = () => [...card.querySelectorAll(".welcome-promo-slide")];
         const shownFocus = node => {
@@ -13368,10 +13398,28 @@ document.addEventListener("DOMContentLoaded", () => {
             const a = document.createElement("a");
             a.className = "welcome-promo-slide";
             // An article's slide goes to the article (2 Nov 2026; see articleSpots).
-            a.href = ev._article ? window.RecordAddress.of("article", ev._article) : window.RecordAddress.of("event", ev);
+            // A custom one to its own link (29 Nov 2026; see takeCustoms): another site in a new tab.
+            a.href = ev._link ? ev._link
+                : ev._article ? window.RecordAddress.of("article", ev._article) : window.RecordAddress.of("event", ev);
+            const away = !!ev._link && outside(ev._link);
+            if (away) {
+                a.target = "_blank";
+                a.rel = "noopener";
+            }
             a.dataset.id = ev.id;
             const caption = (typeof ev.spotlightCaption === "string" && ev.spotlightCaption.trim()) || DEFAULT_CAPTION;
-            a.setAttribute("aria-label", `${ev.title || "Event"}: ${caption.replace(RAISED, "$1")}`);
+            a.setAttribute("aria-label", `${ev.title || "Event"}: ${caption.replace(RAISED, "$1")}${away ? " (opens in a new tab)" : ""}`);
+            /* Counted when pressed, by its kind alone, as on the landing page
+               ("spotlight_open"; 29 Nov 2026). The Hallway opens here, sliding
+               in over the archive as from the menu, not by loading the page again. */
+            const kind = ev._link ? "custom" : ev._article ? "article" : "event";
+            a.addEventListener("click", e => {
+                try { if (window.Track && typeof Track.event === "function") Track.event("spotlight_open", kind); } catch (x) { /* counting never stops the link */ }
+                if (!ev._link || !toHallway(ev._link) || !window.Hallway || typeof Hallway.open !== "function") return;
+                if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                Hallway.open();
+            });
             const img = document.createElement("img");
             img.className = "welcome-promo-img";
             img.alt = "";
@@ -13477,13 +13525,13 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             const list = await events;
             const now = Date.now();
-            const on = (Array.isArray(list) ? list : []).concat(articleSpots())
+            const on = (Array.isArray(list) ? list : []).concat(articleSpots(), customSpots())
                 .filter(ev => live(ev, now))
                 // The Warren's order first (27 Oct 2026), as on the landing page.
                 .sort((a, b) => (place(a) - place(b))
                     || (time(a.spotlightFrom) || 0) - (time(b.spotlightFrom) || 0)
                     || String(a.title || "").localeCompare(String(b.title || "")));
-            const next = JSON.stringify(on.map(ev => [ev.id, thumb(ev), ev.spotlightCaption || "", ev.spotlightColour || "", homeAt(ev) || "", ev.title || "", ev.slug || ""]));
+            const next = JSON.stringify(on.map(ev => [ev.id, thumb(ev), ev.spotlightCaption || "", ev.spotlightColour || "", homeAt(ev) || "", ev.title || "", ev.slug || "", ev._link || ""]));
             // The opening view's strip shows the same slides (30 Oct 2026).
             openingSpot.update(on);
             if (!on.length) {
@@ -13567,6 +13615,22 @@ document.addEventListener("DOMContentLoaded", () => {
         setInterval(draw, RECHECK_MS);
         // The articles come on their own request (js/articles.js): drawn in when they land.
         if (window.Articles) Articles.onLoad(() => draw());
+        // The custom spotlights with the settings this page reads anyway (29 Nov 2026; see takeCustoms).
+        Api.getSiteSettings().then(s => { if (takeCustoms(s)) draw(); }, () => {});
+        /* And again every three minutes with the events (below): the plain
+           address, the edge's twenty-second copy every page shares. A failed
+           read keeps the last good list. */
+        let customAsk = false;
+        function refreshCustoms() {
+            if (customAsk) return Promise.resolve();
+            customAsk = true;
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 15000);
+            return fetch("/.netlify/functions/settings", { signal: controller.signal })
+                .then(res => (res.ok ? res.json() : null))
+                .then(s => { if (s && typeof s.landingState === "string") takeCustoms(s); }, () => {})
+                .finally(() => { clearTimeout(timer); customAsk = false; });
+        }
 
         /* FROM THE SERVER AGAIN, EVERY THREE MINUTES (30 Oct 2026, the bug
            scan), as the landing page does (refreshSpotlightEvents in
@@ -13580,7 +13644,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setInterval(() => {
             if (document.hidden || asking || !events) return;
             events = null;
-            draw();
+            refreshCustoms().then(draw);
         }, 3 * 60 * 1000);
     })();
 

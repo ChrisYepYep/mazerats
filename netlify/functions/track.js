@@ -149,8 +149,9 @@ const EVENT_NAMES = new Set([
     /* A look picked on the homepage's Style tab (20 Nov 2026), labelled
        with the pick: "classic", "gta", "halloween" or "xmas". */
     "style",
-    /* A landing page spotlight pressed (29 Nov 2026, js/welcome.js
-       spotlightSlide), labelled with its kind ("event", "article",
+    /* A spotlight pressed (29 Nov 2026), on the landing page (js/welcome.js
+       spotlightSlide) or the homepage's tab and opening view (js/home.js
+       slideOf), labelled with its kind ("event", "article",
        "custom"), never which one. */
     "spotlight_open"
 ]);

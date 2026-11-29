@@ -1397,7 +1397,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // The homepage's Style tab (20 Nov 2026; js/style-tab.js).
         "style": "Picked a style",
         // A landing page spotlight pressed (29 Nov 2026; js/welcome.js spotlightSlide).
-        "spotlight_open": "Pressed a landing page spotlight"
+        "spotlight_open": "Pressed a spotlight (landing page or homepage)"
     };
     const PAGE_NAMES = {
         home: "The archive", welcome: "Landing page", wizard: "Atlas", legal: "Privacy & terms",
@@ -7059,8 +7059,8 @@ document.addEventListener("DOMContentLoaded", () => {
     /* `what` (2 Nov 2026): "article" for the Articles editor (js/admin-articles.js,
        through window.AdminSpotlight below), which has the same fields. */
     /* And "custom" (29 Nov 2026) for the Controls' own spotlights (CUSTOM
-       SPOTLIGHTS below): the same fields bar the homepage's caption
-       position, since those show on the landing page alone. */
+       SPOTLIGHTS below): the same fields, worded for a slide with a link
+       of its own (on the homepage too since the same day). */
     function spotlightFieldsHtml(item, splitIso, what) {
         const custom = what === "custom";
         const thing = what === "article" ? "article" : custom ? "spotlight" : "event";
@@ -7073,9 +7073,9 @@ document.addEventListener("DOMContentLoaded", () => {
         return `
             <div class="admin-spotlight">
                 <h4 class="admin-subheading">${custom ? "On the landing page" : "Landing page spotlight"}</h4>
-                <label class="admin-check"><input type="checkbox" name="spotlight" value="1" ${item.spotlight ? "checked" : ""}> ${custom ? "On: show this spotlight on the landing page" : `Show this ${thing} in the spotlight on the landing page`}</label>
+                <label class="admin-check"><input type="checkbox" name="spotlight" value="1" ${item.spotlight ? "checked" : ""}> ${custom ? "On: show this spotlight on the landing page and the homepage" : `Show this ${thing} in the spotlight on the landing page`}</label>
                 <p class="admin-hint">${custom
-                    ? "Its picture goes under the Enter button, with the caption below across its foot, and its link is followed when pressed. It takes turns with the spotlighted events, in the order set below."
+                    ? "Its picture goes under the Enter button and in the homepage's Spotlight tab and opening view, with the caption across its foot, and its link is followed when pressed. It takes turns with the spotlighted events, in the order set below. A link to /hallway is left off the homepage for visitors while the Hallway's switch is Hidden."
                     : `Its thumbnail goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns${thing === "article" ? ", after the events in the order set in Controls" : ""}.`}</p>
                 ${fieldRow("Spotlight from (UTC, optional)", `<input type="date" name="spotlightFromDate" value="${from.date}">`)}
                 ${fieldRow("Spotlight from time (UTC, 24-hour)", `<input type="time" name="spotlightFromTime" value="${from.time}">`)}
@@ -7090,7 +7090,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <option value="bottom"${item.spotlightCaptionAt === "top" ? "" : " selected"}>Bottom of the picture</option>
                     <option value="top"${item.spotlightCaptionAt === "top" ? " selected" : ""}>Top of the picture</option>
                 </select>`)}
-                ${custom ? "" : fieldRow("Caption position on the homepage", `<select name="spotlightCaptionAtHome">
+                ${fieldRow("Caption position on the homepage", `<select name="spotlightCaptionAtHome">
                     <option value="bottom"${homeAt === "top" ? "" : " selected"}>Bottom of the picture</option>
                     <option value="top"${homeAt === "top" ? " selected" : ""}>Top of the picture</option>
                 </select>`)}
@@ -7637,7 +7637,6 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
         const fields = Object.assign({ name, link, thumb }, spot.fields);
-        delete fields.spotlightCaptionAtHome;
         const editing = spotCustomEditing;
         const before = editing ? customSpots.find(x => x.id === editing) : null;
         if (editing) fields.id = editing;
