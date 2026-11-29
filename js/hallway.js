@@ -168,7 +168,7 @@
             if (after) after.after(pill); else if (group) group.appendChild(pill);
         }
         /* the screensaver's test switches (?ssdebug=1, ?sscap=60, 29 Nov 2026) reach the page inside; nothing else in the address does */
-        const sw = new URLSearchParams(); try { const q = new URLSearchParams(location.search); for (const k of ["ssdebug", "sscap"]) if (/^\d{1,3}$/.test(q.get(k) || "")) sw.set(k, q.get(k)); } catch (e) { /* none */ }
+        const sw = new URLSearchParams(); try { const q = new URLSearchParams(location.search); for (const k of ["ssdebug", "sscap", "ssstep", "ssspeed", "ssdim"]) if (/^\d{1,3}$/.test(q.get(k) || "")) sw.set(k, q.get(k)); } catch (e) { /* none */ }
         f.title = "The Hallway"; f.src = PLAY + (sw.toString() ? "?" + sw : ""); f.allow = "autoplay; fullscreen";
         f.addEventListener("load", () => { f._alive(); try { f.contentWindow.focus(); } catch (e) { /* it asks for the keyboard itself on a click */ } watchCover(f); });
         f.dataset.creep = String(creep);

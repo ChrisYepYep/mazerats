@@ -163,7 +163,12 @@
        meets, as the DVD logo does: no easing, no slowing (his: "it slows right down to a stutter"). At 2x it moves in whole steps of exactly
        two screen pixels across and one down, counted in screen pixels, so every line in the picture moves together and nothing shimmers (the
        flicker was across and down rounding at different moments). First it zooms to 2x where you were, slowly, easing in and out. */
-    const DVD_SPEED = 34, ZOOM_IN_S = 4;          // screen pixels across a second, at 2x; how long the zoom takes
+    /* test switches for his big monitor's flicker (29 Nov 2026), from the address or localStorage hallway-<name>: ssspeed (screen px a
+       second), ssstep=1 (one pixel across at a time, a pixel down every second one, instead of two across and one down together), ssdim=0
+       (no dimming) */
+    const ssOpt = k => { try { return new URLSearchParams(location.search).get(k) || localStorage.getItem("hallway-" + k); } catch (e) { return null; } };
+    const SS_STEP1 = ssOpt("ssstep") === "1", SS_NODIM = ssOpt("ssdim") === "0";
+    const DVD_SPEED = Math.max(4, Math.min(200, +ssOpt("ssspeed") || 34)), ZOOM_IN_S = 4;          // screen pixels across a second, at 2x; how long the zoom takes
     const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
     function dvdBounds(z) {
         const r = LIVE.map && LIVE.map.rect, v = LIVE.view(), hw = (v.x1 - v.x0) / 2, hh = (v.y1 - v.y0) / 2; if (!r) return null;
@@ -198,8 +203,8 @@
         if (s.phase === "move" && !s.turn.x && !s.turn.y && z === SS_ZOOM) {
             const DX = s.pos.x * z, DY = s.pos.y * z;
             if (!s.base) s.base = { x: Math.round(DX), y: Math.round(DY), dx: s.dir.x, dy: s.dir.y };
-            const n = Math.max(0, Math.floor(Math.abs(DX - s.base.x) / 2));
-            X = s.base.x + 2 * n * s.base.dx; Y = s.base.y + n * s.base.dy;
+            if (SS_STEP1) { const n = Math.max(0, Math.floor(Math.abs(DX - s.base.x))); X = s.base.x + n * s.base.dx; Y = s.base.y + Math.floor(n / 2) * s.base.dy; }
+            else { const n = Math.max(0, Math.floor(Math.abs(DX - s.base.x) / 2)); X = s.base.x + 2 * n * s.base.dx; Y = s.base.y + n * s.base.dy; }
             if (Math.abs(Y - DY) > 2) { s.base = { x: Math.round(DX), y: Math.round(DY), dx: s.dir.x, dy: s.dir.y }; X = s.base.x; Y = s.base.y; }
         } else { s.base = null; X = Math.round(s.pos.x * z); Y = Math.round(s.pos.y * z); }
         s.X = X; s.Y = Y; LIVE.camera(X / z, Y / z);
@@ -208,7 +213,7 @@
             for (let y = ay - hh; y <= ay + hh + 512; y += 512) for (let x = ax - hw; x <= ax + hw + 512; x += 512) for (const m of moods) LIVE.loadMood(m, x, y); }
     }
     /* the dimming: every frame while it moves; held still (reduced motion), only when something else paints */
-    LIVE.add({ last: true, active: () => screensaver.on, get still() { return screensaver.phase === "still"; }, over(c) { const W = c.canvas.width, Hh = c.canvas.height, dim = .38 * (screensaver.dim || 0), f = screensaver.fade || 0; c.fillStyle = `rgba(0,0,0,${dim + (1 - dim) * f})`; c.fillRect(0, 0, W, Hh); } });
+    LIVE.add({ last: true, active: () => screensaver.on, get still() { return screensaver.phase === "still"; }, over(c) { const W = c.canvas.width, Hh = c.canvas.height, dim = SS_NODIM ? 0 : .38 * (screensaver.dim || 0), f = screensaver.fade || 0; c.fillStyle = `rgba(0,0,0,${dim + (1 - dim) * f})`; c.fillRect(0, 0, W, Hh); } });
     /* not on its own under reduced motion; from the Menu it's the still view (15 Nov scan, live M5) */
     setInterval(() => { if (!screensaver.on && !document.hidden && !stillSS.matches && LIVE.walker && LIVE.idleFor > IDLE_MS && !LIVE.busy) ssStart(); }, 1000);
     /* the tap that ends it goes no further, so it doesn't send you walking */
@@ -238,7 +243,8 @@
                 "camera steps    " + (steps / secs).toFixed(1) + " a second",
                 "pixel ratio     " + devicePixelRatio + "   screen " + screen.width + "x" + screen.height + "   window " + innerWidth + "x" + innerHeight,
                 "canvas          " + (cv ? cv.width + "x" + cv.height + " drawn, " + r.width.toFixed(2) + "x" + r.height.toFixed(2) + " shown, offset " + frac(r.left) + "/" + frac(r.top) : "-"),
-                "frame cap       " + (new URLSearchParams(location.search).get("sscap") || localStorage.getItem("hallway-sscap") || "none")
+                "frame cap       " + (new URLSearchParams(location.search).get("sscap") || localStorage.getItem("hallway-sscap") || "none"),
+                "motion          " + (SS_STEP1 ? "1 px steps" : "2 across, 1 down") + ", " + DVD_SPEED + " px a second" + (SS_NODIM ? ", no dimming" : "")
             ].join("\n"); box.hidden = false;
             gaps = gaps.slice(-600); P.n = 0; P.ms = 0; P.max = 0; steps = 0; t0 = performance.now(); }, 2000);
     }
