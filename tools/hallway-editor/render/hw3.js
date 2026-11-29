@@ -741,8 +741,8 @@ const customSignMemo = new Map();
    classrooms or toilets") ----
    Words written straight on the wall, a line or two, in Habbo's small Volter (v), or a tiny hand for initials and dates. Each letter
    leans a pixel at its top, the line tilts a little, letters bob and space unevenly (the same every time: seeded by the item), and the
-   pen's colour is laid over the wall as a tint, so the wall's colouring comes first and the lamps after, as on any wall. Each letter is
-   kept whole and stepped down the wall's slant as a block: sheared column by column, letters this small split in two (his mock-ups). */
+   pen's colour is laid over the wall as a tint, so the wall's colouring comes first and the lamps after, as on any wall. Until 29 Nov each
+   letter was stepped down the wall as a flat block; now the letters are sheared onto the wall's plane column by column (scrawlPixels). */
 const SCRAWL_PENS = {
     chalk: { c: [242, 239, 228], a: [.65, .95], drop: .14, halo: .25 }, biro: { c: [39, 65, 184], a: [.8, .95], drop: .03 },
     pencil: { c: [52, 51, 58], a: [.55, .75], drop: .08 }, felt: { c: [23, 21, 28], a: [.9, 1], drop: 0, thick: true },
@@ -761,45 +761,75 @@ const SCRAWL_LOW = {
     y: ["...", "...", "#.#", "#.#", ".##", "..#", "##."], z: ["...", "...", "###", ".#.", "#..", "###", "..."], "+": ["...", "...", ".#.", "###", ".#.", "...", "..."],
     ":": [".", ".", "#", ".", "#", ".", "."], "/": ["..#", "..#", ".#.", ".#.", "#..", "#..", "..."], "&": ["...", ".#.", "#.#", ".#.", "#.#", ".##", "..."]
 };
+/* 29 Nov 2026: round letters a pixel wider, so their holes survive the wall's slope (3 wide, an a, p or s closed up into a blot) */
+Object.assign(SCRAWL_LOW, {
+    a: ["....", "....", ".###", "#..#", "#..#", ".###", "...."], b: ["#...", "#...", "###.", "#..#", "#..#", "###.", "...."], d: ["...#", "...#", ".###", "#..#", "#..#", ".###", "...."],
+    e: ["....", "....", ".##.", "####", "#...", ".###", "...."], g: ["....", "....", ".###", "#..#", ".###", "...#", ".##."], o: ["....", "....", ".##.", "#..#", "#..#", ".##.", "...."],
+    p: ["....", "....", "###.", "#..#", "#..#", "###.", "#..."], q: ["....", "....", ".###", "#..#", "#..#", ".###", "...#"], s: ["....", ".##.", "#...", ".##.", "...#", "###.", "...."],
+    k: ["#...", "#...", "#..#", "#.#.", "###.", "#..#", "...."], t: [".#.", ".#.", "###", ".#.", ".#.", "..#", "..."]
+});
 const scrawlGlyph = (ch, tiny) => {
     if (tiny) {
-        if (SCRAWL_LOW[ch]) return { rows: SCRAWL_LOW[ch], adv: SCRAWL_LOW[ch][0].length + 1, top: 3 };
-        const f = H.F3[ch] || H.F3[String(ch).toUpperCase()] || H.F3["?"];
-        return { rows: ["...", ...[0, 1, 2, 3, 4].map(r => f.slice(r * 3, r * 3 + 3).replace(/0/g, ".").replace(/1/g, "#")), "..."], adv: 4, top: 3 };
+        /* two pixels between tiny letters (29 Nov): on the wall's slope a one-pixel gap closes up corner to corner */
+        if (SCRAWL_LOW[ch]) return { rows: SCRAWL_LOW[ch], adv: SCRAWL_LOW[ch][0].length + 2, top: 2 };
+        /* capitals and digits: the 3x5 ones (hw.js F3) came out as blots once on the wall's slope (29 Nov, his "letters look broken"), so
+           they are Volter's, sat on the tiny hand's baseline: initials and dates stay clear */
+        const V = H.VOL.v, g = V[ch] || V["?"];
+        return { rows: g.rows.slice(2, 14).map(r => r.slice(0, g.w).replace(/0/g, ".").replace(/1/g, "#")), adv: g.w + 1, top: 4, y0: -3 };
     }
     const V = H.VOL.v, g = V[ch] || V["?"];
-    return { rows: g.rows.slice(2, 14).map(r => r.slice(0, g.w).replace(/0/g, ".").replace(/1/g, "#")), adv: g.w, top: 6 };
+    /* top: the rows that lean, those above the small letters' height (29 Nov: leaning the top of an e or an a as well, on the wall's slope, made them blots) */
+    return { rows: g.rows.slice(2, 14).map(r => r.slice(0, g.w).replace(/0/g, ".").replace(/1/g, "#")), adv: g.w, top: 4 };
 };
 const SCRAWL_MAX = 40;      // letters on a line (the editor keeps to this too)
 /* the lines as drawn: one or two, the font's letters only (signText), each cut to SCRAWL_MAX */
 const scrawlLines = text => { const L = String(text == null ? "" : text).split(/\n|\|/).map(t => signText(t.trim(), "v").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 2).map(t => [...t].slice(0, SCRAWL_MAX).join("")); return L.length ? L : ["Frank woz ere"]; };
 /* its pixels, from the item's middle: [dx, dy, alpha 0-1], and the pen's colour. axis "x": a wall running down to the right on screen; "y": up to the right */
 const scrawlMemo = new Map();
+/* the pen's strength when the item doesn't say (it.opacity, 1-100): its strongest pixels, as every scribble was drawn before 29 Nov */
+const scrawlOpacity = it => { const P = SCRAWL_PENS[it.pen] || SCRAWL_PENS.chalk, o = Math.round(+it.opacity); return o >= 1 && o <= 100 ? o : Math.round(P.a[1] * 100); };
+/* 29 Nov 2026 (his: "doesn't look like it's orientated correctly as if it's written on a wall ... letters look broken"): written ON the
+   wall now, as the wall signs' words are (customSign's at()): every column of every letter steps 1px down the wall for each 2px along,
+   so the baseline and the letters follow the wall's plane; the slope (tilt) only bends that a little. Where the step lands between two
+   pixels of a diagonal stroke, one pixel is added between them, so no stroke comes apart. Chalk and pencil show their grain as fainter
+   pixels, never missing ones, and chalk's dust only falls beside the small letters, never the tiny ones. */
 function scrawlPixels(it) {
     const tiny = it.size === "tiny", pen = SCRAWL_PENS[it.pen] ? it.pen : "chalk", tilt = Math.max(-2, Math.min(2, Math.round(+it.tilt || 0))), lean = it.lean === false ? 0 : 1, sgn = it.axis === "y" ? -1 : 1, lines = scrawlLines(it.text);
-    const key = JSON.stringify([lines, pen, tilt, lean, tiny, sgn]); if (scrawlMemo.has(key)) return scrawlMemo.get(key);
-    let seed = 7; for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483646; seed = seed || 1;
+    const P = SCRAWL_PENS[pen], op = scrawlOpacity(it), mul = op / 100 / P.a[1];
+    const look = JSON.stringify([lines, pen, tilt, lean, tiny, sgn]), key = look + op; if (scrawlMemo.has(key)) return scrawlMemo.get(key);
+    let seed = 7; for (const ch of look) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483646; seed = seed || 1;      // the grain is the same at every opacity
     const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-    const P = SCRAWL_PENS[pen], LH = tiny ? 9 : 12, pts = new Map(), put = (u, v, xs, a) => { const k = u + "," + v; const was = pts.get(k); if (!was || was[3] < a) pts.set(k, [u, v, xs, a]); };
+    /* how far down (+) the wall a column u is: 1 in 2 along the wall's own slope, less or more with the tilt; never more than 1 between neighbours */
+    const off = u => sgn * Math.floor(u * (.5 - sgn * tilt * .05));
+    const LH = tiny ? 9 : 12, pts = new Map(), put = (u, v, a) => { const k = u + "," + v; const was = pts.get(k); if (!was || was[2] < a) pts.set(k, [u, v, a]); };
     let W = 1;
     lines.forEach((line, li) => {
         let x = 0, bob = 0;
         for (const ch of line) {
             if (ch === " ") { x += (tiny ? 2 : 3) + (rnd() < .3 ? 1 : 0); continue; }
             if (rnd() < .15) bob = Math.max(-1, Math.min(1, bob + (rnd() < .5 ? -1 : 1)));
-            const G = scrawlGlyph(ch, tiny), rise = Math.round(-tilt * x / 20);
+            const G = scrawlGlyph(ch, tiny), cells = new Map(), cell = (c, r, a) => { const k = c + "," + r, was = cells.get(k); if (was === undefined || was < a) cells.set(k, a); };
+            /* the letter flat first: its lean (the top leans a pixel on), the grain, a fat pen's second pixel */
             G.rows.forEach((row, r) => { for (let c = 0; c < row.length; c++) {
-                if (row[c] !== "#" || rnd() < (P.drop || 0)) continue;
-                const u = x + c + (r < G.top ? lean : 0), v = li * LH + r + bob + rise, a = P.a[0] + rnd() * (P.a[1] - P.a[0]);
-                put(u, v, x, a); if (P.thick && !tiny) put(u + 1, v, x, a * .8);      // a fat pen's letters this small are a blot
-                if (P.halo && rnd() < P.halo) put(u + (rnd() < .5 ? -1 : 1), v + (rnd() < .5 ? -1 : 1), x, .25);
-                W = Math.max(W, u + 2);
+                if (row[c] !== "#") continue;
+                let a = P.a[0] + rnd() * (P.a[1] - P.a[0]); if (rnd() < (P.drop || 0)) a *= .6;
+                const gc = c + (r < G.top ? lean : 0), gr = r + (G.y0 || 0); cell(gc, gr, a); if (P.thick && !tiny) cell(gc + 1, gr, a * .8);      // a fat pen's letters this small are a blot
             } });
+            /* then onto the wall, column by column. Where the steps fall inside the letter is picked per letter (it moves the letter at most
+               a pixel): the way that leaves fewest diagonal strokes pulled apart or squashed flat */
+            const top = li * LH + bob, list = [...cells].map(([k, a]) => { const [c, r] = k.split(",").map(Number); return [c, r, a]; });
+            const hurt = o => { let n = 0; for (const [c, r] of list) for (const dr of [-1, 1]) if (cells.has((c + 1) + "," + (r + dr))) { const d = dr + o(x + c + 1) - o(x + c); n += Math.abs(d) >= 2 ? 3 : d === 0 ? 1 : 0; } return n; };
+            const offA = off, offB = u => sgn * Math.floor(u * (.5 - sgn * tilt * .05) + .5), o = hurt(offB) < hurt(offA) ? offB : offA;
+            for (const [c, r, a] of list) {
+                const u = x + c, v = top + r + o(u); put(u, v, a); W = Math.max(W, u + 2);
+                for (const dr of [-1, 1]) { const b = cells.get((c + 1) + "," + (r + dr)); if (b === undefined) continue; const v1 = top + r + dr + o(u + 1), d = v1 - v; if (Math.abs(d) >= 2) put(u + 1, v1 - Math.sign(d), Math.min(a, b)); }
+                if (P.halo && !tiny && rnd() < P.halo * .5) { const hu = u + (rnd() < .5 ? -1 : 1); put(hu, top + r + 1 + o(hu), .2); }      // chalk dust, falling
+            }
             x += G.adv + (rnd() < .15 ? 1 : 0);
         }
     });
     const Hh = lines.length * LH, mid = Math.floor(W / 2), out = { c: P.c, pts: [] };
-    for (const [u, v, xs, a] of pts.values()) out.pts.push([u - mid, v - Math.floor(Hh / 2) + sgn * (Math.floor(xs / 2) - Math.floor(mid / 2)), a]);
+    for (const [u, v, a] of pts.values()) out.pts.push([u - mid, v - Math.floor(Hh / 2) - off(mid), Math.min(1, a * mul)]);
     scrawlMemo.set(key, out); if (scrawlMemo.size > 400) scrawlMemo.delete(scrawlMemo.keys().next().value);      // every version of the words typed is a new one: only the latest are kept (29 Nov scan, renderer)
     return out;
 }
@@ -2887,7 +2917,7 @@ function build(cfg) {
                        painted over the top of the slope and showed as a light triangle of tiles between the moulding and the wall below (14 Nov 2026,
                        his, the Ground's y34 flight by x122). The level rest of the wall keeps its place, or a flight beside its end lost its corner. */
                     const runRect = axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b };
-                    for (const part of sloped ? ["level", "slope"] : ["all"]) (lv.later = lv.later || []).push({ withFloor: true, tops, runRect, depth: Math.min((axis === "x" ? a + line : line + a) - .2, ...liftBy), tx: axis === "x" ? a : line, ty: axis === "x" ? line : a, ...(sloped ? { rect: axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b } } : {}), ...(part === "slope" ? { over: axis === "x" ? { x0: sa, x1: sb, y0: line - 1, y1: line } : { x0: line - 1, x1: line, y0: sa, y1: sb } } : {}), draw: () => tagged(() => {
+                    for (const part of sloped ? ["level", "slope"] : ["all"]) (lv.later = lv.later || []).push({ withFloor: true, tops, runRect, dropAxis: axis, depth: Math.min((axis === "x" ? a + line : line + a) - .2, ...liftBy), tx: axis === "x" ? a : line, ty: axis === "x" ? line : a, ...(sloped ? { rect: axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b } } : {}), ...(part === "slope" ? { over: axis === "x" ? { x0: sa, x1: sb, y0: line - 1, y1: line } : { x0: line - 1, x1: line, y0: sa, y1: sb } } : {}), draw: () => tagged(() => {
                         const zs = w.z; w.z = zr;
                         /* However the order comes out, a floor nearer on the line of sight covers this wall: a part of the same height diagonally in front of the one above it mustn't get its corner painted over */
                         const under = Object.prototype.hasOwnProperty.call(layer, "set") ? layer.set : null;
@@ -3542,6 +3572,14 @@ function build(cfg) {
                    took in, so the part's edge painted over the wall's top in the whole picture and not in its squares (28 Nov scan, renderer 3:
                    local F2 22,3) */
                 if (A.q && B.P && A.q.runRect && patchBehind(A.q.runRect, B.P) && !A.q.tops.includes(B.P)) { before(A, B); continue; }
+                /* a drop's wall goes before what stands in front of it on its low floor, within a few tiles: a thing on the wall's own first row
+                   counted as neither behind nor in front of it, so which went first hung on when each was ready, and with the floors above in the
+                   picture the wall came after and painted over it (29 Nov 2026, his picture: the bookcase at Ground 122,30 under the pit's wall) */
+                if (A.q && B.q && A.q.runRect && A.q.dropAxis && !B.q.runRect && !B.q.withFloor && B.foot) {
+                    const r = A.q.runRect, f = B.foot, ax = A.q.dropAxis === "x";
+                    const along = ax ? f.x0 < r.x1 && f.x1 > r.x0 : f.y0 < r.y1 && f.y1 > r.y0, ahead = ax ? f.y0 >= r.y0 && f.y0 < r.y0 + 3 : f.x0 >= r.x0 && f.x0 < r.x0 + 3;
+                    if (along && ahead) { before(A, B); continue; }
+                }
                 if (A.P && B.q) { if (B.q.afterFloors) { const R = B.q.rect || B.foot, P0 = A.P, firm = !R || (R.x0 < P0.x1 && R.x1 > P0.x0 && R.y0 < P0.y1 && R.y1 > P0.y0) || patchBehind(P0, R); before(A, B, firm ? 0 : 2); continue; } const R = B.q.rect || B.foot, O = B.q.over; if ((R && R.x0 < A.P.x1 && R.x1 > A.P.x0 && R.y0 < A.P.y1 && R.y1 > A.P.y0) || (O && O.x0 < A.P.x1 && O.x1 > A.P.x0 && O.y0 < A.P.y1 && O.y1 > A.P.y0)) before(A, B); continue; }
                 if (A.q && B.P) { if (A.q.afterFloors) continue; const R = A.q.rect || A.foot; if (R && !(R.x0 < B.P.x1 && R.x1 > B.P.x0 && R.y0 < B.P.y1 && R.y1 > B.P.y0) && patchBehind(R, B.P) && !A.q.withFloor) before(A, B); continue; }
                 /* Between a tile of small steps and furniture, each is exactly its tile, with no grace. With it, a tile of steps counted as behind a railing beside the
@@ -4050,4 +4088,4 @@ function shot(world, px, py, vw, vh, zoom, o) {
     }
     return out;
 }
-module.exports = { H2_TABLES, scrawlPixels, SCRAWL_PENS, SCRAWL_MAX, rugParts: () => ({ CORNER, RUG }), smallGlobe, lift, recolour, drawPortal, portalArt, build, shot, plan, fromMap, WAYS, LIGHTS, LAMP_STYLES, signIso, stairPlaque, customSign, plaqueWidth, PLAQUE, floorLamp, H, Buf };
+module.exports = { H2_TABLES, scrawlPixels, scrawlOpacity, SCRAWL_PENS, SCRAWL_MAX, rugParts: () => ({ CORNER, RUG }), smallGlobe, lift, recolour, drawPortal, portalArt, build, shot, plan, fromMap, WAYS, LIGHTS, LAMP_STYLES, signIso, stairPlaque, customSign, plaqueWidth, PLAQUE, floorLamp, H, Buf };
