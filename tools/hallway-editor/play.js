@@ -330,7 +330,7 @@
             menu.textContent = "";
             /* walking speed (29 Nov 2026, his: "increase walking speed to 2x ... above the day and night cycle"): the Hallway and the Events
                Gallery, not the Rooms; back to normal on every visit */
-            { const ch = window.HallwayLive && HallwayLive.cheats ? HallwayLive.cheats() : null; if (ch) { head(menu, "Walking speed"); for (const [v, name] of [[1, "Normal speed"], [2, "Double speed (2x)"]]) row(menu, name, (ch.speed || 1) === v, () => { ch.speed = v; done(); }); sep(menu); } }
+            { const ch = window.HallwayLive && HallwayLive.cheats ? HallwayLive.cheats() : null; if (ch) { head(menu, "Walking speed"); for (const [v, name] of [[1, "Walk"], [2, "Run"]]) row(menu, name, (ch.speed || 1) === v, () => { ch.speed = v; done(); }); sep(menu); } }
             const sel = document.getElementById("timeMode");
             if (sel) { head(menu, "Time of day"); for (const [value, name] of [["cycle", "Day and night cycle"], ["day", "Day"], ["dusk", "Evening"], ["night", "Night"], ["dawn", "Dawn"]]) row(menu, name, sel.value === value, () => { sel.value = value; sel.dispatchEvent(new Event("change")); done(); }); sep(menu); }
             /* the screensaver whenever you like, not only after a minute's quiet (8 Nov 2026, his). Any click or key ends it, as ever */
