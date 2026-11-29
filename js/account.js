@@ -1936,7 +1936,7 @@
                 <div class="chrome-frame">
                     <div class="modal-body nick-prompt-body">
                         <p class="nick-prompt-text profile-intro-lead"><strong>We added profiles, add yours!</strong></p>
-                        <p class="nick-prompt-text" id="profile-intro-text">Your profile shows the mazes you've completed, the badges you've earned, plus your daily game streaks; other players can view your profile by searching your Habbo name.</p>
+                        <p class="nick-prompt-text" id="profile-intro-text">Your profile shows the mazes you've completed, the badges you've earned, plus your daily game streaks; other players can view your profile by searching your Habbo name or nickname.</p>
                         <p class="nick-prompt-text">Head to the console to edit your profile and pick your favourite maze, show off a badge, and share your stats!</p>
                         <div class="confirm-actions signout-actions nick-prompt-actions">
                             <button type="button" class="guess-btn guess-btn--lead" data-intro="edit">Edit my profile</button>

@@ -172,7 +172,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function nickNote() {
-        return `<p class="console-note console-profile-note console-nick-note">Your name everywhere on the site, never your Discord name. Without one you are left off the leaderboards ${DASH} change it any time.</p>`;
+        return `<p class="console-note console-profile-note console-nick-note">The name the site and the leaderboards show for you. Without one you are left off the leaderboards and the site shows your Discord name ${DASH} change it any time.</p>`;
     }
 
     function drawNick() {

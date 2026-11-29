@@ -192,6 +192,16 @@
         return row.levels ? `<span class="guess-board-games" title="Levels cleared">Lv ${esc(row.levels)}</span>` : "<span></span>";
     }
 
+    /* "Play as a guest" under a daily board, for somebody signed out (30 Nov
+       2026, the owner's): the game this board is for, or Guess the Maze for
+       All dailies, opened as the game's own guest start opens it
+       (Account.playAsGuest, then the game). Null where there is none. */
+    function guestPlay(g) {
+        if (!g || g.ff || !window.Account || typeof Account.playAsGuest !== "function") return null;
+        const open = g.key === "all" ? window.openGuessGame : (g.play && g.play());
+        return typeof open === "function" ? open : null;
+    }
+
     function spanLine(g, data) {
         if (g.ff) return g.span;
         const base = g.span ? g.span + " " : "";
@@ -272,7 +282,8 @@
                "sign in" is not the only way on. */
             foot = `<div class="guess-board-note guess-board-invite">
                         ${g.pura ? "Play as your Habbo or a Guest Rat, or sign in, to get on this board." : g.ff ? "Sign in and choose a nickname to get on the boards." : "Play as a guest, or sign in and choose a nickname, to get on the boards."}
-                        <button type="button" class="guess-btn" data-boards-signin>Sign in with Discord</button>
+                        <button type="button" class="guess-btn" data-boards-signin>Sign in with Discord</button>${guestPlay(g) ? `
+                        <button type="button" class="guess-btn" data-boards-guest>Play as a guest</button>` : ""}
                     </div>`;
         } else if (me() && !who.nick) {
             // The boards are nickname holders only (4 Oct 2026), and that,
@@ -343,6 +354,25 @@
         const rBtn = e.target.closest("[data-range]");
         if (rBtn) { range = rBtn.dataset.range; draw(); return; }
         if (e.target.closest("[data-boards-signin]")) { if (window.Account) Account.signIn(); return; }
+        const guestBtn = e.target.closest("[data-boards-guest]");
+        if (guestBtn) {
+            const open = guestPlay(GAMES.find(x => x.key === game));
+            if (!open || guestBtn.disabled) return;
+            guestBtn.disabled = true;
+            Account.playAsGuest().then(r => {
+                if (r && r.ok) { close({ keepFocus: true }); open(); return; }
+                guestBtn.disabled = false;
+                if (r && r.shown) return;
+                if (typeof Account.notice === "function") {
+                    Account.notice({
+                        title: "Play as a guest",
+                        html: `<p class="notice-head">${esc((r && r.error) || "That didn't work. Try again in a minute.")}</p>`,
+                        actions: [{ label: "OK", value: null, lead: true }]
+                    });
+                }
+            });
+            return;
+        }
         if (e.target.closest("[data-boards-play]")) {
             const g = GAMES.find(x => x.key === game);
             const open = g && g.play && g.play();
