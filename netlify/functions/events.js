@@ -31,6 +31,8 @@ const CHOICES = {
    _spotlight.js on 2 Nov 2026, unchanged, when articles could be
    spotlighted too (articles.js reads the same ones). */
 const { checkSpotlight, SPOTLIGHT_FIELDS, SPOTLIGHT_INSTANT } = require("./_spotlight");
+// The landing page's custom spotlights join the order (29 Nov 2026): see THE SPOTLIGHT'S ORDER.
+const { ORDER_PREFIX: SPOT_PREFIX, MAX_CUSTOM_SPOTLIGHTS, storedList: storedSpotlights, orderSpotlights } = require("./_custom-spotlights");
 
 /* THE EVENT'S OWN START AND END (26 Oct 2026, the bug scan), held to what
    the spotlight's are: an instant with its zone, or "". They were stored as
@@ -250,19 +252,43 @@ async function handle(event) {
        back. Not an edit to the events either — updatedAt is left alone, so
        no open form is told someone else changed it, and _changes.js
        ignores the field. */
+    /* CUSTOM SPOTLIGHTS IN THE ORDER (29 Nov 2026): the list may also name
+       the Controls' own spotlights as "spot:<id>" (_custom-spotlights.js),
+       ranked beside the events. Every one named gets its place in the WHOLE
+       list, events and custom alike, so the pages' one sort interleaves
+       them; theirs is kept on the item in the settings document. Both kinds
+       are checked before either is written. An order with no "spot:" in it
+       is exactly what it was before. */
     if (event.httpMethod === "PUT" && body && Array.isArray(body.spotlightOrder)) {
         const ids = body.spotlightOrder;
-        if (ids.length > 50 || !ids.every(id => typeof id === "string" && id) || new Set(ids).size !== ids.length) {
+        if (ids.length > 50 + MAX_CUSTOM_SPOTLIGHTS || !ids.every(id => typeof id === "string" && id) || new Set(ids).size !== ids.length) {
             return json(400, { error: "The spotlight order should be a list of different event ids." });
         }
-        const found = await events.find({ id: { $in: ids } }, { projection: { _id: 0, id: 1 } }).toArray();
-        if (found.length !== ids.length) {
+        const isCustom = id => id.startsWith(SPOT_PREFIX);
+        const eventIds = ids.filter(id => !isCustom(id));
+        const customPlaces = new Map();
+        ids.forEach((id, i) => { if (isCustom(id)) customPlaces.set(id.slice(SPOT_PREFIX.length), i); });
+        if (eventIds.length > 50) return json(400, { error: "The spotlight order should be a list of different event ids." });
+        const found = await events.find({ id: { $in: eventIds } }, { projection: { _id: 0, id: 1 } }).toArray();
+        if (found.length !== eventIds.length) {
             return json(409, { error: "One of those events has been deleted since the list was loaded. Reload the Warren and try again.", conflict: true });
         }
-        if (ids.length) {
-            await events.bulkWrite(ids.map((id, i) => ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: i } } } })));
+        const settings = db.collection("settings");
+        const stored = storedSpotlights(await settings.findOne({ _id: "site" }, { projection: { spotlights: 1 } }));
+        const known = new Set(stored.map(s => s.id));
+        if ([...customPlaces.keys()].some(id => !known.has(id))) {
+            return json(409, { error: "One of those custom spotlights has been deleted since the list was loaded. Reload the Warren and try again.", conflict: true });
         }
-        await events.updateMany({ id: { $nin: ids }, spotlightOrder: { $exists: true } }, { $unset: { spotlightOrder: "" } });
+        if (eventIds.length) {
+            await events.bulkWrite(ids.map((id, i) => isCustom(id) ? null : ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: i } } } })).filter(Boolean));
+        }
+        await events.updateMany({ id: { $nin: eventIds }, spotlightOrder: { $exists: true } }, { $unset: { spotlightOrder: "" } });
+        // Every custom one placed or unplaced, as the events are just above
+        // (and the settings left alone when there is nothing to change).
+        if (customPlaces.size || stored.some(s => Number.isInteger(s.spotlightOrder))) {
+            const done = await orderSpotlights(settings, customPlaces);
+            if (done && done.error) return json(done.status || 409, { error: done.error, conflict: true });
+        }
         return json(200, { spotlightOrder: ids });
     }
 

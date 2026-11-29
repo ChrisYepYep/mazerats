@@ -195,6 +195,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const spotOrderList = document.getElementById("spotlight-order-list");
     const spotOrderSave = document.getElementById("spotlight-order-save");
     const spotOrderStatus = document.getElementById("spotlight-order-status");
+    /* The custom spotlights in the same card (29 Nov 2026): see CUSTOM
+       SPOTLIGHTS. Up here, before anything can draw the order, which reads
+       them. As the settings answer last gave them; not loaded until then. */
+    const spotCustomList = document.getElementById("spot-custom-list");
+    const spotCustomAdd = document.getElementById("spot-custom-add");
+    const spotCustomForm = document.getElementById("spot-custom-form");
+    const spotCustomStatus = document.getElementById("spot-custom-status");
+    let customSpots = [];
+    let customSpotsLoaded = false;
 
     /* ---- the Nav and Control tabs.
 
@@ -931,6 +940,8 @@ document.addEventListener("DOMContentLoaded", () => {
            Save lit for an order they never made. */
         spotOrderDraft = null;
         sayOrderStatus("");
+        // And a custom spotlight's open form and its list (29 Nov 2026), the same way.
+        resetCustomSpots(true);
         // And the skins' unsaved dates, the same way (js/admin-skin.js).
         if (window.AdminSkin && typeof window.AdminSkin.reset === "function") window.AdminSkin.reset();
         // And the homepage menu's unsaved layout (js/admin-menu.js, 30 Oct 2026).
@@ -1105,7 +1116,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const menuCard = window.AdminMenu && typeof window.AdminMenu.isDirty === "function" ? window.AdminMenu : null;
         /* And a half-typed ban, or a player's edit not saved: resetAccountPanels empties those too. */
         const players = window.AdminPlayers && typeof window.AdminPlayers.isDirty === "function" ? window.AdminPlayers : null;
-        const settingsDirty = () => !paletteAsked && (spotOrderChanged() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty())
+        const settingsDirty = () => !paletteAsked && (spotOrderChanged() || customSpotDirty() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty())
             || bansDirty() || !!(players && players.isDirty()));
         let loggedOut = false;
         try {
@@ -1182,6 +1193,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (themeToggleEl) themeToggleEl.style.display = "none";
         if (spotOrderEl) spotOrderEl.style.display = "none";
         spotOrderDraft = null;
+        resetCustomSpots(true);
         // The role's classes too — see lockOut for what they did to the
         // sign-in box of a view-only account.
         document.body.classList.remove("is-viewer", "is-albus");
@@ -1383,7 +1395,9 @@ document.addEventListener("DOMContentLoaded", () => {
         // The bulb in the archive window (30 Oct 2026).
         "dark": "Switched dark mode",
         // The homepage's Style tab (20 Nov 2026; js/style-tab.js).
-        "style": "Picked a style"
+        "style": "Picked a style",
+        // A landing page spotlight pressed (29 Nov 2026; js/welcome.js spotlightSlide).
+        "spotlight_open": "Pressed a landing page spotlight"
     };
     const PAGE_NAMES = {
         home: "The archive", welcome: "Landing page", wizard: "Atlas", legal: "Privacy & terms",
@@ -1405,6 +1419,7 @@ document.addEventListener("DOMContentLoaded", () => {
         },
         "dark": { on: "Turned it on", off: "Turned it off" },
         "style": { classic: "Classic", gta: "Vice City", halloween: "Halloween", xmas: "Christmas" },
+        "spotlight_open": { event: "An event", article: "An article", custom: "A custom spotlight" },
         // The bat game's score, as the band js/skin-halloween.js sends (never the score itself).
         "bat-end": { "0-99": "Under 100", "100-499": "100–499", "500-999": "500–999", "1000-2499": "1,000–2,499", "2500+": "2,500 or more" },
         // Whether the Advent button found them signed in (js/skin-xmas-advent.js).
@@ -2565,6 +2580,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (hallwayCardEl) hallwayCardEl.style.display = "flex";
         if (themeToggleEl) themeToggleEl.style.display = "flex";
         if (spotOrderEl) spotOrderEl.style.display = "flex";
+        // "Reading the custom spotlights…" until loadLandingState brings them (29 Nov 2026).
+        renderCustomSpots();
         /* The glyph palette used to be shown here, when it was a docked
            column of its own. It is a tab panel now: the strip is what login
            reveals (#admin-rail above) and the panel opens with its tab. */
@@ -7041,8 +7058,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     /* `what` (2 Nov 2026): "article" for the Articles editor (js/admin-articles.js,
        through window.AdminSpotlight below), which has the same fields. */
+    /* And "custom" (29 Nov 2026) for the Controls' own spotlights (CUSTOM
+       SPOTLIGHTS below): the same fields bar the homepage's caption
+       position, since those show on the landing page alone. */
     function spotlightFieldsHtml(item, splitIso, what) {
-        const thing = what === "article" ? "article" : "event";
+        const custom = what === "custom";
+        const thing = what === "article" ? "article" : custom ? "spotlight" : "event";
         const from = splitIso(item.spotlightFrom), until = splitIso(item.spotlightUntil);
         const stored = spotlightHex(item.spotlightColour) || "";
         const colour = stored || SPOTLIGHT_DEFAULT_COLOUR;
@@ -7051,9 +7072,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const homeAt = item.spotlightCaptionAtHome || item.spotlightCaptionAt;
         return `
             <div class="admin-spotlight">
-                <h4 class="admin-subheading">Landing page spotlight</h4>
-                <label class="admin-check"><input type="checkbox" name="spotlight" value="1" ${item.spotlight ? "checked" : ""}> Show this ${thing} in the spotlight on the landing page</label>
-                <p class="admin-hint">Its thumbnail goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns${thing === "article" ? ", after the events in the order set in Controls" : ""}.</p>
+                <h4 class="admin-subheading">${custom ? "On the landing page" : "Landing page spotlight"}</h4>
+                <label class="admin-check"><input type="checkbox" name="spotlight" value="1" ${item.spotlight ? "checked" : ""}> ${custom ? "On: show this spotlight on the landing page" : `Show this ${thing} in the spotlight on the landing page`}</label>
+                <p class="admin-hint">${custom
+                    ? "Its picture goes under the Enter button, with the caption below across its foot, and its link is followed when pressed. It takes turns with the spotlighted events, in the order set below."
+                    : `Its thumbnail goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns${thing === "article" ? ", after the events in the order set in Controls" : ""}.`}</p>
                 ${fieldRow("Spotlight from (UTC, optional)", `<input type="date" name="spotlightFromDate" value="${from.date}">`)}
                 ${fieldRow("Spotlight from time (UTC, 24-hour)", `<input type="time" name="spotlightFromTime" value="${from.time}">`)}
                 ${fieldRow("Spotlight until (UTC, optional)", `<input type="date" name="spotlightUntilDate" value="${until.date}">`)}
@@ -7062,12 +7085,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${fieldRow("Spotlight caption (optional)", `<span class="admin-caption-pair"><input type="text" name="spotlightCaption" maxlength="120" placeholder="Click for more details." value="${escapeHtml(item.spotlightCaption || "")}"><button type="button" class="admin-pill-btn admin-raise-btn" title="Raise the selected text, like the st in 1st. With nothing selected, raises every st, nd, rd and th after a number, and UTC. Press again to lower." aria-label="Raise text, like the st in 1st">1<sup>st</sup></button></span>`)}
                 <p class="admin-hint">Text between ^ marks is raised, like the st in 1<sup>st</sup>: the 1st button adds them. <span class="admin-caption-count" data-caption-count aria-live="polite"></span></p>
                 ${fieldRow("Caption colour (hex, optional)", `<span class="admin-colour-pair"><input type="color" class="admin-colour-swatch" value="${colour}" aria-label="Pick the caption colour"><input type="text" name="spotlightColour" maxlength="7" spellcheck="false" autocomplete="off" placeholder="${SPOTLIGHT_DEFAULT_COLOUR}" value="${stored}"></span>`)}
-                <p class="admin-hint">Blank caption reads "Click for more details." Type a hex code such as #ebe8ff, or pick one from the swatch, to match the lettering in the event's thumbnail. Blank colour is ${SPOTLIGHT_DEFAULT_COLOUR}.</p>
+                <p class="admin-hint">Blank caption reads "Click for more details." Type a hex code such as #ebe8ff, or pick one from the swatch, to match the lettering in the ${custom ? "picture" : "event's thumbnail"}. Blank colour is ${SPOTLIGHT_DEFAULT_COLOUR}.</p>
                 ${fieldRow("Caption position on the landing page", `<select name="spotlightCaptionAt">
                     <option value="bottom"${item.spotlightCaptionAt === "top" ? "" : " selected"}>Bottom of the picture</option>
                     <option value="top"${item.spotlightCaptionAt === "top" ? " selected" : ""}>Top of the picture</option>
                 </select>`)}
-                ${fieldRow("Caption position on the homepage", `<select name="spotlightCaptionAtHome">
+                ${custom ? "" : fieldRow("Caption position on the homepage", `<select name="spotlightCaptionAtHome">
                     <option value="bottom"${homeAt === "top" ? "" : " selected"}>Bottom of the picture</option>
                     <option value="top"${homeAt === "top" ? " selected" : ""}>Top of the picture</option>
                 </select>`)}
@@ -7216,8 +7239,14 @@ document.addEventListener("DOMContentLoaded", () => {
     let spotOrderSaving = false;
     const spotOrderPlace = ev => Number.isInteger(ev.spotlightOrder) ? ev.spotlightOrder : Infinity;
     const spotOrderTime = v => { const t = typeof v === "string" && v ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
+    /* With the custom spotlights switched on (29 Nov 2026; CUSTOM SPOTLIGHTS
+       below), each as "spot:<id>", which is how the order names them.
+       Articles are not in this list: the pages put them after everything
+       placed here (spotlightArticleList in js/welcome.js). */
     function spotOrderSaved() {
-        return workingEvents.filter(ev => ev && ev.spotlight === true && ev.id)
+        const custom = customSpots.filter(s => s && s.spotlight === true && s.id)
+            .map(s => Object.assign({}, s, { id: "spot:" + s.id, title: s.name || "", _custom: true }));
+        return workingEvents.filter(ev => ev && ev.spotlight === true && ev.id).concat(custom)
             .sort((a, b) => (spotOrderPlace(a) - spotOrderPlace(b))
                 || (spotOrderTime(a.spotlightFrom) || 0) - (spotOrderTime(b.spotlightFrom) || 0)
                 || String(a.title || "").localeCompare(String(b.title || "")));
@@ -7252,7 +7281,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!ids.length) {
             const li = document.createElement("li");
             li.className = "ctl-status";
-            li.textContent = "No events are ticked for the spotlight.";
+            li.textContent = "No events are ticked for the spotlight, and no custom spotlight is on.";
             spotOrderList.appendChild(li);
         }
         ids.forEach((id, i) => {
@@ -7260,6 +7289,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const li = document.createElement("li");
             li.className = "spot-order-row";
             li.innerHTML = `<span class="spot-order-place">${i + 1}</span>
+                ${ev._custom ? '<span class="spot-order-kind">Custom</span>' : ""}
                 <span class="spot-order-title">${escapeHtml(ev.title || id)}</span>
                 <span class="spot-order-when">${escapeHtml(spotOrderWhen(ev, now))}</span>
                 <button type="button" class="ctl-btn" data-move="-1" aria-label="Move ${escapeHtml(ev.title || id)} up" ${i === 0 ? "disabled" : ""}>&#9650; Up</button>
@@ -7280,14 +7310,16 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         // Off while a save is going (30 Oct 2026, the bug scan): a redraw
         // meanwhile (the events list, the tab coming back) lit it again.
-        if (spotOrderSave) spotOrderSave.disabled = spotOrderSaving || !spotOrderChanged();
+        /* And until the custom spotlights are read (29 Nov 2026): an order
+           saved without them would take every one of their places away. */
+        if (spotOrderSave) spotOrderSave.disabled = spotOrderSaving || !spotOrderChanged() || !customSpotsLoaded;
     }
     // A moved order not yet saved, for the log out and leave-page questions.
     function spotOrderChanged() {
         return !!spotOrderDraft && spotOrderDraft.join("\n") !== spotOrderSaved().map(ev => ev.id).join("\n");
     }
     if (spotOrderSave) spotOrderSave.addEventListener("click", async () => {
-        if (!spotOrderDraft || spotOrderSaving) return;
+        if (!spotOrderDraft || spotOrderSaving || !customSpotsLoaded) return;
         const ids = spotOrderDraft.slice();
         spotOrderSaving = true;
         spotOrderSave.disabled = true;
@@ -7299,6 +7331,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 const at = ids.indexOf(ev.id);
                 if (at >= 0) ev.spotlightOrder = at;
                 else delete ev.spotlightOrder;
+            });
+            // And the custom ones, the same (29 Nov 2026).
+            customSpots.forEach(s => {
+                const at = ids.indexOf("spot:" + s.id);
+                if (at >= 0) s.spotlightOrder = at;
+                else delete s.spotlightOrder;
             });
             // Moved again while it saved: that newer order is still a draft.
             if (spotOrderDraft && spotOrderDraft.join("\n") === ids.join("\n")) spotOrderDraft = null;
@@ -7314,6 +7352,376 @@ document.addEventListener("DOMContentLoaded", () => {
             spotOrderSaving = false;
         }
     });
+
+    /* ---------- CUSTOM SPOTLIGHTS (29 Nov 2026, the owner's) ----------
+
+       "Do we need to add custom spotlights with custom links?" — slides of
+       his own on the landing page, first to point at the Hallway. Listed
+       in the same Controls card as the order, each with On/Off, Edit and
+       Delete; Add a spotlight opens the form under the list: a name (for
+       this list and screen readers), a link (a site path such as /hallway,
+       or a full https:// address, which the page opens in a new tab), a
+       picture uploaded the way an event's thumbnail is, and the event
+       form's own spotlight fields (spotlightFieldsHtml, "custom"). Each
+       change is saved at once through the settings function (Api.
+       saveCustomSpotlight / deleteCustomSpotlight; netlify/functions/
+       _custom-spotlights.js checks it all again), and the answer is the
+       whole list as stored. Ones switched on join the order above as
+       "spot:<id>". The list arrives with the settings read (loadLandingState). */
+    let spotCustomEditing = null;      // null: no form; "": a new one; else the id being edited
+    let spotCustomSession = 0;         // each opening of the form: an upload from an older one is dropped
+    const spotCustomUploads = new Set(); // picture keys uploaded in this opening and not yet saved
+    let spotCustomBase = "";           // the form as it opened, for "unsaved changes"
+    let spotCustomBusy = false;
+    let spotCustomWrites = 0;          // a settings read that set off before a write is not taken
+    const SPOT_CUSTOM_MAX = 20;
+    const SPOT_CUSTOM_LINK_FAULT = "The link should be a page on the site starting with / (such as /hallway), or a full address starting with https://.";
+
+    // As the server holds it (cleanLink in _custom-spotlights.js).
+    function spotCustomLinkOk(value) {
+        const v = String(value || "").trim();
+        if (!v || v.length > 500 || /[\s<>"'`\\\u0000-\u001f\u007f]/.test(v)) return false;
+        if (v[0] === "/") return v[1] !== "/";
+        if (!/^https?:\/\//i.test(v)) return false;
+        try {
+            const u = new URL(v);
+            return !!u.hostname && !u.username && !u.password;
+        } catch (e) {
+            return false;
+        }
+    }
+    const spotCustomOutside = v => /^https?:\/\//i.test(String(v || "").trim());
+
+    function sayCustomStatus(text, bad) {
+        if (!spotCustomStatus) return;
+        spotCustomStatus.textContent = text;
+        spotCustomStatus.classList.toggle("is-bad", !!bad);
+        spotCustomStatus.style.display = text ? "block" : "none";
+    }
+    function sayCustomFormStatus(text, bad) {
+        const el = spotCustomForm && spotCustomForm.querySelector(".spot-custom-form-status");
+        if (!el) return;
+        el.textContent = text;
+        el.classList.toggle("is-bad", !!bad);
+        el.style.display = text ? "block" : "none";
+    }
+
+    // The list as the server answered it; the order and the list redrawn.
+    function takeCustomSpots(list) {
+        if (!Array.isArray(list)) return;
+        customSpots = list.filter(s => s && typeof s.id === "string" && s.id).map(s => Object.assign({}, s));
+        customSpotsLoaded = true;
+        renderCustomSpots();
+        renderSpotlightOrder();
+    }
+
+    function renderCustomSpots() {
+        if (!spotCustomList) return;
+        spotCustomList.innerHTML = "";
+        const note = text => {
+            const li = document.createElement("li");
+            li.className = "ctl-status";
+            li.textContent = text;
+            spotCustomList.appendChild(li);
+        };
+        if (!customSpotsLoaded) note("Reading the custom spotlights…");
+        else if (!customSpots.length) note("None yet.");
+        const now = Date.now();
+        customSpots.forEach(s => {
+            const on = s.spotlight === true;
+            const name = s.name || "Untitled";
+            const li = document.createElement("li");
+            li.className = "spot-custom-row" + (on ? "" : " is-off");
+            li.dataset.id = s.id;
+            li.innerHTML = `
+                <span class="spot-custom-pic">${s.thumb ? `<img src="${escapeHtml(imgCdn(s.thumb, 160, 90, 65))}" alt="" loading="lazy" decoding="async">` : ""}</span>
+                <span class="spot-custom-text">
+                    <span class="spot-custom-name">${escapeHtml(name)}</span>
+                    <span class="spot-custom-link">${escapeHtml(s.link || "")}${spotCustomOutside(s.link) ? " (opens in a new tab)" : ""}</span>
+                    <span class="spot-custom-when">${escapeHtml(on ? spotOrderWhen(s, now) : "Off: not shown")}</span>
+                </span>
+                <span class="spot-custom-actions">
+                    <button type="button" class="ctl-btn spot-custom-toggle${on ? " active" : ""}" data-act="toggle" aria-pressed="${on}" aria-label="Show ${escapeHtml(name)} on the landing page">${on ? "On" : "Off"}</button>
+                    <button type="button" class="ctl-btn" data-act="edit" aria-label="Edit ${escapeHtml(name)}">Edit</button>
+                    <button type="button" class="ctl-btn" data-act="delete" aria-label="Delete ${escapeHtml(name)}">Delete</button>
+                </span>`;
+            li.querySelector('[data-act="toggle"]').addEventListener("click", () => toggleCustomSpot(s.id));
+            li.querySelector('[data-act="edit"]').addEventListener("click", () => openCustomForm(s.id));
+            li.querySelector('[data-act="delete"]').addEventListener("click", () => deleteCustomSpot(s.id));
+            spotCustomList.appendChild(li);
+        });
+        if (spotCustomAdd) {
+            spotCustomAdd.disabled = !customSpotsLoaded || customSpots.length >= SPOT_CUSTOM_MAX;
+            spotCustomAdd.title = customSpots.length >= SPOT_CUSTOM_MAX ? `At most ${SPOT_CUSTOM_MAX}: delete one first.` : "";
+        }
+    }
+    function focusCustomRow(id, act) {
+        const row = id && spotCustomList ? spotCustomList.querySelector(`li[data-id="${id}"]`) : null;
+        const btn = row ? row.querySelector(`[data-act="${act}"]`) : null;
+        (btn || spotCustomAdd || {}).focus && (btn || spotCustomAdd).focus({ preventScroll: true });
+    }
+
+    function customFormSnapshot() {
+        if (!spotCustomForm) return "";
+        return [...spotCustomForm.querySelectorAll("[name]")]
+            .map(el => el.name + "=" + (el.type === "checkbox" ? el.checked : el.value)).join("\n");
+    }
+    // An open form with typing or an upload not saved, for the log out and leave-page questions.
+    function customSpotDirty() {
+        return spotCustomEditing !== null && !!spotCustomForm && !spotCustomForm.hidden &&
+            (customFormSnapshot() !== spotCustomBase || spotCustomUploads.size > 0);
+    }
+    // Pictures uploaded in this opening and never saved go again (bar the one kept).
+    function dropCustomUploads(keepUrl) {
+        const keep = blobKeyFromUrl(keepUrl);
+        spotCustomUploads.forEach(k => { if (k !== keep) deleteImageSafe(k); });
+        spotCustomUploads.clear();
+    }
+    function closeCustomForm() {
+        spotCustomEditing = null;
+        spotCustomSession++;
+        spotCustomBase = "";
+        if (!spotCustomForm) return;
+        spotCustomForm.hidden = true;
+        spotCustomForm.innerHTML = "";
+    }
+    // Signed out or locked out: nothing of this account's is kept for the next one.
+    function resetCustomSpots(forget) {
+        closeCustomForm();
+        spotCustomUploads.clear();
+        sayCustomStatus("");
+        if (forget) {
+            customSpots = [];
+            customSpotsLoaded = false;
+            renderCustomSpots();
+        }
+    }
+
+    async function openCustomForm(id) {
+        if (!spotCustomForm || spotCustomBusy) return;
+        if (customSpotDirty() && !(await showConfirmDialog("Discard your unsaved changes to the spotlight you have open?", { danger: true }))) return;
+        const item = id ? customSpots.find(x => x.id === id) : null;
+        if (id && !item) return;
+        dropCustomUploads();
+        spotCustomEditing = id || "";
+        spotCustomSession++;
+        const it = item || { spotlight: true, spotlightCaptionAt: "bottom" };
+        const split = iso => {
+            const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso || "");
+            return m ? { date: m[1], time: m[2] } : { date: "", time: "" };
+        };
+        spotCustomForm.innerHTML = `
+            <h4 class="admin-subheading spot-custom-form-title">${item ? `Edit "${escapeHtml(item.name || "Untitled")}"` : "New spotlight"}</h4>
+            <div class="spot-custom-fields">
+                ${fieldRow("Name", `<input type="text" name="name" maxlength="60" autocomplete="off" placeholder="The Hallway" value="${escapeHtml(it.name || "")}">`)}
+                ${fieldRow("Link", `<input type="text" name="link" maxlength="500" spellcheck="false" autocomplete="off" inputmode="url" placeholder="/hallway or https://…" value="${escapeHtml(it.link || "")}">`)}
+            </div>
+            <p class="admin-hint">The name is what this list shows, and what a screen reader says before the caption. A page on the site starts with one / (such as /hallway or /event/…); a full address starts with https:// and opens in a new tab.</p>
+            <div class="admin-field spot-custom-picture">
+                <span>Picture</span>
+                <div class="spot-custom-pic-row">
+                    <img class="spot-custom-preview" alt="The picture as it is now" hidden>
+                    <div class="admin-thumb-upload">
+                        <input type="text" name="thumb" spellcheck="false" autocomplete="off" aria-label="The picture's address" placeholder="Upload one, or paste its address" value="${escapeHtml(it.thumb || "")}">
+                        <input type="file" class="spot-custom-file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload the spotlight's picture">
+                        <span class="admin-thumb-status spot-custom-upload-status" aria-live="polite"></span>
+                    </div>
+                </div>
+            </div>
+            ${spotlightFieldsHtml(it, split, "custom")}
+            <div class="ctl-row spot-custom-form-actions">
+                <button type="submit" class="ctl-btn btn-solid">Save spotlight</button>
+                <button type="button" class="ctl-btn" data-act="cancel">Cancel</button>
+            </div>
+            <p class="ctl-status spot-custom-form-status" role="status" style="display:none;"></p>`;
+        spotCustomForm.hidden = false;
+        wireSpotlightColour(spotCustomForm);
+
+        const session = spotCustomSession;
+        const thumbInput = spotCustomForm.querySelector('input[name="thumb"]');
+        const fileInput = spotCustomForm.querySelector(".spot-custom-file");
+        const uploadStatus = spotCustomForm.querySelector(".spot-custom-upload-status");
+        const preview = spotCustomForm.querySelector(".spot-custom-preview");
+        const showPreview = () => {
+            const v = thumbInput.value.trim();
+            if (v) {
+                preview.hidden = false;
+                preview.src = imgCdn(v, 480, null, 75);
+            } else {
+                preview.hidden = true;
+                preview.removeAttribute("src");
+            }
+        };
+        preview.addEventListener("error", () => {
+            if (thumbInput.value.trim()) uploadStatus.textContent = "That picture couldn't be loaded.";
+        });
+        preview.addEventListener("load", () => {
+            if (uploadStatus.textContent === "That picture couldn't be loaded.") uploadStatus.textContent = "";
+        });
+        thumbInput.addEventListener("change", showPreview);
+        showPreview();
+        wireDropzone(fileInput);
+        fileInput.addEventListener("change", async () => {
+            const file = fileInput.files[0];
+            if (!file) return;
+            uploadStatus.textContent = "Uploading…";
+            try {
+                const nameNow = (spotCustomForm.querySelector('input[name="name"]') || {}).value || "";
+                const result = await uploadImageFile("spotlight-" + (nameNow.trim() || "custom"), file);
+                const key = blobKeyFromUrl(result && result.url);
+                // The form was shut or opened on another one meanwhile: not kept.
+                if (session !== spotCustomSession) {
+                    if (key) deleteImageSafe(key);
+                    return;
+                }
+                if (key) spotCustomUploads.add(key);
+                // One uploaded earlier in this opening and now replaced goes at once.
+                const before = blobKeyFromUrl(thumbInput.value);
+                if (before && before !== key && spotCustomUploads.has(before)) {
+                    spotCustomUploads.delete(before);
+                    deleteImageSafe(before);
+                }
+                thumbInput.value = result.url;
+                showPreview();
+                // "A spotlight needs a picture" said before is answered now.
+                sayCustomFormStatus("");
+                uploadStatus.textContent = result.notice || "Uploaded. Save the spotlight to put it live.";
+            } catch (err) {
+                if (err.status === 401) { lockOut(); return; }
+                if (session === spotCustomSession) uploadStatus.textContent = err.message || "Upload failed.";
+            } finally {
+                fileInput.value = "";
+                resetDropzoneText(fileInput);
+            }
+        });
+        spotCustomForm.querySelector('[data-act="cancel"]').addEventListener("click", async () => {
+            if (customSpotDirty() && !(await showConfirmDialog("Discard your unsaved changes to this spotlight?", { danger: true }))) return;
+            const was = spotCustomEditing;
+            dropCustomUploads();
+            closeCustomForm();
+            focusCustomRow(was, "edit");
+        });
+        spotCustomBase = customFormSnapshot();
+        sayCustomStatus("");
+        const first = spotCustomForm.querySelector('input[name="name"]');
+        if (first) first.focus({ preventScroll: true });
+        spotCustomForm.scrollIntoView({ block: "nearest" });
+    }
+
+    if (spotCustomAdd) spotCustomAdd.addEventListener("click", () => openCustomForm(""));
+    // A refusal said under the form goes once the form is changed, so it never outlives what it was about.
+    if (spotCustomForm) spotCustomForm.addEventListener("input", () => {
+        const el = spotCustomForm.querySelector(".spot-custom-form-status");
+        if (el && el.classList.contains("is-bad")) sayCustomFormStatus("");
+    });
+
+    if (spotCustomForm) spotCustomForm.addEventListener("submit", async e => {
+        e.preventDefault();
+        if (spotCustomEditing === null || spotCustomBusy || !adminToken) return;
+        const field = n => spotCustomForm.querySelector(`[name="${n}"]`);
+        const val = n => String((field(n) || {}).value || "");
+        const name = val("name").replace(/\s+/g, " ").trim();
+        const link = val("link").trim();
+        const thumb = val("thumb").trim();
+        const spot = window.AdminSpotlight.read(spotCustomForm);
+        let fault = "", at = "";
+        if (!name) { fault = "Give the spotlight a name, such as The Hallway."; at = "name"; }
+        else if (name.length > 60) { fault = "The name is at most 60 characters."; at = "name"; }
+        else if (/[<>]/.test(name)) { fault = "The name can't have < or > in it."; at = "name"; }
+        else if (!spotCustomLinkOk(link)) { fault = SPOT_CUSTOM_LINK_FAULT; at = "link"; }
+        else if (!thumb) { fault = "A spotlight needs a picture. Upload one, or paste its address."; at = "thumb"; }
+        else if (spot.error) fault = spot.error;
+        if (fault) {
+            sayCustomFormStatus(fault, true);
+            if (at && field(at)) field(at).focus();
+            return;
+        }
+        const fields = Object.assign({ name, link, thumb }, spot.fields);
+        delete fields.spotlightCaptionAtHome;
+        const editing = spotCustomEditing;
+        const before = editing ? customSpots.find(x => x.id === editing) : null;
+        if (editing) fields.id = editing;
+        const submitBtn = spotCustomForm.querySelector('button[type="submit"]');
+        spotCustomBusy = true;
+        spotCustomWrites++;
+        if (submitBtn) submitBtn.disabled = true;
+        sayCustomFormStatus("Saving…");
+        try {
+            const reply = await Api.saveCustomSpotlight(adminToken, fields);
+            // The picture saved is kept; any other uploaded in this opening, and the one it replaced, go.
+            dropCustomUploads(thumb);
+            if (before && before.thumb && before.thumb !== thumb) {
+                const old = blobKeyFromUrl(before.thumb);
+                if (old) deleteImageSafe(old);
+            }
+            closeCustomForm();
+            takeCustomSpots(reply && reply.spotlights);
+            const saved = reply && reply.spotlight;
+            sayCustomStatus(`Saved "${name}". ${fields.spotlight ? "Visitors see it on their next page load." : "It is off, so it isn't shown."}`);
+            focusCustomRow(saved && saved.id, "edit");
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            sayCustomFormStatus(err.message || "Couldn't save the spotlight.", true);
+        } finally {
+            spotCustomBusy = false;
+            if (submitBtn && submitBtn.isConnected) submitBtn.disabled = false;
+        }
+    });
+
+    async function toggleCustomSpot(id) {
+        const s = customSpots.find(x => x.id === id);
+        if (!s || spotCustomBusy || !adminToken) return;
+        const on = s.spotlight !== true;
+        spotCustomBusy = true;
+        spotCustomWrites++;
+        sayCustomStatus("Saving…");
+        try {
+            const reply = await Api.saveCustomSpotlight(adminToken, { id, spotlight: on });
+            takeCustomSpots(reply && reply.spotlights);
+            // The open form for this one says the same.
+            if (spotCustomEditing === id && spotCustomForm) {
+                const box = spotCustomForm.querySelector('input[name="spotlight"]');
+                if (box) box.checked = on;
+                spotCustomBase = customFormSnapshot();
+            }
+            sayCustomStatus(on ? `"${s.name}" is on. Visitors see it on their next page load.` : `"${s.name}" is off, so it isn't shown.`);
+            focusCustomRow(id, "toggle");
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            sayCustomStatus(err.message || "Couldn't save that.", true);
+        } finally {
+            spotCustomBusy = false;
+        }
+    }
+
+    async function deleteCustomSpot(id) {
+        const s = customSpots.find(x => x.id === id);
+        if (!s || spotCustomBusy || !adminToken) return;
+        const name = s.name || "Untitled";
+        if (!(await showConfirmDialog(`Delete the spotlight "${escapeHtml(name)}"? It comes off the landing page and its picture is deleted too. This can't be undone.`, { danger: true }))) return;
+        spotCustomBusy = true;
+        spotCustomWrites++;
+        sayCustomStatus("Deleting…");
+        try {
+            const reply = await Api.deleteCustomSpotlight(adminToken, id);
+            if (spotCustomEditing === id) { dropCustomUploads(); closeCustomForm(); }
+            const key = blobKeyFromUrl(s.thumb);
+            if (key) deleteImageSafe(key);
+            takeCustomSpots(reply && reply.spotlights);
+            sayCustomStatus(`Deleted "${name}".`);
+            if (spotCustomAdd) spotCustomAdd.focus({ preventScroll: true });
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            // Already gone (another tab): off the list here too.
+            if (err.status === 404) {
+                takeCustomSpots(customSpots.filter(x => x.id !== id));
+                if (spotCustomEditing === id) { dropCustomUploads(); closeCustomForm(); }
+            }
+            sayCustomStatus(err.message || "Couldn't delete the spotlight.", true);
+        } finally {
+            spotCustomBusy = false;
+        }
+    }
 
     function spotlightFault(d) {
         const pairs = [["from", d.spotlightFromDate, d.spotlightFromTime], ["until", d.spotlightUntilDate, d.spotlightUntilTime]];
@@ -8962,10 +9370,14 @@ document.addEventListener("DOMContentLoaded", () => {
            failed first read (see the Control tab below), and a switch
            pressed while it was out must not be relit by its older answer. */
         const saves = switchSaves;
+        const customWrites = spotCustomWrites;
         settingsTriedAt = Date.now();
         try {
             // One read, every switch: they all live in the same settings document.
-            const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, hallwayXmas, maintenanceNote, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache } = await freshSiteSettings();
+            const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, hallwayXmas, maintenanceNote, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache, spotlights } = await freshSiteSettings();
+            /* The custom spotlights (29 Nov 2026; CUSTOM SPOTLIGHTS), from a
+               real answer that set off after the last change made here. */
+            if (!fromCache && customWrites === spotCustomWrites && !spotCustomBusy) takeCustomSpots(Array.isArray(spotlights) ? spotlights : []);
             /* The stand-in getSiteSettings answers with during an outage
                (fromCache, see js/api.js) has a GUESSED landing state and no
                Fallin' Furni state or palette at all. Lighting buttons from it
@@ -9050,9 +9462,12 @@ document.addEventListener("DOMContentLoaded", () => {
     let switchSaves = 0;
     async function relightSwitches() {
         const saves = switchSaves;
+        const customWrites = spotCustomWrites;
         try {
             const s = await freshSiteSettings();
             if (!s || s.fromCache || typeof s.landingState !== "string") return;
+            // The custom spotlights too (29 Nov 2026), as loadLandingState takes them.
+            if (customWrites === spotCustomWrites && !spotCustomBusy && Array.isArray(s.spotlights)) takeCustomSpots(s.spotlights);
             if (saves !== switchSaves) return;
             switchesReadAt = Date.now();
             landingToggleBtns.forEach(btn => btn.classList.toggle("active", btn.dataset.state === s.landingState));
@@ -10151,7 +10566,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // And a notification being written (26 Oct 2026).
         const noticeDirty = !!(window.AdminNotifications && typeof AdminNotifications.isDirty === "function" && AdminNotifications.isDirty());
         // And a moved spotlight order, and the skins' dates, unsaved (30 Oct 2026, the bug scan).
-        const settingsDirty = spotOrderChanged() || !!(window.AdminSkin && typeof AdminSkin.isDirty === "function" && AdminSkin.isDirty())
+        const settingsDirty = spotOrderChanged() || customSpotDirty() || !!(window.AdminSkin && typeof AdminSkin.isDirty === "function" && AdminSkin.isDirty())
             || !!(window.AdminMenu && typeof AdminMenu.isDirty === "function" && AdminMenu.isDirty())
             // And a half-typed ban, or a player's edit not saved.
             || bansDirty() || !!(window.AdminPlayers && typeof AdminPlayers.isDirty === "function" && AdminPlayers.isDirty());

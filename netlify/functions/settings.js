@@ -13,6 +13,8 @@ const { isAuthorized, canWrite, refuseWrite, UNAUTHORIZED, AUTH_UNAVAILABLE, isA
 const { SECURITY_HEADERS } = require("./_headers");
 const { cachedJson, GATE_CDN_CACHE } = require("./_cache");
 const { maintenanceKickAt } = require("./_maintenance");
+// The landing page's custom spotlights (29 Nov 2026): see _custom-spotlights.js.
+const { publicSpotlights, saveSpotlight, deleteSpotlight } = require("./_custom-spotlights");
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -465,7 +467,9 @@ function settingsReply(event, doc) {
         // The homepage menu's order and hidden rows (30 Oct 2026; null is as written).
         menuLayout: menuLayoutOf(doc),
         // When it was last saved (31 Oct 2026): the Warren's card sends it back as menuLayoutBase.
-        menuLayoutAt: menuStampOf(doc)
+        menuLayoutAt: menuStampOf(doc),
+        // The landing page's custom spotlights (29 Nov 2026), on or off: see _custom-spotlights.js.
+        spotlights: publicSpotlights(doc)
     }, { cdn: GATE_CDN_CACHE });
     res.headers = { ...res.headers, "Netlify-Vary": "query=fresh" };
     return res;
@@ -540,6 +544,21 @@ async function write(event, settings, db) {
         }
         // "null" parses too, and body.landingState then threw a 500.
         if (!body || typeof body !== "object") return json(400, { error: "Invalid request body" });
+        /* A CUSTOM SPOTLIGHT saved or deleted (29 Nov 2026; the Warren's
+           Controls, see _custom-spotlights.js): its own request, nothing
+           else in it, answered with the whole list as now stored and the
+           one item. Its own write too (over the list it read), never a
+           part of the $set below. */
+        const spotSave = Object.prototype.hasOwnProperty.call(body, "spotlightSave");
+        const spotDelete = Object.prototype.hasOwnProperty.call(body, "spotlightDelete");
+        if (spotSave || spotDelete) {
+            if (Object.keys(body).length !== 1) return json(400, { error: "Send a spotlight change on its own." });
+            const out = spotSave ? await saveSpotlight(settings, body.spotlightSave) : await deleteSpotlight(settings, body.spotlightDelete);
+            if (out.error) return json(out.status || 400, { error: out.error });
+            const doc = await settings.findOne({ _id: "site" });
+            const list = publicSpotlights(doc);
+            return json(200, { spotlights: list, spotlight: list.find(s => s.id === out.item.id) || publicSpotlights({ spotlights: [out.item] })[0] || null, deleted: spotDelete });
+        }
         const update = {};
         if (body.landingState !== undefined) {
             if (!VALID_STATES.includes(body.landingState)) {
@@ -786,7 +805,8 @@ async function write(event, settings, db) {
             xmasAdvent: adventOf(doc),
             skinPicks: skinPicksOf(doc),
             menuLayout: menuLayoutOf(doc),
-            menuLayoutAt: menuStampOf(doc)
+            menuLayoutAt: menuStampOf(doc),
+            spotlights: publicSpotlights(doc)
         });
     }
 

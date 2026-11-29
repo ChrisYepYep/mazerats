@@ -104,7 +104,9 @@ function folderOfKey(key) {
      articles        thumb, gallery[].image, wn.image, and the body's
                      ![caption](address) lines (2 Nov 2026), and any key an
                      {{embed}} line names bare, a video's and its poster's
-                     (embedPattern).
+                     (embedPattern);
+     settings        the landing page's custom spotlights, spotlights[].thumb
+                     (29 Nov 2026).
    A field added to any of these later has to be added here too. */
 const IMAGE_URL_PREFIX = "/.netlify/functions/image?key=";
 
@@ -121,7 +123,9 @@ const PICTURE_FIELDS = (() => {
         /* An article's (articles.js; 2 Nov 2026): its thumbnail, gallery and
            What's New picture, and the pictures written into its text as
            ![caption](address) lines, which the regex finds inside the body. */
-        articles: ["thumb", "gallery.image", "wn.image", "body"]
+        articles: ["thumb", "gallery.image", "wn.image", "body"],
+        // The landing page's custom spotlights' pictures (29 Nov 2026; _custom-spotlights.js).
+        settings: ["spotlights.thumb"]
     };
 })();
 
@@ -157,7 +161,8 @@ async function isInUse(db, key) {
         hit("wizard", anyOf(PICTURE_FIELDS.wizard)),
         hit("whats_new", anyOf(PICTURE_FIELDS.whats_new)),
         hit("articles", anyOf(PICTURE_FIELDS.articles)),
-        hit("articles", { body: embedPattern(key) })
+        hit("articles", { body: embedPattern(key) }),
+        hit("settings", anyOf(PICTURE_FIELDS.settings))
     ]);
     return found.some(Boolean);
 }

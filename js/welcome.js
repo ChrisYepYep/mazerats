@@ -784,14 +784,59 @@ function spotlightArticleList() {
     return spotlightArticles;
 }
 
+/* CUSTOM SPOTLIGHTS (29 Nov 2026, the owner's): a slide set up in the
+   Warren's Controls with a picture and a link of its own — a page on the
+   site such as /hallway, or a full https:// address, which opens in a new
+   tab. They come in the settings answer this page reads anyway
+   (Api.getSiteSettings, and the gate's poll after it), so they cost no
+   request of their own; see netlify/functions/_custom-spotlights.js. Each
+   stands in as an event-shaped slide, its id marked "spot:" (as the order
+   in the Controls names it), and takes its turn in the saved order.
+
+   A link into the site waits for the site to be open, as an article's
+   does (see spotlightArticlesOpen): home.html's gate would send a visitor
+   pressing /hallway straight back here. A link to another site, or to this
+   page itself, shows in every state. A settings answer that is only the
+   stand-in for a failed read keeps the last good list. */
+let spotlightCustom = [];
+const spotlightOutside = link => /^https?:\/\//i.test(link || "");
+const spotlightLinkOk = link => typeof link === "string" && (spotlightOutside(link) ||
+    (link[0] === "/" && link[1] !== "/" && link.indexOf("\\") < 0));
+// This page: "/", "/index.html", with a ?query or #fragment or without.
+const spotlightHere = link => /^\/(?:index\.html)?(?:[?#]|$)/i.test(link || "");
+function spotlightTakeCustom(settings) {
+    if (!settings || settings.fromCache || !Array.isArray(settings.spotlights)) return false;
+    spotlightCustom = settings.spotlights
+        .filter(s => s && typeof s.id === "string" && s.id && spotlightLinkOk(s.link))
+        .map(s => Object.assign({}, s, { id: "spot:" + s.id, title: s.name || "", _link: s.link.trim() }));
+    return true;
+}
+function spotlightCustomShown() {
+    return spotlightCustom.filter(s => spotlightArticlesOpen || spotlightOutside(s._link) || spotlightHere(s._link));
+}
+
 function spotlightSlide(ev) {
     const a = document.createElement("a");
     a.className = "welcome-promo-slide";
-    // An article's slide goes to the article on the archive (2 Nov 2026; see spotlightArticleList).
-    a.href = ev._article ? `/article/${encodeURIComponent(ev._article.slug || ev._article.id)}` : `#event-${encodeURIComponent(ev.id)}`;
+    // An article's slide goes to the article on the archive (2 Nov 2026; see spotlightArticleList),
+    // a custom one to its own link (29 Nov 2026; see spotlightTakeCustom).
+    a.href = ev._link ? ev._link
+        : ev._article ? `/article/${encodeURIComponent(ev._article.slug || ev._article.id)}` : `#event-${encodeURIComponent(ev.id)}`;
+    const outside = !!ev._link && spotlightOutside(ev._link);
+    if (outside) {
+        a.target = "_blank";
+        a.rel = "noopener";
+    }
     a.dataset.id = ev.id;
+    /* Counted when pressed (29 Nov 2026; "spotlight_open" in netlify/
+       functions/track.js), labelled with its kind alone. Track batches and
+       sends with sendBeacon, so leaving the page straight after loses nothing. */
+    const kind = ev._link ? "custom" : ev._article ? "article" : "event";
+    a.addEventListener("click", () => {
+        try { if (window.Track && typeof Track.event === "function") Track.event("spotlight_open", kind); } catch (e) { /* counting never stops the link */ }
+    });
     const caption = (typeof ev.spotlightCaption === "string" && ev.spotlightCaption.trim()) || DEFAULT_SPOTLIGHT_CAPTION;
-    a.setAttribute("aria-label", `${ev.title || "Event"}: ${caption.replace(SPOTLIGHT_RAISED, "$1")}`);
+    a.setAttribute("aria-label", `${ev.title || "Event"}: ${caption.replace(SPOTLIGHT_RAISED, "$1")}${outside ? " (opens in a new tab)" : ""}`);
     const img = document.createElement("img");
     img.className = "welcome-promo-img";
     img.alt = "";
@@ -874,7 +919,7 @@ async function showSpotlight() {
     const events = await spotlightEvents;
     const articles = spotlightArticlesOpen ? await spotlightArticleList() : [];
     const now = Date.now();
-    const live = (Array.isArray(events) ? events : []).concat(articles)
+    const live = (Array.isArray(events) ? events : []).concat(articles, spotlightCustomShown())
         .filter(ev => spotlightLive(ev, now))
         // The order set in the Warren's Controls first (27 Oct 2026; see
         // THE SPOTLIGHT'S ORDER in netlify/functions/events.js), any not
@@ -887,7 +932,7 @@ async function showSpotlight() {
        was fetched by the three-minute refresh and then never drawn, because
        the same events were still on. */
     // In order, so a reorder alone redraws too.
-    const key = JSON.stringify(live.map(ev => [ev.id, spotlightThumb(ev), ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAt || "", ev.title || ""]));
+    const key = JSON.stringify(live.map(ev => [ev.id, spotlightThumb(ev), ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAt || "", ev.title || "", ev._link || ""]));
     if (!live.length) {
         el.hidden = true;
         el.replaceChildren();
@@ -954,6 +999,13 @@ function startSpotlight() {
         spotlightReducedMotion.addEventListener("change", spotlightSchedule);
     }
     showSpotlight();
+    /* The custom spotlights, from the settings answer this page asks for
+       anyway (29 Nov 2026; see spotlightTakeCustom): the same memo the
+       DOMContentLoaded handler reads, so no request of its own, and the
+       events drawn meanwhile without waiting for it. */
+    if (typeof Api !== "undefined" && typeof Api.getSiteSettings === "function") {
+        Api.getSiteSettings().then(s => { if (spotlightTakeCustom(s)) showSpotlight(); }, () => {});
+    }
     clearInterval(spotlightRecheck);
     spotlightRecheck = setInterval(showSpotlight, SPOTLIGHT_RECHECK_MS);
     clearInterval(spotlightRefresh);
@@ -989,7 +1041,12 @@ async function refreshSpotlightEvents() {
     }, () => kept || []);
     // The articles too (2 Nov 2026), asked again with them; a failure keeps the last good list.
     spotlightArticles = null;
+    /* And the custom spotlights (29 Nov 2026), on an open site only: while
+       gated, the gate's poll reads the settings already and hands each
+       answer over (see watchForOpening below). */
+    const custom = spotlightArticlesOpen ? freshSettings().then(spotlightTakeCustom, () => false) : null;
     await spotlightEvents;
+    if (custom) await custom;
     showSpotlight();
 }
 
@@ -1127,6 +1184,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     watchForOpening(() => target, (state, settings) => {
         // A wording changed in the Warren mid-window shows on the next ask.
         labelGated(state, settings && settings.maintenanceNote);
+        // The custom spotlights from the same answer (29 Nov 2026; see spotlightTakeCustom).
+        if (spotlightTakeCustom(settings)) showSpotlight();
         // A real answer's date replaces the one this page started with —
         // arrived late, moved, or cleared — and the clock is redrawn for it.
         const fresh = launchDate(settings && settings.launchAt);

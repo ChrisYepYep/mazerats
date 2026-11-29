@@ -851,7 +851,133 @@ body.wr-on > .site-footer { display: none !important; }
 }
 #wr-app .wr-ui .spot-order-when { flex: 0 0 auto; font-size: 12px; color: var(--wr-dim); white-space: nowrap; }
 #wr-app .wr-ui .spot-order-row .ctl-btn { min-height: 26px; padding: 3px 10px; }
+/* A custom spotlight in the order (29 Nov 2026): a small tag before its name. */
+#wr-app .wr-ui .spot-order-kind {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border: 1px solid var(--wr-line-2);
+    border-radius: 999px;
+    font: 600 11px/1.4 var(--wr-font);
+    color: var(--wr-blue);
+}
+
+/* ---- CUSTOM SPOTLIGHTS (29 Nov 2026; renderCustomSpots and openCustomForm
+   in js/admin.js): the card's two sections, the list (picture, name, link,
+   when, then On/Off, Edit, Delete) and the form under it. */
+#wr-app .wr-ui .spot-section-label { margin-top: 2px; font: 650 12.5px/1.3 var(--wr-font); color: var(--wr-gold); }
+#wr-app .wr-ui .spot-custom {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 720px;
+    padding-bottom: 12px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--wr-line);
+}
+#wr-app .wr-ui .spot-custom-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+#wr-app .wr-ui .spot-custom-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px;
+    background: var(--wr-panel-2);
+    border: 1px solid var(--wr-line);
+    border-radius: var(--wr-radius);
+    font-family: var(--wr-font);
+}
+#wr-app .wr-ui .spot-custom-row.is-off .spot-custom-pic,
+#wr-app .wr-ui .spot-custom-row.is-off .spot-custom-name { opacity: 0.55; }
+#wr-app .wr-ui .spot-custom-pic {
+    flex: 0 0 80px;
+    width: 80px;
+    height: 45px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--wr-raised);
+}
+#wr-app .wr-ui .spot-custom-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#wr-app .wr-ui .spot-custom-text { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
+#wr-app .wr-ui .spot-custom-name,
+#wr-app .wr-ui .spot-custom-link { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wr-app .wr-ui .spot-custom-name { font-size: 13px; font-weight: 600; color: var(--wr-text); }
+#wr-app .wr-ui .spot-custom-link { font-size: 12px; color: var(--wr-blue); }
+#wr-app .wr-ui .spot-custom-when { font-size: 12px; color: var(--wr-dim); }
+#wr-app .wr-ui .spot-custom-actions { display: flex; flex: 0 0 auto; gap: 6px; }
+#wr-app .wr-ui .spot-custom-actions .ctl-btn { min-height: 26px; padding: 3px 10px; }
+#wr-app .wr-ui .spot-custom-toggle { min-width: 3.6em; }
+#wr-app .wr-ui .spot-custom-toggle[aria-pressed="true"] {
+    background: var(--wr-gold);
+    border-color: var(--wr-gold);
+    color: var(--wr-gold-ink);
+}
+#wr-app .wr-ui .spot-custom-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    background: var(--wr-panel-2);
+    border: 1px solid var(--wr-line-2);
+    border-radius: var(--wr-radius);
+}
+#wr-app .wr-ui .spot-custom-form[hidden] { display: none; }
+#wr-app .wr-ui .spot-custom-form-title { margin: 0; }
+#wr-app .wr-ui .spot-custom-fields,
+#wr-app .wr-ui .spot-custom-form > .admin-spotlight {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    gap: 10px 16px;
+    align-items: start;
+}
+#wr-app .wr-ui .spot-custom-form > .admin-spotlight { margin: 0; padding-top: 10px; border-top: 1px solid var(--wr-line); }
+#wr-app .wr-ui .spot-custom-form > .admin-spotlight > :is(.admin-subheading, .admin-check, .admin-hint) { grid-column: 1 / -1; margin: 0; }
+#wr-app .wr-ui .spot-custom-pic-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+#wr-app .wr-ui .spot-custom-pic-row .admin-thumb-upload { display: flex; flex-direction: column; gap: 6px; flex: 1 1 240px; min-width: 0; }
+#wr-app .wr-ui .spot-custom-preview {
+    flex: 0 0 auto;
+    width: 192px;
+    max-width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border: 1px solid var(--wr-line-2);
+    border-radius: 4px;
+    background: var(--wr-raised);
+}
+#wr-app .wr-ui .spot-custom-preview[hidden] { display: none; }
+#wr-app .wr-ui .spot-custom-upload-status { font-size: 12px; color: var(--wr-text-2); }
+/* The card's own status lines in the Warren's colours: left to the site's,
+   Frost's light mode drew them dark blue on the dark card. */
+#wr-app .wr-ui #spotlight-order .ctl-status { color: var(--wr-text-2); }
+#wr-app .wr-ui #spotlight-order .ctl-status.is-bad { color: var(--wr-red); }
+/* And the form's tick label and picture drop zone, for the same reason. */
+#wr-app .wr-ui #spotlight-order .admin-check { color: var(--wr-text); }
+#wr-app .wr-ui #spotlight-order .admin-dropzone {
+    background: var(--wr-raised);
+    border: 2px dashed var(--wr-gold-2);
+    color: var(--wr-text-2);
+}
+#wr-app .wr-ui #spotlight-order .admin-dropzone .admin-dropzone-text { color: var(--wr-text-2); }
+#wr-app .wr-ui #spotlight-order .admin-dropzone.dragover { border-color: var(--wr-gold); }
+/* A view-only account sees the list and the form, and changes neither
+   (the click guard in js/admin.js stops the keyboard as well). */
+body.is-viewer #wr-app .wr-ui :is(#spot-custom-add, .spot-custom-actions .ctl-btn, .spot-custom-form-actions button[type="submit"]) {
+    opacity: 0.4;
+    cursor: not-allowed;
+    pointer-events: none;
+    box-shadow: none;
+}
 @media (max-width: 560px) {
+    #wr-app .wr-ui .spot-custom-row { flex-wrap: wrap; }
+    #wr-app .wr-ui .spot-custom-text { flex-basis: calc(100% - 90px); }
+    #wr-app .wr-ui .spot-custom-actions { flex: 1 0 100%; justify-content: flex-end; }
+    #wr-app .wr-ui .spot-custom-preview { width: 100%; }
     #wr-app .wr-ui .spot-order-row { flex-wrap: wrap; }
     #wr-app .wr-ui .spot-order-when { order: 3; flex-basis: 100%; padding-left: calc(1.4em + 10px); }
     /* A row whose buttons sit straight in it, with no .row-side (What's New,

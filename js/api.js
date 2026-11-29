@@ -354,6 +354,11 @@ const Api = {
     updateEvent(token, ev) { return this._write("/.netlify/functions/events", "PUT", token, ev); },
     // The spotlight's turns, in order (27 Oct 2026): see THE SPOTLIGHT'S ORDER in events.js.
     setSpotlightOrder(token, ids) { return this._write("/.netlify/functions/events", "PUT", token, { spotlightOrder: ids }); },
+    /* The landing page's custom spotlights (29 Nov 2026; netlify/functions/
+       _custom-spotlights.js), kept in the settings: one saved (no id for a
+       new one) or deleted, each answered with { spotlights, spotlight }. */
+    saveCustomSpotlight(token, item) { return this.updateSiteSettings(token, { spotlightSave: item }); },
+    deleteCustomSpotlight(token, id) { return this.updateSiteSettings(token, { spotlightDelete: id }); },
     deleteEvent(token, id) { return this._write(`/.netlify/functions/events?id=${encodeURIComponent(id)}`, "DELETE", token); },
 
     /* folder decides both where the image is filed in blob storage and who

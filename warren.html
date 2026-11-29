@@ -496,14 +496,32 @@
                                  by renderSpotlightOrder in js/admin.js; stored
                                  as spotlightOrder on each event (see THE
                                  SPOTLIGHT'S ORDER in netlify/functions/events.js). -->
+                            <!-- CUSTOM SPOTLIGHTS (29 Nov 2026, the owner's): slides of
+                                 his own, a picture and a link (/hallway, or an https://
+                                 address that opens in a new tab), listed, added, edited,
+                                 switched on and off and deleted here, and ranked in the
+                                 order below beside the events. Built by renderCustomSpots
+                                 in js/admin.js; stored as settings.spotlights (see
+                                 netlify/functions/_custom-spotlights.js). -->
                             <div class="ctl-card ctl-card-wide" id="spotlight-order" style="display:none;"
-                                 title="The order spotlighted events take turns in, on the landing page and in the archive's spotlight tab.">
-                                <span class="ctl-label">Spotlight order</span>
+                                 title="The landing page's spotlight: your own custom slides, and the order everything spotlighted takes turns in.">
+                                <span class="ctl-label">Landing page spotlight</span>
+                                <div class="spot-custom" id="spot-custom">
+                                    <span class="ctl-sublabel spot-section-label">Custom spotlights</span>
+                                    <p class="admin-hint">A picture of your own with a link: a page on the site such as /hallway, or a full https:// address, which opens in a new tab. Each takes its turn with the spotlighted events, in the order below.</p>
+                                    <ul class="spot-custom-list" id="spot-custom-list"></ul>
+                                    <div class="ctl-row">
+                                        <button type="button" class="ctl-btn" id="spot-custom-add">Add a spotlight</button>
+                                    </div>
+                                    <form class="spot-custom-form" id="spot-custom-form" hidden novalidate></form>
+                                    <p class="ctl-status" id="spot-custom-status" role="status" style="display:none;"></p>
+                                </div>
+                                <span class="ctl-sublabel spot-section-label">Spotlight order</span>
                                 <ol class="spot-order-list" id="spotlight-order-list"></ol>
                                 <div class="ctl-row">
                                     <button type="button" class="ctl-btn btn-solid" id="spotlight-order-save" disabled>Save order</button>
                                 </div>
-                                <p class="admin-hint">Ticked in an event's own Landing page spotlight section. One not yet started or already ended keeps its place for when it is on.</p>
+                                <p class="admin-hint">Events are ticked in their own Landing page spotlight section, custom spotlights switched on above. One not yet started or already ended keeps its place for when it is on.</p>
                                 <p class="ctl-status" id="spotlight-order-status" style="display:none;"></p>
                             </div>
 
