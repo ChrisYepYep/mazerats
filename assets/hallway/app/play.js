@@ -240,7 +240,7 @@
 
     /* ---------- the controls: the site's own buttons, floating on the hallway ---------- */
     function controls() {
-        const bar = document.createElement("div"); bar.id = "playBar"; let fullSoon = 0;
+        const bar = document.createElement("div"); bar.id = "playBar"; let fullSoon = 0, walkSpeed = 1;
         /* On a phone the card is a bar along the bottom, in reach of a thumb: Leave, the camera, the music and Menu; zooming is by pinching
            (10 Nov 2026, his pick of the mock-ups: "menu option D", the zoom buttons swapped for a camera toggle). play.css lays it out. */
         const phone = matchMedia("(max-width: 700px), (max-height: 520px)");
@@ -330,7 +330,9 @@
             menu.textContent = "";
             /* walking speed (29 Nov 2026, his: "increase walking speed to 2x ... above the day and night cycle"): the Hallway and the Events
                Gallery, not the Rooms; back to normal on every visit */
-            { const ch = window.HallwayLive && HallwayLive.cheats ? HallwayLive.cheats() : null; if (ch) { head(menu, "Walking speed"); for (const [v, name] of [[1, "Walk"], [2, "Run"]]) row(menu, name, (ch.speed || 1) === v, () => { ch.speed = v; done(); }); sep(menu); } }
+            /* walkSpeed is the pick; the "fast" cheat, while it's on, walks over it, and turning it off (or Lost Property pausing it) goes back to
+               the pick, not to Walk (29 Nov launch scan: Run was lost) */
+            { const ch = window.HallwayLive && HallwayLive.cheats ? HallwayLive.cheats() : null; if (ch) { head(menu, "Walking speed"); for (const [v, name] of [[1, "Walk"], [2, "Run"]]) row(menu, name, walkSpeed === v, () => { walkSpeed = v; if (!(cheatOn.fast && !paused)) ch.speed = v; done(); }); sep(menu); } }
             const sel = document.getElementById("timeMode");
             if (sel) { head(menu, "Time of day"); for (const [value, name] of [["cycle", "Day and night cycle"], ["day", "Day"], ["dusk", "Evening"], ["night", "Night"], ["dawn", "Dawn"]]) row(menu, name, sel.value === value, () => { sel.value = value; sel.dispatchEvent(new Event("change")); done(); }); sep(menu); }
             /* the screensaver whenever you like, not only after a minute's quiet (8 Nov 2026, his). Any click or key ends it, as ever */
@@ -354,7 +356,7 @@
         document.body.prepend(bar);      /* first in the Tab order, before the map (10 Nov scan, live 21) */
         /* Cheats, typed anywhere on the map (9 Nov 2026, his): "fast" walks five times quicker, "travel" makes a click jump you to the tile. Typing the
            word again turns it off. Nothing shows but a plate to the right of the card, one line per cheat, in the card's own button look. */
-        const CHEATS = { fast: ["Fast Walking", on => { cheatApi().speed = on ? 5 : 1; }], travel: ["Fast Travel", on => { cheatApi().travel = on; }] };
+        const CHEATS = { fast: ["Fast Walking", on => { cheatApi().speed = on ? 5 : walkSpeed; }], travel: ["Fast Travel", on => { cheatApi().travel = on; }] };
         const cheatApi = () => (window.HallwayLive && HallwayLive.cheats ? HallwayLive.cheats() : {});
         const cheatBox = document.createElement("div"); cheatBox.id = "playCheats"; cheatBox.setAttribute("aria-live", "polite"); document.body.append(cheatBox);
         const cheatOn = {}; let typed = "";

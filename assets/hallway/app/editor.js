@@ -3750,7 +3750,8 @@ function drawLifts(ox, oy) {
    goes to 2 * origin - X). Cut once per door frame and map */
 const liftCuts = new Map();
 function liftPicture(q, l, img, a) {
-    const k = img.src + "|" + version + "|" + tileGen + "|" + !!window.hallwayXmas + "|" + a.join(), was = liftCuts.get(q); if (was && was.k === k) return was;
+    /* spriteLoads, pieceLoads, REGS: the cut is made from the furniture's own pictures, which may not be in yet the first time a lift opens (29 Nov launch scan) */
+    const k = img.src + "|" + version + "|" + tileGen + "|" + !!window.hallwayXmas + "|" + a.join() + "|" + spriteLoads + "|" + pieceLoads + "|" + !!REGS, was = liftCuts.get(q); if (was && was.k === k) return was;
     const w = img.naturalWidth, h = img.naturalHeight, cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d", { willReadFrequently: true });
     let x0; if (liftLeft(q)) { g.save(); g.translate(w, 0); g.scale(-1, 1); g.drawImage(img, 0, 0); g.restore(); x0 = a[0] + 41 - w; } else { g.drawImage(img, 0, 0); x0 = a[0] - 40; }
     const y0 = a[1] - 160, S = stairLevels().list.find(L => L.stair && L.stair.lift === q), t = liftPt(q, 1, -1);
@@ -4001,7 +4002,8 @@ function useLift(q) {
     const l = byId(q.level), s = walkerStart(), path = graphFrom(s.l, s.x, s.y, [l, ...liftPt(q, 1, 0)]);
     if (!path) { noWay("There's no way to that lift."); return; }
     /* the doors open once you're there, not while you're still walking up from the far end (29 Nov 2026, his) */
-    if (path.length <= 1) { setDoors(q, true, 20000); return; }
+    /* already in front of it; walking past it, the walk stops there rather than going on to where it was headed (29 Nov launch scan) */
+    if (path.length <= 1) { if (walker.walking) followRoute(path, s.here, null); setDoors(q, true, 20000); return; }
     followRoute(path, s.here, () => setDoors(q, true, 20000));
 }
 function showLiftPanel(here) {
@@ -4303,7 +4305,7 @@ const spriteImgs = {};
 function spriteImg(path) { let i = spriteImgs[path]; if (!i) { i = spriteImgs[path] = new Image(); i.onload = () => { spriteLoads++; paint(); }; i.src = path; } return i; }      // spriteLoads: the selector's cut is worked out again
 const avCanvas = document.createElement("canvas"); avCanvas.width = 33; avCanvas.height = 56;
 const avCtx = avCanvas.getContext("2d", { willReadFrequently: true });
-let theatreCurtain = null; const theatreCurtainImg = () => { if (!theatreCurtain) { theatreCurtain = new Image(); theatreCurtain.onload = () => paint(); theatreCurtain.src = "art/wall/i_theatre_curtains.png"; } return theatreCurtain; };
+let theatreCurtain = null; const theatreCurtainImg = () => { if (!theatreCurtain) { theatreCurtain = new Image(); theatreCurtain.onload = () => { spriteLoads++; paint(); };      /* spriteLoads: the selector's cut, kept per tile, is worked out again with the curtains in (29 Nov launch scan) */ theatreCurtain.src = "art/wall/i_theatre_curtains.png"; } return theatreCurtain; };
 function cutSprite(c, img, x, y, flip) {
     if (!img.complete || !img.naturalWidth) return;
     c.save();
@@ -4343,7 +4345,15 @@ function archFloor(l) {
 }
 /* (27 Nov 2026) an end that meets another archway's pillar joins it, so only an unjoined start against a wall is a pilaster */
 /* (28 Nov fixes, item 7) as far as it stands on floor, as it's drawn: its far post on the last floor tile */
-function archEnds(l, p) { const ms = archMembers(l), i = ms.findIndex(m => m.p === p), ts = Parts.tiles(p).slice(0, i >= 0 ? ms[i].n : undefined), n = ts.length, alongY = !!((p.rot || 0) & 1), J = i >= 0 ? Archway.joins(ms)[i] : [null, null], wall = i >= 0 && ms[i].wall; return { ts, n, alongY, wallA: wall && !J[0], wallB: false, joinedA: !!J[0], joinedB: !!J[1], cross: i >= 0 ? Archway.crossings(ms)[i].map(c => c.k) : [] }; }
+/* (29 Nov launch scan) a floor's archways, how they join and cross, worked out once and kept until the map, its floors or its archways
+   change: cutInFront asked for them afresh for every archway on every frame, 23 ms a frame on the Floor 2 to Floor 3 stairs (F3's archways) */
+const archMemo = new WeakMap();
+function archInfo(l) {
+    const sig = (l.props || []).filter(q => q.k === "archway").map(q => [q.x, q.y, q.rot || 0, Parts.lengthOf(q)].join(",")).join(";"), m = archMemo.get(l);
+    if (m && m.map === map && m.cs === cellSets && m.st === map.stairs && m.at === lastChangeAt && m.sig === sig) return m;
+    const ms = archMembers(l), out = { map, cs: cellSets, st: map.stairs, at: lastChangeAt, sig, ms, joins: Archway.joins(ms), cross: Archway.crossings(ms) }; archMemo.set(l, out); return out;
+}
+function archEnds(l, p) { const A = archInfo(l), ms = A.ms, i = ms.findIndex(m => m.p === p), ts = Parts.tiles(p).slice(0, i >= 0 ? ms[i].n : undefined), n = ts.length, alongY = !!((p.rot || 0) & 1), J = i >= 0 ? A.joins[i] : [null, null], wall = i >= 0 && ms[i].wall; return { ts, n, alongY, wallA: wall && !J[0], wallB: false, joinedA: !!J[0], joinedB: !!J[1], cross: i >= 0 ? A.cross[i].map(c => c.k) : [] }; }
 /* (28 Nov fixes, item 8) and the post where another crosses it */
 function archPosts(l, p) { const e = archEnds(l, p), out = []; if (!e.wallA) out.push(e.ts[0]); if (!e.wallB) out.push(e.ts[e.n - 1]); for (const k of e.cross) out.push(e.ts[k]); return out; }
 /* walking behind it, its posts and beam stand in front of you: their shapes on its plane, through the middle of its row */
