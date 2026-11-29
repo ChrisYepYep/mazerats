@@ -252,7 +252,9 @@
             /* standing at the desk after a failed try: not asked again every 300ms, only on a click or the next visit to the desk (18 Nov scan) */
             if (deskDown && !clicked) return;
             /* and the account's totals read again first, so another tab's hand-ins aren't added over (29 Nov 2026 launch scan); still "handing" meanwhile */
-            handing = true; let r; try { r = await lostPost({ act: "found", k: carryMeta.k, at: carryMeta.at }); const P = prog(); if (r && !r.error && P && P.refresh) await P.refresh(); } finally { handing = false; }
+            /* (30 Nov scan) read BEFORE the desk's answer, not after: the server adds this hand-in to the account's record as it takes it
+               (hallway-lost.js recordAdd), so a copy read after it already had it and the +1 / +points below counted it twice */
+            handing = true; let r; try { const P = prog(); if (P && P.refresh) await P.refresh(); if (!carryMeta) return; r = await lostPost({ act: "found", k: carryMeta.k, at: carryMeta.at }); } finally { handing = false; }
             if (!carrying) return;
             if (r && r.closed) { deskDown = true; deskClosed(r.wait || 1000); return; }
             /* the server down or busy (a 5xx, or too many asks) isn't the search ending: the thing is kept, to try again. A 503 had handed it in

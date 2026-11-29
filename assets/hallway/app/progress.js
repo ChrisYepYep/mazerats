@@ -94,7 +94,9 @@
         if (!signedIn) { save({ key: true }); return { ok: true }; }
         let v; try { v = await post({ key: true, keyAt: at }); } catch (e) { return { error: true }; }
         setClock(v); state = merge(state, merge(blank(), { ...v, key: false })); if (v && v.key === true && !v.keyRefused) state.key = true; tell();
-        return state.key ? { ok: true } : { refused: true };
+        /* (30 Nov scan) not taken and not refused is the server unable to read the map just now (hallway-progress.js says keyRefused only
+           when it could check): "try again", not "it's moved on", which hid the key till it moved */
+        return state.key ? { ok: true } : v && v.keyRefused ? { refused: true } : { error: true };
     }
     /* the account's copy again (29 Nov 2026 launch scan): signed in on two tabs, each added its own hand-ins to its own old totals, and the
        server keeps the larger, so the other tab's were lost. Read before a total is added to, and when the tab comes back into view */
