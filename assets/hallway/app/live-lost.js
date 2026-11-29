@@ -415,6 +415,7 @@
         let timer = 0;
         if (carrying) { const left = carryLeft(); words.append(el("small", "", "Found it!"), el("b", "", cap(the(carrying))), el("p", "", left !== null && left <= -GRACE_MS ? "Its search has run out of time: hand it in at the desk for your shelf, but it won't score." : "Hand it in at the Lost Property desk for its " + (carryPts || 0) + " points" + (left !== null ? ", within " + fmt(left) + "." : "."))); }
         else if (t) { words.append(el("small", "", "You're looking for"), el("b", "", cap(the(t.thing))), live); const upd = () => { const left = LIMIT_MS - (Date.now() - t.t0), secs = Math.round((Date.now() - t.t0) / 1000); live.replaceChildren(el("span", "hw-lp-clock" + (left < 120e3 ? " low" : ""), fmt(left) + " left"), el("span", "", "Clues used: " + Math.min(3, t.hints || 0) + " of 3"), el("span", "", "Worth " + pointsFor(secs, t.hints) + " points")); }; upd(); timer = setInterval(upd, 1000); }
+        else if (allDucksIn()) words.append(el("b", "", "Find hustle in the Hallway"), el("p", "", "Every missing duck is back! Now help hustle keep the lights on: find the Habloon coins scattered round the hallway and hand them in at the desk. The fewer clues you use, the bigger your score."));      // coins only, once every duck is in (29 Nov 2026, his)
         else words.append(el("b", "", "Find hustle in the Hallway"), el("p", "", "Help hustle hunt for missing Lost Property in the hallway! Track him down - the fewer clues you use, the bigger your score."));
         body.appendChild(now);
         /* your record */
@@ -433,8 +434,10 @@
             const shelf = el("div", "hw-lp-shelf"); for (const th of all) { const got = have.has(th.k), slot = el("div", "hw-lp-slot" + (got ? " got" : "")), i = img(th, 1); if (!got) i.alt = "Not found yet"; slot.title = got ? th.name : "Not found yet"; slot.appendChild(i); shelf.appendChild(slot); }
             if (st.key) { const slot = el("div", "hw-lp-slot got key"), i = el("img"); i.src = "art/wall/i_key.png"; i.alt = "The Caretaker's key"; slot.title = "The Caretaker's key"; slot.appendChild(i); shelf.appendChild(slot); }
             /* the coins come after every duck, so they show once they're part of it, and then first, as they're what's being looked for */
-            const coinsOn = allDucksIn() || Object.values(had).some(n => n > 0), coinHead = el("p", "hw-lp-count", "Habloon coins handed in");
-            if (coinsOn) pane.append(coinHead, coinRow, duckHead, shelf); else pane.append(duckHead, shelf); };
+            const coinsOn = allDucksIn() || Object.values(had).some(n => n > 0), coinHead = el("p", "hw-lp-count", "Habloon coins handed in: " + Object.values(had).reduce((a, n) => a + (+n || 0), 0));
+            /* every duck in (29 Nov 2026, his): said over the shelf, which stays on show */
+            const done = all.length > 0 && count === all.length ? el("div", "hw-lp-done", "All ducks found!") : null;
+            if (coinsOn) pane.append(coinHead, coinRow, ...(done ? [done] : []), duckHead, shelf); else pane.append(...(done ? [done] : []), duckHead, shelf); };
         const showBoard = () => { select(boardTab); const mine = asked, still = () => mine === asked && boardTab.classList.contains("on"); pane.replaceChildren(el("p", "hw-lp-count", "Loading the board..."));
             /* the Visitor's token in a header, out of the address and the logs (9 Nov scan, finding 11) */
             fetch(LOSTFN, { credentials: "same-origin", headers: { Accept: "application/json", ...(visitor() ? { "X-Hallway-Visitor": visitor() } : {}) } }).then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status)))).then(b => {

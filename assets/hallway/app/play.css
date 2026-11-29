@@ -358,3 +358,5 @@ body.hw-screensaver #playCheats { opacity: 0; pointer-events: none; transition: 
 .hw-lp small, .hw-lost-hud small, .hw-sheet-body small { font-size: 9px; }
 .hw-lp-pane.hw-lp-pane-flat { max-height: none; overflow: visible; }
 .hw-sheet .custom-scrollbar-wrap > .hw-sheet-body { flex: 1; min-width: 0; }
+.hw-lp-done { margin: 12px 0 6px; padding: 6px 10px; text-align: center; color: #9fe08a; background: rgba(0, 0, 0, .28); border: 1px solid #000; border-radius: 4px; font: 400 9px/14px 'Volter Goldfish Bold', 'Volter Goldfish', monospace; }
+.hw-lp-done + .hw-lp-count { margin-top: 6px !important; }
