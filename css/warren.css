@@ -910,6 +910,9 @@ body.wr-on > .site-footer { display: none !important; }
 #wr-app .wr-ui .spot-custom-name { font-size: 13px; font-weight: 600; color: var(--wr-text); }
 #wr-app .wr-ui .spot-custom-link { font-size: 12px; color: var(--wr-blue); }
 #wr-app .wr-ui .spot-custom-when { font-size: 12px; color: var(--wr-dim); }
+/* A saved spotlight whose picture is from another website (30 Nov 2026): it isn't shown. */
+#wr-app .wr-ui .spot-custom-upload-status.is-bad { color: var(--wr-red); }
+#wr-app .wr-ui .spot-custom-warn { font-size: 12px; font-weight: 600; color: var(--wr-red); white-space: normal; }
 #wr-app .wr-ui .spot-custom-actions { display: flex; flex: 0 0 auto; gap: 6px; }
 #wr-app .wr-ui .spot-custom-actions .ctl-btn { min-height: 26px; padding: 3px 10px; }
 #wr-app .wr-ui .spot-custom-toggle { min-width: 3.6em; }

@@ -1348,7 +1348,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Friendly names for what js/track.js records (netlify/functions/track.js, EVENT_NAMES).
     const FEATURE_NAMES = {
         "page": "Viewed a page",
-        "hallway_key_found": "Hallway: found the lift key", "hallway_gallery_enter": "Hallway: went into the Events Gallery", "hallway_gallery_placard": "Hallway: opened an event from a gallery placard", "hallway_lost_found": "Hallway: found the lost thing", "hallway_lost_handed": "Hallway: handed it in", "hallway_lost_missed": "Hallway: ran out of time", "hallway_lost_start": "Hallway: took on a lost thing", "hallway_lost_swap": "Hallway: asked for a different one", "hallway_lost_clue": "Hallway: asked hustle for a clue", "hallway_arcade_ff": "Hallway: arcade, Fallin' Furni", "hallway_arcade_pura": "Hallway: arcade, Pura Panic", "hallway_arcade_guess": "Hallway: arcade, Guess the Maze", "hallway_arcade_odd": "Hallway: arcade, Odd One Out", "hallway_arcade_scout": "Hallway: arcade, Scout's Trail", "hallway_arcade_quiz": "Hallway: arcade, Quiz Night", "hallway_arrow": "Hallway: went through an arrow tile", "hallway_scrap": "Hallway: read a scrap", "hallway_clue": "Hallway: solved a clue", "hallway_hunt_done": "Hallway: finished a hunt",
+        "hallway_key_found": "Hallway: found the lift key", "hallway_gallery_enter": "Hallway: went into the Events Gallery", "hallway_gallery_placard": "Hallway: opened an event from a gallery placard", "hallway_lost_found": "Hallway: found the lost thing", "hallway_lost_handed": "Hallway: handed it in", "hallway_lost_missed": "Hallway: ran out of time", "hallway_lost_start": "Hallway: took on a lost thing", "hallway_lost_swap": "Hallway: asked for a different one", "hallway_lost_clue": "Hallway: asked Vincent for a clue", "hallway_arcade_ff": "Hallway: arcade, Fallin' Furni", "hallway_arcade_pura": "Hallway: arcade, Pura Panic", "hallway_arcade_guess": "Hallway: arcade, Guess the Maze", "hallway_arcade_odd": "Hallway: arcade, Odd One Out", "hallway_arcade_scout": "Hallway: arcade, Scout's Trail", "hallway_arcade_quiz": "Hallway: arcade, Quiz Night", "hallway_arrow": "Hallway: went through an arrow tile", "hallway_scrap": "Hallway: read a scrap", "hallway_clue": "Hallway: solved a clue", "hallway_hunt_done": "Hallway: finished a hunt",
         "search": "Searched the archive",
         "tab": "Switched archive tab",
         "whats-new": "Opened What's New",
@@ -7391,6 +7391,14 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
     const spotCustomOutside = v => /^https?:\/\//i.test(String(v || "").trim());
+    /* Pictures from another website (30 Nov 2026, the scan; approved): the landing page
+       loads spotlight pictures through Netlify's resizer and the site's picture policy,
+       neither of which lets another website's picture through, so such a slide saved
+       and then silently never showed. Only an uploaded picture, or one already on the
+       site, is taken; the server refuses the rest with the same words
+       (_custom-spotlights.js cleanItem). */
+    const spotCustomPicOutside = v => /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/\\)/i.test(String(v || "").trim());
+    const SPOT_CUSTOM_PIC_FAULT = "The picture has to be uploaded: a picture from another website can't be shown on the landing page. Save it to your computer, then drop it on the box below the address, or click the box to choose it.";
 
     function sayCustomStatus(text, bad) {
         if (!spotCustomStatus) return;
@@ -7439,6 +7447,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <span class="spot-custom-name">${escapeHtml(name)}</span>
                     <span class="spot-custom-link">${escapeHtml(s.link || "")}${spotCustomOutside(s.link) ? " (opens in a new tab)" : ""}</span>
                     <span class="spot-custom-when">${escapeHtml(on ? spotOrderWhen(s, now) : "Off: not shown")}</span>
+                    ${spotCustomPicOutside(s.thumb) ? `<span class="spot-custom-warn">Its picture is from another website, so it isn't shown. Edit it and upload the picture.</span>` : ""}
                 </span>
                 <span class="spot-custom-actions">
                     <button type="button" class="ctl-btn spot-custom-toggle${on ? " active" : ""}" data-act="toggle" aria-pressed="${on}" aria-label="Show ${escapeHtml(name)} on the landing page">${on ? "On" : "Off"}</button>
@@ -7522,7 +7531,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div class="spot-custom-pic-row">
                     <img class="spot-custom-preview" alt="The picture as it is now" hidden>
                     <div class="admin-thumb-upload">
-                        <input type="text" name="thumb" spellcheck="false" autocomplete="off" aria-label="The picture's address" placeholder="Upload one, or paste its address" value="${escapeHtml(it.thumb || "")}">
+                        <input type="text" name="thumb" spellcheck="false" autocomplete="off" aria-label="The picture's address" placeholder="Upload one" value="${escapeHtml(it.thumb || "")}">
                         <input type="file" class="spot-custom-file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Upload the spotlight's picture">
                         <span class="admin-thumb-status spot-custom-upload-status" aria-live="polite"></span>
                     </div>
@@ -7544,7 +7553,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const preview = spotCustomForm.querySelector(".spot-custom-preview");
         const showPreview = () => {
             const v = thumbInput.value.trim();
-            if (v) {
+            /* Another website's picture is said at once, not at Save (see SPOT_CUSTOM_PIC_FAULT). */
+            const outside = spotCustomPicOutside(v);
+            uploadStatus.classList.toggle("is-bad", outside);
+            if (outside) uploadStatus.textContent = SPOT_CUSTOM_PIC_FAULT;
+            else if (uploadStatus.textContent === SPOT_CUSTOM_PIC_FAULT) uploadStatus.textContent = "";
+            if (v && !outside) {
                 preview.hidden = false;
                 preview.src = imgCdn(v, 480, null, 75);
             } else {
@@ -7559,6 +7573,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (uploadStatus.textContent === "That picture couldn't be loaded.") uploadStatus.textContent = "";
         });
         thumbInput.addEventListener("change", showPreview);
+        thumbInput.addEventListener("input", showPreview);
         showPreview();
         wireDropzone(fileInput);
         fileInput.addEventListener("change", async () => {
@@ -7629,7 +7644,8 @@ document.addEventListener("DOMContentLoaded", () => {
         else if (name.length > 60) { fault = "The name is at most 60 characters."; at = "name"; }
         else if (/[<>]/.test(name)) { fault = "The name can't have < or > in it."; at = "name"; }
         else if (!spotCustomLinkOk(link)) { fault = SPOT_CUSTOM_LINK_FAULT; at = "link"; }
-        else if (!thumb) { fault = "A spotlight needs a picture. Upload one, or paste its address."; at = "thumb"; }
+        else if (!thumb) { fault = "A spotlight needs a picture. Upload one."; at = "thumb"; }
+        else if (spotCustomPicOutside(thumb)) { fault = SPOT_CUSTOM_PIC_FAULT; at = "thumb"; }
         else if (spot.error) fault = spot.error;
         if (fault) {
             sayCustomFormStatus(fault, true);
