@@ -194,7 +194,7 @@
     function pick() {
         const t = showing(); if (!t || t === preview) return; const secs = Math.round((Date.now() - (t.t0 || Date.now())) / 1000); carryPts = pointsFor(PLAY ? Math.max(secs, 120) : secs, t.hints); round = null; saveRound();      // no hand-in before two minutes, so never more than that pays
         carryMeta = { k: t.thing.k, at: { level: t.spot.l.id, x: t.spot.x, y: t.spot.y }, t0: t.t0 || Date.now(), hints: t.hints | 0 }; setCarry(t.thing); window.hwTrack("hallway_lost_found");
-        say("You", "Got it! That's " + the(t.thing) + ".", false, 3000); flash("Found it!", fmt(secs * 1000) + " to find" + (t.hints ? ", " + t.hints + (t.hints === 1 ? " clue" : " clues") : ", no clues") + ". Hand it in at the desk.");
+        say("You", "Got it! That's " + the(t.thing) + ".", false, 5000); flash("Found it!", fmt(secs * 1000) + " to find" + (t.hints ? ", " + t.hints + (t.hints === 1 ? " clue" : " clues") : ", no clues") + ". Hand it in at the desk.");
         saveCarryPts(); tellTabs("found", t.t0); tick();
     }
     let carryMeta = null;
@@ -417,7 +417,7 @@
     }
     setInterval(() => { if (!document.hidden) tick(); }, 1000);
     /* a moment's note in the middle of the screen: the points for a find, or time running out */
-    function flash(title, sub, cls) { const stage = document.getElementById("stage") || document.body, f = document.createElement("div"); f.className = "hw-lost-flash" + (cls ? " " + cls : ""); f.setAttribute("role", "status"); const b = document.createElement("b"), s = document.createElement("span"); b.textContent = title; s.textContent = sub || ""; f.append(b, s); stage.appendChild(f); setTimeout(() => f.classList.add("out"), 3200); setTimeout(() => f.remove(), 3800); return f; }
+    function flash(title, sub, cls) { const stage = document.getElementById("stage") || document.body, f = document.createElement("div"); f.className = "hw-lost-flash" + (cls ? " " + cls : ""); f.setAttribute("role", "status"); const b = document.createElement("b"), s = document.createElement("span"); b.textContent = title; s.textContent = sub || ""; f.append(b, s); stage.appendChild(f); setTimeout(() => f.classList.add("out"), 6000); setTimeout(() => f.remove(), 6600); /* long enough to read (29 Nov 2026, his) */ return f; }
 
     /* ---------- the Lost Property window: the search on now, your record, every thing there is to find, and this week's best ---------- */
     function ledger() {

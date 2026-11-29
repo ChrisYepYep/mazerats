@@ -1206,11 +1206,19 @@ function avatarTint(c, w = 33, h = 56) {
         for (const p of (on.props || [])) if (p.k === "lamp" || p.k === "tablelamp" || (p.lights && p.lights.length)) near(p.x + .5, p.y + .5);
     }
     glow = Math.min(1, glow);
-    c.save(); c.globalCompositeOperation = "source-atop";
-    c.fillStyle = `rgba(${v[0] | 0},${v[1] | 0},${v[2] | 0},${v[3] * (1 - glow * .85)})`; c.fillRect(0, 0, w, h);
-    if (glow > 0) { c.fillStyle = `rgba(255,190,110,${glow * .14 * Math.min(1, v[3] * 2.5)})`; c.fillRect(0, 0, w, h); }
-    c.restore();
+    /* lit as the map is (29 Nov 2026, his: "washed out"): every pixel multiplied by the light where you stand, render/hw3.js LIGHTS' ambient
+       plus its lamps' warm light near one, so blacks stay black and colours keep their depth. A flat colour laid over the figure lifted its
+       outlines and shadows to grey-blue. Never quite as dark as the bare floor far from a lamp, so a Habbo always reads */
+    const lightOf = k => { const a = AV_AMB[k] || AV_AMB.day, l = AV_LAMP[k]; return [0, 1, 2].map(i => a[i] + (l ? l[i] * glow * .9 : 0)); };
+    const La = lightOf(m.a), Lb = lightOf(m.b), Lt = [0, 1, 2].map(i => Math.max(AV_MIN, Math.min(1.12, La[i] + (Lb[i] - La[i]) * f)));
+    if (Lt.every(x => Math.abs(x - 1) < .01)) return;
+    const img = c.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; d[i] = Math.min(255, d[i] * Lt[0]); d[i + 1] = Math.min(255, d[i + 1] * Lt[1]); d[i + 2] = Math.min(255, d[i + 2] * Lt[2]); }
+    c.putImageData(img, 0, 0);
 }
+/* render/hw3.js LIGHTS' ambient and lamp colours, for what's lit here rather than in the map's pictures (Habbos, NPCs, the lost thing, the key) */
+const AV_AMB = { day: [1, 1, 1], dusk: [.52, .41, .38], dawn: [.5, .46, .56], sconces: [.56, .53, .52], night: [.17, .18, .25], failing: [.2, .19, .22], cold: [.28, .3, .28], gas: [.16, .13, .12] };
+const AV_LAMP = { dusk: [1.05, .78, .46], dawn: [1.0, .82, .6], sconces: [1.0, .8, .5], night: [1.15, .82, .46], failing: [1.15, .9, .55], cold: [.72, .9, .82], gas: [1.25, .68, .28] }, AV_MIN = .3;
 /* Only while something's changing: a fade between times of day, or a drink in hand */
 let moodPainted = null;
 setInterval(() => {
