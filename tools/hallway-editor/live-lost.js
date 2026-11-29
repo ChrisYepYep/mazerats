@@ -413,14 +413,17 @@
         const pic = el("div", "hw-lp-pic"); if (shown) pic.appendChild(img(shown, 2)); else pic.appendChild(el("span", "hw-lp-q", "?")); now.appendChild(pic);
         const words = el("div", "hw-lp-words"), live = el("div", "hw-lp-live"); now.appendChild(words);
         let timer = 0;
-        if (carrying) { const left = carryLeft(); words.append(el("small", "", "You've found it"), el("b", "", cap(the(carrying))), el("p", "", left !== null && left <= -GRACE_MS ? "Its search has run out of time: hand it in at the desk for your shelf, but it won't score." : "Hand it in at the Lost Property desk for its " + (carryPts || 0) + " points" + (left !== null ? ", within " + fmt(left) + "." : "."))); }
-        else if (t) { words.append(el("small", "", "Looking for"), el("b", "", cap(the(t.thing))), live); const upd = () => { const left = LIMIT_MS - (Date.now() - t.t0), secs = Math.round((Date.now() - t.t0) / 1000); live.replaceChildren(el("span", "hw-lp-clock" + (left < 120e3 ? " low" : ""), fmt(left) + " left"), el("span", "", "Clues " + Math.min(3, t.hints || 0) + " of 3"), el("span", "", "Worth " + pointsFor(secs, t.hints) + " points now")); }; upd(); timer = setInterval(upd, 1000); }
-        else words.append(el("small", "", "Nothing to find just now"), el("b", "", "Find hustle in the Hallway"), el("p", "", "Each thing has 15 minutes. Find it fast, without clues, for the most points."));
+        if (carrying) { const left = carryLeft(); words.append(el("small", "", "Found it!"), el("b", "", cap(the(carrying))), el("p", "", left !== null && left <= -GRACE_MS ? "Its search has run out of time: hand it in at the desk for your shelf, but it won't score." : "Hand it in at the Lost Property desk for its " + (carryPts || 0) + " points" + (left !== null ? ", within " + fmt(left) + "." : "."))); }
+        else if (t) { words.append(el("small", "", "You're looking for"), el("b", "", cap(the(t.thing))), live); const upd = () => { const left = LIMIT_MS - (Date.now() - t.t0), secs = Math.round((Date.now() - t.t0) / 1000); live.replaceChildren(el("span", "hw-lp-clock" + (left < 120e3 ? " low" : ""), fmt(left) + " left"), el("span", "", "Clues used: " + Math.min(3, t.hints || 0) + " of 3"), el("span", "", "Worth " + pointsFor(secs, t.hints) + " points")); }; upd(); timer = setInterval(upd, 1000); }
+        else words.append(el("b", "", "Find hustle in the Hallway"), el("p", "", "Help hustle hunt for missing Lost Property in the hallway! Track him down - the fewer clues you use, the bigger your score."));
         body.appendChild(now);
         /* your record */
-        const stats = el("div", "hw-lp-stats"); for (const [n, v] of [["Points", lost.points || 0], ["Best find", lost.best || 0], ["Brought back", lost.streak || 0], ["Missed", lost.missed || 0]]) { const s = el("div", "hw-lp-stat"); s.append(el("b", "", String(v)), el("small", "", n)); stats.appendChild(s); } body.appendChild(stats);
+        const stats = el("div", "hw-lp-stats"); for (const [n, v] of [["Points", lost.points || 0], ["Best find", lost.best || 0], ["Handed in", lost.streak || 0], ["Ran out of time", lost.missed || 0]]) { const s = el("div", "hw-lp-stat"); s.append(el("b", "", String(v)), el("small", "", n)); stats.appendChild(s); } body.appendChild(stats);
         /* two tabs: your shelf, and the week's board */
-        const tabs = el("div", "hw-lp-tabs"), shelfTab = el("button", "on", "Handed in"), boardTab = el("button", "", "This week's best"), pane = el("div", "hw-lp-pane"); shelfTab.type = boardTab.type = "button"; tabs.setAttribute("role", "tablist"); for (const b of [shelfTab, boardTab]) b.setAttribute("role", "tab"); tabs.append(shelfTab, boardTab); body.append(tabs, pane);
+        const tabs = el("div", "hw-lp-tabs"), shelfTab = el("button", "on", "Your shelf"), boardTab = el("button", "", "This week's best"), pane = el("div", "hw-lp-pane"); shelfTab.type = boardTab.type = "button"; tabs.setAttribute("role", "tablist"); for (const b of [shelfTab, boardTab]) b.setAttribute("role", "tab"); tabs.append(shelfTab, boardTab); body.append(tabs, pane);
+        /* the site's pixel scrollbar (29 Nov 2026, his): on the shelf; on a phone, where the whole window scrolls as a sheet, on the window
+           instead, and the shelf runs its full length inside it, so there's one bar, not two */
+        const sheet = matchMedia("(max-width: 700px), (pointer: coarse)").matches; if (sheet) pane.classList.add("hw-lp-pane-flat"); else if (window.CustomScrollbar) CustomScrollbar.attach(pane);
         let asked = 0;      // the board's answer lands only if its tab is still the one picked (scan 18 Nov evening)
         const select = on => { asked++; for (const b of [shelfTab, boardTab]) { b.classList.toggle("on", b === on); b.setAttribute("aria-selected", String(b === on)); } };
         const showShelf = () => { select(shelfTab); pane.replaceChildren();
@@ -441,7 +444,7 @@
                 const p = prog(); pane.appendChild(el("p", "hw-lp-you", b.me ? "You: #" + b.me.rank + " with " + b.me.points + " points, as " + b.me.name : "Find something this week to get on the board." + (p && p.signedIn ? "" : " Signed out, you go on it as a Visitor with a number of your own; sign in with a nickname to use your name.")));
             }).catch(() => { if (still()) pane.replaceChildren(el("p", "hw-lp-empty", "The board couldn't be reached just now.")); }); };
         shelfTab.addEventListener("click", showShelf); boardTab.addEventListener("click", showBoard); showShelf();
-        const w = openWindow("Lost Property", body); w.back.classList.add("hw-lp-window");
+        const w = openWindow("Lost Property", body); w.back.classList.add("hw-lp-window"); if (sheet && window.CustomScrollbar) CustomScrollbar.attach(w.back.querySelector(".hw-sheet-body"));
         if (timer) { const stop = setInterval(() => { if (!w.back.isConnected) { clearInterval(timer); clearInterval(stop); } }, 1000); }
     }
 

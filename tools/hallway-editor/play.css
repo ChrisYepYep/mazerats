@@ -330,3 +330,31 @@ body.hw-screensaver #playCheats { opacity: 0; pointer-events: none; transition: 
     #playBar .play-drop[aria-expanded="true"]::after { transform: none; }
     .play-menu button { min-height: 40px; }      /* rows a finger can hit (10 Nov scan, live 15) */
 }
+
+/* The site's pixel scrollbar (css/style.css .custom-scrollbar-*, built by custom-scrollbar.js), for the Hallway's own windows: the Lost
+   Property shelf first (29 Nov 2026, his: "styled like the scrollbars around the rest of the website"). Its pictures are copies in art/ui */
+.custom-scrollbar-wrap { display: flex; min-height: 0; }
+.custom-scrollbar-target { scrollbar-width: none; }
+.custom-scrollbar-target::-webkit-scrollbar { display: none; }
+.custom-scrollbar { display: flex; flex-direction: column; align-items: stretch; width: 15px; flex-shrink: 0; }
+.custom-scrollbar.is-unscrollable { visibility: hidden; }
+.custom-scrollbar-track { position: relative; flex: 1; min-height: 15px; width: 15px; cursor: pointer; }
+.custom-scrollbar-track-segment { position: absolute; left: 0; width: 15px; background-image: url('art/ui/scrollbar_track_inactive.png'); background-repeat: repeat-y; image-rendering: pixelated; }
+.custom-scrollbar-track-segment.is-active { background-image: url('art/ui/scrollbar_track_active.png'); }
+.custom-scrollbar-thumb { position: absolute; left: 0; top: 0; width: 15px; height: 15px; background-image: url('art/ui/scrollbar_thumb_inactive.png'); background-repeat: no-repeat; image-rendering: pixelated; cursor: grab; }
+.custom-scrollbar-thumb:hover, .custom-scrollbar-thumb.is-dragging { background-image: url('art/ui/scrollbar_thumb_active.png'); }
+.custom-scrollbar-thumb.is-dragging { cursor: grabbing; }
+.custom-scrollbar-arrow { display: block; width: 15px; height: 14px; flex-shrink: 0; padding: 0; border: none; background-color: transparent; background-repeat: no-repeat; background-position: center; image-rendering: pixelated; cursor: pointer; }
+.custom-scrollbar-arrow-up { background-image: url('art/ui/scrollbar_arrow_up_inactive.png'); }
+.custom-scrollbar-arrow-up:hover { background-image: url('art/ui/scrollbar_arrow_up_active.png'); }
+.custom-scrollbar-arrow-down { background-image: url('art/ui/scrollbar_arrow_down_inactive.png'); }
+.custom-scrollbar-arrow-down:hover { background-image: url('art/ui/scrollbar_arrow_down_active.png'); }
+.custom-scrollbar-arrow.is-disabled, .custom-scrollbar-arrow.is-disabled:hover { cursor: default; pointer-events: none; }
+.custom-scrollbar-arrow-up.is-disabled, .custom-scrollbar-arrow-up.is-disabled:hover { background-image: url('art/ui/scrollbar_arrow_up_disabled.png'); }
+.custom-scrollbar-arrow-down.is-disabled, .custom-scrollbar-arrow-down.is-disabled:hover { background-image: url('art/ui/scrollbar_arrow_down_disabled.png'); }
+.hw-lp-window .custom-scrollbar-wrap { gap: 6px; }
+.hw-lp-window .custom-scrollbar-wrap > .hw-lp-pane { flex: 1; min-width: 0; }
+/* Volter is only sharp at 9px: a <small> came out at 7.5px, blurred (29 Nov 2026, his: "not the correct size so appears distorted") */
+.hw-lp small, .hw-lost-hud small, .hw-sheet-body small { font-size: 9px; }
+.hw-lp-pane.hw-lp-pane-flat { max-height: none; overflow: visible; }
+.hw-sheet .custom-scrollbar-wrap > .hw-sheet-body { flex: 1; min-width: 0; }
