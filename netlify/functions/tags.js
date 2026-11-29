@@ -36,9 +36,13 @@ exports.handler = async (event) => {
         try {
             const count = await tags.countDocuments();
             if (count === 0) {
-                await tags.insertMany(
-                    DEFAULT_TAGS.map((label, i) => ({ label, createdAt: new Date(Date.now() + i).toISOString() }))
-                );
+                /* An upsert per label (30 Nov 2026 scan, open since 18 Nov): two first
+                   reads at once each saw 0 and each inserted the five, so every chip
+                   showed twice. Now the second one's upserts find the first's rows. */
+                const now = Date.now();
+                await tags.bulkWrite(DEFAULT_TAGS.map((label, i) => ({
+                    updateOne: { filter: { label }, update: { $setOnInsert: { label, createdAt: new Date(now + i).toISOString() } }, upsert: true }
+                })), { ordered: false });
             }
             const all = await tags.find({}, { projection: { _id: 0 } }).sort({ createdAt: 1 }).toArray();
             return json(200, all.map(t => t.label));

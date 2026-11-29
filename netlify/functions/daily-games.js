@@ -130,7 +130,7 @@ exports.handler = async (event) => {
            check, and the driver's message can name the cluster host. The
            log has it. */
         console.error("daily-games: database unavailable", e);
-        return json(500, { error: "Database connection failed" });
+        return json(503, { error: "Database connection failed" });
     }
 
     /* Everything past the connect in one catch. Only the connect was

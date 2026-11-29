@@ -640,7 +640,9 @@ function switchState(page, doc, unread) {
 function switchedPage(page, state, origin) {
     const live = state === "live";
     if (page === "scout" && state !== "live" && state !== "maintenance") return { tags: null, noindex: true };
-    if (page === "hallway" && state === "hidden") return { tags: null, noindex: true };
+    /* And while the settings can't be read (state null), as /scout: hidden is its default, so a database blip must not
+       put the Hallway's card on a link while it is still hidden (30 Nov 2026 scan) */
+    if (page === "hallway" && (state === "hidden" || state === null)) return { tags: null, noindex: true };
     const tags = fixedTags(page, origin);
     if (page === "fallinfurni" && FF_NOT_LIVE[state]) tags.description = FF_NOT_LIVE[state];
     return { tags, noindex: !live };

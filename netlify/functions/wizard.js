@@ -556,7 +556,7 @@ exports.handler = async (event) => {
         db = await getDb();
     } catch (e) {
         console.error("wizard: database connection failed", e);
-        return json(500, { error: "Database connection failed" });
+        return json(503, { error: "Database connection failed" });
     }
     const wizard = db.collection("wizard");
 

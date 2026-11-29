@@ -635,7 +635,9 @@ exports.handler = async (event) => {
     try {
         db = await getDb();
     } catch (e) {
-        return json(500, { error: "Database connection failed" });
+        // 503 and logged, as every other endpoint answers an unreachable database (30 Nov 2026 scan)
+        console.error("daily-scores: database connection failed", e);
+        return json(503, { error: "Database connection failed" });
     }
     const col = db.collection(COLLECTION);
     /* A missing unique index only matters to a WRITE — the boards still read
