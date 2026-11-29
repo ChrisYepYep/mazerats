@@ -3740,12 +3740,22 @@ setInterval(() => {
 function drawLifts(ox, oy) {
     for (const [q, s] of liftDoors) {
         const l = byId(q.level), way = l.colour ? "hex:" + l.colour : l.way, img = liftImg(way, Math.round(s.p * (LIFT_FRAMES - 1))); if (!img.complete || !img.naturalWidth) continue;
-        const a = P(q.x, q.y, tileZ(l, q.x, q.y));
+        const a = P(q.x, q.y, tileZ(l, q.x, q.y)), pic = liftPicture(q, l, img, a);
         ctx.imageSmoothingEnabled = false;
-        /* a left wall's: the same picture mirrored, pixel for pixel as render/hw3.js mirrors it (column X goes to 2 * origin - X) */
-        if (liftLeft(q)) { ctx.save(); ctx.translate(ox + (a[0] + 1) * zoom, 0); ctx.scale(-1, 1); ctx.drawImage(img, -40 * zoom, oy + (a[1] - 160) * zoom, img.naturalWidth * zoom, img.naturalHeight * zoom); ctx.restore(); }
-        else ctx.drawImage(img, ox + (a[0] - 40) * zoom, oy + (a[1] - 160) * zoom, img.naturalWidth * zoom, img.naturalHeight * zoom);
+        ctx.drawImage(pic.cv, ox + pic.x0 * zoom, oy + pic.y0 * zoom, pic.cv.width * zoom, pic.cv.height * zoom);
     }
+}
+/* the open lift, cut by whatever stands in front of its cabin, as a Habbo in it is (29 Nov 2026, his: drawn on top, it covered walls, things
+   and the floor in front, as on Floor 2). A left wall's is the same picture mirrored, pixel for pixel as render/hw3.js mirrors it (column X
+   goes to 2 * origin - X). Cut once per door frame and map */
+const liftCuts = new Map();
+function liftPicture(q, l, img, a) {
+    const k = img.src + "|" + version + "|" + tileGen + "|" + !!window.hallwayXmas + "|" + a.join(), was = liftCuts.get(q); if (was && was.k === k) return was;
+    const w = img.naturalWidth, h = img.naturalHeight, cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d", { willReadFrequently: true });
+    let x0; if (liftLeft(q)) { g.save(); g.translate(w, 0); g.scale(-1, 1); g.drawImage(img, 0, 0); g.restore(); x0 = a[0] + 41 - w; } else { g.drawImage(img, 0, 0); x0 = a[0] - 40; }
+    const y0 = a[1] - 160, S = stairLevels().list.find(L => L.stair && L.stair.lift === q), t = liftPt(q, 1, -1);
+    if (S) { const me = walker; walker = { x: t[0], y: t[1], z: nodeZ(S, t[0], t[1]) ?? tileZ(l, q.x, q.y), l: S, dir: 2, frame: 0, st: null }; try { cutInFront(g, x0, y0); } catch (e) { console.error(e); } finally { walker = me; } }
+    const out = { k, cv, x0, y0 }; liftCuts.set(q, out); return out;
 }
 /* ---------- the maze doors ----------
    Double-click: you walk up to it. Double-click again: it opens inwards, and through it is the first of its room's floor, walked onto like a lift's.
@@ -3989,8 +3999,10 @@ function liftAt(px, py) {
 }
 function useLift(q) {
     const l = byId(q.level), s = walkerStart(), path = graphFrom(s.l, s.x, s.y, [l, ...liftPt(q, 1, 0)]);
-    setDoors(q, true, 20000 + (path ? path.length * MS_PER_TILE : 0));
-    if (path) followRoute(path, s.here, null); else noWay("There's no way to that lift.");
+    if (!path) { noWay("There's no way to that lift."); return; }
+    /* the doors open once you're there, not while you're still walking up from the far end (29 Nov 2026, his) */
+    if (path.length <= 1) { setDoors(q, true, 20000); return; }
+    followRoute(path, s.here, () => setDoors(q, true, 20000));
 }
 function showLiftPanel(here) {
     if (window.HallwayLiftPanel) { HallwayLiftPanel.show(here, { ride: q => rideTo(here, q), doors: open => setDoors(here, open, open ? 5000 : 0) }); $("liftPanel").hidden = false; return; }
@@ -5111,7 +5123,7 @@ const hallwayStart = (async function start() {
     if (pinned) { if (dirty) { rememberDraft(); } else { await save(); flash(`${pinned} mazes are now locked to their doors.`); } }
     buildLevels(); showMapInfo(); runChecks(); syncButtons(); setTool("select"); select(null); setZoom(zoom); resize(); requestArt(true);
     if (window.HALLWAY_PLAY) setTool("walk");
-    window.__hallway = { setDoor, doorAtPx, useDoor, doorStates, doorIsOpen, doorFront, enterDoor, get roomSession() { return roomSession; }, get walker() { return walker; }, stairWallAt, hangWallAt, furniTile, landingOf, placeable, stairWallsOf, setCut, seeThroughDown, get seeCut() { return seeCut; }, edgesNear, railsNear, cam, paint, liftAt, useLift, rideTo, showLiftPanel, liftOpen, setDoors, entranceAt, entranceTiles, useUnder, retaining, doorSpotAt, fitDoor, doorEdge: doorEdge, isNone, wallState, setBrush, flightOf, heightEdgeAt, edgeRun, canStep, isHalf, wallHolds, tileIn, nodeZ, heightAt, stepLift, wallSpot, tidyHeights, get rubbed() { return rubbed; }, sortByDifficulty, doorSpots, wallStretch, pickColour, select, get map() { return map; }, moodNow, get timeMode() { return timeMode; }, sitOn, getDrink, propUnder, avCanvas, get live() { return live; }, stairLevels, nodeZ, wallAt, pickIn, walkGraph, graphFrom, liftTile, doorNames, setDoorMaze, signBox, signHandles, handleAt, setZoom, showTab, get zoom() { return zoom; }, get level() { return level; }, camTick, camTarget, followNow, floorUnder, get hover() { return hover; }, pick, select, deleteSelected, get selected() { return selected; }, get tiles() { return tiles; }, get inflight() { return inflight; }, get version() { return version; }, paint, get map() { return map; }, get cam() { return cam; }, get walker() { return walker; }, toScreen, P, setTool, act, walkTo, stepWalk, setLevel: id => { level = byId(id); buildLevels(); paint(); }, setPlace, get mapNow() { return mapNow; }, get root() { return root; }, findTunnel, allTunnels, throughTunnel };
+    window.__hallway = { setDoor, setDoors, useLift, liftOpen, doorAtPx, useDoor, doorStates, doorIsOpen, doorFront, enterDoor, get roomSession() { return roomSession; }, get walker() { return walker; }, stairWallAt, hangWallAt, furniTile, landingOf, placeable, stairWallsOf, setCut, seeThroughDown, get seeCut() { return seeCut; }, edgesNear, railsNear, cam, paint, liftAt, useLift, rideTo, showLiftPanel, liftOpen, setDoors, entranceAt, entranceTiles, useUnder, retaining, doorSpotAt, fitDoor, doorEdge: doorEdge, isNone, wallState, setBrush, flightOf, heightEdgeAt, edgeRun, canStep, isHalf, wallHolds, tileIn, nodeZ, heightAt, stepLift, wallSpot, tidyHeights, get rubbed() { return rubbed; }, sortByDifficulty, doorSpots, wallStretch, pickColour, select, get map() { return map; }, moodNow, get timeMode() { return timeMode; }, sitOn, getDrink, propUnder, avCanvas, get live() { return live; }, stairLevels, nodeZ, wallAt, pickIn, walkGraph, graphFrom, liftTile, doorNames, setDoorMaze, signBox, signHandles, handleAt, setZoom, showTab, get zoom() { return zoom; }, get level() { return level; }, camTick, camTarget, followNow, floorUnder, get hover() { return hover; }, pick, select, deleteSelected, get selected() { return selected; }, get tiles() { return tiles; }, get inflight() { return inflight; }, get version() { return version; }, paint, get map() { return map; }, get cam() { return cam; }, get walker() { return walker; }, toScreen, P, setTool, act, walkTo, stepWalk, setLevel: id => { level = byId(id); buildLevels(); paint(); }, setPlace, get mapNow() { return mapNow; }, get root() { return root; }, findTunnel, allTunnels, throughTunnel };
 })();
 /* A page that couldn't start says so, here and to the site around it, rather than sitting there black */
 hallwayStart.catch(e => {
