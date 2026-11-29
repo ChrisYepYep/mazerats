@@ -200,7 +200,7 @@ body.hw-screensaver .hw-bubble, body.hw-screensaver .hw-replies { visibility: hi
 /* the screensaver words sit low on the screen, out of the way of the view */
 .hw-ss-title { top: auto; bottom: 9%; transform: translateX(-50%); }
 /* ---- Lost Property as a game (8 Nov 2026): the clock on screen, the note for a find, and a proper window ---- */
-.hw-lost-hud { position: absolute; top: 44px; right: 10px; z-index: 26; display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; color: #f5ecd8; background: linear-gradient(#3b3022, #2a2116); border: 1px solid #000; border-radius: 6px; box-shadow: inset 0 1px 0 #60462b, 0 3px 10px rgba(0, 0, 0, .5); cursor: pointer; font: 400 9px/12px 'Volter Goldfish', monospace; text-align: left; }
+.hw-lost-hud { position: absolute; top: 0; right: 0; z-index: 26; display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; color: #f5ecd8; background: linear-gradient(#3b3022, #2a2116); border: 1px solid #000; border-width: 0 0 1px 1px; border-radius: 0 0 0 8px; box-shadow: inset 0 1px 0 #60462b, 0 3px 10px rgba(0, 0, 0, .5); cursor: pointer; font: 400 9px/12px 'Volter Goldfish', monospace; text-align: left; }
 .hw-lost-hud[hidden] { display: none; }
 .hw-lost-hud:hover { background: linear-gradient(#4a3c29, #3a2f1f); }
 .hw-lost-hud img { width: auto; height: 32px; max-width: 40px; object-fit: contain; image-rendering: pixelated; }
@@ -272,7 +272,7 @@ body.hw-screensaver .hw-lost-hud, body.hw-screensaver .hw-lost-flash { visibilit
     .hw-lp-window .hw-sheet-body { width: auto; }
     .hw-lp-stats { grid-template-columns: repeat(2, 1fr); }
     /* above the bar along the bottom (58px and the safe area), not under it where it couldn't be seen (18 Nov scan) */
-    .hw-lost-hud { top: auto; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); right: 10px; }
+    .hw-lost-hud { top: auto; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); right: 10px; border-width: 1px; border-radius: 6px; }
     /* the thing's name at twice the size, laid out at that size so it wraps inside the window: scaled after layout it ran off the right (18 Nov scan) */
     .hw-lp-words > b { transform: none; zoom: 2; margin: 2px 0 3px; }
 }

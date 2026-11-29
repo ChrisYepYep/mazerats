@@ -379,7 +379,25 @@
             if (left <= -GRACE_MS) { small.textContent = "Out of time: hand it in anyway"; big.textContent = "0 pts"; /* short: the name, drawn twice the size, ran out of the box */ hud.classList.remove("low", "very-low"); hud.classList.add("late");
                 if (lateWarned !== carryMeta.t0) { lateWarned = carryMeta.t0; flash("Out of time", "The search for " + the(thing) + " has run out. Hand it in for your shelf, but it won't score."); } return; }
             small.textContent = fmt(left) + " left to hand in"; big.textContent = carryPts ? carryPts + " pts" : nice(thing.name); hud.classList.remove("late"); hud.classList.toggle("low", left < 120e3); hud.classList.toggle("very-low", left < 30e3); return; }
-        hud.classList.remove("got"); const left = LIMIT_MS - (Date.now() - now.t0); small.textContent = "Find " + the(thing); big.textContent = fmt(left); hud.classList.toggle("low", left < 120e3); hud.classList.toggle("very-low", left < 30e3);
+        hud.classList.remove("got"); intro(now); const left = LIMIT_MS - (Date.now() - now.t0); small.textContent = "Find " + the(thing); big.textContent = fmt(left); hud.classList.toggle("low", left < 120e3); hud.classList.toggle("very-low", left < 30e3);
+    }
+    /* a new search's clock comes in big in the middle of the screen, holds a moment, then goes to its corner (29 Nov 2026, his). Once per
+       search: a swap keeps its clock (the same start, give or take), so it doesn't come in again. Whole-number scales, so its pixel font
+       stays sharp; none under reduced motion */
+    let introKey = null;
+    function intro(t) {
+        const k = Math.round((t.t0 || 0) / 5000); if (k === introKey) return; introKey = k;
+        if (!hud.animate || matchMedia("(prefers-reduced-motion: reduce)").matches || Date.now() - t.t0 > 10e3) return;
+        /* measured once the thing's picture is in: till then the box is narrower, and it grows from its right edge, so the middle moved */
+        const pic = hud.querySelector("img"); if (pic && !(pic.complete && pic.naturalWidth)) { hud.style.opacity = "0"; let done = false; const go = () => { if (done) return; done = true; hud.style.opacity = ""; flyIn(); }; pic.addEventListener("load", go, { once: true }); pic.addEventListener("error", go, { once: true }); setTimeout(go, 800); return; }
+        flyIn();
+    }
+    function flyIn() {
+        if (!hud || hud.hidden) return;
+        const st =(document.getElementById("stage") || document.body).getBoundingClientRect(), r = hud.getBoundingClientRect(); if (!r.width) return;
+        const S = Math.max(1, Math.min(3, Math.floor(Math.min(st.width * .6, innerWidth * .92) / Math.max(r.width, 215)))), cx = (Math.max(0, st.left) + Math.min(st.right, innerWidth)) / 2, cy = (Math.max(0, st.top) + Math.min(st.bottom, innerHeight)) / 2, dx = Math.round(cx - (r.left + r.width / 2)), dy = Math.round(cy - (r.top + r.height / 2)), at = `translate(${dx}px, ${dy}px) scale(${S})`;
+        hud.style.transformOrigin = "50% 50%";
+        hud.animate([{ transform: at + " scale(.85)", opacity: 0, offset: 0, easing: "ease-out" }, { transform: at, opacity: 1, offset: .15 }, { transform: at, opacity: 1, offset: .55, easing: "cubic-bezier(.6, 0, .25, 1)" }, { transform: "none", opacity: 1, offset: 1 }], { duration: 2600 });
     }
     setInterval(() => { if (!document.hidden) tick(); }, 1000);
     /* a moment's note in the middle of the screen: the points for a find, or time running out */
