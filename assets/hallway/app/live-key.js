@@ -22,11 +22,12 @@
     }
     /* every spot on the file, the Hallways' first, then the Events Gallery's; only well-formed ones on a floor that's there and not the
        Basement. The same list on the page (the whole file) and on the server (its map, the gallery's floors already added to levels) */
+    const KEY_UP_MAX = 90;
     const okSpot = s => !!s && typeof s.level === "string" && Number.isInteger(s.x) && Number.isInteger(s.y);
     function keySpotsOf(root) {
         if (!root || typeof root !== "object") return []; const g = root.gallery && typeof root.gallery === "object" ? root.gallery : null;
         const floors = new Set([...(Array.isArray(root.levels) ? root.levels : []), ...(g && Array.isArray(g.levels) ? g.levels : [])].filter(l => l && typeof l.id === "string" && !((l.k | 0) < 0)).map(l => l.id));
-        return [...(Array.isArray(root.keySpots) ? root.keySpots : []), ...(g && Array.isArray(g.keySpots) ? g.keySpots : [])].filter(s => okSpot(s) && floors.has(s.level)).map(s => ({ level: s.level, x: s.x, y: s.y }));
+        return [...(Array.isArray(root.keySpots) ? root.keySpots : []), ...(g && Array.isArray(g.keySpots) ? g.keySpots : [])].filter(s => okSpot(s) && floors.has(s.level)).map(s => ({ level: s.level, x: s.x, y: s.y, ...(s.up > 0 ? { up: Math.min(KEY_UP_MAX, Math.round(s.up)) } : {}) }));      // up: raised in the editor with Ctrl, onto a table or a shelf (29 Nov 2026)
     }
     /* where the key is at time t: { level, x, y, from, to, n } or null with no spots */
     function keySpotAt(root, t) { const list = keySpotsOf(root); if (!list.length) return null; const s = keySlot(t, list.length); return { ...list[s.seat], from: s.from, to: s.to, n: list.length }; }
@@ -61,7 +62,7 @@
     const img = new Image(); img.onload = () => LIVE.wake(); img.src = "art/wall/i_key.png";
     const cv = document.createElement("canvas"); cv.width = 33; cv.height = 56; const g = cv.getContext("2d", { willReadFrequently: true });
     const underFurni = s => LOST() && LOST().underFurni ? LOST().underFurni(s) : !LIVE.tileFree(s.l)(s.x, s.y);
-    const where = s => { const z = LIVE.nodeZ(s.l, s.x, s.y) || 0, p = LIVE.mapPoint(s.x + .5, s.y + .5, z); return { z, X: Math.round(p[0]), Y: Math.round(p[1]) }; };
+    const where = s => { const z = (LIVE.nodeZ(s.l, s.x, s.y) || 0) + (s.up || 0), p = LIVE.mapPoint(s.x + .5, s.y + .5, z); return { z, X: Math.round(p[0]), Y: Math.round(p[1]) }; };
     /* what's in front: on your floor whatever's nearer the camera, across floors the floor above (live-lost.js inFront) */
     function inFront(l, x, y) { const w = LIVE.walker; if (!w) return false; const wl = LIVE.floor || w.l; if (l === wl) return x + y > w.x + w.y; return (l.k || 0) > (wl.k || 0); }
     let cutKey = "";
@@ -125,7 +126,7 @@
     let box = null, picking = false; const ui = {};
     function build() {
         box.textContent = "";
-        ui.hint = el("p", "hint"); ui.picking = el("div", "lp-picking"); ui.picking.hidden = true; ui.picking.append(el("span", "", "Click floor tiles to add a spot. Click a spot again to take it off."), btn("Done", () => setPicking(false), "primary"));
+        ui.hint = el("p", "hint"); ui.picking = el("div", "lp-picking"); ui.picking.hidden = true; ui.picking.append(el("span", "", "Click to put the key down where it shows. Hold Ctrl and move the mouse up or down to raise it. Click a spot again to take it off."), btn("Done", () => setPicking(false), "primary"));
         const row = el("div", "btn-row"); ui.pick = btn("Pick spots", () => setPicking(!picking)); ui.show = btn("Show where it is now", () => { const s = now(); if (s) go(s.l, s.x, s.y); }, "ghost"); row.append(ui.pick, ui.show);
         ui.list = el("ol", "lp-list"); ui.now = el("p", "hint dim");
         box.append(ui.picking, ui.hint, row, ui.list, ui.now); rows();
@@ -143,31 +144,56 @@
     }
     function go(l, x, y) { if (api().level !== l) api().setFloor(l); const p = LIVE.mapPoint(x + .5, y + .5, LIVE.nodeZ(l, x, y) || 0); LIVE.camera(p[0], p[1] - 20); LIVE.wake(); }
     function remove(i) { edit(m => { if (m.keySpots) { m.keySpots.splice(i, 1); if (!m.keySpots.length) delete m.keySpots; } }); rows(); LIVE.wake(); }
-    function setPicking(on) { picking = on; if (on) arm(); else api().pickOnce(null); rows(); LIVE.wake(); }
+    function setPicking(on) { picking = on; if (!on) { ghost = null; ctrlY = null; } if (on) arm(); else api().pickOnce(null); rows(); LIVE.wake(); }
     /* armed again before the click is dealt with, so what the click says isn't covered by pickOnce's own "Click the spot on the map" */
     function arm() { if (!picking) return; api().pickOnce(hit => { if (!picking) return; arm(); click(hit); }); }
     function click(hit) {
+        /* where the key under the mouse is shown, raised as Ctrl left it: what you see is what goes down (29 Nov 2026, his: "rather than just clicking blind") */
+        if (ghost) hit = { level: ghost.level, x: ghost.x, y: ghost.y }; const up = ghost ? ghost.up | 0 : 0;
         const l = hit && LIVE.map.levels.find(q => q.id === hit.level);
         if (!hit || hit.x === undefined || !l) { flash("That's not a floor tile."); return; }
         const i = spots().findIndex(s => s.level === hit.level && s.x === hit.x && s.y === hit.y);
         if (i >= 0) { remove(i); flash("Key spot taken off."); return; }
         if (l.k < 0) { flash("Not in the Basement: the key is what gets you there."); return; }
         if (!reachable(l, hit.x, hit.y)) { flash(STUCK); return; }
-        edit(m => { (m.keySpots = m.keySpots || []).push({ level: hit.level, x: hit.x, y: hit.y }); }); rows(); LIVE.wake(); flash("Key spot added on " + l.name + " at " + hit.x + ", " + hit.y + ".");
+        edit(m => { (m.keySpots = m.keySpots || []).push({ level: hit.level, x: hit.x, y: hit.y, ...(up > 0 ? { up } : {}) }); }); rows(); LIVE.wake(); flash("Key spot added on " + l.name + " at " + hit.x + ", " + hit.y + (up ? ", raised " + up : "") + ".");
     }
     document.addEventListener("keydown", e => { if (picking && e.key === "Escape") setPicking(false); }, true);
     document.addEventListener("hw-pick-cancel", () => { if (picking) { picking = false; rows(); } });
-    /* a gold key-shaped pin over each spot on the floor shown, brighter for the one the key's on now */
+    /* ---------- picking, as you'll see it (29 Nov 2026, his): the key itself lies on the tile under the mouse, cut by what's in front as players
+       see it. Hold Ctrl and move the mouse up or down to raise it (onto a table, a shelf), as lamps are raised; the tile stays put meanwhile.
+       It can share a tile with furniture: players pick it up from a tile beside it. ---------- */
+    let ghost = null, ctrlY = null;
+    const sameTile = (a, b) => !!a && !!b && a.level === b.level && a.x === b.x && a.y === b.y;
+    const view = document.getElementById("view");
+    if (view) view.addEventListener("pointermove", e => {
+        if (!picking) { if (ghost) { ghost = null; LIVE.wake(); } return; }
+        if (e.ctrlKey || e.metaKey) { if (!ghost) return; if (ctrlY === null) { ctrlY = e.clientY; return; } const d = Math.trunc((ctrlY - e.clientY) / 2); if (!d) return; ctrlY -= d * 2; const up = Math.max(0, Math.min(KEY_UP_MAX, (ghost.up | 0) + d)); if (up !== ghost.up) { ghost = { ...ghost, up }; LIVE.wake(); } return; }
+        ctrlY = null; const t = api().tileAt(e.clientX, e.clientY), l = t && LIVE.map.levels.find(q => q.id === t.level), next = l && t.x !== undefined ? { level: t.level, x: t.x, y: t.y, up: 0 } : null;
+        if (next && sameTile(next, ghost)) return; ghost = next; LIVE.wake();
+    });
+    if (view) view.addEventListener("pointerleave", () => { if (ghost && ctrlY === null) { ghost = null; LIVE.wake(); } });
+    document.addEventListener("keyup", e => { if (e.key === "Control" || e.key === "Meta") ctrlY = null; });
+    const gcv = document.createElement("canvas"); gcv.width = 33; gcv.height = 56; const gg = gcv.getContext("2d", { willReadFrequently: true }); let gKey = "";
+    function drawKeyAt(c, ox, oy, s) {
+        if (!img.complete || !img.naturalWidth) return; const q = where(s), x0 = q.X - 16, y0 = q.Y - 50, k = [x0, y0, s.l.id, s.x, s.y, s.up | 0, LIVE.tileGen].join("|");
+        if (k !== gKey) { gKey = k; gg.clearRect(0, 0, 33, 56); gg.imageSmoothingEnabled = false; gg.drawImage(img, 16 - (img.naturalWidth >> 1), 50 - (img.naturalHeight >> 1));
+            LIVE.as({ x: s.x, y: s.y, z: q.z, l: s.l, dir: 2, frame: 0, st: null, under: underFurni(s) }, () => LIVE.cutInFront(gg, x0, y0)); }
+        c.save(); c.translate(ox, oy); c.scale(LIVE.zoom, LIVE.zoom); c.imageSmoothingEnabled = false; c.drawImage(gcv, x0, y0); c.restore();
+    }
+    /* the spots: Lost Property's markers (lost-editor.js), a diamond on the tile and a pin over it; gold for the one the key's on now, red for one
+       nobody can reach, its number beside the pin. A raised one has its pin start at the key's height */
     LIVE.add({ still: true, over: (c, ox, oy) => {
         if (!tabOpen() || !LIVE.map) return; const z = LIVE.zoom, lv = api().level, n = now();
-        spots().forEach((s, i) => { const l = levelOf(s); if (!l || l !== lv) return; const p = LIVE.mapPoint(s.x + .5, s.y + .5, LIVE.nodeZ(l, s.x, s.y) || 0), X = ox + p[0] * z, Y = oy + p[1] * z, on = same(n, s), stuck = !reachable(l, s.x, s.y), col = stuck ? "#ff6a5c" : on ? "#ffd24a" : "#c9a646";
-            c.save(); c.beginPath(); c.moveTo(X, Y - 8 * z); c.lineTo(X + 16 * z, Y); c.lineTo(X, Y + 8 * z); c.lineTo(X - 16 * z, Y); c.closePath(); c.lineWidth = Math.max(2, z) * (on ? 1.5 : 1); c.setLineDash(on ? [] : [4 * z, 3 * z]); c.strokeStyle = col; c.fillStyle = on ? "rgba(255,210,74,.28)" : "rgba(201,166,70,.16)"; c.fill(); c.stroke(); c.setLineDash([]);
-            const h = Math.max(22, 18 * z), r = Math.max(9, 6 * z), cy = Y - h - r; c.lineWidth = Math.max(1.5, z); c.strokeStyle = "rgba(0,0,0,.75)"; c.beginPath(); c.moveTo(X, Y); c.lineTo(X, cy + r); c.stroke();
-            c.beginPath(); c.arc(X, cy, r, 0, Math.PI * 2); c.fillStyle = col; c.fill(); c.stroke();
-            /* a little key in the disc: a ring and a shaft with a tooth */
-            c.strokeStyle = "#111"; c.lineWidth = Math.max(1.5, r * .18); c.beginPath(); c.arc(X - r * .38, cy, r * .26, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.moveTo(X - r * .12, cy); c.lineTo(X + r * .6, cy); c.moveTo(X + r * .45, cy); c.lineTo(X + r * .45, cy + r * .3); c.stroke();
-            /* its number in the list, to the right of the pin */
-            c.font = "bold " + Math.round(Math.max(10, r * .95)) + "px sans-serif"; c.textAlign = "left"; c.textBaseline = "middle"; c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.85)"; c.strokeText(String(i + 1), X + r + 3, cy); c.fillStyle = col; c.fillText(String(i + 1), X + r + 3, cy); c.restore(); });
+        const diamond = (X, Y, YK, stroke, fill, w, dash) => { c.save(); c.beginPath(); c.moveTo(X, Y - 8 * z); c.lineTo(X + 16 * z, Y); c.lineTo(X, Y + 8 * z); c.lineTo(X - 16 * z, Y); c.closePath(); c.lineWidth = Math.max(2, w); if (dash) c.setLineDash([4 * z, 3 * z]); c.strokeStyle = stroke; c.fillStyle = fill; c.fill(); c.stroke(); const r = Math.max(4, 3 * z), h = Math.max(14, 12 * z); c.setLineDash([]); c.lineWidth = Math.max(1.5, z); c.strokeStyle = "rgba(0,0,0,.75)"; c.beginPath(); c.moveTo(X, Y); c.lineTo(X, YK - h); c.stroke(); c.beginPath(); c.arc(X, YK - h - r, r, 0, Math.PI * 2); c.fillStyle = stroke; c.fill(); c.stroke(); c.restore(); return YK - h - r; };
+        spots().forEach((s, i) => { const l = levelOf(s); if (!l || l !== lv) return; const f = LIVE.mapPoint(s.x + .5, s.y + .5, LIVE.nodeZ(l, s.x, s.y) || 0), X = ox + f[0] * z, Y = oy + f[1] * z, YK = Y - (s.up | 0) * z, on = same(n, s), stuck = !reachable(l, s.x, s.y), col = stuck ? "#ff6a5c" : on ? "#ffe066" : "#ff5fd2";
+            const top = diamond(X, Y, YK, col, stuck ? "rgba(255,106,92,.25)" : on ? "rgba(255,224,102,.3)" : "rgba(255,95,210,.22)", Math.max(1, z) * (on ? 2 : 1), false);
+            if (!(n && on && showing())) drawKeyAt(c, ox, oy, { ...s, l });      // the key as it lies there (the one the clock has now is drawn already)
+            c.save(); c.font = "bold " + Math.round(Math.max(10, 5 * z)) + "px sans-serif"; c.textAlign = "left"; c.textBaseline = "middle"; c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.85)"; c.strokeText(String(i + 1), X + Math.max(6, 4 * z), top); c.fillStyle = col; c.fillText(String(i + 1), X + Math.max(6, 4 * z), top); c.restore(); });
+        if (ghost && picking) { const l = LIVE.map.levels.find(q => q.id === ghost.level); if (l && l === lv) { const f = LIVE.mapPoint(ghost.x + .5, ghost.y + .5, LIVE.nodeZ(l, ghost.x, ghost.y) || 0), X = ox + f[0] * z, Y = oy + f[1] * z, taken = spots().some(q => sameTile(q, ghost)), ok = l.k >= 0 && reachable(l, ghost.x, ghost.y);
+            diamond(X, Y, Y - (ghost.up | 0) * z, taken ? "#ff6a5c" : ok ? "#9fe08a" : "#ff6a5c", taken || !ok ? "rgba(255,106,92,.2)" : "rgba(159,224,138,.25)", Math.max(1, z) * 2, true);
+            if (!taken) drawKeyAt(c, ox, oy, { ...ghost, l });
+            if (ghost.up) { c.save(); c.font = "bold " + Math.round(Math.max(10, 5 * z)) + "px sans-serif"; c.textAlign = "center"; c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.85)"; c.strokeText("raised " + ghost.up, X, Y + 14 * z); c.fillStyle = "#9fe08a"; c.fillText("raised " + ghost.up, X, Y + 14 * z); c.restore(); } } }
     } });
     /* the list follows undo, redo, a map switch, the floor shown and the clock */
     let sig = "";
