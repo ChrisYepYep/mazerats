@@ -240,11 +240,20 @@
             changed();
         }
         // quiet: no name across the screen (a change from the phone's Radio app, scan 18 Nov evening).
+        /* Only what the radio itself has playing (30 Nov 2026, the scan): FFAudio and RatMusic are the
+           games' engines too, and stopping them all, with the radio already off or held behind a game,
+           cut Scout's Trail's music when the skin went off (its dates ending) or OFF was pressed. Held,
+           the game in front may be using the same engine, so only the radio's own (GtaTunes) is stopped. */
+        function hush() {
+            if (!playing) return;
+            if (held) { if (window.GtaTunes) { try { GtaTunes.stop(0.4); } catch (e) { /* fine */ } } }
+            else silence();
+        }
         function off(quiet) {
             clearTimeout(trackTimer);
             if (station >= 0) write(SAVE, JSON.stringify({ station: STATIONS[station].id, on: false }));
+            hush();
             station = -1; playing = false; kind = null; nowTrack = "";
-            silence();
             if (!quiet) showName();
             changed();
         }
@@ -394,7 +403,8 @@
                 if (nameEl) nameEl.remove(); nameEl = null;
                 mo.disconnect();
                 document.removeEventListener("visibilitychange", vis);
-                silence();
+                hush();
+                playing = false;
             }
         };
     }
