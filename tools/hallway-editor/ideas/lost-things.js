@@ -22,7 +22,10 @@ const NOT_DUCKS = new Set(["ff_tile_duck", "duck_globe", "genieduck", "qt_val11_
 const NAMES = {};
 /* the laduck in every colour furnidata has (laduck*1 .. *37, his: "all the 'laduck' items, it comes in a variety of colours"): the client
    multiplies each part by its partcolor, so each is the small sprite with its parts tinted. Keyed laduck_c<n>, since a key can't hold a "*" */
-const LADUCK = () => { const fd = require(R + "netlify/functions/_furnidata.json").items; return Object.keys(fd).filter(k => /^laduck\*\d+$/.test(k)).map(k => ({ n: +k.split("*")[1], pc: fd[k].pc || [] })).sort((a, b) => a.n - b.n); };
+/* only the colours that have been released (29 Nov 2026, his: "i can't find a lime pop duck on furni index"): the client's furnidata has 37,
+   but 26 were never sold. These are the ones with a Furni Index page (api.furniindex.com/furnidata/laduck*N has a furniIndexUrl) */
+const LADUCK_RELEASED = new Set([5, 7, 13, 15, 20, 21, 23, 27, 33, 34, 37]);
+const LADUCK = () => { const fd = require(R + "netlify/functions/_furnidata.json").items; return Object.keys(fd).filter(k => /^laduck\*\d+$/.test(k) && LADUCK_RELEASED.has(+k.split("*")[1])).map(k => ({ n: +k.split("*")[1], pc: fd[k].pc || [] })).sort((a, b) => a.n - b.n); };
 const COINS = [["CF_1_coin_bronze", "copper"], ["CF_5_coin_silver", "silver"], ["CF_10_coin_gold", "gold"]];
 
 function library() { const was = global.window; global.window = global.window || {}; try { delete require.cache[require.resolve(R + "js/furni-library.js")]; require(R + "js/furni-library.js"); return global.window.FurniLibrary; } finally { if (was === undefined) delete global.window; } }
