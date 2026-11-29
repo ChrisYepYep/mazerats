@@ -923,7 +923,7 @@ const LIGHTS_UP = k => k === "lamp" || k === "tablelamp" || k === "rarecase" || 
 function dirtyRegion(oldText, newText) {
     let a, b; try { a = JSON.parse(oldText); b = JSON.parse(newText); } catch (e) { return null; }
     /* the hunts, scraps, Leet Show times and Basement odds aren't in the pictures either (18 Nov scan: a word typed in a clue had every square redrawn) */
-    const rest = m => JSON.stringify({ ...m.map, levels: undefined, rooms: undefined, lostSpots: undefined, hustle: undefined, hustleSeats: undefined, hunts: undefined, scraps: undefined, leetShow: undefined, scareOdds: undefined }) + JSON.stringify([m.liftOpen, m.cut]);      // the Lost Property spots and his seat are drawn live, not in the pictures
+    const rest = m => JSON.stringify({ ...m.map, levels: undefined, rooms: undefined, lostSpots: undefined, hustle: undefined, hustleSeats: undefined, vincentSeats: undefined, hunts: undefined, scraps: undefined, leetShow: undefined, scareOdds: undefined }) + JSON.stringify([m.liftOpen, m.cut]);      // the Lost Property spots and his seat are drawn live, not in the pictures
     if (rest(a) !== rest(b) || a.map.levels.length !== b.map.levels.length) return null;
     const LISTS = ["props", "wallItems", "garlands", "medals"], boxes = [];
     for (let i = 0; i < a.map.levels.length; i++) {
@@ -1385,16 +1385,41 @@ async function loadTile(n) {
 /* ---------- the tile selector ---------- */
 const selectorCanvas = document.createElement("canvas");
 const selectorImg = new Image(); selectorImg.src = "art/tile-selector.png"; selectorImg.onload = () => paint();
-function drawSelector() {
+/* (29 Nov 2026, his: "it draws over walls where it should be hidden behind them ... so it appears as if the tile selector is actually in
+   the hallway") walking and selecting, the selector lies painted on its floor, as Habbo's does: whatever an avatar standing on that tile
+   would have in front of it covers it (walls, furniture, railings, steps, the floor above, a lift's doors, a door's frame, the Lost
+   Property counter), and so does what stands on the tile itself. It's drawn before the things that move (hustle, the rat), so they stand
+   on it too. Only the drawing: a tile hidden behind a wall is still clicked as before. The building tools keep the old one, uncovered by
+   walls, as it marks where you're building. */
+const selectorTools = () => tool === "walk" || tool === "select";
+/* the cut, worked out once per tile and kept until the map, Christmas, a picture arriving or a lift's doors change it (cutInFront is the
+   avatar's, as costly as one avatar frame) */
+let selMask = null, spriteLoads = 0;
+function selectorMask(l, tx, ty, z, X0, Y0, W, H) {
+    const lift = l.stair && l.stair.lift, ld = lift ? liftDoors.get(lift) : null;
+    const key = [mapNow, l.id, tx, ty, z, version, pieceLoads, spriteLoads, !!REGS, !!window.hallwayXmas, ld ? Math.round(ld.p * 24) : "", Object.keys(fontW).length, W, H].join("|");
+    if (selMask && selMask.key === key && selMask.map === map && selMask.cs === cellSets) return selMask.c;
+    let c = selMask && selMask.c; if (!c) { c = document.createElement("canvas"); c.getContext("2d", { willReadFrequently: true }); }
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const g = c.getContext("2d"); g.globalCompositeOperation = "source-over"; g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+    /* as an avatar on that tile, with what stands on the tile itself in front too (under: furniture on its own tile, as a lost thing hidden
+       under it has; onTile: the pieces, lamps and teleports on it) */
+    const me = walker; walker = { x: tx, y: ty, z, l, dir: 2, frame: 0, st: null, under: true, onTile: true };
+    try { cutInFront(g, X0, Y0); } finally { walker = me; }
+    selMask = { key, map, cs: cellSets, c }; return c;
+}
+function drawSelector(early) {
     if (!hover || !hover.tile || !hover.l || !selectorImg.complete || !selectorImg.naturalWidth) return;
-    const a = P(hover.tile[0], hover.tile[1], nodeZ(hover.l, hover.tile[0], hover.tile[1]));
+    if (!!early !== selectorTools()) return;      // walking and selecting it goes under the things that move; building, on top as before
+    const z = nodeZ(hover.l, hover.tile[0], hover.tile[1]), a = P(hover.tile[0], hover.tile[1], z);
     const ox = Math.round(canvas.width / 2 - cam.x * zoom), oy = Math.round(canvas.height / 2 - cam.y * zoom);
     ctx.imageSmoothingEnabled = false;
     /* on its own little canvas, with what stands on or in front of that tile cut out of it */
     const W = selectorImg.naturalWidth, H = selectorImg.naturalHeight, X0 = a[0] - 16, Y0 = a[1], sc = selectorCanvas, g = sc.getContext("2d");
     if (sc.width !== W || sc.height !== H) { sc.width = W; sc.height = H; } g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, W, H); g.drawImage(selectorImg, 0, 0);
     const on = hover.l.stair ? hover.l.stair.low : hover.l, tx = hover.tile[0], ty = hover.tile[1];
-    if (REGS && on.props && !hover.l.stair) {
+    if (early) { g.globalCompositeOperation = "destination-in"; g.drawImage(selectorMask(hover.l, tx, ty, z, X0, Y0, W, H), 0, 0); g.globalCompositeOperation = "source-over"; }
+    else if (REGS && on.props && !hover.l.stair) {
         g.save(); g.translate(-X0, -Y0); g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000";
         for (const p of on.props) if (isRope(p.k)) { const art = ropeArt(on, p); for (const [X, Y, , t] of art.list) { const q = art.row[t]; if (q[0] + q[1] >= tx + ty && Math.abs(q[0] - tx) + Math.abs(q[1] - ty) <= 16) g.fillRect(X, Y, 1, 1); } }
         for (const p of on.props) for (const q of Parts.parts(p, map.style)) {
@@ -1411,7 +1436,7 @@ function drawSelector() {
         g.restore();
     }
     /* behind the Lost Property counter: the counter and the wall beside it stand in front, as they do for hustle */
-    if (hover.l.stair && hover.l.stair.lost && walker) { const me = walker; walker = { x: tx, y: ty, z: nodeZ(hover.l, tx, ty), l: hover.l, dir: 2, frame: 0, st: null }; try { cutInFront(g, X0, Y0); } finally { walker = me; } }
+    if (!early && hover.l.stair && hover.l.stair.lost && walker) { const me = walker; walker = { x: tx, y: ty, z: nodeZ(hover.l, tx, ty), l: hover.l, dir: 2, frame: 0, st: null }; try { cutInFront(g, X0, Y0); } finally { walker = me; } }
     ctx.drawImage(sc, ox + X0 * zoom, oy + Y0 * zoom, W * zoom, H * zoom);
 }
 
@@ -1461,6 +1486,7 @@ function areaQuad(l, r, fill, stroke, zOf) {
 }
 let pumpQueued = false;
 function paint() {
+    const paintT0 = performance.now();
     if (!pumpQueued && version) { pumpQueued = true; setTimeout(() => { pumpQueued = false; pump(); }, 60); }
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -1478,14 +1504,16 @@ function paint() {
     drawLiveSign();
     drawLifts(ox, oy);
     drawDoorways(ox, oy);
+    drawSelector(true);      // walking and selecting: on the floor, under the things that move
     drawLive("under", ox, oy);
     drawRubbed();
     if (tool !== "walk" && map && level) { overlay(); drawHeightPreview(); drawStepGhost(); drawEdgeGhost(); }
-    drawSelector();
+    drawSelector(false);     // the building tools'
     drawGhost();
     drawRect();
     if (walker) { drawWalker(); drawBookOver(ox, oy); }
     drawLive("over", ox, oy);
+    { const st = window.__hwPaint || (window.__hwPaint = { n: 0, ms: 0, max: 0 }), d = performance.now() - paintT0; st.n++; st.ms += d; if (d > st.max) st.max = d; }      // for the screensaver readout (?ssdebug=1)
     wakeLive();
 }
 /* ---------- things that move over the tiles (the rat, dust, the Basement) ----------
@@ -1503,7 +1531,13 @@ function wakeLive() { if (!liveFrame && !document.hidden && liveOn()) liveFrame 
    Outside a frame paintFrame() paints at once, as paint() does. */
 const frameJobs = new Set(), FRAME_FIRST = () => [stepWalk, camLoop]; let frameRaf = 0, framing = false, framePaintDue = false;
 function onFrame(fn) { frameJobs.add(fn); if (!frameRaf) frameRaf = requestAnimationFrame(runFrame); return 1; }
+/* the screensaver's frame cap, for finding his 180Hz flicker (29 Nov 2026): ?sscap=60 in the address (or localStorage hallway-sscap) paints
+   the screensaver at most that many times a second; nothing else is capped. ?ssdebug=1 shows the readout (live-moving.js) */
+const SS_CAP = (() => { try { const q = new URLSearchParams(location.search).get("sscap") || localStorage.getItem("hallway-sscap"); return q ? Math.max(10, +q || 0) : 0; } catch (e) { return 0; } })();
+let capLast = 0;
 function runFrame(now) {
+    if (SS_CAP && window.HallwayScreensaver && HallwayScreensaver.on && now - capLast < 1000 / SS_CAP - 1) { frameRaf = requestAnimationFrame(runFrame); return; }
+    capLast = now;
     frameRaf = 0; const first = FRAME_FIRST(), jobs = [...frameJobs].sort((a, b) => (first.indexOf(a) + 1 || 9) - (first.indexOf(b) + 1 || 9)); frameJobs.clear();
     framing = true; try { for (const f of jobs) { try { f(now); } catch (e) { console.error(e); } } } finally { framing = false; }
     if (framePaintDue) { framePaintDue = false; paint(); }
@@ -1511,13 +1545,15 @@ function runFrame(now) {
 function paintFrame() { if (framing) framePaintDue = true; else paint(); }
 function drawLive(which, ox, oy) {
     if (!liveLayers.size) return; const now = performance.now();
-    for (const l of liveLayers) { if (!l[which] || (l.active && !l.active())) continue; ctx.save(); try { l[which](ctx, ox, oy, now); } catch (err) { console.error(err); liveLayers.delete(l); } ctx.restore(); }
+    /* a layer marked last (the screensaver's dimming) goes after every other, whichever script added it first: hustle, added later, was drawn
+       over the dimming at full light (29 Nov 2026, his) */
+    for (const pass of [false, true]) for (const l of liveLayers) { if (!!l.last !== pass || !l[which] || (l.active && !l.active())) continue; ctx.save(); try { l[which](ctx, ox, oy, now); } catch (err) { console.error(err); liveLayers.delete(l); } ctx.restore(); }
 }
 document.addEventListener("visibilitychange", wakeLive);
 /* the floor you're really on: stairs belong to neither end until you step off them, so they keep the last floor; a lift or door counts as the floor it's on */
 let floorIn = null; const floorWatchers = new Set();
 function noteFloor() {
-    const st = walker && walker.l.stair, f = !walker ? null : !st ? walker.l : (st.lift || st.door || st.entrance || st.lost || st.tunnel) ? st.low || floorIn : floorIn;
+    const st = walker && walker.l.stair, f = !walker ? null : !st ? walker.l : (st.lift || st.door || st.entrance || st.lost || st.tunnel || st.theatre) ? st.low || floorIn : floorIn;
     if (f === floorIn) return; const was = floorIn; floorIn = f; for (const w of floorWatchers) { try { w(f, was); } catch (err) { console.error(err); } }
 }
 /* how long since anyone did anything */
@@ -1553,6 +1589,10 @@ window.HallwayLive = {
     sitOn(l, x, y, then) { if (!walker || walker.busy) return false; const u = seatOnTile(l, x, y); return u ? !!sitOn(u, then) : false; },
     walkTo(l, x, y, then) { if (!walker || walker.busy) return false; const s = walkerStart(), path = graphFrom(s.l, s.x, s.y, [l, x, y]); if (!path) return false; followRoute(path, s.here, then || null); return true; },
     get graphLevels() { return stairLevels().list; },
+    /* a walk's tiles from one place to another, for someone the page walks (Vincent, live-vincent.js, 29 Nov 2026): [{ l, x, y, z }], or null
+       with no way there. Nobody is moved. changedAt goes up with every edit, so a route worked out once can be kept until then */
+    route(l, x, y, toL, tx, ty) { const p = graphFrom(l, x, y, [toL, tx, ty]); return p ? p.map(s => { const [id, sx, sy] = s.key.split("|"), L = nodeLevel(id); return { l: L, x: +sx, y: +sy, z: nodeZ(L, +sx, +sy) }; }) : null; },
+    get changedAt() { return lastChangeAt; },
     /* not the hunt's clue card: it stays up for the whole hunt, so counting it kept the screensaver (and the Basement's scare) off for good. The
        screensaver hides it while it runs and it comes back after (play.css, editor.css body.hw-screensaver .hw-clue) (29 Nov visual scan) */
     get busy() { return !!roomSession || !$("liftPanel").hidden || !!(walker && (walker.walking || walker.busy)) || !!document.querySelector(".hw-sheet:not([hidden]), #picker:not([hidden]), #playPicker:not([hidden])"); }
@@ -3342,7 +3382,7 @@ function solid(l) {
 let stairMemo = null;
 const nodeZ = (l, x, y) => l.tiles ? l.tiles.get(x + "," + y) : tileZ(l, x, y) + stepLift(l, x, y);
 function stairLevels() {
-    const memoKey = JSON.stringify([map.stairs, map.lifts, map.entrance, map.tunnels, map.levels.map(l => [(l.doors || []).map(d => [d.axis, d.at, d.line, !!d.spare, !!d.to]), (l.wallItems || []).filter(q => q.k === "i_desk").map(q => [q.axis, q.at, q.line])])]);
+    const memoKey = JSON.stringify([map.stairs, map.lifts, map.entrance, map.tunnels, map.theatres, map.levels.map(l => [(l.doors || []).map(d => [d.axis, d.at, d.line, !!d.spare, !!d.to]), (l.wallItems || []).filter(q => q.k === "i_desk").map(q => [q.axis, q.at, q.line])])]);
     if (stairMemo && stairMemo.cs === cellSets && stairMemo.stairs === map.stairs && stairMemo.json === memoKey) return stairMemo;
     const out = [], links = new Map(), slots = new Map(), byName = new Map();
     const link = (a, ax, ay, c, cx, cy) => {
@@ -3405,6 +3445,14 @@ function stairLevels() {
         const S = { id: "TN" + i, name: "Tunnel", k: low.k, tiles: new Map(), stair: { low, up: null, tunnel: q } }, list = [], joins = [];
         for (const t of entranceTiles(q)) for (let d = 1; d <= 2; d++) { list.push(q.axis === "x" ? [t, q.line - d] : [q.line - d, t]); if (d === 1) joins.push(q.axis === "x" ? [t, q.line - 1, t, q.line] : [q.line - 1, t, q.line, t]); }
         /* only where there's floor in front to come in from */
+        if (joins.some(j => hasFloor(low, j[2], j[3]))) addRoom(S, low, list, joins.filter(j => hasFloor(low, j[2], j[3])));
+    });
+    /* the Theatredrome's tunnel (29 Nov 2026, his): walked into as the entrance is, three deep, the selector on its floor, but it leads nowhere
+       yet, so you walk in and back out. Vincent goes in and out of it (live-vincent.js), out of sight on its third row as at the entrance */
+    (map.theatres || []).forEach((q, i) => {
+        const low = byId(q.level); if (!low) return;
+        const S = { id: "TH" + i, name: "Theatredrome", k: low.k, tiles: new Map(), stair: { low, up: null, theatre: q } }, list = [], joins = [];
+        for (const t of entranceTiles(q)) for (let d = 1; d <= 3; d++) { list.push(q.axis === "x" ? [t, q.line - d] : [q.line - d, t]); if (d === 1) joins.push(q.axis === "x" ? [t, q.line - 1, t, q.line] : [q.line - 1, t, q.line, t]); }
         if (joins.some(j => hasFloor(low, j[2], j[3]))) addRoom(S, low, list, joins.filter(j => hasFloor(low, j[2], j[3])));
     });
     /* behind every maze's door: two tiles wide, deep enough for the wall beside it to hide you, the first of its room's floor. No slots: the floor behind a wall isn't taken */
@@ -3805,10 +3853,11 @@ function doorFrame(d, l, floor, mood, frame) {
             r = closed[p] * light; gg = closed[p + 1] * light; b = closed[p + 2] * light;
         } else if (hh === 0) { r = 150 * dim; gg = 100 * dim; b = 34 * dim; }      // the threshold
         else if (floor && window.RoomView) {
-            /* the tiles of the way in: as wide as the door, as deep as you walk, and nothing past them */
+            /* the tiles of the way in, filling the whole opening (29 Nov 2026, his: "the whole of the inside should be the grey tiles, not just
+               2 tiles wide, so no black void is visible"); the light falls off a little with depth, never to dark */
             const k = hh / 16, across = (u + .5) / 16 - k;
-            if (across >= 0 && across < 2 && k < DOOR_DEEP) {
-                const f = RoomView.floorPixel(floor, across + 1, 1 - k), light = dim * (1 - k * .14);
+            {
+                const f = RoomView.floorPixel(floor, across + 1, 1 - k), light = dim * Math.max(.6, 1 - Math.min(k, DOOR_DEEP) * .14);
                 r = f[0] * light; gg = f[1] * light; b = f[2] * light;
                 if (T[3] > 0) { const q2 = T[3] * .35; r += (T[0] - r) * q2; gg += (T[1] - gg) * q2; b += (T[2] - b) * q2; }
             }
@@ -4208,7 +4257,7 @@ function stepWalk(now) {
         walker.walking = false; walker.st = null;
         if (walker.then) { const t = walker.then; walker.then = null; t(); }
     }
-    walker.frame = (walker.frame + dt / WALK_FRAME_MS) % 4;
+    walker.frame = (walker.frame + dt / WALK_FRAME_MS * Math.max(1, Math.min(2, cheats.speed))) % 4;      // the legs keep up at 2x
     paintFrame();
     if (walker.walking) onFrame(stepWalk);
 }
@@ -4239,7 +4288,7 @@ let REGS = null;
 /* a Hallway II sprite ("h2_" + name, furni-parts.js) sits where its original does (28 Nov 2026) */
 fetch("art/regs.json").then(r => r.json()).then(j => { for (const k of Object.keys(j.hall || {})) j.hall["h2_" + k] = j.hall[k]; REGS = j; });
 const spriteImgs = {};
-function spriteImg(path) { let i = spriteImgs[path]; if (!i) { i = spriteImgs[path] = new Image(); i.onload = () => paint(); i.src = path; } return i; }
+function spriteImg(path) { let i = spriteImgs[path]; if (!i) { i = spriteImgs[path] = new Image(); i.onload = () => { spriteLoads++; paint(); }; i.src = path; } return i; }      // spriteLoads: the selector's cut is worked out again
 const avCanvas = document.createElement("canvas"); avCanvas.width = 33; avCanvas.height = 56;
 const avCtx = avCanvas.getContext("2d", { willReadFrequently: true });
 function cutSprite(c, img, x, y, flip) {
@@ -4359,7 +4408,7 @@ function customSignSize(q) {
     const room = 400 - 12 - (same ? 13 : 0), widest = Math.max(arrow && !same ? 9 : 0, ...lines.map(t => Math.min(room, signTextW(t)) + (same ? 13 : 0)));
     return { Wd: Math.min(400, Math.max(50, widest + 12)), Hd: lines.length + (arrow && !same ? 1 : 0) > 1 ? 30 : 18 };
 }
-function cutHungInFront(c, l, ax, ay, x0, y0, pastDoor, only) {      // only: that floor alone (the one a flight climbs to)
+function cutHungInFront(c, l, ax, ay, x0, y0, pastDoor, only, lost) {      // only: that floor alone (the one a flight climbs to); lost: the Lost Property counter you're behind
     const near = (x, y, r) => Math.abs(x - (x0 + 16)) < r + 40 && y > y0 - r - 20 && y < y0 + 56 + r + 20;
     for (const lv of map.levels) {
         if (lv.k > l.k || (only && lv !== only)) continue;
@@ -4371,6 +4420,15 @@ function cutHungInFront(c, l, ax, ay, x0, y0, pastDoor, only) {      // only: th
             const m = wallItemCentre(lv, q); if (!near(m[0], m[1], blade ? 420 : 160)) continue;
             if (blade) { const sz = customSignSize(q), up = q.k === "i_lpsign" ? 0 : 12, s = q.axis === "x" ? 1 : -1; hangingSignShape(sz.Wd, sz.Hd, 29 - sz.Hd, (dx, dy) => c.fillRect(m[0] + s * dx, m[1] + dy - up, 1, 1)); continue; }
             const box = q.axis === "x" ? def.x : def.y; if (!box) continue;
+            /* (29 Nov 2026, his: "the habbo disappears" walking behind the Lost Property desk) the desk is one picture of its whole nook:
+               the back panel and shelves behind you, the counter (cut on its own in cutInFront) and the posts at its two ends. Behind its
+               counter only the post at the open end stands nearer than you (the far one is further back, and the beam is above your head):
+               its 12 columns of the picture, the picture's left edge or, mirrored, its right */
+            if (q.k === "i_desk" && lost && lost.axis === q.axis && lost.line === q.line && lost.o === Math.round(q.at - (def.snapAt || 0))) {
+                for (const L of box.layers) { const img = spriteImg("art/wall/" + L.f); if (!img.complete || !img.naturalWidth) continue; const X = m[0] + L.x, POST = 12;
+                    c.save(); c.beginPath(); c.rect(L.flip ? X + img.naturalWidth - POST : X, m[1] + L.y, POST, img.naturalHeight); c.clip(); cutSprite(c, img, X, m[1] + L.y, !!L.flip); c.restore(); }
+                continue;
+            }
             for (const L of box.layers) cutSprite(c, spriteImg("art/wall/" + L.f), m[0] + L.x, m[1] + L.y, !!L.flip);
         }
         /* the wall lights: hw.js's lamp and the globe, where the editor draws them */
@@ -4415,7 +4473,7 @@ function cutInFront(c, x0, y0, soft) {
         for (const p of (lv.props || [])) { const hh = halfOf(p); if (hh[0] || hh[1]) { c.save(); c.translate((hh[0] - hh[1]) * 16, (hh[0] + hh[1]) * 8); } try {      // half a tile off the grid: cut where it's drawn
             if (mine(lv) && pastDoor(p.x, p.y)) continue;
             if (p.k === "lamp") {
-                if (mine(lv) && p.x + p.y <= ax + ay) continue;
+                if (mine(lv) && p.x + p.y <= ax + ay && !(walker.onTile && p.x === ax && p.y === ay)) continue;      // onTile: the selector, under what stands on its tile
                 if (!nearby(P(p.x, p.y, tileZ(lv, p.x, p.y)))) continue;
                 const m = P(p.x + .5, p.y + .5, tileZ(lv, p.x, p.y)); if (p.style === "globe") { c.fillRect(m[0] - 2, m[1] - 13, 5, 15); c.fillRect(m[0] - 5, m[1] + -1, 11, 3); c.beginPath(); c.arc(m[0] + .5, m[1] - 18, 6.5, 0, Math.PI * 2); c.fill(); continue; }
                 c.fillRect(m[0] - 2, m[1] - 37, 5, 39); cutPoly(c, [[m[0] - 11, m[1] - 35], [m[0] + 11, m[1] - 35], [m[0] + 8, m[1] - 50], [m[0] - 8, m[1] - 50]]);
@@ -4423,10 +4481,10 @@ function cutInFront(c, x0, y0, soft) {
             }
             /* at Christmas the statue is the giant tree, drawn over the sofas round it: what's behind it is cut by the tree's own shape */
             if (p.k === "statue" && window.hallwayXmas && floorPiece("bigtree")) { const fp = floorPiece("bigtree"), im = pieceImg(fp.f), a = P(p.x + 1, p.y + 1, tileZ(lv, p.x, p.y)); if ((!mine(lv) || ax + ay < p.x + p.y + 2.6) && im.complete && im.naturalWidth && Math.abs(a[0] - (x0 + 16)) < fp.w && a[1] - fp.oy < y0 + 120 && a[1] + fp.h > y0) cutSprite(c, im, Math.round(a[0]) - fp.ox, Math.round(a[1]) - fp.oy, false); continue; }
-            if (pieceOf(p) && !p.k.startsWith("mark_") && !(XMAS_PROP(p.k) && !window.hallwayXmas) && !(walker.seat && walker.seat.p === p)) { const pc = pieceOf(p), fp = pc.fp, im = pieceImg(pc.f), a = P(p.x + pc.dx, p.y + pc.dy, tileZ(lv, p.x, p.y) + pc.up), run = Parts.tiles(p), last = run[run.length - 1], flipIt = (p.k === "trophy" && !((p.rot || 0) & 1)) || ((p.k === "rarecase" || p.k.startsWith("arcade_")) && ((p.rot || 0) & 1)); if ((!mine(lv) || inFrontOfYou(last[0], last[1], ax, ay)) && nearby(a) && im.complete && im.naturalWidth) { if (flipIt) { c.save(); c.translate(a[0], 0); c.scale(-1, 1); c.drawImage(im, -fp.ox, a[1] - fp.oy); c.restore(); } else c.drawImage(im, a[0] - fp.ox, a[1] - fp.oy); } continue; }
+            if (pieceOf(p) && !p.k.startsWith("mark_") && !(XMAS_PROP(p.k) && !window.hallwayXmas) && !(walker.seat && walker.seat.p === p)) { const pc = pieceOf(p), fp = pc.fp, im = pieceImg(pc.f), a = P(p.x + pc.dx, p.y + pc.dy, tileZ(lv, p.x, p.y) + pc.up), run = Parts.tiles(p), last = run[run.length - 1], flipIt = (p.k === "trophy" && !((p.rot || 0) & 1)) || ((p.k === "rarecase" || p.k.startsWith("arcade_")) && ((p.rot || 0) & 1)); if ((!mine(lv) || inFrontOfYou(last[0], last[1], ax, ay) || (walker.onTile && run.some(t => t[0] === ax && t[1] === ay))) && nearby(a) && im.complete && im.naturalWidth) { if (flipIt) { c.save(); c.translate(a[0], 0); c.scale(-1, 1); c.drawImage(im, -fp.ox, a[1] - fp.oy); c.restore(); } else c.drawImage(im, a[0] - fp.ox, a[1] - fp.oy); } continue; }
             if (p.k.startsWith("mark_")) continue;
             if (p.k === "archway") { if (!mine(lv)) { for (const q of Parts.tiles(p)) { const a = P(q[0] + .5, q[1] + .5, tileZ(lv, q[0], q[1])); if (nearby(a)) { const H = Archway.HEIGHT + 2; cutPoly(c, [[a[0] - 17, a[1]], [a[0] + 17, a[1]], [a[0] + 17, a[1] - H], [a[0] - 17, a[1] - H]]); } }      /* as tall as render/archway.js draws it now (106), not the old stretched arch's 118 */ } else cutArchways(c, lv, ax, ay, nearby); continue; }
-            if (isRope(p.k)) { const art = ropeArt(lv, p); for (const [X, Y, , t] of art.list) { const q = art.row[t]; if ((!mine(lv) || inFrontOfYou(q[0], q[1], ax, ay)) && nearby([X, Y])) c.fillRect(X, Y, 1, 1); } continue; }
+            if (isRope(p.k)) { const art = ropeArt(lv, p); for (const [X, Y, , t] of art.list) { const q = art.row[t]; if ((!mine(lv) || inFrontOfYou(q[0], q[1], ax, ay) || (walker.onTile && q[0] === ax && q[1] === ay)) && nearby([X, Y])) c.fillRect(X, Y, 1, 1); } continue; }
             if (walker.seat && walker.seat.p === p) {
                 /* you sit on the seat. A chair turned away from the camera has its back nearer than you, so that part covers you. */
                 if (p.k === "chair" && ((p.rot || 0) & 3) >= 2) for (const q of Parts.parts(p, map.style)) { const a = P(q.x, q.y, tileZ(lv, q.x, q.y)), name = q.names[1], reg = REGS.hall[name], img = spriteImg("art/hall/hh_room_hallway/" + name + ".png"), lx = a[0] - 16, ly = a[1] + 8; if (reg) cutSprite(c, img, q.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], ly - reg[1], q.flip); }
@@ -4444,7 +4502,7 @@ function cutInFront(c, x0, y0, soft) {
             }
         } finally { if (hh[0] || hh[1]) c.restore(); } }
         for (const t of (lv.teles || [])) {
-            if (mine(lv) && t.x + t.y <= ax + ay) continue;
+            if (mine(lv) && t.x + t.y <= ax + ay && !(walker.onTile && t.x === ax && t.y === ay)) continue;
             const a = P(t.x, t.y, lz), n = "s_doorD_b_0_1_1_4_0", reg = REGS.tele[n], img = spriteImg("art/tele/hh_furni_special_50/" + n + ".png"), lx = a[0] - 16, ly = a[1] + 8;
             if (reg) cutSprite(c, img, t.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], ly - reg[1], t.flip);
         }
@@ -4463,7 +4521,7 @@ function cutInFront(c, x0, y0, soft) {
             for (const q of EdgeItems.pixels({ ...run, a: a2, b: b2 }, (fx, fy) => P(fx, fy, zv), lift)) c.fillRect(q[0], q[1], 1, 1);
         }
     }
-    cutHungInFront(c, l, ax, ay, x0, y0, pastDoor); if (topNow) cutHungInFront(c, topNow, ax, ay, x0, y0, () => false, topNow);
+    cutHungInFront(c, l, ax, ay, x0, y0, pastDoor, null, lostNow); if (topNow) cutHungInFront(c, topNow, ax, ay, x0, y0, () => false, topNow);
     /* in a lift: its doors are in front of you, as far as they've closed */
     const inLift = walker.l.stair && walker.l.stair.lift;
     if (inLift) {
@@ -4475,7 +4533,7 @@ function cutInFront(c, x0, y0, soft) {
     /* walls on this floor that stand nearer than the Habbo */
     const below = map.levels.find(q => q.k === l.k - 1);
     const open = (X, Y, axis) => !hasFloor(l, X, Y) && wallStands(l, X, Y, axis);
-    const inDoor = lostNow ? null : doorNow, inOpening = (X, Y, axis) => (lostNow && lostNow.axis === axis && lostNow.line === (axis === "x" ? Y : X) && (axis === "x" ? X : Y) >= lostNow.o && (axis === "x" ? X : Y) < lostNow.o + 6) || (inDoor && inDoor.axis === axis && inDoor.line === (axis === "x" ? Y : X) && doorFront(inDoor).some(t => axis === "x" ? t[0] === X : t[1] === Y)) || (map.lifts.some(q => q.level === l.id && liftAxis(q) === axis && (axis === "x" ? q.y === Y && X >= q.x && X < q.x + 3 : q.x === X && Y >= q.y && Y < q.y + 3))) || (map.entrance && map.entrance.level === l.id && map.entrance.axis === axis && map.entrance.line === (axis === "x" ? Y : X) && entranceTiles(map.entrance).includes(axis === "x" ? X : Y)) || map.stairs.some(s => s.low === l.id && (thruLeft(s) ? axis === "y" && s.x === X && Y >= s.a && Y < s.b : axis === "x" && s.y === Y && X >= s.a && X < s.b));
+    const inDoor = lostNow ? null : doorNow, inOpening = (X, Y, axis) => (lostNow && lostNow.axis === axis && lostNow.line === (axis === "x" ? Y : X) && (axis === "x" ? X : Y) >= lostNow.o && (axis === "x" ? X : Y) < lostNow.o + 6) || (inDoor && inDoor.axis === axis && inDoor.line === (axis === "x" ? Y : X) && doorFront(inDoor).some(t => axis === "x" ? t[0] === X : t[1] === Y)) || (map.lifts.some(q => q.level === l.id && liftAxis(q) === axis && (axis === "x" ? q.y === Y && X >= q.x && X < q.x + 3 : q.x === X && Y >= q.y && Y < q.y + 3))) || (map.entrance && map.entrance.level === l.id && map.entrance.axis === axis && map.entrance.line === (axis === "x" ? Y : X) && entranceTiles(map.entrance).includes(axis === "x" ? X : Y)) || (map.theatres || []).some(q => q.level === l.id && q.axis === axis && q.line === (axis === "x" ? Y : X) && entranceTiles(q).includes(axis === "x" ? X : Y)) || (map.tunnels || []).some(q => q.level === l.id && q.axis === axis && q.line === (axis === "x" ? Y : X) && entranceTiles(q).includes(axis === "x" ? X : Y)) || map.stairs.some(s => s.low === l.id && (thruLeft(s) ? axis === "y" && s.x === X && Y >= s.a && Y < s.b : axis === "x" && s.y === Y && X >= s.a && X < s.b));
     const R = 14, tx = Math.floor(ax), ty = Math.floor(ay);
     /* (28 Nov 2026, his "the avatar disappears walking up some stairs") an edge with this floor's own flight behind it is the stairwell's
        opening: no wall is drawn there, the steps are. Seen as floorless, it was cut as a full wall from this floor up, which hid a Habbo
@@ -4698,7 +4756,14 @@ function runChecks(only) {
     /* one of hustle's seats (29 Nov 2026) whose chair has gone: he never sits there (live-lost.js leaves it out), so it's only said */
     { const SEAT = k => k === "chair" || k === "sofa" || k === "barstool" || k === "ghsofa" || k === "ghchair";
       for (const s of (map.hustleSeats || [])) { const lv = byId(s.level); if (lv && (lv.props || []).some(p => SEAT(p.k) && Parts.tiles(p).some(t => t[0] === s.x && t[1] === s.y))) continue;
-        card(`One of hustle's seats${lv ? " on " + lv.name : ""} at ${s.x}, ${s.y} has no chair or sofa now, so he never sits there. Pick it again in the Lost Property tab.`, ""); } }
+        card(`One of hustle's seats${lv ? " on " + lv.name : ""} at ${s.x}, ${s.y} has no chair or sofa now, so he never sits there. Pick it again in the Lost Property tab.`, ""); }
+      /* Vincent's (29 Nov 2026, live-vincent.js): he comes out of the Theatredrome to one of them during a search, on foot, so one with no
+         chair, or no free tile beside it anyone can walk to, he never sits on */
+      if (mapNow === "hallway") { const reached = reachAll();
+        if (!(map.vincentSeats || []).length && (map.theatres || []).length) card("Vincent has no seats yet: during a Lost Property search he comes out of the Theatredrome and sits on one. Pick some in the Lost Property tab.", "");
+        for (const s of (map.vincentSeats || [])) { const lv = byId(s.level), ok = lv && (lv.props || []).some(p => SEAT(p.k) && Parts.tiles(p).some(t => t[0] === s.x && t[1] === s.y));
+          if (!ok) { card(`One of Vincent's seats${lv ? " on " + lv.name : ""} at ${s.x}, ${s.y} has no chair or sofa now, so he never sits there. Pick it again in the Lost Property tab.`, ""); continue; }
+          if (![[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([i, j]) => reached.has(nodeKey(lv, s.x + i, s.y + j)))) card(`Vincent can't walk to his seat on ${lv.name} at ${s.x}, ${s.y}: no tile beside it can be reached. Pick another in the Lost Property tab.`, ""); } } }
     /* lamps and wall items whose wall has gone: the renderer leaves them out (render/hw3.js report.lost), so they're never seen. One click
        takes them out of the map (9 Nov 2026, his: "just remove those items"); anything else it lists is only named */
     if (lastReport && lastReport.lost && lastReport.lost.length) {
@@ -4942,6 +5007,7 @@ function buildUI() {
         if (map.lostSpots) map.lostSpots = map.lostSpots.filter(s => s.level !== gone.id);
         if (map.hustle && map.hustle.level === gone.id) delete map.hustle;
         if (map.hustleSeats) map.hustleSeats = map.hustleSeats.filter(s => s.level !== gone.id);      // his seats (29 Nov 2026) go with their floor too
+        if (map.vincentSeats) { map.vincentSeats = map.vincentSeats.filter(s => s.level !== gone.id); if (!map.vincentSeats.length) delete map.vincentSeats; }      // and Vincent's (live-vincent.js)
         if (root.scraps) { root.scraps = root.scraps.filter(s => s.level !== gone.id); if (!root.scraps.length) delete root.scraps; }
         level = map.levels.find(l => l.k === gone.k + (gone.k < 0 ? 1 : -1)) || map.levels.find(l => l.k === 0) || map.levels[0];
         select(null); buildLevels(); changed(); flash(gone.name + " deleted. Undo brings it back.");

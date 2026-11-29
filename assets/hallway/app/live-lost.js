@@ -295,14 +295,21 @@
     async function startSearch() { busy = true; try { const t = await newSearch(false); if (t === "busy") { say(H, "Lots of people asking just now. Try me again in a little while."); return; } if (t === "offline" || t === "nolist") { say(H, "I can't reach the Lost Property office just now. Try me again in a little while."); return; } if (!t) { say(H, "Actually, I can't think of anything missing right now. Come back in a bit."); return; } say(H, t.resumed ? "You're still looking for one, remember? " + asking(t) : "Thank you! " + asking(t)); chatMenu(); } finally { busy = false; } }
     const DOING = { sofa: "I was having a sit-down on one of the sofas before it went.", chair: "I sat down on a chair for a bit, to look at my notes.", table: "I put my things down on a table for a minute.", planter: "I stopped to look at the plants on the way.", steps: "I sat on some small steps to catch my breath." };
     const floorWords = l => l.k === 0 ? "the Ground floor" : l.name;
-    async function clue(t) {
+    /* a clue, counted: { n, floor, kind, door } or { error: "ended" | "blank" }. hustle words it as his memory; Vincent (live-vincent.js, 29 Nov
+       2026) asks the same way, so a clue from him counts the same, and words it as what he saw */
+    async function clueFacts(t) {
         /* on the site a clue is only given once the server has counted it (scan 18 Nov evening: a failed ask still showed it, and the
            no-clue bonus was kept) */
-        const r = await lostPost({ act: "hint" }); if (PLAY && !(r && typeof r.hints === "number")) return r && r.status === 409 ? "I'm not sure that search is still on. Come and ask me again." : "Sorry, my mind's gone blank. Ask me again in a moment.";
+        const r = await lostPost({ act: "hint" }); if (PLAY && !(r && typeof r.hints === "number")) return { error: r && r.status === 409 ? "ended" : "blank" };
         t.hints = r && typeof r.hints === "number" ? r.hints : (t.hints || 0) + 1; if (t.hints <= 3) window.hwTrack("hallway_lost_clue"); const sp = t.spot;
-        if (t.hints === 1) return "I'm fairly sure I was on " + floorWords(sp.l) + " when I lost it.";
-        if (t.hints === 2) return DOING[kindOf(sp)] || "I wandered about a bit, I'll be honest.";
-        if (t.hints === 3) { let best = null, bd = 1e9; for (const d of (sp.l.doors || [])) { const nm = d.name || (LIVE.doorName && LIVE.doorName(d)); if (!nm || d.spare) continue; const dx = (d.axis === "x" ? d.at : d.line) - sp.x, dy = (d.axis === "x" ? d.line : d.at) - sp.y, dd = Math.hypot(dx, dy); if (dd < bd) { bd = dd; best = nm; } } return best && bd <= 12 ? "Oh, and I remember walking past the door to " + best + "." : "I didn't go far from where I sat, I'm sure of that."; }
+        let best = null, bd = 1e9; for (const d of (sp.l.doors || [])) { const nm = d.name || (LIVE.doorName && LIVE.doorName(d)); if (!nm || d.spare) continue; const dx = (d.axis === "x" ? d.at : d.line) - sp.x, dy = (d.axis === "x" ? d.line : d.at) - sp.y, dd = Math.hypot(dx, dy); if (dd < bd) { bd = dd; best = nm; } }
+        return { n: t.hints, floor: floorWords(sp.l), kind: kindOf(sp), door: best && bd <= 12 ? best : null };
+    }
+    async function clue(t) {
+        const f = await clueFacts(t); if (f.error) return f.error === "ended" ? "I'm not sure that search is still on. Come and ask me again." : "Sorry, my mind's gone blank. Ask me again in a moment.";
+        if (f.n === 1) return "I'm fairly sure I was on " + f.floor + " when I lost it.";
+        if (f.n === 2) return DOING[f.kind] || "I wandered about a bit, I'll be honest.";
+        if (f.n === 3) return f.door ? "Oh, and I remember walking past the door to " + f.door + "." : "I didn't go far from where I sat, I'm sure of that.";
         return "That's honestly all I can remember. It's there somewhere!";
     }
     const NOT_NOW = ["Not right now", () => say(H, "No problem. I'll be sat here.")];
@@ -460,6 +467,8 @@
         wanted: () => round, talk, newSearch, get carrying() { return carrying; }, get round() { return round; }, desks, ledger, pick, handIn, hustleSeat, mapSpots, showsAt, thingImg, OLD_SPOTS, kindOf,
         get things() { return things; }, setPreview(p) { preview = p; LIVE.wake(); }, get preview() { return preview; },
         /* his seats (29 Nov 2026): which is his now and until when, and the editor's "sit him here" (null: back to the clock) */
-        hustleSlot, allDucksIn, get seats() { scheduledSeat(); return seatsOk; }, seatNow() { scheduledSeat(); return seatsOk.length ? hustleSlot(Date.now(), seatsOk.length) : null; }, forceSeat(i) { forced = i === null || i === undefined ? null : i; LIVE.wake(); }
+        hustleSlot, allDucksIn, get seats() { scheduledSeat(); return seatsOk; }, seatNow() { scheduledSeat(); return seatsOk.length ? hustleSlot(Date.now(), seatsOk.length) : null; }, forceSeat(i) { forced = i === null || i === undefined ? null : i; LIVE.wake(); },
+        /* for Vincent (live-vincent.js, 29 Nov 2026): a counted clue for the search on now, a thing's name as hustle says it, and the clock */
+        clueFacts, nameOf: t => the(t), LIMIT_MS, GRACE_MS
     };
 })();

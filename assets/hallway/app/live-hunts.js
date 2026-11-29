@@ -101,7 +101,9 @@
         w = win().open("Hunts", b);
     }
     /* the page's buttons */
-    function barButtons() { if (window.HallwayBar && !barButtons.done) { barButtons.done = true; HallwayBar.menuItem("Hunts", "Treasure hunts", board); HallwayBar.menuItem("Scraps", "What you've found", scrapList); return true; } if (barButtons.done) return true;
+    /* hidden from the Menu for now (29 Nov 2026, his: "For now, remove Hunts and Scraps from the menu - you can just hide them"): true brings them back */
+    const IN_MENU = false;
+    function barButtons() { if (!IN_MENU) return true; if (window.HallwayBar && !barButtons.done) { barButtons.done = true; HallwayBar.menuItem("Hunts", "Treasure hunts", board); HallwayBar.menuItem("Scraps", "What you've found", scrapList); return true; } if (barButtons.done) return true;
         const bar = document.getElementById("playBar"); if (!bar || bar.dataset.hunts) return !!bar; bar.dataset.hunts = "1"; const add = (t, title, fn) => { const b = el("button", "mr-btn", t); b.type = "button"; b.title = title; b.addEventListener("click", fn); bar.appendChild(b); return b; }; add("Hunts", "Treasure hunts", board); add("Scraps", "What you've found", scrapList); return true; }
     const wait = setInterval(() => { if (barButtons()) clearInterval(wait); }, 500);
     setTimeout(() => { if (huntNow()) showPanel(); }, 3000);

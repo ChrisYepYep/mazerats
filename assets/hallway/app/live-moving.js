@@ -208,7 +208,7 @@
             for (let y = ay - hh; y <= ay + hh + 512; y += 512) for (let x = ax - hw; x <= ax + hw + 512; x += 512) for (const m of moods) LIVE.loadMood(m, x, y); }
     }
     /* the dimming: every frame while it moves; held still (reduced motion), only when something else paints */
-    LIVE.add({ active: () => screensaver.on, get still() { return screensaver.phase === "still"; }, over(c) { const W = c.canvas.width, Hh = c.canvas.height, dim = .38 * (screensaver.dim || 0), f = screensaver.fade || 0; c.fillStyle = `rgba(0,0,0,${dim + (1 - dim) * f})`; c.fillRect(0, 0, W, Hh); } });
+    LIVE.add({ last: true, active: () => screensaver.on, get still() { return screensaver.phase === "still"; }, over(c) { const W = c.canvas.width, Hh = c.canvas.height, dim = .38 * (screensaver.dim || 0), f = screensaver.fade || 0; c.fillStyle = `rgba(0,0,0,${dim + (1 - dim) * f})`; c.fillRect(0, 0, W, Hh); } });
     /* not on its own under reduced motion; from the Menu it's the still view (15 Nov scan, live M5) */
     setInterval(() => { if (!screensaver.on && !document.hidden && !stillSS.matches && LIVE.walker && LIVE.idleFor > IDLE_MS && !LIVE.busy) ssStart(); }, 1000);
     /* the tap that ends it goes no further, so it doesn't send you walking */
@@ -220,5 +220,27 @@
     for (const ev of ["pointerdown", "mousedown", "keydown", "touchstart"]) window.addEventListener(ev, stop, { capture: true, passive: false });
     window.addEventListener("wheel", e => { if (screensaver.on) { e.preventDefault(); e.stopPropagation(); } }, { capture: true, passive: false });
     let lastMove = null; window.addEventListener("pointermove", e => { const was = lastMove; lastMove = [e.clientX, e.clientY]; if (!was || Math.hypot(e.clientX - was[0], e.clientY - was[1]) < 3) return; if (!screensaver.on) LIVE.markActive(); }, { capture: true, passive: true });
+    /* ---------- the readout for his 180Hz flicker (29 Nov 2026): ?ssdebug=1 in the address, or localStorage hallway-ssdebug = 1. While the
+       screensaver runs it shows the screen's real refresh, how even the frames are, how long a paint takes and whether the canvas sits on whole
+       pixels. Nothing is sent anywhere ---------- */
+    const SS_DEBUG = (() => { try { return new URLSearchParams(location.search).get("ssdebug") === "1" || localStorage.getItem("hallway-ssdebug") === "1"; } catch (e) { return false; } })();
+    if (SS_DEBUG) {
+        const box = document.createElement("pre"); box.style.cssText = "position:fixed;left:8px;top:8px;z-index:99999;margin:0;padding:8px 10px;background:rgba(0,0,0,.8);color:#9f9;font:12px/1.35 Consolas,monospace;pointer-events:none;white-space:pre"; box.hidden = true; document.body.appendChild(box);
+        let gaps = [], last = 0, steps = 0, lastXY = "", t0 = performance.now();
+        const loop = now => { requestAnimationFrame(loop); if (!screensaver.on) { box.hidden = true; gaps = []; last = 0; return; } if (last) gaps.push(now - last); last = now; const xy = screensaver.X + "," + screensaver.Y; if (xy !== lastXY) { steps++; lastXY = xy; } };
+        requestAnimationFrame(loop);
+        setInterval(() => { if (!screensaver.on || gaps.length < 10) return; const g = [...gaps].sort((a, b) => a - b), med = g[g.length >> 1], p95 = g[Math.floor(g.length * .95)], drop = gaps.filter(x => x > med * 1.5).length, secs = (performance.now() - t0) / 1000, P = window.__hwPaint || { n: 0, ms: 0, max: 0 };
+            const cv = document.getElementById("view"), r = cv && cv.getBoundingClientRect(), frac = v => Math.abs(v - Math.round(v)).toFixed(2);
+            box.textContent = [
+                "screen refresh  " + (1000 / med).toFixed(0) + " Hz  (frame " + med.toFixed(2) + " ms, 95% under " + p95.toFixed(2) + ", worst " + g[g.length - 1].toFixed(1) + ")",
+                "late frames     " + drop + " of " + gaps.length,
+                "paints          " + (P.n / secs).toFixed(0) + " a second, " + (P.n ? (P.ms / P.n).toFixed(2) : "-") + " ms each, worst " + P.max.toFixed(1) + " ms",
+                "camera steps    " + (steps / secs).toFixed(1) + " a second",
+                "pixel ratio     " + devicePixelRatio + "   screen " + screen.width + "x" + screen.height + "   window " + innerWidth + "x" + innerHeight,
+                "canvas          " + (cv ? cv.width + "x" + cv.height + " drawn, " + r.width.toFixed(2) + "x" + r.height.toFixed(2) + " shown, offset " + frac(r.left) + "/" + frac(r.top) : "-"),
+                "frame cap       " + (new URLSearchParams(location.search).get("sscap") || localStorage.getItem("hallway-sscap") || "none")
+            ].join("\n"); box.hidden = false;
+            gaps = gaps.slice(-600); P.n = 0; P.ms = 0; P.max = 0; steps = 0; t0 = performance.now(); }, 2000);
+    }
     window.HallwayScreensaver = { start: ssStart, stop: ssEnd, get on() { return screensaver.on; }, get state() { const f = screensaver.floors && screensaver.floors[screensaver.i]; return { phase: screensaver.phase, X: screensaver.X, Y: screensaver.Y, dx: screensaver.dir && screensaver.dir.x, dy: screensaver.dir && screensaver.dir.y, turning: !!(screensaver.turn && (screensaver.turn.x || screensaver.turn.y)), zoom: LIVE.zoom, mood: JSON.stringify(LIVE.mood()), floor: f && f.l.name }; } };
 })();
