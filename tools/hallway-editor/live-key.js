@@ -171,7 +171,7 @@
     } });
     /* the list follows undo, redo, a map switch, the floor shown and the clock */
     let sig = "";
-    setInterval(() => { if (!box) { box = document.getElementById("keyBox"); if (box && LIVE.map) build(); return; } const o = tabOpen(); if (!o && picking) setPicking(false); if (!o) return;
+    setInterval(() => { if (!box) { const b = document.getElementById("keyBox"); if (b && LIVE.map) { box = b; build(); } return; }      /* not kept till the map is in: found first, it was never filled (29 Nov 2026) */ const o = tabOpen(); if (!o && picking) setPicking(false); if (!o) return;
         const n = now(), s = JSON.stringify(spots()) + "|" + (LIVE.map && LIVE.map.levels.length) + "|" + (api().level && api().level.id) + "|" + (n ? n.level + n.x + "," + n.y + n.to : "") + picking + keySpotsOf(rootNow()).length;
         if (s !== sig) { sig = s; rows(); LIVE.wake(); } }, 400);
     window.HallwayKey = { ...window.HallwayKey, setPicking, click, get picking() { return picking; } };
