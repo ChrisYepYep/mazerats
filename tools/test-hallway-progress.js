@@ -26,7 +26,7 @@ const load0 = Module._load; Module._load = function (req, parent, ...r) { if (fa
 const { handler } = require(path.join(__dirname, "..", "netlify", "functions", "hallway-progress.js"));
 const call = async (method, body, headers = {}) => { const r = await handler({ httpMethod: method, headers: { host: "x.test", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.statusCode, body: JSON.parse(r.body) }; };
 (async () => {
-    let r = await call("GET"); assert.deepStrictEqual(r.body, { scraps: [], key: false, lost: { day: "", streak: 0, shelf: [], points: 0, best: 0, missed: 0, coins: {}, told: false }, hunts: {} }, "starts empty");
+    let r = await call("GET"); assert.deepStrictEqual(r.body, { scraps: [], key: false, lost: { day: "", streak: 0, shelf: [], points: 0, best: 0, missed: 0, coins: {}, told: false }, hunts: {}, now: clock }, "starts empty, with the server's clock (29 Nov launch scan)");
     r = await call("POST", { scraps: ["a", "b"], key: true }); assert.equal(r.status, 200); assert.deepStrictEqual(r.body.scraps, ["a", "b"]); assert.equal(r.body.key, false, "the page can't just say it has the key");
     r = await call("POST", { scraps: ["b", "c"] }); assert.deepStrictEqual(r.body.scraps, ["a", "b", "c"], "scraps only add");
     r = await call("POST", { lost: { day: "2026-11-07", streak: 3, shelf: ["duck"] } }); assert.equal(r.body.lost.streak, 3);
@@ -66,10 +66,13 @@ const call = async (method, body, headers = {}) => { const r = await handler({ h
         const spotAt = t => { const s = K.keySpotAt(MAP, t); return { level: s.level, x: s.x, y: s.y }; }, wrong = t => K.keySpotsOf(MAP).find(s => !(s.level === spotAt(t).level && s.x === spotAt(t).x && s.y === spotAt(t).y));
         me = { id: "keyA" };
         r = await call("POST", { key: true }); assert.equal(r.body.key, false, "no spot said: refused");
-        r = await call("POST", { key: true, keyAt: wrong(clock) }); assert.equal(r.body.key, false, "the wrong spot: refused");
+        assert.equal(r.body.keyRefused, true, "and said so (29 Nov launch scan)"); assert.equal(r.body.now, clock, "a save answers with the server's clock too");
+        r = await call("POST", { key: true, keyAt: wrong(clock) }); assert.equal(r.body.key, false, "the wrong spot: refused"); assert.equal(r.body.keyRefused, true, "said so");
+        r = await call("POST", { scraps: ["n"] }); assert.equal(r.body.keyRefused, undefined, "a save not claiming the key says nothing about it");
         r = await call("POST", { key: true, keyAt: { ...spotAt(clock), x: 2.5 } }); assert.equal(r.body.key, false, "half a tile isn't a spot");
         r = await call("POST", { key: false, keyAt: spotAt(clock) }); assert.equal(r.body.key, false, "a spot without key: true takes nothing");
-        r = await call("POST", { key: true, keyAt: spotAt(clock) }); assert.equal(r.body.key, true, "the spot it's on now: taken");
+        r = await call("POST", { key: true, keyAt: spotAt(clock) }); assert.equal(r.body.key, true, "the spot it's on now: taken"); assert.equal(r.body.keyRefused, undefined, "taken: not refused");
+        r = await call("POST", { key: true, keyAt: wrong(clock) }); assert.equal(r.body.keyRefused, undefined, "already held: nothing refused");
         r = await call("POST", { scraps: ["b"], key: false }); assert.equal(r.body.key, true, "the key can't be lost");
         /* grace: picked up just before it moved, the save landing just after */
         const slot = K.keySlot(clock, 3), before = spotAt(slot.to - 1000), saved = clock;
@@ -78,7 +81,7 @@ const call = async (method, body, headers = {}) => { const r = await handler({ h
         me = { id: "keyC" }; clock = slot.to + 121e3; r = await call("POST", { key: true, keyAt: before }); assert.equal(r.body.key, false, "over two minutes after: refused");
         r = await call("POST", { key: true, keyAt: spotAt(clock) }); assert.equal(r.body.key, true, "and its new spot is taken");
         /* no map to read: not taken; no spots on the map: nobody can take it */
-        me = { id: "keyD" }; const hold = MAP, here = spotAt(clock); MAP = null; r = await call("POST", { key: true, keyAt: here }); assert.equal(r.body.key, false, "map unreadable: refused");
+        me = { id: "keyD" }; const hold = MAP, here = spotAt(clock); MAP = null; r = await call("POST", { key: true, keyAt: here }); assert.equal(r.body.key, false, "map unreadable: refused"); assert.equal(r.body.keyRefused, undefined, "but not called the wrong spot: try again later");
         MAP = { ...hold, keySpots: [], gallery: { levels: [] } }; r = await call("POST", { key: true, keyAt: { level: "g", x: 3, y: 4 } }); assert.equal(r.body.key, false, "no spots: refused"); MAP = hold;
         /* someone who got it from a hunt before this keeps it */
         docs.set("oldKey", { playerId: "oldKey", rev: 3, key: true, hunts: { keys: { found: ["c0", "c1", "c2"], done: true, place: 9 } } }); me = { id: "oldKey" };

@@ -4,7 +4,9 @@
    to their account"). Guests never come here: hallway progress stays in their
    browser, and is merged in here the first time they sign in.
 
-   GET   { scraps: [id, ...], key: bool, lost: { day, streak, shelf: [...], points, best, missed, coins: { class: n }, told }, hunts: { id: { found: [...], done } } }
+   GET   { scraps: [id, ...], key: bool, lost: { day, streak, shelf: [...], points, best, missed, coins: { class: n }, told }, hunts: { id: { found: [...], done } }, now }
+         now: the server's Date.now(), for the lift key's clock (29 Nov 2026). A POST answers the same, plus keyRefused: true when it
+         claimed the key and the spot or time was wrong.
    POST  the same shape, or any part of it. It only ever adds: scraps and found
          clues are added to, the key can't be lost, a hunt can't be un-finished,
          and an older Lost Property day can't overwrite a newer one. So two
@@ -241,7 +243,8 @@ async function handler(event) {
     const col = db.collection(COLLECTION);
     if (event.httpMethod === "GET") {
         try {
-            return json(200, view(await col.findOne({ playerId: player.id }, { projection: { _id: 0 } })));
+            /* `now`: the server's clock (29 Nov launch scan), so the page puts the lift key where this file checks for it, whatever the device's clock says */
+            return json(200, { ...view(await col.findOne({ playerId: player.id }, { projection: { _id: 0 } })), now: Date.now() });
         } catch (e) {
             console.error("hallway-progress: read failed", e);
             return json(500, { error: "Couldn't read your progress" });
@@ -275,14 +278,17 @@ async function handler(event) {
         const drawn = new Map();        // a place is drawn once per hunt per request, so a retry below doesn't take a second
         for (let tries = 0; tries < 4; tries++) {
             const doc = await col.findOne({ playerId: player.id }, { projection: { _id: 0 } });
-            const next = mergeInto(doc, clean, await publishedMap());
+            const map = await publishedMap(), next = mergeInto(doc, clean, map);
+            /* (29 Nov launch scan) the key claimed and not taken, with the map read, so it was the wrong spot or too late: said outright, so the
+               page can tell the player rather than show it as found. With the map unreadable it isn't said (that's "try again", not "wrong") */
+            const keyRefused = !!(clean.key && !next.key && map);
             /* your place in a hunt is decided here, the moment it's first finished */
             for (const [id, h] of Object.entries(next.hunts)) { const was = doc && doc.hunts && doc.hunts[id]; if (h.done && !(was && was.done)) { if (!drawn.has(id)) drawn.set(id, await nextPlace(db, col, id)); next.hunts[id].place = drawn.get(id); } }
             const rev = (doc && doc.rev) || 0;
             const set = { ...next, rev: rev + 1, updatedAt: new Date().toISOString() };
             try {
                 const r = await col.updateOne(doc ? { playerId: player.id, rev } : { playerId: player.id, rev: { $exists: false } }, { $set: set }, { upsert: !doc });
-                if (r.matchedCount || r.upsertedCount) return json(200, view(next));
+                if (r.matchedCount || r.upsertedCount) return json(200, { ...view(next), now: Date.now(), ...(keyRefused ? { keyRefused: true } : {}) });
             } catch (e) {
                 if (!(e && e.code === 11000)) throw e;
             }

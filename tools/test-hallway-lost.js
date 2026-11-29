@@ -3,7 +3,7 @@
    node tools/test-hallway-lost.js */
 const Module = require("module"), path = require("path"), assert = require("assert");
 process.env.SESSION_SECRET = "test-secret-only";
-const store = { settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [] }, players = { p1: { nick: "Ratty" }, p2: { nick: "Zed" }, p3: { nick: "" } };
+const store = { settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [] }, players = { p1: { nick: "Ratty" }, p2: { nick: "Zed" }, p3: { nick: "" } };
 let me = { id: "p1" }, refuse = null, clock = Date.UTC(2026, 10, 9, 12, 0, 0), banned = new Set(), net = "netA";
 /* floor everywhere from 0,0 to 19,19 (cells are 2x2); on Ground a table at 12,12..12,13 with a chair on every side and a wall of floor's end above it,
    as G 96,-8 was (9 Nov scan): its spot can never be dealt */
@@ -13,7 +13,9 @@ const MAP = { levels: [{ id: "g", name: "Ground", k: 0, cells: CELLS, props: [{ 
 const matches = (d, q) => Object.entries(q).every(([k, v]) => v && typeof v === "object" && "$gt" in v ? d[k] > v.$gt : v && typeof v === "object" && "$in" in v ? v.$in.includes(d[k] === undefined ? null : d[k]) : d[k] === v);
 let inserts = 0;
 const clone = x => x == null ? x : JSON.parse(JSON.stringify(x));
-const upd = (d, u) => { for (const [k, v] of Object.entries(u.$set || {})) d[k] = v; for (const [k, v] of Object.entries(u.$inc || {})) d[k] = (d[k] || 0) + v; for (const [k, v] of Object.entries(u.$max || {})) d[k] = Math.max(d[k] || 0, v); for (const [k, v] of Object.entries(u.$addToSet || {})) { d[k] = d[k] || []; if (!d[k].includes(v)) d[k].push(v); } };
+/* dotted paths ("lost.points") as Mongo has them, $unset, and $addToSet with $each (29 Nov launch scan) */
+const at = (d, k) => { const p = k.split("."), last = p.pop(); let o = d; for (const q of p) { if (!o[q] || typeof o[q] !== "object") o[q] = {}; o = o[q]; } return [o, last]; };
+const upd = (d, u) => { for (const [k, v] of Object.entries(u.$set || {})) { const [o, l] = at(d, k); o[l] = v; } for (const k of Object.keys(u.$unset || {})) { const [o, l] = at(d, k); delete o[l]; } for (const [k, v] of Object.entries(u.$inc || {})) { const [o, l] = at(d, k); o[l] = (o[l] || 0) + v; } for (const [k, v] of Object.entries(u.$max || {})) { const [o, l] = at(d, k); o[l] = Math.max(o[l] || 0, v); } for (const [k, v] of Object.entries(u.$addToSet || {})) { d[k] = d[k] || []; for (const x of v && v.$each ? v.$each : [v]) if (!d[k].includes(x)) d[k].push(x); } };
 const coll = name => ({
     find(q) { let rows = store[name].filter(d => matches(d, q)); const api = { sort(s) { const [[k, dir]] = Object.entries(s); rows = rows.sort((a, b) => (a[k] - b[k]) * dir); return api; }, limit(n) { rows = rows.slice(0, n); return api; }, toArray: async () => clone(rows) }; return api; },
     async findOne(q) { return clone(store[name].find(d => matches(d, q))); },
@@ -41,6 +43,7 @@ const fn = require(path.join(__dirname, "..", "netlify", "functions", "hallway-l
 const call = async (method, body, headers = {}, qs) => { const r = await fn.handler({ httpMethod: method, headers: { host: "x.test", ...headers }, queryStringParameters: qs || {}, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.statusCode, body: JSON.parse(r.body) }; };
 /* the desk is shut for a search's first two minutes (15 Nov 2026): a find waits for it, as a player coming back would */
 const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open || []).find(r => r.k === o.k && r.t0 && (!me || r.playerId === me.id)); if (open && clock < open.t0 + 120e3) clock = open.t0 + 120e3; return call("POST", { act: "found", k: o.k, at: { level: o.spot.level, x: o.spot.x, y: o.spot.y }, ...extra }); };
+const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString()).v;      // a Visitor token's id
 (async () => {
     assert.equal(pointsFor(0, 0), pointsFor(20, 0), "nothing counts as quicker than MIN_SECS"); assert.equal(pointsFor(0, 0), 1430);
     assert.equal(pointsFor(900, 3), 100, "at the limit with every clue: just the finding");
@@ -158,6 +161,31 @@ const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open 
     r = await call("POST", { act: "nonsense" }); assert.equal(r.status, 400);
     /* (10 Nov scan, server finding 7) closed: no searches */
     { store.settings[0].hallwayState = "maintenance"; require("../netlify/functions/_hallway-open")._reset(); const r2 = await call("POST", { act: "start" }); assert.equal(r2.status, 403, "closed: refused"); store.settings[0].hallwayState = "live"; require("../netlify/functions/_hallway-open")._reset(); }
+    /* (29 Nov launch scan, his approvals) */
+    { const prog = id => store.hallway_progress.find(x => x.playerId === id), seenOf = id => store.hallway_lost_seen.find(x => x.playerId === id);
+      players.h1 = { nick: "Hinty" }; players.g1 = { nick: "Guesty" }; players.g2 = { nick: "Other" };
+      /* a clue asked for after leaving, or after the clock ran out, isn't counted; taken up again, it is */
+      me = { id: "h1" }; r = await call("POST", { act: "start" }); const hs = r.body; await call("POST", { act: "cancel" });
+      r = await call("POST", { act: "hint" }); assert.equal(r.status, 409, "no clue counted on a search left"); assert.equal(store.hallway_lost_open.find(x => x.playerId === "h1").hints, 0);
+      r = await call("POST", { act: "start" }); assert.equal(r.body.resumed, true); r = await call("POST", { act: "hint" }); assert.equal(r.body.hints, 1, "taken up again: counted");
+      clock += 1000e3; r = await call("POST", { act: "hint" }); assert.equal(r.status, 409, "not after the clock ran out"); void hs;
+      /* a signed-in player's found list never expires; a Visitor's does */
+      r = await call("POST", { act: "start" }); clock += 30e3; r = await findIt(r.body); assert.equal(r.status, 200); assert.equal(seenOf("h1").at, undefined, "no expiry on a player's row");
+      /* their record is added to on the server, so two tabs can't lose a find: points, best, how many brought back, rev */
+      { const p = clone(prog("h1")); assert.ok(p, "a record made"); assert.equal(p.lost.points, r.body.points); assert.equal(p.lost.best, r.body.points); assert.equal(p.lost.streak, 1); assert.equal(p.rev, 1);
+        r = await call("POST", { act: "start" }); clock += 30e3; const r2 = await findIt(r.body); assert.equal(prog("h1").lost.points, p.lost.points + r2.body.points, "added, not the larger of two totals"); assert.equal(prog("h1").lost.streak, 2); assert.equal(prog("h1").rev, 2, "rev goes up, so a progress save that read before retries"); }
+      /* late: brought back, no points */
+      { const was = prog("h1").lost.points; r = await call("POST", { act: "start" }); const lt = r.body; clock += 1000e3; r = await findIt(lt); assert.equal(r.body.late, true); assert.equal(prog("h1").lost.points, was, "late: no points"); assert.equal(prog("h1").lost.streak, 3, "but brought back"); }
+      /* a guest's ducks follow them into their account, once, and only into the first account */
+      me = null; net = "netG"; r = await call("POST", { act: "start" }); const gv = r.body.v, gk = r.body.k, vid = "visitor:" + readV(gv); clock += 130e3; r = await call("POST", { act: "found", k: gk, at: r.body.spot, v: gv });
+      assert.equal(r.status, 200, "the guest hands one in"); assert.ok(seenOf(vid).at, "a Visitor's row still expires"); assert.equal(prog(vid), undefined, "no record for a Visitor");
+      me = { id: "g1" }; r = await call("POST", { act: "start", v: gv }); assert.equal(r.status, 200); assert.ok(seenOf("g1").ks.includes(gk), "the guest's duck is the account's now"); assert.notEqual(r.body.k, gk, "not sent for it again"); assert.equal(seenOf("g1").at, undefined);
+      await call("POST", { act: "cancel" });
+      me = { id: "g2" }; r = await call("POST", { act: "start", v: gv }); assert.ok(!(seenOf("g2") && seenOf("g2").ks.includes(gk)), "the same token can't fill another account");
+      await call("POST", { act: "cancel" });
+      me = { id: "g1" }; r = await call("POST", { act: "start", v: gv.slice(0, -2) + "xx" }); assert.equal(r.status, 200, "a forged token is ignored, not an error");
+      me = { id: "h1" }; const hKs = seenOf("h1").ks.length; r = await call("POST", { act: "start", v: gv }); assert.equal(seenOf("h1").ks.length, hKs, "nor any other");
+      await call("POST", { act: "cancel" }); me = { id: "p1" }; net = "netA"; }
     /* (29 Nov 2026, his) hustle's seat: one clock for everybody, a new seat every 60 to 120 minutes, never the same one twice running */
     { const { hustleSlot, HUSTLE_EPOCH } = require(path.join(__dirname, "hallway-editor", "live-lost.js"));
       for (const n of [2, 3, 7]) { let t = HUSTLE_EPOCH + 37 * 864e5 + 12345, prev = null; const used = new Set();

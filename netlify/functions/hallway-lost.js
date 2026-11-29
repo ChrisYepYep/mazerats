@@ -229,12 +229,48 @@ async function keepVisitor(db, had) {
     return n ? { v: had.v, n } : null;
 }
 
+/* A GUEST'S DUCKS FOLLOW THEM IN (29 Nov 2026 launch scan, his approval). Played as a Visitor, then signed in: the shelf came with them
+   (progress.js) but what the server had counted as found didn't, so hustle sent them for ducks already on it. On a signed-in start, the
+   Visitor this browser sends (its own signed token, so nobody else's id can be named) has its found list added to the account's. A
+   Visitor's finds go into one account only: the first to take them (`foldedInto`), so a token passed round can't fill other accounts. */
+async function foldVisitor(db, pid, tok) {
+    const had = readVisitor(tok); if (!had) return;
+    const seenCol = db.collection(COLLECTION + "_seen"), vid = "visitor:" + had.v;
+    const vrow = await seenCol.findOne({ playerId: vid }, { projection: { _id: 0, ks: 1, foldedInto: 1 } });
+    if (!vrow || !Array.isArray(vrow.ks) || !vrow.ks.length || (vrow.foldedInto && vrow.foldedInto !== pid)) return;
+    const claim = await seenCol.updateOne({ playerId: vid, foldedInto: { $in: [null, pid] } }, { $set: { foldedInto: pid } });
+    if (!claim.matchedCount) return;
+    /* no `at` on a player's row: theirs never expires (below) */
+    await seenCol.updateOne({ playerId: pid }, { $addToSet: { ks: { $each: vrow.ks.filter(k => typeof k === "string" && ID.test(k)).slice(0, 400) } }, $unset: { at: "" } }, { upsert: true });
+}
+
+/* A SIGNED-IN PLAYER'S RECORD, ADDED TO HERE (29 Nov 2026 launch scan, his approval). Their Lost Property record (hallway_progress
+   lost.points, best, streak = how many brought back, coins by kind) was sent by the page as running totals, and the server keeps the
+   larger: with two tabs open each added its own finds to what it had read, so one tab's finds were lost. Now each hand-in is added here,
+   on the server's own count, the moment it's taken, as the page shows it (points only when they count: none late or past the day's cap).
+   The page's totals still merge by "the larger wins", so they can never take this down, and never double it: the page saves after the
+   desk's answer, by which time this is in. `rev` goes up too, so a progress save that read the row before this retries rather than
+   writing over it (hallway-progress.js). A failure here is logged, never the hand-in's: the board has it. */
+const COIN_KS = ["CF_1_coin_bronze", "CF_5_coin_silver", "CF_10_coin_gold"];
+async function recordAdd(db, pid, k, points) {
+    const inc = { "lost.streak": 1, rev: 1, ...(points > 0 ? { "lost.points": points } : {}), ...(COIN_KS.includes(k) ? { ["lost.coins." + k]: 1 } : {}) };
+    const u = { $inc: inc, ...(points > 0 ? { $max: { "lost.best": points } } : {}), $set: { updatedAt: new Date().toISOString() } };
+    const prog = db.collection("hallway_progress");
+    try {
+        try { await prog.updateOne({ playerId: pid }, u, { upsert: true }); }
+        catch (e) { if (!(e && e.code === 11000)) throw e; await prog.updateOne({ playerId: pid }, u); }      // made at the same moment by a progress save: add to that one
+    } catch (e) { console.error("hallway-lost: couldn't add to the player's record", e); }
+}
+
 /* Who's playing: { id, name, token? } — a nicknamed player, or a Visitor (minted if `mint`). */
 async function whoIs(db, event, body, mint) {
     const player = playerFrom(event);
     if (player) {
         const row = await db.collection("players").findOne({ id: String(player.id) }, { projection: { _id: 0, nick: 1 } });
-        if (row && typeof row.nick === "string" && row.nick) return { id: String(player.id), name: row.nick, player: true };
+        if (row && typeof row.nick === "string" && row.nick) {
+            if (mint) await foldVisitor(db, String(player.id), body && body.v).catch(e => console.error("hallway-lost: guest's finds", e));
+            return { id: String(player.id), name: row.nick, player: true };
+        }
     }
     const had = readVisitor(body && body.v);
     if (had && mint) {
@@ -379,7 +415,9 @@ async function handler(event) {
             return answer(row);
         }
         if (act === "hint") {
-            const r = await opens.findOneAndUpdate({ playerId: id }, { $inc: { hints: 1 } }, { returnDocument: "after" });
+            /* (29 Nov launch scan) only the search that's on: a clue asked for after leaving (cancelled) or after the clock ran out was counted
+               against a search that wasn't running. Taken up again by a start, it's running again and counts */
+            const r = await opens.findOneAndUpdate({ playerId: id, cancelled: { $in: [0, null] }, t0: { $gt: now - (LIMIT_SECS + GRACE_SECS) * 1000 } }, { $inc: { hints: 1 } }, { returnDocument: "after" });
             const o = r && r.value !== undefined ? r.value : r;
             if (!o) return json(409, { error: "No search open" });
             return json(200, { hints: o.hints });
@@ -400,14 +438,17 @@ async function handler(event) {
         const gone =await opens.findOneAndDelete({ playerId: id, k, t0: open.t0 });
         const o = gone && (gone.value !== undefined ? gone.value : gone);
         if (!o) return json(409, { error: "No search open for that" });
-        await seenCol.updateOne({ playerId: id }, { $addToSet: { ks: k }, $set: { at: new Date(now) } }, { upsert: true });
+        /* `at` (the 56-day expiry) on a Visitor's row only (29 Nov launch scan, his approval): a signed-in player away for two months lost
+           their found list, and was sent for ducks already on their shelf */
+        await seenCol.updateOne({ playerId: id }, who.player ? { $addToSet: { ks: k }, $unset: { at: "" } } : { $addToSet: { ks: k }, $set: { at: new Date(now) } }, { upsert: true });
         /* how many ducks are still out, now this one's in: at 0 the page has hustle thank them, and coins come next (29 Nov 2026) */
         const seenNow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1 } }), left = ducksLeft(new Set((seenNow && seenNow.ks) || [k]));
         const secs = Math.round((now - o.t0) / 1000), points = pointsFor(secs, o.hints);
-        if (!points) return json(200, { points: 0, secs, late: true, week: wk.week, ducksLeft: left });
+        if (!points) { if (who.player) await recordAdd(db, id, k, 0); return json(200, { points: 0, secs, late: true, week: wk.week, ducksLeft: left }); }
         const today = new Date(now).toISOString().slice(0, 10), was = await col.findOne({ playerId: id, week: wk.week }, { projection: { _id: 0, day: 1, dayFinds: 1 } });
         const dayFinds = was && was.day === today ? (was.dayFinds || 0) : 0;
-        if (dayFinds >= DAY_CAP) return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left });
+        if (dayFinds >= DAY_CAP) { if (who.player) await recordAdd(db, id, k, 0); return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left }); }
+        if (who.player) await recordAdd(db, id, k, points);
         await col.updateOne({ playerId: id, week: wk.week }, {
             $inc: { points, finds: 1 }, $max: { best: points },
             $set: { name: who.name, day: today, dayFinds: dayFinds + 1, at: new Date(now).toISOString() }
