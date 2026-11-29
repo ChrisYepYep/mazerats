@@ -1,0 +1,233 @@
+/* The Warren's Activity › Hallway figures (netlify/functions/_hallway-stats.js, through
+   admin-activity.js) against an in-memory database seeded like a few weeks of play: signed-in
+   players and Visitors, finds, misses, visits left mid-search, clues, swaps, coins, the key.
+   Nothing here reaches the real database (local dev points at production Mongo).
+   node tools/test-hallway-stats.js */
+"use strict";
+const Module = require("module"), path = require("path"), assert = require("assert");
+process.env.SESSION_SECRET = "test-secret-only";
+
+/* ---- a small in-memory database: what these reads use, no more */
+const store = {};
+const get = (d, k) => k.split(".").reduce((o, p) => (o == null ? undefined : o[p]), d);
+const cmp = (a, b) => { const x = a instanceof Date ? +a : a, y = b instanceof Date ? +b : b; return x < y ? -1 : x > y ? 1 : 0; };
+const test = (val, c) => {
+    if (c && typeof c === "object" && !(c instanceof Date) && !Array.isArray(c)) {
+        return Object.entries(c).every(([op, a]) =>
+            op === "$in" ? a.some(x => x === (val === undefined ? null : val)) :
+            op === "$gt" ? val != null && cmp(val, a) > 0 :
+            op === "$gte" ? val != null && cmp(val, a) >= 0 :
+            op === "$exists" ? (val !== undefined) === !!a : false);
+    }
+    return val === c;
+};
+const matches = (d, q) => Object.entries(q || {}).every(([k, v]) => test(get(d, k), v));
+const sortBy = (rows, s) => { const e = Object.entries(s || {}); return rows.sort((a, b) => { for (const [f, dir] of e) { const c = cmp(get(a, f), get(b, f)); if (c) return dir < 0 ? -c : c; } return 0; }); };
+const project = (d, p) => { if (!p) return d; const o = {}; for (const [k, v] of Object.entries(p)) if (v && k !== "_id") { const x = get(d, k); if (x !== undefined) { const parts = k.split("."); let t = o; parts.slice(0, -1).forEach(q => { t = t[q] = t[q] || {}; }); t[parts[parts.length - 1]] = x; } } return o; };
+let reads = 0;
+const coll = name => ({
+    find(q, opt = {}) {
+        let s = null, l = 0;
+        const c = { sort(x) { s = x; return c; }, limit(n) { l = n; return c; }, async toArray() { reads++; let r = (store[name] || []).filter(d => matches(d, q)); if (s) sortBy(r, s); if (l) r = r.slice(0, l); return r.map(d => project(d, opt.projection)); } };
+        return c;
+    },
+    async countDocuments(q) { return (store[name] || []).filter(d => matches(d, q)).length; },
+    aggregate(p) {
+        return { async toArray() { let r = (store[name] || []).slice(); for (const st of p) { if (st.$match) r = r.filter(d => matches(d, st.$match)); if (st.$sort) sortBy(r, st.$sort); if (st.$limit) r = r.slice(0, st.$limit); if (st.$project) r = r.map(d => project(d, st.$project)); } return r; } };
+    }
+});
+const db = { collection: n => coll(n) };
+
+/* ---- the modules, with the database and auth faked */
+let ROLE = "owner";
+const fakes = {
+    "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {} },
+    "./_auth": {
+        isAuthorized: e => e.headers["x-admin-token"] === "good", roleOf: async () => ROLE,
+        UNAUTHORIZED: { statusCode: 401, headers: {}, body: "{}" }, AUTH_UNAVAILABLE: { statusCode: 503, headers: {}, body: "{}" },
+        forbidden: m => ({ statusCode: 403, headers: {}, body: JSON.stringify({ error: m }) })
+    },
+    "./_errors": { withErrorReporting: (n, f) => f }
+};
+const load0 = Module._load;
+Module._load = function (req, parent, ...r) { if (fakes[req] && parent && /netlify[\\/]functions/.test(parent.filename)) return fakes[req]; return load0.call(this, req, parent, ...r); };
+const FN = path.join(__dirname, "..", "netlify", "functions");
+const HS = require(path.join(FN, "_hallway-stats.js"));
+const activity = require(path.join(FN, "admin-activity.js"));
+
+/* ---- the seed: a fixed "now", Sunday 29 Nov 2026 18:00 UTC; the week began Mon 23 Nov */
+const NOW = Date.UTC(2026, 10, 29, 18, 0, 0);
+const DAY = 864e5, MIN = 60e3;
+const ev = [];
+const add = (session, atMs, name) => ev.push({ session, at: new Date(atMs), name, label: "" });
+let sn = 0;
+/* one visit: [ ["start", minuteOffset], ["clue", m], ... ] from t (ms) */
+const visit = (t, steps, open = true) => { const s = "s" + (++sn); if (open) add(s, t, "hallway-open"); for (const [what, m] of steps) add(s, t + m * MIN, what.startsWith("hallway") ? what : "hallway_lost_" + what); return s; };
+const d = n => NOW - n * DAY;          // n days ago, at 18:00
+
+// Day 0 (today): two clean finds, one with a clue, one missed, one left mid-search
+visit(d(0) - 3 * 3600e3, [["start", 0], ["found", 3], ["handed", 4]]);                                   // 240 s, 0 clues
+visit(d(0) - 2 * 3600e3, [["start", 0], ["clue", 2], ["found", 5], ["handed", 6]]);                      // 360 s, 1 clue
+visit(d(0) - 1 * 3600e3, [["start", 0], ["swap", 1], ["clue", 3], ["clue", 5], ["missed", 16]]);        // missed, 2 clues, 1 swap
+visit(d(0) - 0.5 * 3600e3, [["start", 0], ["clue", 1]]);                                                  // left
+// Day 1: two searches in one visit (the first replaced), a slow find with three clues and two swaps
+visit(d(1), [["start", 0], ["start", 2], ["swap", 3], ["swap", 4], ["clue", 5], ["clue", 6], ["clue", 7], ["found", 11], ["handed", 12]]);    // left + 600 s, 3 clues
+// Day 3: the key, the gallery, the arcade, a hunt; a find
+visit(d(3), [["hallway_key_found", 1], ["hallway_gallery_enter", 2], ["hallway_gallery_placard", 3], ["hallway_arcade_pura", 4], ["hallway_arcade_ff", 5], ["hallway_scrap", 6], ["hallway_clue", 7], ["hallway_hunt_done", 8]]);
+visit(d(3) + 3600e3, [["start", 0], ["found", 2], ["handed", 2.5]]);                                     // 150 s
+// Day 10 (outside 7 days): a find
+visit(d(10), [["start", 0], ["found", 4], ["handed", 5]]);
+// A hand-in whose start was before the visit (taken up again): no start in it
+visit(d(2), [["handed", 1]], false);
+// Rows with no session still count per day
+ev.push({ at: new Date(d(2)), name: "hallway_lost_start", label: "" });
+store.site_events = ev;
+
+const W0 = "2026-11-23", W1 = "2026-11-16", W2 = "2026-11-09";
+store.players = [{ id: "p1", nick: "RatOne" }, { id: "p2", nick: "Squeak" }, { id: "p3", nick: "Banned Bob" }, { id: "p4", nick: "" }];
+store.bans = [{ kind: "player", value: "p3", level: "hard", reason: "x" }];
+store.hallway_lost = [
+    { playerId: "p1", name: "OldNick", week: W0, points: 4000, finds: 4, best: 1300, at: "2026-11-28T10:00:00Z" },
+    { playerId: "p1", name: "OldNick", week: W1, points: 2500, finds: 3, best: 1200, at: "2026-11-20T10:00:00Z" },
+    { playerId: "p2", name: "Squeak", week: W0, points: 1100, finds: 1, best: 1100, at: "2026-11-29T10:00:00Z" },
+    { playerId: "p3", name: "Banned Bob", week: W0, points: 9000, finds: 7, best: 1400, at: "2026-11-27T10:00:00Z" },
+    { playerId: "visitor:aaaaaaaaaaaaaaaa", name: "Visitor 042", week: W0, points: 3000, finds: 3, best: 1250, at: "2026-11-26T10:00:00Z" },
+    { playerId: "visitor:bbbbbbbbbbbbbbbb", name: "Visitor 517", week: W2, points: 900, finds: 1, best: 900, at: "2026-11-10T10:00:00Z" },
+    { playerId: "p4", name: "Gone", week: W2, points: 0, finds: 0, best: 0, at: "2026-11-10T10:00:00Z" }
+];
+const DUCKS = HS.DUCKS.map(t => t.k);
+store.hallway_lost_seen = [
+    { playerId: "p1", ks: DUCKS.concat(["CF_1_coin_bronze", "CF_5_coin_silver"]) },        // every duck, and two coins
+    { playerId: "p2", ks: DUCKS.slice(0, 10) },
+    { playerId: "visitor:aaaaaaaaaaaaaaaa", ks: DUCKS.slice(0, 3) },
+    { playerId: "visitor:cccccccccccccccc", ks: DUCKS.slice(0, 40), foldedInto: "p2" }        // counted in p2's, not twice
+];
+store.hallway_progress = [
+    { playerId: "p1", key: true, lost: { coins: { CF_1_coin_bronze: 5, CF_5_coin_silver: 2, CF_10_coin_gold: 1 } }, hunts: { h1: { found: ["c1", "c2"], done: true } } },
+    { playerId: "p2", key: false, lost: { coins: { CF_1_coin_bronze: 1 } }, hunts: { h1: { found: ["c1"], done: false } } }
+];
+store.hallway_lost_open = [
+    { playerId: "p1", t0: NOW - 5 * MIN, cancelled: 0 },
+    { playerId: "p2", t0: NOW - 4 * MIN, cancelled: NOW - MIN },
+    { playerId: "visitor:x", t0: NOW - 40 * MIN, cancelled: 0 }
+];
+
+(async () => {
+    /* the points sum is hallway-lost.js's own */
+    const real = require(path.join(FN, "hallway-lost.js"))._for.pointsFor;
+    for (const s of [0, 20, 61, 150, 299, 600, 899, 900, 915, 921, 2000]) for (const h of [0, 1, 2, 3, 5]) assert.strictEqual(HS.pointsFor(s, h), real(s, h), `pointsFor(${s}, ${h})`);
+    console.log("pointsFor matches hallway-lost.js: ok");
+
+    const since = new Date(NOW - 7 * DAY);
+    const r = await HS.hallwayStats(db, "site_events", since, 60, NOW);
+    const L = r.lost, T = L.totals;
+
+    // events per kind in the 7 days (day 10's are outside; the session-less start counts)
+    assert.strictEqual(T.started, 8, "starts");        // 4 today + 2 day 1 + 1 day 3 + 1 no-session
+    assert.strictEqual(T.handed, 5, "hand-ins");       // 2 today + 1 day 1 + 1 day 3 + 1 orphan
+    assert.strictEqual(T.found, 4);
+    assert.strictEqual(T.missed, 1);
+    assert.strictEqual(T.clues, 7);                    // 1 + 2 + 1 today, 3 on day 1
+    assert.strictEqual(T.swaps, 3);
+    assert.strictEqual(T.findRate, 62.5);
+    // searches put back together: 4 handed in a visit with their start, 1 missed, 2 left (one replaced)
+    assert.deepStrictEqual(T.outcomes, { handed: 4, missed: 1, left: 2 });
+    assert.strictEqual(T.orphanHanded, 1);
+    assert.strictEqual(T.timedFinds, 4);
+    assert.strictEqual(T.medianFindSecs, 300, "median of 150, 240, 360, 600");
+    const P = (s, h) => HS.pointsFor(s, h);
+    assert.strictEqual(T.medianPoints, Math.round((P(240, 0) + P(360, 1)) / 2), "median points");
+    assert.strictEqual(T.openNow, 1, "one search running (one left, one too old)");
+    // the clue table
+    const byC = Object.fromEntries(L.byClues.map(x => [x.clues, x]));
+    assert.deepStrictEqual([byC[0].searches, byC[0].handed], [3, 2]);   // 240 s and 150 s found, and the one replaced by a new start
+    assert.deepStrictEqual([byC[1].searches, byC[1].handed], [2, 1]);   // the 360 s find, and the visit left after a clue
+    assert.deepStrictEqual([byC[2].searches, byC[2].handed], [1, 0]);   // the miss
+    assert.deepStrictEqual([byC[3].searches, byC[3].handed], [1, 1]);   // the 600 s find
+    assert.strictEqual(byC[3].medianPoints, P(600, 3));
+    assert.strictEqual(L.byClues.reduce((n, x) => n + x.searches, 0), 7, "every search in one row of the clue table");
+    assert.strictEqual(T.searches, 7);
+    const swaps = Object.fromEntries(L.bySwaps.map(x => [x.swaps, x]));
+    assert.strictEqual(swaps[2].handed, 1); assert.strictEqual(swaps[1].searches, 1);
+    // per day, every day present
+    assert.strictEqual(L.byDay.length, 8, "7 days back to today");
+    const today = L.byDay[L.byDay.length - 1];
+    assert.deepStrictEqual([today.started, today.handed, today.missed, today.clues], [4, 2, 1, 4]);
+    assert.strictEqual(L.findTimes.find(b => b.label === "3–5 min").n, 1);
+    assert.strictEqual(L.findTimes.find(b => b.label === "Under 3 min").n, 1);
+    // visits
+    assert.strictEqual(L.visitFunnel.started, 6);
+    assert.strictEqual(L.visitFunnel.handed, 4, "the hand-in with no start in its visit isn't one");
+    assert.strictEqual(L.visitFunnel.missed, 1);
+    console.log("lost property, from the visitor log: ok");
+
+    // the board: this week, banned Bob off it, nicknames now, the Visitor as saved
+    assert.deepStrictEqual(r.board.rows.map(x => x.name), ["RatOne", "Visitor 042", "Squeak"]);
+    assert.strictEqual(r.board.week, W0);
+    assert.strictEqual(r.board.rows[1].visitor, true);
+    // all-time finders: Bob first and marked banned, RatOne's weeks added up
+    assert.strictEqual(r.top[0].name, "Banned Bob"); assert.strictEqual(r.top[0].banned, true);
+    const one = r.top.find(x => x.name === "RatOne");
+    assert.deepStrictEqual([one.finds, one.points, one.weeks, one.best], [7, 6500, 2, 1300]);
+    assert.ok(!r.top.some(x => x.name === "Gone"), "a row with no points isn't read");
+    // who: in the period (weeks from 23 Nov... and 16 Nov, the week the 7 days start in)
+    assert.strictEqual(r.who.players, 3); assert.strictEqual(r.who.visitors, 1);
+    assert.strictEqual(r.who.playerFinds, 4 + 3 + 1 + 7);
+    assert.strictEqual(r.who.visitorFinds, 3);
+    assert.strictEqual(r.who.multiWeek, 1);
+    console.log("board, finders, players: ok");
+
+    // ducks: p1 has all of them; the folded Visitor isn't counted twice
+    assert.strictEqual(r.ducks.total, 47);
+    assert.strictEqual(r.ducks.allDucks, 1);
+    assert.strictEqual(r.ducks.players, 3);
+    assert.strictEqual(r.ducks.rows.find(x => x.k === DUCKS[0]).players, 3);
+    assert.strictEqual(r.ducks.rows.find(x => x.k === DUCKS[20]).players, 1);
+    assert.strictEqual(r.ducks.perPlayer.find(b => b.label === "All 47").n, 1);
+    // coins from the signed-in records
+    const coin = Object.fromEntries(r.coins.rows.map(x => [x.k, x]));
+    assert.deepStrictEqual([coin.CF_1_coin_bronze.n, coin.CF_1_coin_bronze.players, coin.CF_10_coin_gold.n], [6, 2, 1]);
+    console.log("ducks and coins: ok");
+
+    // the rest of the Hallway
+    const hw = r.hallway;
+    assert.strictEqual(hw.key.events, 1); assert.strictEqual(hw.key.holders, 1);
+    assert.strictEqual(hw.vincent.clues, 7);
+    assert.strictEqual(hw.gallery.enter, 1); assert.strictEqual(hw.gallery.placard, 1);
+    assert.strictEqual(hw.arcade.find(a => a.label === "Pura Panic").n, 1);
+    assert.strictEqual(hw.hunts.done, 1);
+    assert.deepStrictEqual(hw.hunts.byHunt, [{ id: "h1", started: 2, done: 1 }]);
+    assert.strictEqual(hw.visits, 8, "visits with anything Hallway in them, in the 7 days");
+    console.log("the rest of the Hallway: ok");
+
+    // "Everything kept": day 10's find is in
+    const all = await HS.hallwayStats(db, "site_events", null, 60, NOW);
+    assert.strictEqual(all.lost.totals.handed, 6);
+    assert.strictEqual(all.lost.byDay[0].day, "2026-11-19");
+    assert.strictEqual(all.who.visitors, 2);
+
+    // an empty database: zeros and empty lists, nothing thrown
+    const saved = Object.assign({}, store);
+    for (const k of Object.keys(store)) store[k] = [];
+    const empty = await HS.hallwayStats(db, "site_events", since, 60, NOW);
+    assert.strictEqual(empty.lost.totals.started, 0); assert.strictEqual(empty.lost.totals.medianFindSecs, 0);
+    assert.strictEqual(empty.board.rows.length, 0); assert.strictEqual(empty.ducks.allDucks, 0);
+    assert.strictEqual(empty.ducks.rows.length, 47);
+    Object.assign(store, saved);
+    console.log("empty database: ok");
+
+    // through the handler: owner only, and the answer carries it
+    const call = async (tok, range) => { const x = await activity.handler({ httpMethod: "GET", headers: { "x-admin-token": tok }, queryStringParameters: { range } }); return { status: x.statusCode, body: JSON.parse(x.body) }; };
+    store.admin_activity = [];
+    const ok = await call("good", "30d");
+    assert.strictEqual(ok.status, 200); assert.ok(ok.body.hallway && ok.body.hallway.lost, "hallway in the answer");
+    assert.strictEqual((await call("bad", "7d")).status, 401);
+    ROLE = "admin"; assert.strictEqual((await call("good", "7d")).status, 403); ROLE = "owner";
+    // a read that fails is the Hallway's note only
+    const realColl = db.collection; db.collection = n => { if (n === "hallway_lost") throw new Error("down"); return realColl(n); };
+    const down = await call("good", "7d");
+    db.collection = realColl;
+    assert.strictEqual(down.status, 200); assert.ok(down.body.hallway.error); assert.ok(down.body.visitors);
+    console.log("admin-activity: ok");
+    console.log("ALL OK");
+})().catch(e => { console.error("FAILED", e); process.exit(1); });

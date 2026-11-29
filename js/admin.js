@@ -1323,7 +1323,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const actPaneEls = {
         overview: document.getElementById("act-overview"),
         features: document.getElementById("act-features"),
-        games: document.getElementById("act-games")
+        games: document.getElementById("act-games"),
+        // The Hallway, Lost Property first (30 Nov 2026; renderHallway below).
+        hallway: document.getElementById("act-hallway")
     };
     const actFailedEl = document.getElementById("activity-failed");
     const ACT_TAB_KEY = "mazerats_admin_activity_tab";
@@ -1682,6 +1684,238 @@ document.addEventListener("DOMContentLoaded", () => {
             '</div>';
     }
 
+    /* ---------- ACTIVITY › HALLWAY (30 Nov 2026, the owner's: "build in a lost property
+       section into the activity section, with plenty of data that is displayed
+       intuitively, cleanly, and professionally") ----------
+
+       Lost Property first, then the rest of the Hallway, from the same read and period
+       as the other tabs (netlify/functions/_hallway-stats.js says where every figure
+       comes from). Two kinds of source, and each card says which it is: the visitor
+       log (per day, per visit, a sample: Do Not Track isn't counted) and the game's own
+       records (the board, the finders, the ducks, the coins: complete, by week). Names
+       as the in-game board gives them. Duck pictures are the Hallway's own sprites,
+       from its lost.json, drawn at twice their size. */
+    const HW_ART = "/assets/hallway/app/art/ideas/";
+    let hwArt = null;        // k -> { f, w, h }, once read
+    let hwArtAsk = null;
+    function hwLoadArt() {
+        if (hwArt) return Promise.resolve(hwArt);
+        if (!hwArtAsk) {
+            hwArtAsk = fetch(HW_ART + "lost.json", { cache: "force-cache" })
+                .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+                .then(list => { hwArt = new Map((Array.isArray(list) ? list : []).filter(t => t && t.k && t.f).map(t => [t.k, t])); return hwArt; })
+                .catch(() => { hwArtAsk = null; return null; });   // no pictures this time: names alone, asked again next draw
+        }
+        return hwArtAsk;
+    }
+    // A placeholder the picture is put into once lost.json is in.
+    const hwPic = k => '<span class="hw-pic" data-hw-k="' + escapeHtml(k) + '" aria-hidden="true"></span>';
+    function hwFillPics(root) {
+        hwLoadArt().then(art => {
+            if (!art || !root.isConnected) return;
+            root.querySelectorAll("[data-hw-k]").forEach(el => {
+                const t = art.get(el.dataset.hwK);
+                if (!t || el.firstChild) return;
+                const img = document.createElement("img");
+                img.src = HW_ART + "lost/" + encodeURIComponent(t.f);
+                img.alt = "";
+                img.decoding = "async";
+                /* Not lazy: fifty sprites of a few hundred bytes, and in the Warren's own scrolling
+                   pane a lazy one on a phone never asked for itself. */
+                if (t.w && t.h) { img.width = t.w * 2; img.height = t.h * 2; }
+                el.appendChild(img);
+            });
+        });
+    }
+
+    // A column a day: handed in, ran out of time, and the rest of the searches started that day.
+    function hwStack(days) {
+        if (!days.length || !days.some(d => d.started || d.handed || d.missed)) return '<p class="admin-empty">No searches in this range.</p>';
+        const tall = d => Math.max(d.started, d.handed + d.missed);
+        const max = Math.max(...days.map(tall)) || 1;
+        const cols = days.map(d => {
+            const other = Math.max(0, d.started - d.handed - d.missed);
+            const seg = (n, cls) => (n ? '<b class="hw-seg ' + cls + '" style="height:' + ((n / max) * 100).toFixed(2) + '%"></b>' : "");
+            const tip = actDay(d.day) + ": " + actPlural(d.started, "search", "searches") + " started, " + actNum(d.handed) + " handed in, " + actNum(d.missed) + " ran out of time" + (d.found > d.handed ? ", " + actNum(d.found) + " picked up" : "");
+            return '<i class="hw-stack-col" title="' + escapeHtml(tip) + '">' + seg(d.handed, "is-handed") + seg(d.missed, "is-missed") + seg(other, "is-other") + '</i>';
+        }).join("");
+        const sum = k => days.reduce((n, d) => n + d[k], 0);
+        return '<div class="hw-legend" aria-hidden="true"><span><i class="is-handed"></i>Handed in</span><span><i class="is-missed"></i>Ran out of time</span><span><i class="is-other"></i>Left, swapped out or still going</span></div>' +
+            '<div class="act-cols hw-stack" role="img" aria-label="' + escapeHtml(actPlural(sum("started"), "search", "searches") + " started over " + days.length + " days: " + actNum(sum("handed")) + " handed in, " + actNum(sum("missed")) + " ran out of time") + '">' + cols + '</div>' +
+            '<div class="act-axis"><span>' + escapeHtml(actDay(days[0].day)) + '</span><span>busiest ' + actNum(max) + '</span><span>' + escapeHtml(actDay(days[days.length - 1].day)) + '</span></div>';
+    }
+
+    // A table with the figures right-aligned, in the Fallin' Furni page's own table look.
+    function hwTable(head, rows, empty) {
+        if (!rows.length) return '<p class="admin-empty">' + escapeHtml(empty) + '</p>';
+        return '<div class="ff-table-wrap"><table class="ff-table act-table hw-table"><thead><tr>' +
+            head.map(([label, num]) => '<th scope="col"' + (num ? ' class="ff-num"' : "") + '>' + escapeHtml(label) + '</th>').join("") +
+            '</tr></thead><tbody>' + rows.join("") + '</tbody></table></div>';
+    }
+    // A card at half the row, for the tables that need the room (a card's own min is a third).
+    const hwHalf = (title, body) => '<div class="act-card hw-half"><h4 class="admin-visitor-head">' + escapeHtml(title) + '</h4>' + body + '</div>';
+    const hwWho = (name, visitor, banned) => escapeHtml(name || "Someone") +
+        (visitor && !/^Visitor\b/.test(name || "") ? ' <span class="hw-chip">Visitor</span>' : "") + (banned ? ' <span class="hw-chip is-bad">banned</span>' : "");
+
+    // Bars with a picture in front of each name.
+    function hwPicBars(rows, empty, of) {
+        if (!rows.length || !rows.some(r => r.n)) return '<p class="admin-empty">' + escapeHtml(empty) + '</p>';
+        const max = Math.max(...rows.map(r => r.n)) || 1;
+        return rows.map(r => '<div class="admin-visitor-row hw-pic-row" title="' + escapeHtml(r.label + ": " + r.tip) + '">' +
+            '<span class="admin-visitor-label">' + hwPic(r.k) + '<span class="hw-pic-name">' + escapeHtml(r.label) + '</span></span>' +
+            '<span class="admin-visitor-bar"><i style="width:' + Math.round((r.n / max) * 100) + '%"></i></span>' +
+            '<span class="admin-visitor-count">' + actNum(r.n) + (of ? ' <span class="act-share">' + actPct(r.n, of) + '%</span>' : "") + '</span></div>').join("");
+    }
+
+    function renderHallway(h) {
+        const el = actPaneEls.hallway;
+        if (!el) return;
+        el.innerHTML = "";
+        if (!h) return;
+        if (h.error) { el.innerHTML = '<p class="admin-empty">' + escapeHtml(h.error) + '</p>'; return; }
+        const L = h.lost, T = L.totals, D = h.ducks, W = h.who, HW = h.hallway;
+        const range = escapeHtml(activityRangeLabel);
+        const log = '<p class="admin-hint act-note">From the visitor log: a sample, as on the other tabs.</p>';
+        const records = words => '<p class="admin-hint act-note">' + escapeHtml(words) + '</p>';
+        const weekWords = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+        /* ---- Lost Property */
+        const quiet = !T.started && !T.handed && !h.board.rows.length && !D.players;
+        const clueRows = L.byClues.filter(c => c.searches).map(c => '<tr><td class="hw-name">' + (c.clues === 3 ? "All 3" : c.clues === 0 ? "None" : c.clues) + '</td>' +
+            '<td class="ff-num">' + actNum(c.searches) + '</td><td class="ff-num">' + actNum(c.handed) + '</td>' +
+            '<td class="ff-num">' + (c.searches ? actPct(c.handed, c.searches) + "%" : "—") + '</td>' +
+            '<td class="ff-num">' + (c.handed ? actWait(c.medianSecs) : "—") + '</td>' +
+            '<td class="ff-num">' + (c.handed ? actNum(c.medianPoints) : "—") + '</td></tr>');
+        const swapRows = L.bySwaps.filter(s => s.searches).map(s => '<tr><td class="hw-name">' + (s.swaps === 2 ? "Both" : s.swaps === 0 ? "None" : "One") + '</td>' +
+            '<td class="ff-num">' + actNum(s.searches) + '</td><td class="ff-num">' + actNum(s.handed) + '</td>' +
+            '<td class="ff-num">' + actPct(s.handed, s.searches) + '%</td></tr>');
+        const outcomeTotal = T.outcomes.handed + T.outcomes.missed + T.outcomes.left;
+
+        let html = '<h3 class="admin-subheading">Lost Property</h3>' +
+            (quiet ? '<p class="admin-hint hw-quiet">Nobody has searched for anything in this range yet. The figures fill in as people play; the board and the ducks below count every week since it opened.</p>' : "") +
+            '<div class="act-tiles">' +
+                actTile("Searches started", actNum(T.started), range) +
+                actTile("Handed in", actNum(T.handed), T.started ? T.findRate + "% of searches started" : "no searches yet") +
+                actTile("Ran out of time", actNum(T.missed), T.started ? actPct(T.missed, T.started) + "% of searches started" : "—", "", T.started && T.missed > T.handed) +
+                actTile("Typical find", T.timedFinds ? actWait(T.medianFindSecs) : "—", T.timedFinds ? "median, start to desk, of " + actPlural(T.timedFinds, "find", "finds") : "no timed finds yet") +
+                actTile("Typical score", T.timedFinds ? actNum(T.medianPoints) : "—", "points a find, median (of 1,430)") +
+                actTile("Searching now", actNum(T.openNow), "searches on the clock") +
+            '</div>' +
+            '<div class="act-grid">' +
+                actCard("Searches per day", hwStack(L.byDay) + log, true) +
+                actCard("From taking it on to handing it in", actFunnel([
+                    { label: "Took something on", n: L.visitFunnel.started },
+                    { label: "Picked it up", n: Math.min(L.visitFunnel.found, L.visitFunnel.started) },
+                    { label: "Handed it in", n: Math.min(L.visitFunnel.handed, L.visitFunnel.started) }
+                ], "Nobody took anything on in this range.") +
+                    '<p class="admin-hint act-note">Visits, each counted once. ' + actPlural(L.visitFunnel.missed, "visit", "visits") + ' ran out of time at least once.</p>') +
+                actCard("How searches ended", actBars([
+                    { label: "Handed in", n: T.outcomes.handed },
+                    { label: "Ran out of time", n: T.outcomes.missed },
+                    { label: "Left, or started another", n: T.outcomes.left }
+                ], "No searches yet.", outcomeTotal) +
+                    '<p class="admin-hint act-note">Each search put back together from one visit.' + (T.orphanHanded ? " " + (T.orphanHanded === 1 ? "1 hand-in came in a later visit than its start, and isn't" : actNum(T.orphanHanded) + " hand-ins came in a later visit than their start, and aren't") + " in here." : "") + '</p>') +
+                actCard("How long a find takes", actBars(L.findTimes, "No timed finds yet.", T.timedFinds) +
+                    '<p class="admin-hint act-note">From taking it on to the desk. The desk opens after 2 minutes and the clock runs out at 15.</p>') +
+            '</div>' +
+
+            '<h3 class="admin-subheading admin-subheading-spaced">Clues and swaps</h3>' +
+            '<div class="act-tiles">' +
+                actTile("Clues asked", actNum(T.clues), actPlural(L.clueVisits, "visit", "visits") + ", from Vincent") +
+                actTile("Clues a search", T.started ? (Math.round((T.clues / T.started) * 10) / 10).toLocaleString("en-GB") : "—", "on average, of 3 allowed") +
+                actTile("Swaps", actNum(T.swaps), actPlural(L.swapVisits, "visit", "visits") + ' asked for "a different one"') +
+            '</div>' +
+            '<div class="act-grid">' +
+                actCard("Points against clues used", hwTable([["Clues used"], ["Searches", 1], ["Handed in", 1], ["Find rate", 1], ["Typical time", 1], ["Typical points", 1]], clueRows, "No searches yet.") +
+                    '<p class="admin-hint act-note">Every clue not needed is worth 150 points, and speed up to 900 more. Points worked out from each search\'s time and clues, with the game\'s own sum.</p>', true) +
+                actCard("Swaps used", hwTable([["Swaps"], ["Searches", 1], ["Handed in", 1], ["Find rate", 1]], swapRows, "No searches yet.") +
+                    '<p class="admin-hint act-note">Two a search, on the same clock.</p>') +
+            '</div>';
+
+        /* ---- Ducks and coins */
+        const most = D.rows.slice(0, 8).map(r => ({ k: r.k, label: r.name, n: r.players, tip: actPlural(r.players, "player", "players") }));
+        const least = D.rows.slice().reverse().slice(0, 8).map(r => ({ k: r.k, label: r.name, n: r.players, tip: actPlural(r.players, "player", "players") }));
+        const leastHtml = D.players
+            ? least.map(r => '<div class="admin-visitor-row hw-pic-row" title="' + escapeHtml(r.label + ": " + r.tip) + '"><span class="admin-visitor-label">' + hwPic(r.k) + '<span class="hw-pic-name">' + escapeHtml(r.label) + '</span></span>' +
+                '<span class="admin-visitor-bar"><i style="width:' + Math.round((r.n / Math.max(1, most.length ? most[0].n : 1)) * 100) + '%"></i></span><span class="admin-visitor-count">' + actNum(r.n) + '</span></div>').join("")
+            : '<p class="admin-empty">No ducks handed in yet.</p>';
+        const coinTotal = h.coins.rows.reduce((n, c) => n + c.n, 0);
+        const gallery = '<div class="hw-ducks">' + D.rows.map(r => '<span class="hw-duck' + (r.players ? "" : " is-none") + '" title="' + escapeHtml(r.name + ": " + actPlural(r.players, "player", "players") + " handed it in") + '">' +
+            hwPic(r.k) + '<b>' + actNum(r.players) + '</b><span class="hw-duck-name">' + escapeHtml(r.name) + '</span></span>').join("") + '</div>';
+        html += '<h3 class="admin-subheading admin-subheading-spaced">Ducks and coins</h3>' +
+            '<div class="act-tiles">' +
+                actTile("Every duck", actNum(D.allDucks), "players with all " + D.total) +
+                actTile("Have a duck", actNum(D.players), "players with at least one") +
+                actTile("Ducks each", D.players ? actNum(D.medianPerPlayer) : "—", "median, of those with any") +
+                actTile("Coins handed in", actNum(coinTotal), actPlural(h.coins.players, "signed-in player", "signed-in players") + " with a record") +
+            '</div>' +
+            '<div class="act-grid">' +
+                actCard("Found most", hwPicBars(most, "No ducks handed in yet.", D.players)) +
+                actCard("Found least", leastHtml + '<p class="admin-hint act-note">Players who have handed each in, fewest first.</p>') +
+                actCard("Ducks per player", actBars(D.perPlayer, "No ducks handed in yet.", D.players) + records("Of " + D.total + " ducks. Coins only start once every duck is in.")) +
+                actCard("Coins by kind", hwPicBars(h.coins.rows.map(c => ({ k: c.k, label: c.name, n: c.n, tip: actPlural(c.n, "coin", "coins") + ", " + actPlural(c.players, "player", "players") })), "No coins handed in yet.", coinTotal) +
+                    records("Signed-in players' records only: a Visitor's coins stay in their browser.")) +
+                actCard("Every duck, most found first", gallery + records("Players who have handed each one in, ever, from the game's own lists. A Visitor's list goes after 56 days away."), true) +
+            '</div>';
+
+        /* ---- Players and the board */
+        const boardRows = h.board.rows.map(r => '<tr><td class="ff-num">' + r.rank + '</td><td class="hw-name">' + hwWho(r.name, r.visitor) + '</td><td class="ff-num">' + actNum(r.points) + '</td><td class="ff-num">' + actNum(r.finds) + '</td><td class="ff-num">' + actNum(r.best) + '</td></tr>');
+        const topRows = h.top.map(r => '<tr><td class="ff-num">' + r.rank + '</td><td class="hw-name">' + hwWho(r.name, r.visitor, r.banned) + '</td><td class="ff-num">' + actNum(r.finds) + '</td><td class="ff-num">' + actNum(r.points) + '</td><td class="ff-num">' + actNum(r.weeks) + '</td><td class="ff-num">' + actNum(r.best) + '</td></tr>');
+        const finds = W.playerFinds + W.visitorFinds;
+        html += '<h3 class="admin-subheading admin-subheading-spaced">Players and the board</h3>' +
+            '<div class="act-tiles">' +
+                actTile("Signed-in players", actNum(W.players), "found something, weeks in this range") +
+                actTile("Visitors", actNum(W.visitors), "played signed out") +
+                actTile("Signed-in share", finds ? actPct(W.playerFinds, finds) + "%" : "—", "of " + actPlural(finds, "find", "finds") + " on the board") +
+                actTile("Came back", actNum(W.returning), "from an earlier week") +
+                actTile("New", actNum(W.newcomers), "first week in this range") +
+                actTile("Points scored", actNum(W.points), "on the board, weeks in this range") +
+            '</div>' +
+            '<div class="act-grid">' +
+                hwHalf("This week's board, " + weekWords(h.board.from) + " to " + weekWords(h.board.to), hwTable([["#", 1], ["Player"], ["Points", 1], ["Finds", 1], ["Best", 1]], boardRows, "Nobody is on this week's board yet.") +
+                    records("As the game shows it: banned players left off, each under their nickname now.")) +
+                hwHalf("Top finders, all time", hwTable([["#", 1], ["Player"], ["Finds", 1], ["Points", 1], ["Weeks", 1], ["Best", 1]], topRows, "Nobody has found anything yet.") +
+                    records("Finds that counted on a weekly board, every week since it opened.")) +
+                actCard("Signed in or Visitor", actBars([
+                    { label: "Signed in", n: W.playerFinds, tip: actPlural(W.players, "player", "players") },
+                    { label: "Visitors", n: W.visitorFinds, tip: actPlural(W.visitors, "Visitor", "Visitors") }
+                ], "Nothing found yet.", finds) + records("Finds on the board, weeks in this range. " + actPlural(W.multiWeek, "player has", "players have") + " played in more than one week, of " + actNum(W.everyone) + " ever.")) +
+            '</div>';
+
+        /* ---- The rest of the Hallway */
+        const huntRows = (HW.hunts.byHunt || []).map(x => ({ label: x.id, n: x.started, tip: actPlural(x.started, "player", "players") + " started it, " + actNum(x.done) + " finished" }));
+        html += '<h3 class="admin-subheading admin-subheading-spaced">The rest of the Hallway</h3>' +
+            '<div class="act-tiles">' +
+                actTile("Hallway visits", actNum(HW.visits), range) +
+                actTile("Lift key found", actNum(HW.key.visits), actPlural(HW.key.holders, "signed-in player holds", "signed-in players hold") + " it") +
+                actTile("Asked Vincent", actNum(HW.vincent.visits), actPlural(HW.vincent.clues, "clue", "clues") + " in all") +
+                actTile("Events Gallery", actNum(HW.gallery.enter), "visits went in") +
+                actTile("Hunts finished", actNum(HW.hunts.doneVisits), actPlural(HW.hunts.scrapVisits, "visit", "visits") + " read a scrap") +
+            '</div>' +
+            '<div class="act-grid">' +
+                actCard("Hallway visits per day", actColumns(HW.byDay, "visits", ["visit", "visits"]) + '<p class="admin-hint act-note">Visits that opened the Hallway or did anything in it.</p>', true) +
+                actCard("Arcade machines", actBars(HW.arcade.map(a => ({ label: a.label, n: a.n, tip: actPlural(a.n, "visit", "visits") + ", " + actPlural(a.events, "time", "times") })), "Nobody has played the arcade yet.", HW.visits)) +
+                actCard("Events Gallery", actBars([
+                    { label: "Went in", n: HW.gallery.enter, tip: actPlural(HW.gallery.enterEvents, "time", "times") },
+                    { label: "Opened an event from a placard", n: HW.gallery.placard, tip: actPlural(HW.gallery.placardEvents, "time", "times") }
+                ], "Nobody went into the gallery yet.", HW.visits)) +
+                actCard("Hunts", actBars([
+                    { label: "Read a scrap", n: HW.hunts.scrapVisits, tip: actPlural(HW.hunts.scraps, "scrap", "scraps") },
+                    { label: "Finished a hunt", n: HW.hunts.doneVisits, tip: actPlural(HW.hunts.done, "hunt", "hunts") }
+                ], "No hunts in this range.", HW.visits) +
+                    (huntRows.length ? '<h4 class="admin-visitor-head hw-subhead">Each hunt, signed-in players, ever</h4>' + actBars(huntRows, "") : "")) +
+                actCard("Getting about", actBars([
+                    { label: "Found the lift key", n: HW.key.visits, tip: actPlural(HW.key.events, "time", "times") },
+                    { label: "Went through an arrow tile", n: HW.arrows.visits, tip: actPlural(HW.arrows.events, "time", "times") }
+                ], "Nothing yet.", HW.visits) + '<p class="admin-hint act-note">Visits. The rooms behind the doors aren\'t counted yet.</p>') +
+            '</div>' +
+            '<p class="admin-hint act-note hw-foot">Names are the game\'s own, from its board and records, not the visitor log. Weeks run Monday to Sunday (UTC), and a range takes in every week it touches.' +
+                (h.truncated ? " Only the newest Hallway rows of the visitor log were read." : "") + '</p>';
+
+        el.innerHTML = html;
+        hwFillPics(el);
+    }
+
     // The Games tab's way to the Pura Panic page.
     document.addEventListener("click", e => {
         const b = e.target.closest("[data-act-goto]");
@@ -1713,6 +1947,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderActivity(data) {
         activityRangeLabel = RANGE_WORDS[data.range] || "";
         renderVisitors(data.visitors);
+        renderHallway(data.hallway);
         renderFailed(data.failedLogins);
         const c = data.counts || {};
         activitySummaryEl.innerHTML = "" +
@@ -9331,17 +9566,25 @@ document.addEventListener("DOMContentLoaded", () => {
     let settingsRead = null;
     let settingsReadAt = 0;      // when it settled; 0 while it is out
     let settingsReadSent = 0;
+    let settingsReadToken = "";  // the token it was asked with: another account's (or none) is not shared
     function sharedSettingsText(maxAgeMs) {
         const age = maxAgeMs || 0;
-        if (settingsRead && (settingsReadAt
+        if (settingsRead && settingsReadToken === (adminToken || "") && (settingsReadAt
             ? Date.now() - settingsReadAt <= age
             : Date.now() - settingsReadSent <= age + 2000)) return settingsRead;
         const controller = typeof AbortController === "function" ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), FRESH_SETTINGS_TIMEOUT_MS) : null;
         settingsReadAt = 0;
         settingsReadSent = Date.now();
+        /* With this account's token (30 Nov 2026, the bug scan): the public answer now
+           carries only the custom spotlights showing now, and settings.js gives every
+           one (off, not yet started, ended) only to a GET with a live account's
+           x-admin-token, answered private and never kept by the edge. A token that is
+           no good is simply the public answer, never a refusal. */
+        const headers = adminToken ? { "x-admin-token": adminToken } : {};
+        settingsReadToken = adminToken || "";
         const read = settingsRead = fetch(`/.netlify/functions/settings?fresh=${Date.now()}`,
-            controller ? { cache: "no-store", signal: controller.signal } : { cache: "no-store" })
+            controller ? { cache: "no-store", headers, signal: controller.signal } : { cache: "no-store", headers })
             .then(res => {
                 if (!res.ok) throw new Error("settings " + res.status);
                 return res.text();
@@ -9374,7 +9617,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 return body;
             }
         } catch (e) { /* falls back below */ }
-        return Api.getSiteSettings();
+        /* The fallback is the page's public read, which carries only the spotlights
+           showing now: never taken as the Warren's whole list (30 Nov 2026). */
+        const s = await Api.getSiteSettings();
+        return s && typeof s === "object" ? Object.assign({}, s, { spotlights: undefined }) : s;
     }
 
     const SETTINGS_UNREAD = "Couldn't read the current site settings — reload to see which mode is on.";
@@ -9392,7 +9638,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, hallwayXmas, maintenanceNote, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache, spotlights } = await freshSiteSettings();
             /* The custom spotlights (29 Nov 2026; CUSTOM SPOTLIGHTS), from a
                real answer that set off after the last change made here. */
-            if (!fromCache && customWrites === spotCustomWrites && !spotCustomBusy) takeCustomSpots(Array.isArray(spotlights) ? spotlights : []);
+            if (!fromCache && customWrites === spotCustomWrites && !spotCustomBusy && Array.isArray(spotlights)) takeCustomSpots(spotlights);
             /* The stand-in getSiteSettings answers with during an outage
                (fromCache, see js/api.js) has a GUESSED landing state and no
                Fallin' Furni state or palette at all. Lighting buttons from it

@@ -63,7 +63,7 @@
          before css/warren.css (2 Nov 2026, see loadFiles there). -->
     <!-- The Warren's workshop dress (25 Oct 2026). data-recolour-skip: it is
          not the site's colours, so the Recolour editor does not catalogue it. -->
-    <link rel="stylesheet" href="css/warren.css?v=10" data-recolour-skip>
+    <link rel="stylesheet" href="css/warren.css?v=11" data-recolour-skip>
     <link rel="stylesheet" href="css/prize-wheel.css?v=5" data-recolour-skip>
     <link rel="stylesheet" href="css/admin-speed.css?v=1" data-recolour-skip>
     <!-- No Umami here. The admin page is not traffic worth counting, and the
@@ -1249,17 +1249,20 @@
                                     </div>
                                 </header>
 
-                                <!-- Four views of one read (js/admin.js, ACTIVITY). -->
+                                <!-- Five views of one read (js/admin.js, ACTIVITY). -->
                                 <div class="ctl-seg act-tabs" role="tablist" aria-label="Activity views">
                                     <button type="button" class="btn-enter-mini active" role="tab" aria-selected="true" data-act-tab="overview">Overview</button>
                                     <button type="button" class="btn-enter-mini" role="tab" aria-selected="false" data-act-tab="features">Features</button>
                                     <button type="button" class="btn-enter-mini" role="tab" aria-selected="false" data-act-tab="games">Games</button>
+                                    <button type="button" class="btn-enter-mini" role="tab" aria-selected="false" data-act-tab="hallway">Hallway</button>
                                     <button type="button" class="btn-enter-mini" role="tab" aria-selected="false" data-act-tab="admins">Admins</button>
                                 </div>
 
                                 <div class="act-pane" data-act-pane="overview" id="act-overview"></div>
                                 <div class="act-pane" data-act-pane="features" id="act-features" hidden></div>
                                 <div class="act-pane" data-act-pane="games" id="act-games" hidden></div>
+                                <!-- The Hallway, Lost Property first (30 Nov 2026; js/admin.js renderHallway, netlify/functions/_hallway-stats.js). -->
+                                <div class="act-pane" data-act-pane="hallway" id="act-hallway" hidden></div>
                                 <div class="act-pane" data-act-pane="admins" hidden>
                                     <p class="admin-hint">Sign-ins and changes made by admin accounts, kept for 90 days.</p>
                                     <div class="admin-activity-summary" id="activity-summary"></div>
@@ -1673,7 +1676,7 @@
          their section is first opened (2 Nov 2026, WIZARD_FILES and
          RECOLOUR_FILES there): most visits open neither. -->
     <script src="js/admin-address.js?v=3"></script>
-    <script src="js/admin.js?v=11"></script>
+    <script src="js/admin.js?v=12"></script>
     <script src="js/dead-ends.js?v=3"></script>
     <script src="js/admin-dead-ends.js?v=4"></script>
     <!-- The Guides panel's text format (the maze list and the formatting bar

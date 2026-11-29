@@ -23,6 +23,7 @@ const { COLLECTION, KEEP_DAYS } = require("./_audit");
 const { COLLECTION: SITE_EVENTS, KEEP_DAYS: SITE_KEEP_DAYS } = require("./track");
 const { SECURITY_HEADERS } = require("./_headers");
 const { visitorStats } = require("./_visitor-stats");
+const { hallwayStats } = require("./_hallway-stats");
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -192,10 +193,22 @@ exports.handler = async (event) => {
         visitors = { keepDays: SITE_KEEP_DAYS, error: "The visitor figures couldn't be read just now." };
     }
 
+    /* The Hallway and its Lost Property (30 Nov 2026; _hallway-stats.js): the
+       visitor log's Hallway rows and the game's own records, over the same
+       period. Its own try, as above: a failed read is that tab's note only. */
+    let hallway;
+    try {
+        hallway = await hallwayStats(db, SITE_EVENTS, since, SITE_KEEP_DAYS);
+    } catch (e) {
+        console.error("admin-activity: could not read the Hallway figures", e);
+        hallway = { error: "The Hallway figures couldn't be read just now." };
+    }
+
     return json(200, {
         range,
         since: since ? since.toISOString() : null,
         visitors,
+        hallway,
         keepDays: KEEP_DAYS,
         counts: {
             events: rows.length,

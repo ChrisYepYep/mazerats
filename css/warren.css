@@ -1579,6 +1579,64 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
 #wr-app .wr-ui .pf-reasons li + li { margin-top: 3px; }
 #wr-app .wr-ui .pf-dealt { margin-top: 10px; }
 #wr-app .wr-ui .pf-dealt > summary { cursor: pointer; margin-bottom: 6px; }
+
+/* ---- THE FIGURES UNDER LIGHT MODE (30 Nov 2026, found building the Hallway tab). The light
+   layer (css/theme-frostlight.css, html[data-light]: dark mode asked for under Frost) paints the
+   Activity page's tiles, cards, bars and tables in the light site's dark-blue inks, on the
+   Warren's dark panels, where most of it couldn't be read: every Activity tab, and the Fallin'
+   Furni and Pura Panic tables. The Warren is dark either way (Recolour aside, which has no .wr-ui),
+   so here they keep the Warren's own colours, as style.css gives them from its variables. */
+#wr-app .wr-ui .admin-empty { color: var(--parchment-dim); }
+#wr-app .wr-ui .act-tile { border-color: var(--chrome-border); background: rgba(0, 0, 0, 0.22); }
+#wr-app .wr-ui .act-tile.is-warn { border-color: var(--danger); }
+#wr-app .wr-ui .act-card { border-color: var(--chrome-border); background: rgba(0, 0, 0, 0.18); }
+#wr-app .wr-ui :is(.act-tile-label, .act-tile-sub, .act-delta, .act-share, .act-axis, .act-heat-day, .act-heat-hours span, .act-step, .admin-visitor-row) { color: var(--parchment-dim); }
+#wr-app .wr-ui :is(.act-tile-value, .admin-visitor-head) { color: var(--amber-bright); }
+#wr-app .wr-ui :is(.act-delta.is-up, .act-delta.is-down, .act-step-n, .admin-visitor-count, .ff-table) { color: var(--parchment); }
+#wr-app .wr-ui :is(.act-col, .act-heat-cell b, .act-step-bar i, .admin-visitor-bar i) { background: var(--amber-bright); }
+#wr-app .wr-ui :is(.act-heat-cell, .act-step-bar, .admin-visitor-bar) { background-color: rgba(0, 0, 0, 0.3); }
+#wr-app .wr-ui :is(.act-step-bar, .admin-visitor-bar) { border-color: var(--chrome-border); }
+#wr-app .wr-ui .act-heat-cell:hover { outline-color: var(--parchment); }
+#wr-app .wr-ui .ff-table-wrap { border-color: var(--chrome-border); background: var(--bg-panel); }
+#wr-app .wr-ui .ff-table th { color: var(--parchment-dim); background: var(--chrome-fill); }
+#wr-app .wr-ui .ff-table tbody tr:hover td { background: rgba(0, 0, 0, 0.18); }
+
+/* ---- ACTIVITY › HALLWAY (30 Nov 2026; renderHallway in js/admin.js). The Activity
+   page's own tiles, cards, bars and tables; these are the pieces it didn't have. */
+#wr-app .wr-ui .hw-quiet { margin: -4px 0 12px; }
+/* Searches a day: handed in (gold), ran out of time (red), the rest (gold, faint), stacked. */
+#wr-app .wr-ui .hw-stack-col { display: flex; flex-direction: column-reverse; flex: 1 1 0; min-width: 2px; height: 100%; }
+#wr-app .wr-ui .hw-stack-col:hover { filter: brightness(1.25); }
+#wr-app .wr-ui .hw-seg { display: block; flex: 0 0 auto; }
+#wr-app .wr-ui .hw-seg:last-child { border-radius: 2px 2px 0 0; }
+#wr-app .wr-ui :is(.hw-seg, .hw-legend i).is-handed { background: var(--wr-gold); }
+#wr-app .wr-ui :is(.hw-seg, .hw-legend i).is-missed { background: var(--wr-red); }
+#wr-app .wr-ui :is(.hw-seg, .hw-legend i).is-other { background: color-mix(in srgb, var(--wr-gold) 30%, transparent); }
+#wr-app .wr-ui .hw-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: 0.7rem; color: var(--wr-text-2); }
+#wr-app .wr-ui .hw-legend span { display: inline-flex; align-items: center; gap: 5px; }
+#wr-app .wr-ui .hw-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+/* The Hallway's own sprites, twice their size and kept crisp. */
+#wr-app .wr-ui .hw-pic { display: inline-flex; align-items: flex-end; justify-content: center; flex: 0 0 auto; width: 30px; height: 36px; }
+#wr-app .wr-ui .hw-pic img { image-rendering: pixelated; max-width: 30px; max-height: 36px; width: auto; height: auto; }
+#wr-app .wr-ui .hw-pic-row .admin-visitor-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#wr-app .wr-ui .hw-pic-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Every duck: a tile each, the count under its picture; none yet, faded. */
+#wr-app .wr-ui .hw-ducks { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+#wr-app .wr-ui .hw-duck { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 6px; border: 1px solid var(--wr-line); border-radius: 6px; background: var(--wr-panel-2); text-align: center; min-width: 0; }
+#wr-app .wr-ui .hw-duck b { font-size: 0.95rem; color: var(--wr-gold); font-variant-numeric: tabular-nums; line-height: 1.1; }
+#wr-app .wr-ui .hw-duck-name { font-size: 0.64rem; color: var(--wr-text-2); line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wr-app .wr-ui .hw-duck.is-none { opacity: 0.45; }
+#wr-app .wr-ui .hw-duck.is-none b { color: var(--wr-dim); }
+#wr-app .wr-ui .hw-chip { display: inline-block; margin-left: 4px; padding: 0 6px; border: 1px solid var(--wr-line-2); border-radius: 9px; font-size: 0.62rem; font-weight: 600; color: var(--wr-text-2); vertical-align: 1px; }
+#wr-app .wr-ui .hw-chip.is-bad { border-color: var(--wr-red); color: var(--wr-red); }
+#wr-app .wr-ui .hw-table .hw-name { white-space: nowrap; color: var(--wr-text); }
+#wr-app .wr-ui .hw-half { flex: 1 1 calc(50% - 7px); min-width: min(100%, 380px); }
+#wr-app .wr-ui .hw-subhead { margin-top: 12px; }
+#wr-app .wr-ui .hw-foot { margin-top: 4px; }
+@media (max-width: 560px) {
+    #wr-app .wr-ui .hw-ducks { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+    #wr-app .wr-ui .hw-table .hw-name { white-space: normal; }
+}
 /* Thumb-sized on phones (scan 18 Nov evening): the filter tabs, the switches
    and the buttons were 24 to 30px tall and the checkboxes 13px, hard to hit
    with a thumb. At least 38px and 20px on a touch screen up to a landscape
