@@ -298,8 +298,32 @@ function playerView(player, row) {
    exactly that request, so the visitor would land back on the site still
    signed out. Lax sends it on a top-level GET, which is that case and not
    much else. */
+/* A WEEK LONGER THAN THE SESSION (30 Nov 2026, the bug scan). The cookie
+   outlives the token it carries, so for a week after a sign-in has run out
+   the browser still sends it, and the server can tell "your sign-in ran
+   out" (sessionLapsed below) from "never signed in". When the two ended
+   together the browser simply stopped sending it, and a daily game played
+   on across the 30-day mark was filed as the browser's Guest Rat. An
+   expired token is refused by playerFrom exactly as before. */
+const LAPSE_GRACE = 60 * 60 * 24 * 7;
 function setCookie(token) {
-    return `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${MAX_AGE}`;
+    return `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${MAX_AGE + LAPSE_GRACE}`;
+}
+
+/* Whether this request carries one of our sign-ins that has run out: a
+   token we signed, for players, past its expiry. Not a missing cookie, and
+   not someone else's (a bad signature): only "you were signed in, and it
+   ran out". */
+function sessionLapsed(event) {
+    if (!process.env.SESSION_SECRET) return false;
+    const token = parseCookies(cookieHeader(event))[COOKIE];
+    if (!token || playerFrom(event)) return false;
+    try {
+        const claims = jwt.verify(token, process.env.SESSION_SECRET, { audience: AUDIENCE, algorithms: ["HS256"], ignoreExpiration: true });
+        return Boolean(claims && claims.sub && typeof claims.exp === "number" && claims.exp * 1000 <= Date.now());
+    } catch (e) {
+        return false;
+    }
 }
 
 function clearCookie() {
@@ -322,5 +346,5 @@ async function livePlayerFrom(db, event) {
     }
 }
 
-module.exports = { COOKIE, AUDIENCE, MAX_AGE, signPlayer, playerFrom, livePlayerFrom, setCookie, clearCookie, parseCookies, shownName, publicName, playerView, nameKey,
+module.exports = { COOKIE, AUDIENCE, MAX_AGE, LAPSE_GRACE, sessionLapsed, signPlayer, playerFrom, livePlayerFrom, setCookie, clearCookie, parseCookies, shownName, publicName, playerView, nameKey,
     sessionRevoked, svFor, newSv };

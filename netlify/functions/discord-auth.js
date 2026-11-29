@@ -37,7 +37,7 @@
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const { getDb, ensureUniqueIndex } = require("./_db");
-const { signPlayer, playerFrom, setCookie, clearCookie, parseCookies, playerView, nameKey, sessionRevoked, svFor, newSv } = require("./_player");
+const { signPlayer, playerFrom, setCookie, clearCookie, parseCookies, playerView, nameKey, sessionRevoked, svFor, newSv, sessionLapsed } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 // The caller's own public board id, for `me` (29 Sept 2026).
 const { publicIdOf } = require("./_publicid");
@@ -357,7 +357,9 @@ async function meReply(event) {
     ]) : [null, undefined];
     // Signed out, the Guest Rat this browser plays the dailies as, if any.
     const guest = guestFrom(event);
-    if (!player) return json(200, { player: null, ban: banView(banned, null), guest: guest ? guestView(guest.n) : null });
+    /* A sign-in that has run out (30 Nov 2026; sessionLapsed in _player.js): signed out, and its cookie cleared now that a
+       fresh page knows it, so this browser's Guest Rat plays the dailies again. Mid-game the games answer "sign in" instead. */
+    if (!player) return json(200, { player: null, ban: banView(banned, null), guest: guest ? guestView(guest.n) : null }, sessionLapsed(event) ? { "Set-Cookie": clearCookie() } : undefined);
     /* Revoked — forgotten from the Warren, or its session version changed
        (see SESSION VERSIONS in _player.js): answered as signed out, and the
        cookie is cleared so the page stops sending it. */

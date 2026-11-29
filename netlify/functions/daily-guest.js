@@ -7,7 +7,7 @@
                  See _guest.js. */
 const { getDb } = require("./_db");
 const { SECURITY_HEADERS } = require("./_headers");
-const { playerFrom } = require("./_player");
+const { playerFrom, sessionLapsed, clearCookie } = require("./_player");
 const { writeRefusal, netHashFor } = require("./_bans");
 const guests = require("./_guest");
 
@@ -43,15 +43,27 @@ exports.handler = async (event) => {
     const refusal = await writeRefusal(db, event, n ? guests.guestId(n) : null);
     if (refusal) return refusal;
 
-    if (!n) {
+    /* A Pura Panic number that has never played a daily counts as a new guest too (30 Nov 2026, the bug scan): Pura numbers a
+       guest on its own hourly cap, so without this a quick game there was a way round the three a day here. One that has begun a
+       day already is this browser's guest coming back, and is never counted. */
+    let adoptingNew = false;
+    if (!had && n) {
+        try { adoptingNew = !(await db.collection("daily_starts").findOne({ playerId: guests.guestId(n) }, { projection: { _id: 1 } })); }
+        catch (e) { adoptingNew = false; }
+    }
+    if (!n || adoptingNew) {
         if (await guests.overNewGuests(db, netHashFor(event))) {
             return json(429, { error: "Too many new guests from your network today. Sign in with Discord to play, or try again tomorrow." });
         }
-        try { n = await guests.nextRat(db); } catch (e) { console.error("daily-guest: could not number a guest", e); }
+        if (!n) { try { n = await guests.nextRat(db); } catch (e) { console.error("daily-guest: could not number a guest", e); } }
     }
     const token = n ? guests.signRat(n) : null;
     if (!token) return json(503, { error: "That can't be done just now. Try again in a minute." });
-    return json(200, { guest: guests.guestView(n), rat: { n, token } }, { "Set-Cookie": guests.setGuestCookie(token) });
+    /* Choosing to play as a guest after a sign-in ran out (30 Nov 2026): the old sign-in cookie goes, or the games would
+       keep answering "sign in" to it for a week (sessionLapsed in _player.js). Both cookies, so multiValueHeaders. */
+    const res = json(200, { guest: guests.guestView(n), rat: { n, token } });
+    res.multiValueHeaders = { "Set-Cookie": [guests.setGuestCookie(token), ...(sessionLapsed(event) ? [clearCookie()] : [])] };
+    return res;
 };
 
 exports.handler = require("./_errors").withErrorReporting("daily-guest", exports.handler);

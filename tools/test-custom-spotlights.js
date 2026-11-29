@@ -111,14 +111,41 @@ const good = { name: "The Hallway", link: "/hallway", thumb: PIC, spotlight: tru
     await refuse({ spotlightSave: { id: "nosuchone1", name: "x" } }, "an edit of one that isn't there", 404);
     await refuse({ spotlightSave: { id: "../../etc" } }, "a made-up id");
 
-    /* the public read carries them, edge-cached as before */
+    /* the public read carries only the ones showing now, edge-cached as before (30 Nov 2026) */
+    r = await call(settings, "PUT", { spotlightSave: { ...good, name: "Later", spotlightFrom: "2099-01-01T00:00:00Z" } });
+    const idLater = r.body.spotlight.id;
+    r = await call(settings, "PUT", { spotlightSave: { ...good, name: "Over", spotlightUntil: "2000-01-02T00:00:00Z", spotlightFrom: "2000-01-01T00:00:00Z" } });
+    const idOver = r.body.spotlight.id;
+    await new Promise(res => setTimeout(res, 3100));      // past settings.js's 3s memo
     r = await call(settings, "GET", undefined, "");
     assert.strictEqual(r.status, 200);
-    assert.strictEqual(r.body.spotlights.length, 2, "both, on or off");
-    assert.ok(r.body.spotlights.every(s => s.id && s.thumb && s.link && typeof s.spotlight === "boolean"));
+    assert.deepStrictEqual(r.body.spotlights.map(s => s.id).sort(), [id, id2].sort(), "a visitor gets only the ones on and in their dates");
+    await call(settings, "PUT", { spotlightSave: { id, spotlight: false } });
+    await new Promise(res => setTimeout(res, 3100));
+    r = await call(settings, "GET", undefined, "");
+    assert.deepStrictEqual(r.body.spotlights.map(s => s.id), [id2], "one switched off is not sent to visitors");
+    await call(settings, "PUT", { spotlightSave: { id, spotlight: true } });
+    assert.ok(r.body.spotlights.every(s => s.id && s.thumb && s.link && s.spotlight === true));
     assert.strictEqual(r.body.landingState, "coming-soon");
     assert.ok(/max-age|s-maxage/i.test(JSON.stringify(r.headers)), "still cached at the edge");
+    /* the Warren's read, with its token: every one, never kept by the edge */
+    r = await call(settings, "GET", undefined, "viewer");
+    assert.strictEqual(r.body.spotlights.length, 4, "the Warren gets all four, off, later and over too");
+    assert.strictEqual(r.headers["Cache-Control"], "private, no-store");
+    assert.ok(!r.headers["Netlify-CDN-Cache-Control"], "not at the edge");
+    r = await call(settings, "GET", undefined, "forged");
+    assert.strictEqual(r.body.spotlights.length, 2, "a token that isn't an account's is a visitor (the two showing)");
+    await call(settings, "PUT", { spotlightDelete: idLater });
+    await call(settings, "PUT", { spotlightDelete: idOver });
     console.log("save, edit, public read: ok");
+
+    /* pictures: the site's own only (30 Nov 2026) */
+    for (const bad of ["https://example.com/a.png", "http://example.com/a.png", "/.netlify/images?url=https://example.com/a.png", "/.netlify/functions/image?key=../x", "/.netlify/functions/other", "//example.com/a.png"]) {
+        const x = await refuse({ spotlightSave: { ...good, thumb: bad } }, "an outside picture " + bad);
+        assert.ok(/has to be uploaded/.test(x.body.error), "worded as the Warren's: " + x.body.error);
+    }
+    for (const ok of [PIC, "/assets/img/og-hallway.jpg", "assets/img/og-hallway.jpg"]) assert.ok(CS.sitePicture(ok), "allowed: " + ok);
+    console.log("pictures: ok");
 
     /* the order: events and custom spotlights interleaved */
     r = await call(events, "PUT", { spotlightOrder: ["spot:" + id2, "ev1", "spot:" + id] });

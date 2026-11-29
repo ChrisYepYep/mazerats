@@ -134,7 +134,7 @@ exports.handler = async (event) => {
         const [rooms, events, settings, retiredRooms, retiredEvents, retiredGuides] = await Promise.all([
             db.collection("rooms").find({}, { projection: { ...SLUG_FIELDS, updatedAt: 1, createdAt: 1 } }).toArray(),
             db.collection("events").find({}, { projection: { ...SLUG_FIELDS, updatedAt: 1, createdAt: 1 } }).toArray(),
-            db.collection("settings").findOne({ _id: "site" }, { projection: { fallinFurniState: 1, puraPanicState: 1, ratRaceState: 1 } }).catch(() => SETTINGS_UNREAD),
+            db.collection("settings").findOne({ _id: "site" }, { projection: { fallinFurniState: 1, puraPanicState: 1, ratRaceState: 1, hallwayState: 1 } }).catch(() => SETTINGS_UNREAD),
             retiredOf(db, "maze"), retiredOf(db, "event"), retiredOf(db, "guide")
         ]);
         /* A settings read that FAILED is not a settings document that is
@@ -177,6 +177,13 @@ exports.handler = async (event) => {
             const guidesAt = entries.findIndex(e => e.includes(`<loc>${esc(`${origin}/guides`)}</loc>`));
             const at = after !== -1 ? after + 1 : guidesAt !== -1 ? guidesAt + 1 : entries.length;
             entries.splice(at, 0, url(`${origin}/scout`, "", "0.6"));
+        }
+        /* The Hallway (30 Nov 2026, the bug scan), at /hallway, the same way: only an explicit "live" lists it
+           (hallwayState is "hidden" until the owner sets it), which is when share.js gives /hallway its own card
+           without a noindex. After the games, before the mazes. */
+        if (!settingsUnread && settings && settings.hallwayState === "live") {
+            const last = ["scout", "purapanic", "guides"].map(p => entries.findIndex(e => e.includes(`<loc>${esc(`${origin}/${p}`)}</loc>`))).find(i => i !== -1);
+            entries.splice(last === undefined ? entries.length : last + 1, 0, url(`${origin}/hallway`, "", "0.6"));
         }
         /* Each at its own address, /maze/<slug> — the canonical the page
            names there, worked out by the same rule (see _slugs.js). Listing

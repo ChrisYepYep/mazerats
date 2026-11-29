@@ -9,12 +9,12 @@
    untouched. Stored as a single document with a fixed _id, since there's
    only ever one. */
 const { getDb } = require("./_db");
-const { isAuthorized, canWrite, refuseWrite, UNAUTHORIZED, AUTH_UNAVAILABLE, isAuthUnavailable } = require("./_auth");
+const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, AUTH_UNAVAILABLE, isAuthUnavailable } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
 const { cachedJson, GATE_CDN_CACHE } = require("./_cache");
 const { maintenanceKickAt } = require("./_maintenance");
 // The landing page's custom spotlights (29 Nov 2026): see _custom-spotlights.js.
-const { publicSpotlights, saveSpotlight, deleteSpotlight } = require("./_custom-spotlights");
+const { publicSpotlights, showingSpotlights, saveSpotlight, deleteSpotlight } = require("./_custom-spotlights");
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -428,7 +428,7 @@ const skinConflict = doc => json(409, {
 const SETTINGS_MEMO_MS = 3000;
 let settingsMemo = null;
 
-function settingsReply(event, doc) {
+function settingsReply(event, doc, admin = false) {
     /* Through the edge, on the short gate policy — see GATE_CDN_CACHE in
        _cache.js for why this one is twenty seconds and not sixty. This
        is the most-requested endpoint on the site by a wide margin (every
@@ -468,16 +468,33 @@ function settingsReply(event, doc) {
         menuLayout: menuLayoutOf(doc),
         // When it was last saved (31 Oct 2026): the Warren's card sends it back as menuLayoutBase.
         menuLayoutAt: menuStampOf(doc),
-        // The landing page's custom spotlights (29 Nov 2026), on or off: see _custom-spotlights.js.
-        spotlights: publicSpotlights(doc)
-    }, { cdn: GATE_CDN_CACHE });
+        /* The landing page's custom spotlights (29 Nov 2026; _custom-spotlights.js): to a visitor only the ones showing now
+           (30 Nov 2026, the bug scan), to the Warren every one, on or off (asked with its token, see allSpotlightsFor). */
+        spotlights: admin ? publicSpotlights(doc) : showingSpotlights(doc)
+    }, admin ? { cache: false } : { cdn: GATE_CDN_CACHE });
+    if (admin) {
+        // Never kept by the edge or anyone else: it names spotlights visitors are not shown.
+        delete res.headers["Netlify-CDN-Cache-Control"];
+        res.headers = { ...res.headers, "Cache-Control": "private, no-store" };
+        return res;
+    }
     res.headers = { ...res.headers, "Netlify-Vary": "query=fresh" };
     return res;
 }
 
+/* Whether a GET is the Warren's, which is given every custom spotlight: an
+   x-admin-token for a live account (any role, as every Warren read is). A
+   lookup that fails is a visitor's answer, never an error. */
+async function allSpotlightsFor(event) {
+    const h = event.headers || {};
+    if (!h["x-admin-token"] || !isAuthorized(event)) return false;
+    try { return await hasAccount(event); } catch (e) { return false; }
+}
+
 exports.handler = async (event) => {
+    const admin = event.httpMethod === "GET" ? await allSpotlightsFor(event) : false;
     if (event.httpMethod === "GET" && settingsMemo && Date.now() - settingsMemo.at < SETTINGS_MEMO_MS) {
-        return settingsReply(event, settingsMemo.doc);
+        return settingsReply(event, settingsMemo.doc, admin);
     }
     let db;
     try {
@@ -499,7 +516,7 @@ exports.handler = async (event) => {
             return json(503, { error: "Settings couldn't be read just now." });
         }
         settingsMemo = { at: Date.now(), doc };
-        return settingsReply(event, doc);
+        return settingsReply(event, doc, admin);
     }
 
     /* The write half inside one try, as the GET above already is. The save

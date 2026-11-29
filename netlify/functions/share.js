@@ -194,6 +194,17 @@ function tagOf(html, re) {
     return m ? m[1] : "";
 }
 
+/* EVERY CARD'S PICTURE DESCRIBED (30 Nov 2026, the bug scan): og:image:alt
+   and twitter:image:alt, which only the archive's own page and Fallin'
+   Furni's had (and the archive's were taken off with its other tags above).
+   A card's own (imageAlt) where it has one; the site's own picture, used by
+   every card without one, described as home.html describes it. */
+const ARCHIVE_IMAGE_ALT = "MAZE RATS, Every maze. One place., in gold letters beside a pixel-art grey rat, on a dark brown maze pattern";
+function imageAltOf(t) {
+    if (t && typeof t.imageAlt === "string" && t.imageAlt) return t.imageAlt;
+    return t && /\/assets\/img\/og-thumbnail\.png$/.test(String(t.image || "")) ? ARCHIVE_IMAGE_ALT : "";
+}
+
 function withTags(html, t) {
     const archive = {
         title: tagOf(html, /<title>([\s\S]*?)<\/title>/i),
@@ -216,11 +227,14 @@ function withTags(html, t) {
         `<meta property="og:description" content="${e(t.description)}">`,
         `<meta property="og:image" content="${e(t.image)}">`,
         ...(t.sized ? [`<meta property="og:image:width" content="1200">`, `<meta property="og:image:height" content="630">`] : []),
+        // What the picture shows, for a screen reader on a pasted link (30 Nov 2026, the bug scan): see imageAltOf.
+        ...(imageAltOf(t) ? [`<meta property="og:image:alt" content="${e(imageAltOf(t))}">`] : []),
         `<meta property="og:url" content="${e(t.canonical)}" data-archive="${archive.ogUrl}">`,
         `<meta name="twitter:card" content="summary_large_image">`,
         `<meta name="twitter:title" content="${e(t.title)}">`,
         `<meta name="twitter:description" content="${e(t.description)}">`,
         `<meta name="twitter:image" content="${e(t.image)}">`,
+        ...(imageAltOf(t) ? [`<meta name="twitter:image:alt" content="${e(imageAltOf(t))}">`] : []),
         /* Which record this page is about, by id. The page opens the window
            from the address, matching it against the archive it loads — but
            that list is edge-cached for a minute and the offline copy has no
@@ -452,6 +466,7 @@ function tagsFor(kind, record, origin, slug) {
             title: plainTitle(textOf(record.title)) || "Maze Rats",
             description: clip(plainGlyphs(plainText(words))) || "An article from Maze Rats, the archive of Habbo Origins mazes.",
             image: guideImage(origin, thumb),
+            imageAlt: thumb ? `The picture for the article ${plainTitle(textOf(record.title)) || "on Maze Rats"}` : "",
             sized: false,
             canonical,
             record: recordRef
@@ -466,6 +481,7 @@ function tagsFor(kind, record, origin, slug) {
             // went into the preview as typed.
             description: clip(plainGlyphs(plainText(textOf(record.summary)))) || "A guide in the Maze Rats archive of Habbo Origins.",
             image: guideImage(origin, guideThumb(record)),
+            imageAlt: guideThumb(record) ? `The picture for the guide ${plainTitle(textOf(record.title)) || "on Maze Rats"}` : "",
             sized: false,
             canonical,
             record: recordRef
@@ -487,6 +503,9 @@ function tagsFor(kind, record, origin, slug) {
         title: plainTitle(textOf(isEvent ? record.title : record.name)) || "Maze Rats",
         description: describe(record, isEvent),
         image: previewImage(origin, thumb),
+        imageAlt: !thumb ? "" : isEvent
+            ? `A picture from the Maze Rats event ${plainTitle(textOf(record.title)) || ""}`.trim()
+            : `A room from the Habbo Origins maze ${plainTitle(textOf(record.name)) || ""}`.trim(),
         sized: true,
         canonical,
         record: recordRef
@@ -521,20 +540,23 @@ const FIXED_PAGES = {
     profile: {
         title: "Profiles",
         description: "Find any Maze Rat: the Habbo Origins mazes they have completed, the badges they have earned and their daily game streaks.",
-        image: "og-profiles.png"
+        image: "og-profiles.png",
+        alt: "A yellow Profiles window with Find any Maze Rat, Completed mazes, badges and streaks. and a Search players box, beside a Habbo waving"
     },
     /* The Hallway (29 Nov 2026, his picture: the plaque over the Ground floor), by its switch (SWITCHED below) */
     hallway: {
         title: "The Maze Rats Hallway",
         description: "Walk the halls of the Maze Rats archive: open the doors to the mazes, find lost property and explore the Events Gallery.",
-        image: "og-hallway.jpg"
+        image: "og-hallway.jpg",
+        alt: "Maze Rats Hallway in gold letters over a Habbo hotel lobby: red carpet, striped walls, a staircase, a lift and a Lost Property sign"
     },
     /* Pura Panic (6 Oct 2026), the archive's iso-Tetris of Pura seats. */
     purapanic: {
         title: "Pura Panic",
         // One snappy line (the owner's, 6 Oct 2026); the card's picture carries the tagline.
         description: "Turn them, drop them, clear the floor.",
-        image: "og-purapanic.png"
+        image: "og-purapanic.png",
+        alt: "PURA PANIC, Pure nostalgia, pure panic., mazerats.net/purapanic in pixel letters, beside coloured Pura seats stacked in an isometric grid"
     },
     /* Scout's Trail (15 Oct 2026; Ariadne's Thread from 13 Oct, and Rat
        Race before that), the platform game through the labyrinths. The
@@ -543,14 +565,16 @@ const FIXED_PAGES = {
        (26 Oct 2026, see SWITCHED below). */
     scout: {
         title: "Scout's Trail",
-        description: "In search of Ariadne."
+        // Better words than "In search of Ariadne." (30 Nov 2026, the owner's, from the bug scan); still the site's picture.
+        description: "Run, climb and swing through the labyrinths in search of Ariadne. A platform game from Maze Rats."
     },
     /* The Alt Codes window (8 Oct 2026): its picture is the window itself,
        "ª Funky Maze ª" in Habbo's font with a few picture tiles. */
     glyphs: {
         title: "Alt Codes",
         description: "All icons in one place.",
-        image: "og-glyphs.png"
+        image: "og-glyphs.png",
+        alt: "An Alt Codes window reading mazerats.net/glyphs, All icons in one place., beside a heap of Habbo pixel icons: hearts, skulls and notes"
     },
     /* Fallin' Furni (25 Oct 2026), a window on the homepage now: the card
        its own page always had, its words and its picture. Those words
@@ -558,7 +582,9 @@ const FIXED_PAGES = {
     fallinfurni: {
         title: "Fallin' Furni",
         description: "Look up before you sit down. Furni drops from the ceiling and you sit on every seat in the order it landed: fifty rooms, three lives, one run.",
-        image: "og-fallinfurni.png"
+        image: "og-fallinfurni.png",
+        // As fallinfurni.html describes the same picture.
+        alt: "An isometric Habbo room full of benches and stools, floating in a bright blue sky beside the words Fallin' Furni and Look up before you sit down."
     },
     /* The archive's three views over the list (2 Nov 2026, the owner's):
        /timeline, /furni and /news (What's New) open the homepage on that
@@ -654,6 +680,7 @@ function fixedTags(page, origin) {
         title: f.title,
         description: f.description,
         image: `${origin}/assets/img/${f.image || "og-thumbnail.png"}`,
+        imageAlt: f.image ? f.alt || "" : "",
         sized: true,
         canonical: `${origin}/${page}`,
         type: "website"

@@ -150,7 +150,13 @@ const STATUSES = ["new", "reviewed", "winner", "rejected"];
 const NAMES_MAX = 5000;
 const DRAW_LIST = 200;
 const DRAWS_PER_EVENT = 2000;
-const ENTRY_IDS_MAX = 10;
+/* Not ten any more (30 Nov 2026, the bug scan): the names read gathers every
+   approved entry under one Habbo name (signed-out entries, and entries from
+   several accounts naming the same Habbo, all count), so a name could carry
+   eleven or more and every spin failed with "Invalid entry ids". A slice may
+   carry as many as the names read can hand out, and the whole wheel no more
+   than that between them (spin, below). */
+const ENTRY_IDS_MAX = NAMES_MAX;
 const DRAW_REASONS = ["respin", "absent"];
 /* A draw's replay (2 Nov 2026): kept for no more slices than this
    (js/wheel-draw.js's SNAP_MAX; past it the names are too small to draw). */
@@ -801,13 +807,26 @@ async function handleNames(event, db, q) {
     if (!(await hasAccount(event))) return UNAUTHORIZED;
     const eventId = wheelEvent(q.event);
     if (eventId === undefined) return json(400, { error: "Which event?" });
-    const [rows, prize] = await Promise.all([
-        db.collection(COLLECTION).find(
-            { eventId, status: { $in: ["reviewed", "winner"] } },
-            { projection: { _id: 0, id: 1, habboName: 1, status: 1 } }
-        ).sort({ createdAt: 1 }).limit(NAMES_MAX).toArray(),
+    const [{ entrants, truncated }, prize] = await Promise.all([
+        approvedEntrants(db, eventId),
         db.collection(PRIZES).findOne({ _id: eventId === null ? "none" : eventId }, { projection: { _id: 0, text: 1 } })
     ]);
+    return json(200, {
+        entrants,
+        truncated,
+        prize: prize && typeof prize.text === "string" ? prize.text : ""
+    });
+}
+
+/* The event's entrants as the wheel lists them: grouped by name, in the
+   order they first entered. Its own function (30 Nov 2026, the bug scan) so
+   an article's rebuild of a pre-2 Nov draw (_article-embeds.js) spins the
+   same list in the same order as the Warren's preview, which reads it here. */
+async function approvedEntrants(db, eventId) {
+    const rows = await db.collection(COLLECTION).find(
+        { eventId, status: { $in: ["reviewed", "winner"] } },
+        { projection: { _id: 0, id: 1, habboName: 1, status: 1 } }
+    ).sort({ createdAt: 1 }).limit(NAMES_MAX).toArray();
     const byName = new Map();
     rows.forEach(x => {
         const name = oneLine(text(x.habboName));
@@ -818,11 +837,7 @@ async function handleNames(event, db, q) {
         if (typeof x.id === "string") who.entryIds.push(x.id);
         if (x.status === "winner") who.won = true;
     });
-    return json(200, {
-        entrants: Array.from(byName.values()),
-        truncated: rows.length >= NAMES_MAX,
-        prize: prize && typeof prize.text === "string" ? prize.text : ""
-    });
+    return { entrants: Array.from(byName.values()), truncated: rows.length >= NAMES_MAX };
 }
 
 /* The prize line (2 Nov 2026, the owner's): what the draw is for, shown on
@@ -919,6 +934,8 @@ async function handleSpin(event, db, q) {
     }
     // Every entry named must be this event's, approved (or a past winner's), and belong to its slice's name.
     const allIds = slices.flatMap(s => s.entryIds);
+    // No more ids between them than the names read can hand out (ENTRY_IDS_MAX).
+    if (allIds.length > NAMES_MAX) return json(400, { error: "Invalid entry ids" });
     if (allIds.length) {
         const rows = await db.collection(COLLECTION).find({ id: { $in: allIds }, eventId },
             { projection: { _id: 0, id: 1, habboName: 1, status: 1 } }).toArray();
@@ -1123,3 +1140,5 @@ exports.handler = async (event) => {
 /* Failures reported to /warren's Errors tab: see withErrorReporting in
    _errors.js. Last, so it wraps the handler as finally defined above. */
 exports.handler = require("./_errors").withErrorReporting("event-entries", exports.handler);
+// For _article-embeds.js's rebuild of an old draw (30 Nov 2026).
+exports.approvedEntrants = approvedEntrants;

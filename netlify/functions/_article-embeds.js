@@ -179,9 +179,10 @@ async function bindWheels(db, blocks, embedData, before) {
         else {
             const ev = row.eventId ? await db.collection("events").findOne({ id: row.eventId }, { projection: { _id: 0, title: 1 } }) : null;
             const title = row.eventId ? (ev && ev.title) || row.eventId : "No event";
-            const now = row.replay ? [] : (await db.collection("event_entries").find(
-                { eventId: row.eventId, status: { $in: ["reviewed", "winner"] } }, { projection: { _id: 0, habboName: 1 } }
-            ).limit(5000).toArray()).map(x => String(x.habboName || ""));
+            /* The event's entrants as the Warren's preview lists them (30 Nov 2026, the bug scan): grouped by name, in the order
+               they first entered (approvedEntrants in event-entries.js, which the preview reads through the names read). The raw
+               rows, one per entry in no set order, made a different wheel from the one the author saw. */
+            const now = row.replay ? [] : (await require("./event-entries").approvedEntrants(db, row.eventId === undefined ? null : row.eventId)).entrants.map(x => x.name);
             snap = WheelDraw.snapshot(row, title, now);
         }
         const clean = snap ? wheelData(snap) : { error: "can't be replayed" };

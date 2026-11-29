@@ -31,6 +31,7 @@
 const crypto = require("crypto");
 const { checkSpotlight, SPOTLIGHT_FIELDS } = require("./_spotlight");
 const { safeImageRef } = require("./_url");
+const { isSafeKey } = require("./_keys");
 
 const MAX_CUSTOM_SPOTLIGHTS = 20;
 const NAME_MAX = 60;
@@ -63,6 +64,27 @@ function cleanLink(value) {
 }
 const isOutsideLink = link => /^https?:\/\//i.test(link || "");
 
+/* THE PICTURE IS THE SITE'S OWN (30 Nov 2026, the owner's, from the bug
+   scan): an uploaded picture (/.netlify/functions/image?key=…) or a path on
+   the site (/assets/…). A picture on another website never showed: the
+   pages load it through Netlify's resizer, which fetches no outside site
+   this one hasn't listed, and the security policy shows none but Habbo's,
+   FurniIndex's and Discord's, so the slide was silently dropped. Not the
+   resizer's own address either, which would be another site's picture by
+   the back door. Returns the picture as stored, or "". */
+// The Warren's own wording (js/admin.js), so the two say the same.
+const OUTSIDE_PICTURE = "The picture has to be uploaded: a picture from another website can't be shown on the landing page. Save it to your computer, then drop it on the box below the address, or click the box to choose it.";
+function sitePicture(value) {
+    const v = safeImageRef(value);
+    if (!v || /^[a-z][a-z0-9+.-]*:/i.test(v) || v.startsWith("//")) return "";
+    const path = v.startsWith("/") ? v : "/" + v;
+    if (/^\/\.netlify\/images\b/i.test(path)) return "";
+    const upload = /^\/\.netlify\/functions\/image\?key=([^&#]+)$/.exec(path);
+    if (upload) return isSafeKey(upload[1]) ? path : "";
+    if (/^\/\.netlify\//i.test(path)) return "";
+    return path;
+}
+
 // The stored list, only items in a shape the page can read.
 function storedList(doc) {
     const list = doc && Array.isArray(doc.spotlights) ? doc.spotlights : [];
@@ -85,6 +107,21 @@ function publicSpotlights(doc) {
         if (Number.isInteger(s.spotlightOrder)) out.spotlightOrder = s.spotlightOrder;
         if (typeof s.updatedAt === "string") out.updatedAt = s.updatedAt;
         return out;
+    });
+}
+
+/* What a VISITOR's settings answer carries (30 Nov 2026, the owner's, from
+   the bug scan): only the ones switched on and inside their dates now, the
+   landing page's own test (spotlightLive in js/welcome.js). The whole list,
+   switched-off and not-yet-started ones and their links included, went to
+   anybody who read /settings. The Warren asks with its token for all of
+   them (settings.js). */
+const spotTime = v => { const t = typeof v === "string" && v ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
+function showingSpotlights(doc, now = Date.now()) {
+    return publicSpotlights(doc).filter(s => {
+        if (s.spotlight !== true) return false;
+        const from = spotTime(s.spotlightFrom), until = spotTime(s.spotlightUntil);
+        return (from === null || from <= now) && (until === null || now < until);
     });
 }
 
@@ -112,11 +149,11 @@ function cleanItem(body, previous) {
     item.thumb = base.thumb || "";
     if (has("thumb")) {
         const raw = typeof body.thumb === "string" ? body.thumb.trim() : "";
-        const safe = safeImageRef(raw);
-        if (raw && (!safe || raw.length > THUMB_MAX)) return { error: "The spotlight's picture should be an uploaded picture, a site path or an https:// address." };
+        const safe = sitePicture(raw);
+        if (raw && (!safe || raw.length > THUMB_MAX)) return { error: OUTSIDE_PICTURE };
         item.thumb = safe;
     }
-    if (!item.thumb) return { error: "A spotlight needs a picture. Upload one, or paste its address." };
+    if (!item.thumb) return { error: "A spotlight needs a picture. Upload one." };
 
     item.link = base.link || "";
     if (has("link")) {
@@ -210,6 +247,6 @@ function orderSpotlights(settings, places) {
 
 module.exports = {
     MAX_CUSTOM_SPOTLIGHTS, NAME_MAX, LINK_MAX, ORDER_PREFIX, ID_RX,
-    cleanLink, isOutsideLink, cleanItem, storedList, publicSpotlights,
+    cleanLink, isOutsideLink, cleanItem, storedList, publicSpotlights, showingSpotlights, sitePicture,
     changeSpotlights, saveSpotlight, deleteSpotlight, orderSpotlights
 };

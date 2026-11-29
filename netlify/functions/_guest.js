@@ -22,7 +22,7 @@
    A guest's rows are keyed "guestrat:N" in the same collections as
    everybody's. That can never be a Discord id, which is all digits. */
 const jwt = require("jsonwebtoken");
-const { playerFrom, livePlayerFrom, parseCookies, publicName } = require("./_player");
+const { playerFrom, livePlayerFrom, parseCookies, publicName, sessionLapsed } = require("./_player");
 const { publicIdOf } = require("./_publicid");
 
 const COOKIE = "mr_guest";
@@ -30,7 +30,11 @@ const COOKIE = "mr_guest";
 const RAT_AUDIENCE = "mazerats-pura-guestrat";
 // Chrome's own ceiling on a cookie's life.
 const MAX_AGE = 400 * 24 * 60 * 60;
-const NEW_PER_DAY = 10;
+/* 3, not 10 (30 Nov 2026, the owner's, from the bug scan): ten a day let one
+   person replay a day ten times knowing the answers and file each one. A
+   household or school on one address gets three new guests a day between
+   them; a browser that already has its guest is never counted again. */
+const NEW_PER_DAY = 3;
 const CAPS = "guest_caps";
 const PREFIX = "guestrat:";
 
@@ -81,13 +85,21 @@ function guestFrom(event) {
 }
 
 // Who is playing a daily game: the account, or the guest, or nobody.
+/* A sign-in that has RUN OUT is nobody, not the guest (30 Nov 2026, the
+   bug scan): a day begun signed in and played across the 30-day mark was
+   filed as this browser's Guest Rat, and the game jumped back to room 1.
+   Now its writes get the "Sign in with Discord to play" refusal
+   (writeRefusal in _bans.js), which the pages answer with the sign-in
+   prompt. Pressing "Play as a guest" clears the old cookie
+   (daily-guest.js), and so does the next page load (`me`). */
 function dailyPlayerFrom(event) {
-    return playerFrom(event) || guestFrom(event);
+    return playerFrom(event) || (sessionLapsed(event) ? null : guestFrom(event));
 }
 /* The same for reads, where a session ended elsewhere is nobody
    (livePlayerFrom) — and is not quietly this browser's guest either. */
 async function liveDailyPlayerFrom(db, event) {
-    return playerFrom(event) ? livePlayerFrom(db, event) : guestFrom(event);
+    if (playerFrom(event)) return livePlayerFrom(db, event);
+    return sessionLapsed(event) ? null : guestFrom(event);
 }
 
 function setGuestCookie(token) {
