@@ -447,6 +447,8 @@
             // left as it was.
             mode = "idle";
             showPanel("title");
+            // The score bar's "Playing as" too, which the daily games' Guest Rat may have changed since (29 Nov 2026).
+            hud();
             /* With the splash's own music (26 Oct 2026, the bug scan):
                opened again from the menu while still open on GAME OVER,
                the lament played on under the splash. */
@@ -1988,7 +1990,7 @@
         if (p) return window.Account && Account.nameOf ? Account.nameOf(p) : (p.nick || p.name || "");
         if (!guest) return "";
         if (guest.kind === "habbo") return guest.name;
-        return rat ? "Guest Rat " + rat.n : "Guest Rat";
+        return ratNow() ? "Guest Rat " + rat.n : "Guest Rat";
     }
 
     /* This browser's Guest Rat, numbered by the daily games since this page
@@ -2006,7 +2008,7 @@
         if (!gate.live || testLevel() || me() || !guest) return "";
         const who = guest.kind === "habbo"
             ? `<strong>${esc(guest.name)}</strong>${guest.hotel === "COM" ? "" : " on Origins " + guest.hotel}`
-            : rat ? `<strong>Guest Rat ${rat.n}</strong>` : "a guest";
+            : ratNow() ? `<strong>Guest Rat ${rat.n}</strong>` : "a guest";
         return `<p class="pura-beta-note">Playing as ${who} · <a href="#" data-go="who">Change</a> · <a href="#" data-go="forget">Not you?</a></p>`;
     }
 
@@ -2031,7 +2033,7 @@
     function boardQuery() {
         if (me() || !guest) return "";
         if (guest.kind === "habbo") return "?guest=" + encodeURIComponent(guest.name) + "&hotel=" + guest.hotel;
-        return rat ? "?rat=" + rat.n : "";
+        return ratNow() ? "?rat=" + rat.n : "";
     }
 
     function wireWho() {

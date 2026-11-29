@@ -6689,7 +6689,7 @@
         const done = o.settled || null;
         const points = done ? done.points : theRun.score();
         const cleared = done ? done.cleared : theRun.cleared();
-        const logged = recordRun(theRun, outcome, levels, points, o.unloading);
+        const logged = recordRun(theRun, outcome, levels, points, o.unloading, done);
         if (runSubmitted) return;
         runSubmitted = true;
         submitRun(cleared, points, o.endedAt || 0, {
@@ -6707,7 +6707,7 @@
 
     /* Returns a promise that settles when the log has been ANSWERED (or has
        given up), which submitRun waits on — the board looks the log up. */
-    function recordRun(theRun, outcome, levels, points, unloading) {
+    function recordRun(theRun, outcome, levels, points, unloading, settled) {
         if (!theRun || runRecorded || !runStartedAt) return Promise.resolve();
         runRecorded = true;
         // A run the console has had its hands on is nobody's result — see
@@ -6715,14 +6715,27 @@
         // A level-select run is practice, and the same applies.
         if (debugTainted || practiceFrom !== null) return Promise.resolve();
 
+        /* THE LAST ROUND'S LIFE (29 Nov 2026, the bug scan). A settled run is
+           logged as its last round ends (settleRun), before `advance` has
+           taken the life that round lost or paid the one a tenth clear earns,
+           so a run lost on its last life went to the Warren as "2 spent,
+           1 left". Counted here as `advance` is about to count it (see
+           `settled` in js/room-game.js); after `advance` there is no game in
+           hand and the run's own numbers already say it. */
+        let livesSpent = theRun.livesSpent || 0, livesWon = theRun.livesWon || 0, livesLeft = theRun.lives || 0;
+        if (settled && theRun.game) {
+            if (settled.result === "lost") { livesSpent++; livesLeft = Math.max(0, livesLeft - 1); }
+            else if (settled.cleared % Game.LIFE_EVERY === 0) { livesWon++; livesLeft++; }
+        }
+
         const payload = {
             outcome,
             cleared: theRun.cleared(),
             points,
             ms: Math.round(gameNow() - runStartedAt),
-            livesSpent: theRun.livesSpent || 0,
-            livesWon: theRun.livesWon || 0,
-            livesLeft: theRun.lives || 0,
+            livesSpent,
+            livesWon,
+            livesLeft,
             levels,
             /* THE RUN'S TOKEN, so the board can find this row: a score is
                only taken if the run log for the same token agrees with it,

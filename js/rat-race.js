@@ -3200,6 +3200,9 @@
     let hero = null;
     let best = {};
     try { best = JSON.parse(localStorage.getItem(BEST_KEY) || "{}") || {}; } catch (e) { best = {}; }
+    /* (29 Nov 2026, the bug scan) Only an object: a number or a string kept there (another tab, a hand edit) made
+       `best.zoneOnly = 1` below throw in strict mode, and Scout's Trail never loaded on that browser again. */
+    if (typeof best !== "object" || Array.isArray(best)) best = {};
     /* (26 Oct 2026) A zone's time is that zone's alone now (zoneTime, begun again at its first passage): it was the
        run's so far, so the Stone Quarry's took in the Mine Labyrinth's, and a run begun there from the title beat
        any whole run's. The zone bests kept before then are let go, once, all but the Mine Labyrinth's (a run always
