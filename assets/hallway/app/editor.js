@@ -4680,6 +4680,13 @@ function cutInFront(c, x0, y0, soft) {
         if (X > ax && open(X - 1, Y, "y") && !inOpening(X, Y, "y") && !flightBehind.has((X - 1) + "," + Y)) { const hw = isNone(l, "y", X, Y) ? 0 : isHalf(l, "y", X, Y) ? HALF_WALL : WALL + WALL_CAP_UP; cutPoly(c, [P(X, Y, zt), P(X, Y + 1, zt), P(X, Y + 1, zw + hw), P(X, Y, zw + hw)]); }
         /* a raised part of the floor in front covers you */
         if (zt > walker.z + 2 && X + Y > ax + ay && !stepsAt(l, X, Y)) cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y + 1, zt), P(X, Y + 1, zt)]);
+        /* (29 Nov 2026, his: "Both these walls on Floor 3 ... when a habbo walks down or up the steps they're drawn over the wall", F3 100,-56)
+           the face of a drop in front of you: where a raised part of the floor meets a lower one on its near edge, the wall between them. Only
+           its top was cut above, so a Habbo lower than it and behind its line (on small steps beside a raised part, or on the floor of a pit)
+           was drawn over its face. Where small steps take the drop instead there's no face, their treads are */
+        const doorLine = (axis, line) => !!inDoor && inDoor.axis === axis && inDoor.line === line;      // the drop wall you're walking through a door in: the doors below leave it
+        if (Y > ay && isDrop(l, "x", Y, X) && !doorLine("x", Y) && !stepsAt(l, X, Y) && !stepsAt(l, X, Y - 1)) { const zh = tileZ(l, X, Y - 1); if (zh > walker.z + 2) cutPoly(c, [P(X, Y, zt), P(X + 1, Y, zt), P(X + 1, Y, zh), P(X, Y, zh)]); }
+        if (X > ax && isDrop(l, "y", X, Y) && !doorLine("y", X) && !stepsAt(l, X, Y) && !stepsAt(l, X - 1, Y)) { const zh = tileZ(l, X - 1, Y); if (zh > walker.z + 2) cutPoly(c, [P(X, Y, zt), P(X, Y + 1, zt), P(X, Y + 1, zh), P(X, Y, zh)]); }
     }
     for (const q of (l.doors || [])) {
         if (q === inDoor) continue;
