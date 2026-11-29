@@ -172,6 +172,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const hallwayCardEl = document.getElementById("hallway-state-card");
     const hallwayBtns = document.querySelectorAll(".hallway-state-btn");
     const hallwayStatus = document.getElementById("hallway-state-status");
+    const hallwayXmasBtns = document.querySelectorAll(".hallway-xmas-btn");
     // Fallin' Furni's own live/maintenance switch, in the game's rail group.
     const ffToggleEl = document.getElementById("ff-state-toggle");
     const ffToggleBtns = document.querySelectorAll(".ff-state-btn");
@@ -8964,7 +8965,7 @@ document.addEventListener("DOMContentLoaded", () => {
         settingsTriedAt = Date.now();
         try {
             // One read, every switch: they all live in the same settings document.
-            const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, maintenanceNote, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache } = await freshSiteSettings();
+            const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, hallwayXmas, maintenanceNote, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache } = await freshSiteSettings();
             /* The stand-in getSiteSettings answers with during an outage
                (fromCache, see js/api.js) has a GUESSED landing state and no
                Fallin' Furni state or palette at all. Lighting buttons from it
@@ -9004,6 +9005,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 lightPura(puraPanicState);
                 lightRat(ratRaceState);
                 lightHallway(hallwayState);
+                lightHallwayXmas(hallwayXmas === true);
                 lightMaintenanceNote(maintenanceNote);
             }
             sayLandingMismatch();
@@ -9065,6 +9067,7 @@ document.addEventListener("DOMContentLoaded", () => {
             lightPura(s.puraPanicState);
             lightRat(s.ratRaceState);
             lightHallway(s.hallwayState);
+            lightHallwayXmas(s.hallwayXmas === true);
             if (launchFieldsLoaded) currentFfLaunchAt = s.ffLaunchAt || "";
             sayFfMismatch();
             lightMaintenanceNote(s.maintenanceNote);
@@ -9670,6 +9673,28 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (answerless(err)) relightSwitches();
             } finally {
                 hallwayBtns.forEach(b => b.disabled = false);
+            }
+        });
+    });
+
+    /* ---- The Christmas Hallway (29 Nov 2026, his): a switch of its own, off by default; the Hallway page passes it in (js/hallway.js) */
+    function lightHallwayXmas(on) { hallwayXmasBtns.forEach(b => b.classList.toggle("active", b.dataset.hallwayXmas === (on ? "1" : "0"))); }
+    hallwayXmasBtns.forEach(btn => {
+        btn.addEventListener("click", async () => {
+            if (btn.classList.contains("active")) return;
+            const on = btn.dataset.hallwayXmas === "1";
+            hallwayXmasBtns.forEach(b => b.disabled = true);
+            if (hallwayStatus) hallwayStatus.style.display = "none";
+            switchSaves++;
+            try {
+                await Api.updateSiteSettings(adminToken, { hallwayXmas: on });
+                lightHallwayXmas(on);
+            } catch (err) {
+                if (err.status === 401) { lockOut(); return; }
+                if (hallwayStatus) { hallwayStatus.textContent = err.message || "Couldn't change the Christmas Hallway."; hallwayStatus.style.display = "block"; }
+                if (answerless(err)) relightSwitches();
+            } finally {
+                hallwayXmasBtns.forEach(b => b.disabled = false);
             }
         });
     });

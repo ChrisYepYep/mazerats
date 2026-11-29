@@ -36,6 +36,8 @@
     const settings = () => (typeof Api !== "undefined" && Api.getSiteSettings) ? Api.getSiteSettings().catch(() => null) : Promise.resolve(null);
     const isAdmin = () => window.hallwayAdminCheck ? Promise.resolve(window.hallwayAdminCheck()).catch(() => false) : Promise.resolve(false);
     /* Only a real answer counts: the fallback settings don't know this switch, so they read as Hidden. */
+    /* the Warren's Christmas Hallway switch (29 Nov 2026, his: on or off by hand, off by default; it followed the site's skin before), passed to the page as ?xmas=1 */
+    let xmasOn = false;
     const stateOf = s => (s && !s.fromCache && ["coming-soon", "maintenance", "live"].includes(s.hallwayState)) ? s.hallwayState : "hidden";
 
     /* The hallway fills from the bottom of the top bar to the top of the footer, whatever size they are */
@@ -169,6 +171,7 @@
         }
         /* the screensaver's test switches (?ssdebug=1, ?sscap=60, 29 Nov 2026) reach the page inside; nothing else in the address does */
         const sw = new URLSearchParams(); try { const q = new URLSearchParams(location.search); for (const k of ["ssdebug", "sscap", "ssstep", "ssspeed", "ssdim"]) if (/^\d{1,3}$/.test(q.get(k) || "")) sw.set(k, q.get(k)); } catch (e) { /* none */ }
+        if (xmasOn) sw.set("xmas", "1");
         f.title = "The Hallway"; f.src = PLAY + (sw.toString() ? "?" + sw : ""); f.allow = "autoplay; fullscreen";
         f.addEventListener("load", () => { f._alive(); try { f.contentWindow.focus(); } catch (e) { /* it asks for the keyboard itself on a click */ } watchCover(f); });
         f.dataset.creep = String(creep);
@@ -197,7 +200,7 @@
     async function open(arrived) {
         if (opened || opening) return;
         opening = true;
-        const s = await settings(), state = stateOf(s), admin = state === "live" ? false : await isAdmin();
+        const s = await settings(), state = stateOf(s), admin = state === "live" ? false : await isAdmin(); xmasOn = !!(s && !s.fromCache && s.hallwayXmas === true);
         opening = false;
         if (state === "hidden" && !admin) {
             if (PATH.test(location.pathname)) { try { history.replaceState(history.state, "", "/home" + location.search + location.hash); } catch (e) { /* stays */ } }

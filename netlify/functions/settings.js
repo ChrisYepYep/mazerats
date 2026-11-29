@@ -99,6 +99,8 @@ const ratState = (doc) => (doc && VALID_RAT_STATES.includes(doc.ratRaceState)) ?
    in to the Warren can walk it (js/hallway.js). */
 const VALID_HALLWAY_STATES = ["hidden", "coming-soon", "maintenance", "live"];
 const DEFAULT_HALLWAY_STATE = "hidden";
+/* the Christmas Hallway (29 Nov 2026, his): a switch of its own in the Warren, off unless he turns it on; it followed the site's skin before */
+const hallwayXmasOf = (doc) => !!(doc && doc.hallwayXmas === true);
 const hallwayState = (doc) => (doc && VALID_HALLWAY_STATES.includes(doc.hallwayState)) ? doc.hallwayState : DEFAULT_HALLWAY_STATE;
 
 /* WHICH PALETTE THE SITE WEARS.
@@ -443,6 +445,7 @@ function settingsReply(event, doc) {
         puraPanicState: puraState(doc),
         ratRaceState: ratState(doc),
         hallwayState: hallwayState(doc),
+        hallwayXmas: hallwayXmasOf(doc),
         maintenanceNote: (doc && doc.maintenanceNote) || DEFAULT_MAINTENANCE_NOTE,
         // When an open archive page is moved to the landing page (30 Oct
         // 2026): see js/maintenance-warn.js. "" outside Maintenance.
@@ -577,6 +580,10 @@ async function write(event, settings, db) {
                 return json(400, { error: "ratRaceState must be one of: " + VALID_RAT_STATES.join(", ") });
             }
             update.ratRaceState = body.ratRaceState;
+        }
+        if (body.hallwayXmas !== undefined) {
+            if (typeof body.hallwayXmas !== "boolean") return json(400, { error: "hallwayXmas must be true or false" });
+            update.hallwayXmas = body.hallwayXmas;
         }
         if (body.hallwayState !== undefined) {
             if (!VALID_HALLWAY_STATES.includes(body.hallwayState)) {
@@ -759,6 +766,7 @@ async function write(event, settings, db) {
             puraPanicState: puraState(doc),
             ratRaceState: ratState(doc),
         hallwayState: hallwayState(doc),
+        hallwayXmas: hallwayXmasOf(doc),
             maintenanceNote: (doc && doc.maintenanceNote) || DEFAULT_MAINTENANCE_NOTE,
             maintenanceKickAt: maintenanceKickAt(doc),
             theme: (doc && doc.theme) || DEFAULT_THEME,

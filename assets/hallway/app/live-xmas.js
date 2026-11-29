@@ -1,8 +1,8 @@
-/* Christmas in the Hallway: it follows the site's skin, the Warren's preview included, as it is when the page opens. The tree, gifts, garlands and snowy views are in their own sets of pictures;
+/* Christmas in the Hallway: on when the Warren's Christmas Hallway switch is (since 29 Nov 2026; it followed the site's skin before). The tree, gifts, garlands and snowy views are in their own sets of pictures;
    here we only say which sets to ask for, and let snow fall in the windows. */
 (function () {
     "use strict";
-    const worn = () => { try { if (/[?&]xmas=1/.test(location.search)) return true; const p = window.parent !== window ? window.parent : window; return !!(p.SkinWear && p.SkinWear.current && /^xmas$|christmas/i.test(String(p.SkinWear.current() || ""))); } catch (e) { return false; } };
+    const worn = () => /[?&]xmas=1/.test(location.search);      // the Warren's switch, passed in by js/hallway.js (29 Nov 2026): not the site's skin
     let tries = 0; const again = setInterval(() => { if (!window.HALLWAY_PLAY) { clearInterval(again); return; } if (worn() && !window.hallwayXmas) { window.hallwayXmas = true; if (window.HallwayLive) HallwayLive.wake(); } if (++tries > 8) clearInterval(again); }, 800);
     const LIVE = window.HallwayLive; if (!LIVE) return;
     const reducedX = matchMedia("(prefers-reduced-motion: reduce)");      // the lights and snow stay still for those who ask (10 Nov scan b, live 12)
