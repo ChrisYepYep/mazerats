@@ -207,6 +207,13 @@
         const pub = resolve(site, t);
         if (pub.why === "override") return false;
         if (pub.why === "schedule" && pub.since > pick.at) return false;
+        /* and its own dates ending (29 Nov 2026, the owner's: "when a skin's dates have ended ... everyone is sent back to classic, or
+           whatever skin is now live", picks of it included): a pick of a skin goes once one of that skin's windows has ended since it was
+           made, ended early in the Warren too; they can pick it again after, where it may still be picked */
+        if (pick.skin !== "classic") for (const w of (site && Array.isArray(site.skinSchedule) ? site.skinSchedule : [])) {
+            if (!w || w.skin !== pick.skin) continue;
+            for (const [, e] of spans(w, t)) if (e > pick.at && e <= t) return false;
+        }
         return pick.skin === "classic" ? choices(site, t).length > 0 : pickable(site, pick.skin, t);
     }
     // A window's palette: its own if it names one (null meaning the site's), else its skin's default.
