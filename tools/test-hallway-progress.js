@@ -26,7 +26,7 @@ const load0 = Module._load; Module._load = function (req, parent, ...r) { if (fa
 const { handler } = require(path.join(__dirname, "..", "netlify", "functions", "hallway-progress.js"));
 const call = async (method, body, headers = {}) => { const r = await handler({ httpMethod: method, headers: { host: "x.test", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.statusCode, body: JSON.parse(r.body) }; };
 (async () => {
-    let r = await call("GET"); assert.deepStrictEqual(r.body, { scraps: [], key: false, lost: { day: "", streak: 0, shelf: [], points: 0, best: 0, missed: 0 }, hunts: {} }, "starts empty");
+    let r = await call("GET"); assert.deepStrictEqual(r.body, { scraps: [], key: false, lost: { day: "", streak: 0, shelf: [], points: 0, best: 0, missed: 0, coins: {}, told: false }, hunts: {} }, "starts empty");
     r = await call("POST", { scraps: ["a", "b"], key: true }); assert.equal(r.status, 200); assert.deepStrictEqual(r.body.scraps, ["a", "b"]); assert.equal(r.body.key, false, "the page can't just say it has the key");
     r = await call("POST", { scraps: ["b", "c"] }); assert.deepStrictEqual(r.body.scraps, ["a", "b", "c"], "scraps only add");
     r = await call("POST", { lost: { day: "2026-11-07", streak: 3, shelf: ["duck"] } }); assert.equal(r.body.lost.streak, 3);
@@ -78,6 +78,10 @@ const call = async (method, body, headers = {}) => { const r = await handler({ h
     r = await call("POST", { lost: { day: "2026-11-08", streak: 4, shelf: [], points: 900, best: 600, missed: 1 } }); r = await call("POST", { lost: { day: "2026-11-08", streak: 4, shelf: [], points: 300, best: 100, missed: 0 } }); assert.equal(r.body.lost.points, 900, "points never go down"); assert.equal(r.body.lost.best, 600); assert.equal(r.body.lost.missed, 1);
     r = await call("POST", { lost: { day: "2026-11-09", streak: 2, shelf: [] } }); assert.equal(r.body.lost.streak, 4, "brought back never goes down");
     r = await call("POST", { lost: { day: "2099-01-01", streak: 9, shelf: [] } }); assert.notEqual(r.body.lost.day, "2099-01-01", "a date in the future is refused");
+    /* (29 Nov 2026) Lost Property's coins, by kind, only go up; hustle's all-ducks thanks, once heard, stays heard; nothing else is kept as a coin */
+    r = await call("POST", { lost: { day: "2026-11-09", streak: 5, shelf: [], coins: { CF_1_coin_bronze: 3, CF_10_coin_gold: 1, sushi: 4, CF_5_coin_silver: -2 }, told: true } }); assert.deepStrictEqual(r.body.lost.coins, { CF_1_coin_bronze: 3, CF_10_coin_gold: 1 }); assert.equal(r.body.lost.told, true);
+    r = await call("POST", { lost: { day: "2026-11-09", streak: 5, shelf: [], coins: { CF_1_coin_bronze: 1, CF_5_coin_silver: 2 }, told: false } }); assert.deepStrictEqual(r.body.lost.coins, { CF_1_coin_bronze: 3, CF_5_coin_silver: 2, CF_10_coin_gold: 1 }, "each kind's count only goes up"); assert.equal(r.body.lost.told, true, "told stays told");
+    r = await call("POST", { scraps: ["q"] }); assert.equal(r.body.lost.coins.CF_1_coin_bronze, 3, "a save without lost keeps the coins");
     /* (10 Nov scan, server finding 7) closed: no writes */
     { siteState = "coming-soon"; require("../netlify/functions/_hallway-open")._reset(); const r2 = await call("POST", { scraps: ["zz"] }); assert.equal(r2.status, 403, "closed: refused"); siteState = "live"; require("../netlify/functions/_hallway-open")._reset(); }
     Date.now = realNow; console.log("hallway-progress: all good", "(index ensured " + indexed + " times)");

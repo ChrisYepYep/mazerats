@@ -63,16 +63,33 @@ const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open 
     r = await findIt(o1); assert.equal(r.status, 200); assert.equal(r.body.secs, 360); assert.equal(r.body.points, pointsFor(360, 1), "clues counted here");
     const first = r.body.points;
     r = await findIt(o1); assert.equal(r.status, 409, "a find pays once");
-    /* no repeats until everything's been found */
-    const got = new Set([o1.k]); for (let i = 0; i < THINGS.length - 1; i++) { r = await call("POST", { act: "start" }); assert.ok(!got.has(r.body.k), "nothing found twice while there's something new: " + r.body.k); got.add(r.body.k); clock += 30e3; await findIt(r.body); }
-    assert.equal(got.size, THINGS.length); r = await call("POST", { act: "start" }); assert.equal(r.status, 200, "then anything again");
+    /* (29 Nov 2026, his) only ducks and Habloon coins: every duck in the list, the three coins, nothing else */
+    { const { DUCKS, COINS } = fn._for; assert.ok(DUCKS.length >= 40, "every Origins duck: " + DUCKS.length); assert.deepStrictEqual(COINS.map(t => t.k).sort(), ["CF_10_coin_gold", "CF_1_coin_bronze", "CF_5_coin_silver"]); assert.equal(DUCKS.length + COINS.length, THINGS.length, "nothing but ducks and coins");
+      assert.ok(!THINGS.some(t => t.k === "ff_tile_duck"), "the duck tile is a floor tile, not a duck"); assert.ok(THINGS.every(t => t.name && t.name.trim()), "every one named"); }
+    /* ducks before coins: no repeats, and no coin, until every duck has been handed in */
+    const isDuck = k => fn._for.DUCKS.some(t => t.k === k);
+    assert.ok(isDuck(o1.k), "the first search is a duck"); assert.equal(o1.ducksLeft, fn._for.DUCKS.length, "none in yet");
+    const got = new Set([o1.k]); for (let i = 0; i < fn._for.DUCKS.length - 1; i++) { r = await call("POST", { act: "start" }); assert.ok(isDuck(r.body.k), "a duck while any are left: " + r.body.k); assert.ok(!got.has(r.body.k), "no duck twice while there's one to find: " + r.body.k); got.add(r.body.k); clock += 30e3; const f = await findIt(r.body); assert.equal(f.body.ducksLeft, fn._for.DUCKS.length - got.size, "the hand-in says how many are left"); }
+    assert.equal(got.size, fn._for.DUCKS.length, "every duck once");
+    /* then coins only, copper the commonest, gold the rarest */
+    { const n = { CF_1_coin_bronze: 0, CF_5_coin_silver: 0, CF_10_coin_gold: 0 }; for (let i = 0; i < 40; i++) { r = await call("POST", { act: "start" }); assert.equal(r.status, 200); assert.ok(r.body.k in n, "coins only once the ducks are in: " + r.body.k); assert.equal(r.body.ducksLeft, 0); n[r.body.k]++; clock += 30e3; const f = await findIt(r.body); assert.equal(f.status, 200, "a coin can be found again and again"); }
+      const spots = spotsOf(MAP), seenAll = new Set(fn._for.DUCKS.map(t => t.k)), m = { CF_1_coin_bronze: 0, CF_5_coin_silver: 0, CF_10_coin_gold: 0 };
+      for (let i = 0; i < 20000; i++) m[fn._for.choose(spots, seenAll, null, false).k]++;
+      assert.ok(Math.abs(m.CF_1_coin_bronze / 20000 - .6) < .02 && Math.abs(m.CF_5_coin_silver / 20000 - .3) < .02 && Math.abs(m.CF_10_coin_gold / 20000 - .1) < .015, "copper 60, silver 30, gold 10: " + JSON.stringify(m));
+      /* a duck's still dealt when no spot suits any duck left, and the last duck after its own search ran out; a swap of the last duck has nothing else to give */
+      const one = new Set(fn._for.DUCKS.slice(1).map(t => t.k)), last = fn._for.DUCKS[0].k, skipAll = spots.map(s => ({ ...s, skip: THINGS.map(t => t.k) }));
+      assert.equal(fn._for.choose(skipAll, one, null, false).k, last, "skipped everywhere, still dealt");
+      assert.equal(fn._for.choose(spots, one, last, false).k, last, "the last duck again, after its search ran out");
+      assert.equal(fn._for.choose(spots, one, last, true), null, "no other duck to swap the last one for");
+      assert.ok(isDuck(fn._for.choose(spots, new Set(), "CF_1_coin_bronze", false).k), "ducks first, whatever came before"); }
+    r = await call("POST", { act: "start" }); assert.equal(r.status, 200, "then coins");
     /* start again while it's open: the same search, clock running (9 Nov scan, finding 2) */
     const before = r.body; assert.equal(before.swapsLeft, 2); clock += 50e3; r = await call("POST", { act: "start" }); assert.equal(r.body.k, before.k, "asking again gives the same thing"); assert.deepStrictEqual(r.body.spot, before.spot); assert.equal(r.body.resumed, true); assert.equal(r.body.left, 850e3, "on its own clock");
-    /* swap: something else, on the same clock, twice at most */
-    clock += 50e3; r = await call("POST", { act: "swap" }); assert.notEqual(r.body.k, before.k, "a different one"); assert.equal(r.body.left, 800e3, "the clock keeps going"); assert.equal(r.body.swapsLeft, 1); const sw = r.body; r = await findIt(before); assert.equal(r.status, 409, "the old one's gone");
+    /* swap: something else, on the same clock, twice at most (a coin may be the same kind, somewhere else) */
+    clock += 50e3; r = await call("POST", { act: "swap" }); assert.ok(r.body.k !== before.k || r.body.spot.x !== before.spot.x || r.body.spot.y !== before.spot.y || r.body.spot.level !== before.spot.level, "a different one"); assert.equal(r.body.left, 800e3, "the clock keeps going"); assert.equal(r.body.swapsLeft, 1); const sw = r.body; r = await call("POST", { act: "found", k: before.k, at: before.spot }); assert.equal(r.status, 409, "the old one's gone");
     r = await call("POST", { act: "swap" }); assert.equal(r.status, 200); assert.equal(r.body.swapsLeft, 0); const sw2 = r.body;
     r = await call("POST", { act: "swap" }); assert.equal(r.status, 409, "no third swap"); assert.equal(r.body.noSwaps, true);
-    r = await findIt(sw); assert.equal(r.status, 409, "the swapped-away one's gone too");
+    r = await call("POST", { act: "found", k: sw.k, at: sw.spot }); assert.equal(r.status, 409, "the swapped-away one's gone too");      // posted as it is: findIt would wait out the closed desk on the clock
     clock += 25e3; r = await findIt(sw2); assert.equal(r.body.secs, 125, "the clock never started again");
     /* cancel: leaving ends it, no points */
     r = await call("POST", { act: "start" }); const c = r.body; await call("POST", { act: "cancel" }); r = await findIt(c); assert.equal(r.status, 409, "cancelled");
@@ -136,5 +153,15 @@ const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open 
     r = await call("POST", { act: "nonsense" }); assert.equal(r.status, 400);
     /* (10 Nov scan, server finding 7) closed: no searches */
     { store.settings[0].hallwayState = "maintenance"; require("../netlify/functions/_hallway-open")._reset(); const r2 = await call("POST", { act: "start" }); assert.equal(r2.status, 403, "closed: refused"); store.settings[0].hallwayState = "live"; require("../netlify/functions/_hallway-open")._reset(); }
+    /* (29 Nov 2026, his) hustle's seat: one clock for everybody, a new seat every 60 to 120 minutes, never the same one twice running */
+    { const { hustleSlot, HUSTLE_EPOCH } = require(path.join(__dirname, "hallway-editor", "live-lost.js"));
+      for (const n of [2, 3, 7]) { let t = HUSTLE_EPOCH + 37 * 864e5 + 12345, prev = null; const used = new Set();
+        for (let i = 0; i < 400; i++) { const s = hustleSlot(t, n), len = (s.to - s.from) / 60e3; assert.ok(len >= 60 && len <= 120 && Number.isInteger(len), "60 to 120 whole minutes: " + len); assert.ok(s.from <= t && t < s.to, "the time is inside its stretch"); assert.ok(s.seat >= 0 && s.seat < n);
+          if (prev) { assert.equal(s.from, prev.to, "stretches meet"); assert.notEqual(s.seat, prev.seat, "never the same seat twice running"); } used.add(s.seat);
+          assert.deepStrictEqual(hustleSlot(s.from + 1, n), hustleSlot(s.to - 1, n), "the same all through a stretch"); prev = s; t = s.to; }
+        assert.equal(used.size, n, "every seat gets a turn"); }
+      const t = Date.UTC(2026, 11, 3, 15, 7); assert.deepStrictEqual(hustleSlot(t, 5), hustleSlot(t, 5), "the same answer every time"); delete require.cache[require.resolve(path.join(__dirname, "hallway-editor", "live-lost.js"))];
+      assert.deepStrictEqual(require(path.join(__dirname, "hallway-editor", "live-lost.js")).hustleSlot(t, 5), hustleSlot(t, 5), "and on another page (a fresh load)");
+      assert.equal(hustleSlot(t, 1).seat, 0, "one seat: always that one"); }
     Date.now = realNow; console.log("hallway-lost: all good (" + THINGS.length + " things, first find " + first + ")");
 })().catch(e => { console.error(e); process.exit(1); });

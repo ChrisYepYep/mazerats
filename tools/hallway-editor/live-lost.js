@@ -6,7 +6,20 @@
    things that open on the Hallway, and the arm that carries things. */
 (function () {
     "use strict";
-    const LIVE = window.HallwayLive; if (!LIVE) return;
+    /* ---------- where hustle sits (29 Nov 2026, his: "Every hour or two he sits in a different place"): one clock for everybody. Time from
+       EPOCH is cut into stretches of 60 to 120 whole minutes, each stretch's length and seat drawn from its number by a fixed hash, never the
+       same seat twice running. Pure arithmetic on the time, so every page agrees without asking anything; tools/test-hallway-lost.js checks
+       it in node (module.exports). The server doesn't check where a search starts, so it needn't know. ---------- */
+    const HUSTLE_EPOCH = Date.UTC(2026, 10, 1), hash32 = n => { let h = (n ^ 0x5bd1e995) >>> 0; h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0; h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0; return (h ^ (h >>> 15)) >>> 0; };
+    let schedMemo = null;
+    /* the stretch `t` falls in, and the seat (0 to n-1) for it: { seat, from, to } */
+    function hustleSlot(t, n) {
+        n = Math.max(1, n | 0); if (!(t >= HUSTLE_EPOCH)) return { seat: 0, from: -Infinity, to: HUSTLE_EPOCH, i: -1 };
+        let m = schedMemo && schedMemo.n === n && schedMemo.from <= t ? schedMemo : { n, i: 0, from: HUSTLE_EPOCH, seat: hash32(1e6) % n };
+        for (;;) { const to = m.from + (60 + hash32(m.i) % 61) * 60e3; if (t < to) { schedMemo = m; return { seat: m.seat, from: m.from, to, i: m.i }; } const i = m.i + 1; m = { n, i, from: to, seat: n > 1 ? (m.seat + 1 + hash32(i + 2e6) % (n - 1)) % n : 0 }; }
+    }
+    if (typeof module !== "undefined" && module.exports) module.exports = { hustleSlot, HUSTLE_EPOCH };
+    const LIVE = typeof window !== "undefined" && window.HallwayLive; if (!LIVE) return;
     const PLAY = !!window.HALLWAY_PLAY;
     /* the first spots, by the tile next to the furniture that half hides them, kept for a map saved before the Lost Property tab */
     const OLD_SPOTS = [["Ground", 58, 46], ["Ground", 75, 15], ["Ground", 83, 15], ["Ground", 91, 15], ["Floor 1", 71, -10], ["Floor 1", 151, -16], ["Floor 2", 60, -21], ["Ground", 94, -7], ["Ground", 73, 3], ["Ground", 86, 3], ["Floor 1", 36, -1], ["Floor 2", 20, 15], ["Floor 2", 26, 5], ["Floor 2", 26, 8], ["Ground", 78, 2], ["Ground", 67, 0], ["Floor 1", 83, -12], ["Ground", 71, 4], ["Ground", 74, 15], ["Ground", 82, 15], ["Ground", 84, 5], ["Ground", 58, 38]];
@@ -29,6 +42,13 @@
     let thingsAsk = null;
     const loadThings = () => thingsAsk || (thingsAsk = fetch("art/ideas/lost.json").then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status)))).then(j => { things = j.filter(t => t && t.name && t.name.trim()); restore(); }).catch(() => { if (!things) things = []; thingsAsk = null; }));
     loadThings();
+    /* only ducks and Habloon coins (29 Nov 2026): every duck first, then coins. The server says how many ducks are left with each search and
+       hand-in; until it has, the page goes by its own record */
+    const ducks = () => (things || []).filter(t => t.kind === "duck"), isCoin = t => !!t && t.kind === "coin";
+    let ducksLeftSrv = null;
+    const shelfSet = () => new Set(((prog() && prog().get().lost) || {}).shelf || []);
+    function allDucksIn() { if (ducksLeftSrv === 0) return true; const d = ducks(), have = shelfSet(); return d.length > 0 && d.every(t => have.has(t.k)); }
+    const COIN_WEIGHT = { copper: 60, silver: 30, gold: 10 };
     let round = null, carrying = null;
     const KIND_OF = k => k === "sofa" || k === "ghsofa" ? "sofa" : k === "chair" || k === "ghchair" ? "chair" : /table/.test(k) ? "table" : /^ero/.test(k) ? "planter" : null;
     const tilesOf = p => window.FurniParts && FurniParts.tiles ? FurniParts.tiles(p) : [[p.x, p.y]];
@@ -57,9 +77,14 @@
     /* per tab (10 Nov scan, server finding 13): a second Hallway tab read it and cancelled the first tab's search */
     const saveRound = () => { try { if (round) sessionStorage.setItem(ROUND, "1"); else sessionStorage.removeItem(ROUND); } catch (e) { /* this visit only */ } };
     /* the editor on its own: a thing you haven't found, at a spot that suits it */
-    function chooseHere(notK) { const sp = mapSpots().filter(s => LIVE.map.levels.includes(s.l)).filter(canPickUp), have = new Set(((prog() && prog().get().lost) || {}).shelf || []), all = (things || []).filter(t => t.k !== notK), fresh = all.filter(t => !have.has(t.k)); for (const t of shuffled(fresh.length ? fresh : all)) { const fit = sp.filter(s => !s.skip.includes(t.k)); if (fit.length) return { thing: t, spot: fit[Math.floor(Math.random() * fit.length)] }; } return null; }
+    /* by the server's rules (hallway-lost.js choose): a duck not yet handed in while there are any, then coins, copper 60, silver 30, gold 10 */
+    function chooseHere(notK, swap) { const sp = mapSpots().filter(s => LIVE.map.levels.includes(s.l)).filter(canPickUp), have = shelfSet(), rnd = list => list[Math.floor(Math.random() * list.length)]; if (!sp.length) return null;
+        const left = ducks().filter(t => !have.has(t.k));
+        if (left.length) { let pool = left.filter(t => t.k !== notK); if (!pool.length && !swap) pool = left; if (!pool.length) return null; for (const t of shuffled(pool)) { const fit = sp.filter(s => !s.skip.includes(t.k)); if (fit.length) return { thing: t, spot: rnd(fit) }; } return { thing: rnd(pool), spot: rnd(sp) }; }
+        const coins = (things || []).filter(isCoin); if (!coins.length) return null; let n = Math.random() * coins.reduce((s, t) => s + (COIN_WEIGHT[t.coin] || 0), 0), t = coins[0]; for (const c of coins) { n -= COIN_WEIGHT[c.coin] || 0; if (n < 0) { t = c; break; } }
+        const fit = sp.filter(s => !s.skip.includes(t.k)); return { thing: t, spot: rnd(fit.length ? fit : sp) }; }
     /* a search from the server's answer */
-    function fromServer(r) { const map = LIVE.map, thing = things && things.find(t => t.k === r.k), l = map && levelOf(map, { level: r.spot.level, name: r.spot.name }); if (!thing || !l) return null; if (r.v) { try { localStorage.setItem(VISITOR, r.v); } catch (e) { /* only this visit */ } } if (r.name) myName = r.name; return { thing, spot: { l, x: r.spot.x, y: r.spot.y, skip: [] }, hints: r.hints | 0, t0: Date.now() - (LIMIT_MS - (typeof r.left === "number" ? r.left : LIMIT_MS)), swapsLeft: typeof r.swapsLeft === "number" ? r.swapsLeft : MAX_SWAPS, resumed: !!r.resumed }; }
+    function fromServer(r) { const map = LIVE.map, thing = things && things.find(t => t.k === r.k), l = map && levelOf(map, { level: r.spot.level, name: r.spot.name }); if (typeof r.ducksLeft === "number") ducksLeftSrv = r.ducksLeft; if (!thing || !l) return null; if (r.v) { try { localStorage.setItem(VISITOR, r.v); } catch (e) { /* only this visit */ } } if (r.name) myName = r.name; return { thing, spot: { l, x: r.spot.x, y: r.spot.y, skip: [] }, hints: r.hints | 0, t0: Date.now() - (LIMIT_MS - (typeof r.left === "number" ? r.left : LIMIT_MS)), swapsLeft: typeof r.swapsLeft === "number" ? r.swapsLeft : MAX_SWAPS, resumed: !!r.resumed }; }
     let myName = null;
     async function newSearch(swap) {
         let pick;
@@ -68,7 +93,7 @@
         if (PLAY) { const r = await lostPost({ act: swap ? "swap" : "start" }); if (!r || r.error) { if (r && r.noSwaps && round) { round.swapsLeft = 0; return "noswaps"; } return r && r.status === 429 ? "busy" : r && (r.error === "offline" || r.status >= 500) ? "offline" : null; } pick = fromServer(r);      // out of reach isn't "nothing missing" (15 Nov scan, live L7)
             /* a thing this page's list doesn't know (the two lists drifted apart): swapped for one it does, on the same clock (10 Nov scan, server finding 21) */
             if (!pick && r.swapsLeft > 0) { const r2 = await lostPost({ act: "swap" }); if (r2 && !r2.error) pick = fromServer(r2); } }
-        else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k); if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now(), swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
+        else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k, !!swap); if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now(), swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
         if (!pick) return null; round = pick; saveRound(); window.hwTrack(swap ? "hallway_lost_swap" : "hallway_lost_start"); thingImg(pick.thing.f); tick(); LIVE.wake(); return pick;
     }
     /* coming back: a search you left has ended (his: go back to hustle). What you were carrying you still have. */
@@ -105,13 +130,24 @@
     const SEAT_LIFT = 3;
     const seatAt = (l, x, y) => (l.props || []).find(p => (p.k === "chair" || p.k === "sofa" || p.k === "barstool" || p.k === "ghsofa" || p.k === "ghchair") && tilesOf(p).some(t => t[0] === x && t[1] === y)) || null;
     const facing = p => { const r = window.FurniParts ? FurniParts.rotOf(p) : (p.rot || 0); return p.k === "sofa" || p.k === "ghsofa" || p.k === "ghchair" ? (r ? 2 : 4) : [2, 4, 6, 0][r & 3]; };
-    let seatKey = "", seatWas = null;
+    /* his seats (29 Nov 2026): map.hustleSeats [{ level, x, y }], picked in the editor's Lost Property tab, one at a time by hustleSlot. With
+       none, map.hustle, his one seat from before; with neither, the seat nearest the desk. A seat whose chair has gone is left out. */
+    let seatKey = "", seatWas = null, seatsOk = [], held = null, forced = null, goingToHim = false;
+    const seatOf = (map, h) => { const l = h && map.levels.find(q => q.id === h.level), p = l && seatAt(l, h.x, h.y); return p ? { l, x: h.x, y: h.y, p, dir: facing(p) } : null; };
+    function scheduledSeat() {
+        const map = LIVE.map; if (!map) return null; const h = map.hustle, list = Array.isArray(map.hustleSeats) ? map.hustleSeats : [], key = JSON.stringify(h || null) + JSON.stringify(list) + map.levels.map(l => (l.props || []).length + "/" + (l.wallItems || []).length).join();
+        if (key !== seatKey || (seatWas && !map.levels.includes(seatWas.l))) { seatKey = key; seatsOk = list.map(q => seatOf(map, q)).filter(Boolean); seatWas = seatOf(map, h);
+            if (!seatWas) { let best = null, bd = 1e9; for (const d of desks()) for (const p of (d.l.props || [])) { if (p.k !== "chair" && p.k !== "sofa") continue; for (const [x, y] of tilesOf(p)) { const dd = Math.hypot(x - d.front[0], y - d.front[1]); if (dd < bd) { bd = dd; best = { l: d.l, x, y, p, dir: facing(p) }; } } } seatWas = best; } }
+        if (forced !== null && seatsOk[forced]) return seatsOk[forced];      // the editor's "sit him here to look"
+        return seatsOk.length ? seatsOk[hustleSlot(Date.now(), seatsOk.length).seat] : seatWas;
+    }
+    /* he doesn't get up mid-conversation: while you're talking to him, walking up to him, or waiting on his answer, he stays where he was, and
+       moves once you've gone. A search or a find carried is his clock's business, not his seat's, so nothing else minds where he is */
+    const nearSeat = s => { const w = LIVE.walker; if (!s || !w) return false; const wl = w.seat ? w.seat.l : w.l; return wl === s.l && Math.max(Math.abs(Math.round(w.x) - s.x), Math.abs(Math.round(w.y) - s.y)) <= 1; };
     function hustleSeat() {
-        const map = LIVE.map; if (!map) return null; const h = map.hustle, key = JSON.stringify(h || null) + map.levels.map(l => (l.props || []).length + "/" + (l.wallItems || []).length).join();
-        if (key === seatKey && (!seatWas || map.levels.includes(seatWas.l))) return seatWas; seatKey = key; seatWas = null;
-        if (h) { const l = map.levels.find(q => q.id === h.level), p = l && seatAt(l, h.x, h.y); if (p) return (seatWas = { l, x: h.x, y: h.y, p, dir: facing(p) }); }
-        let best = null, bd = 1e9; for (const d of desks()) for (const p of (d.l.props || [])) { if (p.k !== "chair" && p.k !== "sofa") continue; for (const [x, y] of tilesOf(p)) { const dd = Math.hypot(x - d.front[0], y - d.front[1]); if (dd < bd) { bd = dd; best = { l: d.l, x, y, p, dir: facing(p) }; } } }
-        return (seatWas = best);
+        const s = scheduledSeat(), map = LIVE.map;
+        if (held && held !== s && map && map.levels.includes(held.l) && seatAt(held.l, held.x, held.y) && (repliesBox || busy || goingToHim || (talked && nearSeat(held)))) return held;
+        held = s; return s;
     }
     const npcCv = document.createElement("canvas"); npcCv.width = 33; npcCv.height = 56; const ng = npcCv.getContext("2d", { willReadFrequently: true });
     const npcImg = (dir, act) => { const f = "art/npc/hustle/s-" + dir + "-" + act + "-0.png"; let i = imgs.get(f); if (!i) { i = new Image(); i.onload = () => LIVE.wake(); i.src = f; imgs.set(f, i); } return i; };
@@ -143,7 +179,7 @@
     function pick() {
         const t = showing(); if (!t || t === preview) return; const secs = Math.round((Date.now() - (t.t0 || Date.now())) / 1000); carryPts = pointsFor(PLAY ? Math.max(secs, 120) : secs, t.hints); round = null; saveRound();      // no hand-in before two minutes, so never more than that pays
         carryMeta = { k: t.thing.k, at: { level: t.spot.l.id, x: t.spot.x, y: t.spot.y }, t0: t.t0 || Date.now(), hints: t.hints | 0 }; setCarry(t.thing); window.hwTrack("hallway_lost_found");
-        say("You", "Got it! That's the " + nice(t.thing.name) + ".", false); flash("Found it!", fmt(secs * 1000) + " to find" + (t.hints ? ", " + t.hints + (t.hints === 1 ? " clue" : " clues") : ", no clues") + ". Hand it in at the desk.");
+        say("You", "Got it! That's " + the(t.thing) + ".", false); flash("Found it!", fmt(secs * 1000) + " to find" + (t.hints ? ", " + t.hints + (t.hints === 1 ? " clue" : " clues") : ", no clues") + ". Hand it in at the desk.");
         saveCarryPts(); tick();
     }
     let carryMeta = null;
@@ -156,9 +192,11 @@
             if (w.seat && !w.walking && seats.some(([x, y]) => w.seat.l === t.spot.l && w.seat.x === x && w.seat.y === y)) { pick(); return true; }
             for (const [x, y] of seats.sort((a, b) => Math.hypot(a[0] - w.x, a[1] - w.y) - Math.hypot(b[0] - w.x, b[1] - w.y))) if (LIVE.sitOn && LIVE.sitOn(t.spot.l, x, y, pick)) return true; } }
         /* hustle: walk up to him */
-        if (onHustle(px, py)) { if (repliesBox || busy) return true; talked = false; if (byHustle()) { talk(); return true; } const s = hustleSeat(), w = LIVE.walker, near = nextTo(s).sort((a, b) => Math.hypot(a[0] - w.x, a[1] - w.y) - Math.hypot(b[0] - w.x, b[1] - w.y)); for (const [x, y] of near) if (LIVE.walkTo(s.l, x, y, () => talk())) return true; return true; }
-        /* the desk: hand in what you're carrying; otherwise its book, your record */
-        const desk = deskAt(px, py); if (desk) { if (!carrying) { ledger(); return true; } if (standingAt(desk)) { handIn(desk, true); return true; } const f = desk.front; if (LIVE.walkTo(desk.l, f[0], f[1], () => handIn(desk, true))) return true; return false; }
+        if (onHustle(px, py)) { if (repliesBox || busy) return true; talked = false; if (byHustle()) { talk(); return true; } const s = hustleSeat(), w = LIVE.walker, near = nextTo(s).sort((a, b) => Math.hypot(a[0] - w.x, a[1] - w.y) - Math.hypot(b[0] - w.x, b[1] - w.y)); for (const [x, y] of near) if (LIVE.walkTo(s.l, x, y, () => { goingToHim = false; if (byHustle()) talk(); })) { goingToHim = true; return true; } return true; }
+        /* the desk's book (29 Nov 2026, his: only the book opens Lost Property): your record, or, carrying something, the way to hand it in.
+           The rest of the desk is the floor behind it, which can be walked (editor.js stairLevels "behind the Lost Property counter") */
+        const desk = deskAt(px, py); if (desk && onBook(desk, px, py)) { if (!carrying) { ledger(); return true; } if (standingAt(desk)) { handIn(desk, true); return true; } const f = desk.front; if (LIVE.walkTo(desk.l, f[0], f[1], () => handIn(desk, true))) return true; return false; }
+        if (desk) { const b = behind(desk, px); if (b && LIVE.walkTo(b.S, b.x, b.y)) return true; }
         return false;
     });
     function desks(only) { const map = LIVE.map, out = []; if (!map) return out; const def = (window.WALL_ITEMS || []).find(i => i.id === "i_desk"); if (!def) return out; for (const l of (only ? [only] : map.levels)) for (const q of (l.wallItems || [])) { if (q.k !== "i_desk") continue; const o = Math.round(q.at - def.snapAt), tile = (back, along) => q.axis === "y" ? [q.line - back, o + along] : [o + along, q.line - back]; out.push({ l, q, o, front: tile(-0, 1), fronts: [0, 1, 2, 3, 4].map(k => tile(0, k)) }); } return out; }
@@ -167,6 +205,17 @@
         for (const d of desks(LIVE.floor)) { const q = d.q, z = LIVE.nodeZ(d.l, d.front[0], d.front[1]) || 0, a = q.axis === "y" ? LIVE.mapPoint(q.line, d.o, z) : LIVE.mapPoint(d.o, q.line, z), b = q.axis === "y" ? LIVE.mapPoint(q.line, d.o + 5, z) : LIVE.mapPoint(d.o + 5, q.line, z), lo = Math.min(a[0], b[0]), hi = Math.max(a[0], b[0]); if (px < lo - 4 || px > hi + 4) continue; const t = (px - a[0]) / (b[0] - a[0]), y = a[1] + (b[1] - a[1]) * t; if (py > y + 4 || py < y - 72) continue; return d; }
         return null;
     }
+    /* the open book on the counter, in the desk's own terms: t tiles along it from its start, up pixels over its floor line. Measured on the
+       drawn desk (29 Nov 2026): the book runs from 2.4 to 4.1 tiles along, 28 to 40 over the floor line; a little more is given all round */
+    const BOOK = { t0: 2.3, t1: 4.2, up0: 26, up1: 44 };
+    function onBook(d, px, py) { const q = d.q, z = LIVE.nodeZ(d.l, d.front[0], d.front[1]) || 0, a = q.axis === "y" ? LIVE.mapPoint(q.line, d.o, z) : LIVE.mapPoint(d.o, q.line, z), b = q.axis === "y" ? LIVE.mapPoint(q.line, d.o + 5, z) : LIVE.mapPoint(d.o + 5, q.line, z);
+        const t = (px - a[0]) / (b[0] - a[0]) * 5, up = a[1] + (b[1] - a[1]) * t / 5 - py; return t >= BOOK.t0 && t <= BOOK.t1 && up >= BOOK.up0 && up <= BOOK.up1; }
+    /* the floor behind the counter that a click on the desk's body stands for: editor.js's stairLevels "behind the Lost Property counter",
+       two tiles back from the wall line, 2 to 5 along. The tile nearest along to where it was clicked */
+    function behind(d, px) { const S = (LIVE.graphLevels || []).find(r => r.stair && r.stair.lost && r.stair.low === d.l && r.stair.lost.line === d.q.line && r.stair.lost.o === d.o && r.stair.lost.axis === d.q.axis); if (!S) return null;
+        const z = LIVE.nodeZ(d.l, d.front[0], d.front[1]) || 0, a = d.q.axis === "y" ? LIVE.mapPoint(d.q.line, d.o, z) : LIVE.mapPoint(d.o, d.q.line, z), b = d.q.axis === "y" ? LIVE.mapPoint(d.q.line, d.o + 5, z) : LIVE.mapPoint(d.o + 5, d.q.line, z);
+        const along = Math.max(2, Math.min(5, Math.floor((px - a[0]) / (b[0] - a[0]) * 5))), t = d.q.axis === "y" ? [d.q.line - 2, d.o + along] : [d.o + along, d.q.line - 2];
+        return S.tiles.has(t + "") ? { S, x: t[0], y: t[1] } : null; }
     const standingAt = d => { const w = LIVE.walker; return !!w && !w.walking && d.fronts.some(t => t[0] === Math.round(w.x) && t[1] === Math.round(w.y)) && w.l === d.l; };
     /* handing it in: the bell, the book, the points banked */
     /* the desk shut (15 Nov 2026, the owner's words): once per visit to the desk, or again when it's clicked */
@@ -178,6 +227,7 @@
     }
     async function handIn(desk, clicked) {
         if (!carrying || handing) return;
+        const hadAll = allDucksIn();      // before the desk's answer, which says how many are left now
         let pts = carryPts || 0, note = null;
         /* on the site: the desk is shut for the search's first two minutes, and then the server counts it. A thing carried from before this (no
            carryMeta) was counted when it was picked up, the old way, and is just handed in */
@@ -199,12 +249,16 @@
             else if (r && r.error) { pts = 0; note = ["Not counted", "Handed in, but its search had ended"]; }
             else if (r && r.late) { pts = 0; note = ["Not counted", "Handed in, but its search had run out of time"]; }
             else if (r && typeof r.points === "number") pts = r.points;
+            if (r && typeof r.ducksLeft === "number") ducksLeftSrv = r.ducksLeft;
         }
         ding(); const p = prog(), st = p && p.get(), lost = (st && st.lost) || { shelf: [] }, total = (lost.streak || 0) + 1, got = carrying;
-        if (p) p.save({ lost: { day: today(), streak: total, shelf: [...new Set([...(lost.shelf || []), got.k])], points: (lost.points || 0) + pts, best: Math.max(lost.best || 0, pts), missed: lost.missed || 0 } });
+        /* a coin is counted by kind, as many as are handed in (29 Nov 2026, his: "The record counts each kind") */
+        const coins = { ...(lost.coins || {}) }; if (isCoin(got)) coins[got.k] = (coins[got.k] || 0) + 1;
+        if (p) p.save({ lost: { day: today(), streak: total, shelf: [...new Set([...(lost.shelf || []), got.k])], points: (lost.points || 0) + pts, best: Math.max(lost.best || 0, pts), missed: lost.missed || 0, coins, told: !!lost.told } });
         carryPts = 0; carryMeta = null; setCarry(null); saveCarryPts(); window.hwTrack("hallway_lost_handed");
-        say("You", "Here's the " + nice(got.name) + ", for Lost Property.");
-        if (note) flash(note[0], note[1]); else flash(pts ? "+" + pts + " points" : "Handed in", "The " + nice(got.name) + " is back in Lost Property. That's " + total + " you've brought back."); tick();
+        say("You", "Here's " + the(got) + ", for Lost Property.");
+        const lastDuck = !hadAll && !isCoin(got) && allDucksIn();
+        if (note) flash(note[0], note[1]); else flash(pts ? "+" + pts + " points" : "Handed in", lastDuck ? "That's every missing duck back in Lost Property. Go and tell hustle." : cap(the(got)) + " is back in Lost Property. That's " + total + " you've brought back."); tick();
     }
 
     /* ---------- speech bubbles, as the game's: white, rounded, the speaker's name first, the newest at the bottom, the old ones pushed up.
@@ -232,9 +286,11 @@
     function replies(list) { closeReplies(); repliesBox = document.createElement("div"); repliesBox.className = "hw-replies hw-replies-under"; repliesBox.setAttribute("role", "group"); repliesBox.setAttribute("aria-label", "Reply to hustle"); repliesBox.addEventListener("pointerdown", e => e.stopPropagation()); for (const [text, fn] of list) { const b = document.createElement("button"); b.type = "button"; b.className = "mr-btn btn small"; b.textContent = text; b.addEventListener("click", () => { if (busy) return; busy = true; closeReplies(); say("You", text); setTimeout(() => { busy = false; fn(); }, 500); }); repliesBox.appendChild(b); } (document.getElementById("stage") || document.body).appendChild(repliesBox); placeBubbles(); const first = repliesBox.querySelector("button"); if (first && !matchMedia("(pointer: coarse)").matches && !document.querySelector(".hw-sheet")) first.focus({ preventScroll: true }); }      /* not from under an open window ("Lost Property record" opens it, then asks again): the focus went behind it (29 Nov) */
     function closeReplies() { if (repliesBox) { repliesBox.remove(); repliesBox = null; } }
     const ding = () => { let A; try { if (localStorage.getItem("hallway-music") === "0") return; const C = window.AudioContext || window.webkitAudioContext; A = ding.a || (ding.a = new C()); if (A.state !== "running") A.resume().catch(() => {}); } catch (e) { return; } const t = A.currentTime + .01; for (const [f, v] of [[2093, .09], [3136, .05], [4186, .02]]) { const o = A.createOscillator(), h = A.createGain(); o.type = "sine"; o.frequency.value = f; h.gain.setValueAtTime(0, t); h.gain.linearRampToValueAtTime(v, t + .003); h.gain.exponentialRampToValueAtTime(.0005, t + 1.1); o.connect(h); h.connect(A.destination); o.start(t); o.stop(t + 1.15); } };
-    const PROPER = /^(christmas|xmas|valentine'?s?|easter|halloween|habbo|habbos|santa|rudolph|london|paris|egypt|egyptian|japanese|chinese|tiki|dragon's)$/i;
+    const PROPER = /^(christmas|xmas|valentine'?s?|easter|halloween|habbo|habbos|santa|rudolph|london|paris|egypt|egyptian|japanese|chinese|tiki|dragon's|habloons?|quackzar|glukko|deepgrove|nigiri|wasabi|donburi)$/i;
     function nice(name) { return String(name || "").split(" ").map(w => PROPER.test(w) ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase()).join(" "); }
-    const H = "hustle", asking = t => "It's the " + nice(t.thing.name) + ". It's somewhere in the Hallway. Hand it in at the Lost Property desk when you find it.";
+    /* "the rubber duck", "a bronze Habloon" (there's more than one of each coin), and a duck with a name of his own just by it ("Quackzar the genie") */
+    const OWN_NAME = /^quackzar\b/i, the = t => isCoin(t) ? "a " + nice(t.name) : OWN_NAME.test(t.name) ? nice(t.name) : "the " + nice(t.name), cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const H = "hustle", asking = t => "It's " + the(t.thing) + ". It's somewhere in the Hallway. Hand it in at the Lost Property desk when you find it.";
     const totalIn = () => { const p = prog(), l = p && p.get().lost; return (l && l.streak) || 0; };
     async function startSearch() { busy = true; try { const t = await newSearch(false); if (t === "busy") { say(H, "Lots of people asking just now. Try me again in a little while."); return; } if (t === "offline" || t === "nolist") { say(H, "I can't reach the Lost Property office just now. Try me again in a little while."); return; } if (!t) { say(H, "Actually, I can't think of anything missing right now. Come back in a bit."); return; } say(H, t.resumed ? "You're still looking for one, remember? " + asking(t) : "Thank you! " + asking(t)); chatMenu(); } finally { busy = false; } }
     const DOING = { sofa: "I was having a sit-down on one of the sofas before it went.", chair: "I sat down on a chair for a bit, to look at my notes.", table: "I put my things down on a table for a minute.", planter: "I stopped to look at the plants on the way.", steps: "I sat on some small steps to catch my breath." };
@@ -256,17 +312,27 @@
         if (busy) return; talked = true;
         /* you turn to him, unless you're sat down */
         { const s = hustleSeat(), w = LIVE.walker; if (s && w && !w.seat) { const dx = Math.sign(s.x - Math.round(w.x)), dy = Math.sign(s.y - Math.round(w.y)), D = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]].findIndex(([a, b]) => a === dx && b === dy); if (D >= 0) { w.dir = D; LIVE.wake(); } } }
-        if (carrying) { say(H, "You found the " + nice(carrying.name) + "! Don't give it to me, it goes back to Lost Property. Hand it in at the desk."); replies([["Will do", () => say(H, "Thank you!")], ["Lost Property record", () => ledger()]]); return; }
+        if (carrying) { say(H, "You found " + the(carrying) + "! Don't give it to me, it goes back to Lost Property. Hand it in at the desk."); replies([["Will do", () => say(H, "Thank you!")], ["Lost Property record", () => ledger()]]); return; }
         if (round) { say(H, "Any luck? " + asking(round)); chatMenu(); return; }
+        /* every duck handed in (29 Nov 2026, his words): the first time you come up to him after that, he thanks you, and if you ask, tells you
+           about the coins. Once heard, it's kept (progress, lost.told) */
+        if (allDucksIn() && !told()) { markTold(); say(H, "You've found all the missing ducks and handed them into the Lost Property desk! Thank you!");
+            replies([["You're welcome!", () => {}], ["Anything else missing?", () => { say(H, "Everything is safely back in the Index, but if you'd like to help us keep the lights on, I hear you can find some Habloon coins scattered around the hallway."); busy = true; setTimeout(() => { busy = false; say(H, "Hand those in at the Lost Property desk once you've found them"); coinMenu(); }, 1600); }]]); return; }
+        if (allDucksIn()) { say(H, "Back again? There are still Habloon coins scattered around the hallway."); coinMenu(); return; }
         say(H, totalIn() ? "Back again? More of the Furni Index items have gone missing in the Maze Rats Hallway!" : "Hello! Some of the Furni Index items have gone missing round the Maze Rats Hallway. Could you find one and hand it in at Lost Property?");
         replies([["Of course, what's missing?", startSearch], ["Lost Property record", () => { ledger(); replies([["Of course, what's missing?", startSearch], NOT_NOW]); }], NOT_NOW]);
     }
+    const COIN_ASK = "I'll look for one";
+    function coinMenu() { replies([[COIN_ASK, startSearch], ["Lost Property record", () => { ledger(); replies([[COIN_ASK, startSearch], NOT_NOW]); }], NOT_NOW]); }
+    const told = () => { const p = prog(), l = p && p.get().lost; return !!(l && l.told); };
+    function markTold() { const p = prog(); if (!p) return; const l = p.get().lost || {}; p.save({ lost: { ...l, day: l.day || today(), shelf: l.shelf || [], told: true } }); }
     /* walking up to hustle starts it; walking off ends the chat. Walking up to the desk with something hands it in */
     setInterval(() => { const w = LIVE.walker; if (!w || document.hidden || preview) return; const near = byHustle();
         if (near && !talked && !busy) talk();
         if (!near && w.walking && (repliesBox || bubbles.some(q => q.chat))) { closeReplies(); dropChat(); }
         if (!near && !w.walking) { const s = hustleSeat(); if (!s || Math.abs(s.x - w.x) + Math.abs(s.y - w.y) > 3 || s.l !== w.l) talked = false; }
         if (w.walking) { shutShown = false; deskDown = false; }      // the closed desk speaks again on the next visit, and a failed hand-in is tried again
+        else goingToHim = false;      // arrived, or the walk to him was given up for another
         if (carrying && !w.walking) { const d = desks(w.l).find(standingAt); if (d) handIn(d); }
     }, 300);
 
@@ -280,7 +346,7 @@
         /* out of time: it's gone, a miss, and hustle will have another */
         /* after the server's 20 seconds' grace too, as it does (scan 18 Nov evening: "Time's up" at 15:00 while it still held the search open, so
            asking hustle in that gap gave back the same search and a second miss) */
-        if (t && !carrying && t.t0 && Date.now() - t.t0 > LIMIT_MS + GRACE_MS) { const name = nice(t.thing.name), p = prog(), st = p && p.get(), lost = (st && st.lost) || {}; if (p) p.save({ lost: { ...lost, day: lost.day || today(), shelf: lost.shelf || [], missed: (lost.missed || 0) + 1 } }); round = null; saveRound(); window.hwTrack("hallway_lost_missed"); LIVE.wake(); flash("Time's up", "Too slow: the " + name + " went missing for good. Ask hustle for another."); }
+        if (t && !carrying && t.t0 && Date.now() - t.t0 > LIMIT_MS + GRACE_MS) { const name = the(t.thing), p = prog(), st = p && p.get(), lost = (st && st.lost) || {}; if (p) p.save({ lost: { ...lost, day: lost.day || today(), shelf: lost.shelf || [], missed: (lost.missed || 0) + 1 } }); round = null; saveRound(); window.hwTrack("hallway_lost_missed"); LIVE.wake(); flash("Time's up", "Too slow: " + name + " went missing for good. Ask hustle for another."); }
         const now = round, show = !!(now || carrying) && !document.body.classList.contains("hw-screensaver");
         if (!show) { if (hud) hud.hidden = true; return; }
         if (!hud) { hud = document.createElement("button"); hud.type = "button"; hud.className = "hw-lost-hud"; hud.setAttribute("aria-label", "Lost Property: open your record"); hud.addEventListener("pointerdown", e => e.stopPropagation()); hud.addEventListener("click", () => ledger()); stage.appendChild(hud); }
@@ -292,9 +358,9 @@
         if (carrying) { hud.classList.add("got"); const left = carryLeft();
             if (left === null) { small.textContent = "Hand it in at Lost Property"; big.textContent = carryPts ? carryPts + " pts" : nice(thing.name); hud.classList.remove("low", "very-low", "late"); return; }
             if (left <= -GRACE_MS) { small.textContent = "Out of time: hand it in anyway"; big.textContent = "0 pts"; /* short: the name, drawn twice the size, ran out of the box */ hud.classList.remove("low", "very-low"); hud.classList.add("late");
-                if (lateWarned !== carryMeta.t0) { lateWarned = carryMeta.t0; flash("Out of time", "The search for the " + nice(thing.name) + " has run out. Hand it in for your shelf, but it won't score."); } return; }
+                if (lateWarned !== carryMeta.t0) { lateWarned = carryMeta.t0; flash("Out of time", "The search for " + the(thing) + " has run out. Hand it in for your shelf, but it won't score."); } return; }
             small.textContent = fmt(left) + " left to hand in"; big.textContent = carryPts ? carryPts + " pts" : nice(thing.name); hud.classList.remove("late"); hud.classList.toggle("low", left < 120e3); hud.classList.toggle("very-low", left < 30e3); return; }
-        hud.classList.remove("got"); const left = LIMIT_MS - (Date.now() - now.t0); small.textContent = "Find the " + nice(thing.name); big.textContent = fmt(left); hud.classList.toggle("low", left < 120e3); hud.classList.toggle("very-low", left < 30e3);
+        hud.classList.remove("got"); const left = LIMIT_MS - (Date.now() - now.t0); small.textContent = "Find " + the(thing); big.textContent = fmt(left); hud.classList.toggle("low", left < 120e3); hud.classList.toggle("very-low", left < 30e3);
     }
     setInterval(() => { if (!document.hidden) tick(); }, 1000);
     /* a moment's note in the middle of the screen: the points for a find, or time running out */
@@ -310,8 +376,8 @@
         const pic = el("div", "hw-lp-pic"); if (shown) pic.appendChild(img(shown, 2)); else pic.appendChild(el("span", "hw-lp-q", "?")); now.appendChild(pic);
         const words = el("div", "hw-lp-words"), live = el("div", "hw-lp-live"); now.appendChild(words);
         let timer = 0;
-        if (carrying) { const left = carryLeft(); words.append(el("small", "", "You've found it"), el("b", "", "The " + nice(carrying.name)), el("p", "", left !== null && left <= -GRACE_MS ? "Its search has run out of time: hand it in at the desk for your shelf, but it won't score." : "Hand it in at the Lost Property desk for its " + (carryPts || 0) + " points" + (left !== null ? ", within " + fmt(left) + "." : "."))); }
-        else if (t) { words.append(el("small", "", "Looking for"), el("b", "", "The " + nice(t.thing.name)), live); const upd = () => { const left = LIMIT_MS - (Date.now() - t.t0), secs = Math.round((Date.now() - t.t0) / 1000); live.replaceChildren(el("span", "hw-lp-clock" + (left < 120e3 ? " low" : ""), fmt(left) + " left"), el("span", "", "Clues " + Math.min(3, t.hints || 0) + " of 3"), el("span", "", "Worth " + pointsFor(secs, t.hints) + " points now")); }; upd(); timer = setInterval(upd, 1000); }
+        if (carrying) { const left = carryLeft(); words.append(el("small", "", "You've found it"), el("b", "", cap(the(carrying))), el("p", "", left !== null && left <= -GRACE_MS ? "Its search has run out of time: hand it in at the desk for your shelf, but it won't score." : "Hand it in at the Lost Property desk for its " + (carryPts || 0) + " points" + (left !== null ? ", within " + fmt(left) + "." : "."))); }
+        else if (t) { words.append(el("small", "", "Looking for"), el("b", "", cap(the(t.thing))), live); const upd = () => { const left = LIMIT_MS - (Date.now() - t.t0), secs = Math.round((Date.now() - t.t0) / 1000); live.replaceChildren(el("span", "hw-lp-clock" + (left < 120e3 ? " low" : ""), fmt(left) + " left"), el("span", "", "Clues " + Math.min(3, t.hints || 0) + " of 3"), el("span", "", "Worth " + pointsFor(secs, t.hints) + " points now")); }; upd(); timer = setInterval(upd, 1000); }
         else words.append(el("small", "", "Nothing to find just now"), el("b", "", "Find hustle in the Hallway"), el("p", "", "Each thing has 15 minutes. Find it fast, without clues, for the most points."));
         body.appendChild(now);
         /* your record */
@@ -321,10 +387,14 @@
         let asked = 0;      // the board's answer lands only if its tab is still the one picked (scan 18 Nov evening)
         const select = on => { asked++; for (const b of [shelfTab, boardTab]) { b.classList.toggle("on", b === on); b.setAttribute("aria-selected", String(b === on)); } };
         const showShelf = () => { select(shelfTab); pane.replaceChildren();
-            const all = things || [], have = new Set(lost.shelf || []), count = all.filter(q => have.has(q.k)).length; pane.appendChild(el("p", "hw-lp-count", "Collected " + count + " of " + all.length));
+            /* the ducks, one slot each, and then the coins, each kind with how many you've handed in (29 Nov 2026) */
+            const all = ducks(), have = new Set(lost.shelf || []), count = all.filter(q => have.has(q.k)).length, duckHead = el("p", "hw-lp-count", "Ducks collected: " + count + " of " + all.length);
+            const coinRow = el("div", "hw-lp-coins"), had = lost.coins || {}; for (const th of (things || []).filter(isCoin)) { const n = had[th.k] || 0, c = el("div", "hw-lp-coin" + (n ? " got" : "")), i = img(th, 1); c.title = th.name + ": " + n; c.append(i, el("b", "", "× " + n)); coinRow.appendChild(c); }
             const shelf = el("div", "hw-lp-shelf"); for (const th of all) { const got = have.has(th.k), slot = el("div", "hw-lp-slot" + (got ? " got" : "")), i = img(th, 1); if (!got) i.alt = "Not found yet"; slot.title = got ? th.name : "Not found yet"; slot.appendChild(i); shelf.appendChild(slot); }
             if (st.key) { const slot = el("div", "hw-lp-slot got key"), i = el("img"); i.src = "art/wall/i_key.png"; i.alt = "The Caretaker's key"; slot.title = "The Caretaker's key"; slot.appendChild(i); shelf.appendChild(slot); }
-            pane.appendChild(shelf); };
+            /* the coins come after every duck, so they show once they're part of it, and then first, as they're what's being looked for */
+            const coinsOn = allDucksIn() || Object.values(had).some(n => n > 0), coinHead = el("p", "hw-lp-count", "Habloon coins handed in");
+            if (coinsOn) pane.append(coinHead, coinRow, duckHead, shelf); else pane.append(duckHead, shelf); };
         const showBoard = () => { select(boardTab); const mine = asked, still = () => mine === asked && boardTab.classList.contains("on"); pane.replaceChildren(el("p", "hw-lp-count", "Loading the board..."));
             /* the Visitor's token in a header, out of the address and the logs (9 Nov scan, finding 11) */
             fetch(LOSTFN, { credentials: "same-origin", headers: { Accept: "application/json", ...(visitor() ? { "X-Hallway-Visitor": visitor() } : {}) } }).then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status)))).then(b => {
@@ -388,6 +458,8 @@
     };
     window.HallwayLost = {
         wanted: () => round, talk, newSearch, get carrying() { return carrying; }, get round() { return round; }, desks, ledger, pick, handIn, hustleSeat, mapSpots, showsAt, thingImg, OLD_SPOTS, kindOf,
-        get things() { return things; }, setPreview(p) { preview = p; LIVE.wake(); }, get preview() { return preview; }
+        get things() { return things; }, setPreview(p) { preview = p; LIVE.wake(); }, get preview() { return preview; },
+        /* his seats (29 Nov 2026): which is his now and until when, and the editor's "sit him here" (null: back to the clock) */
+        hustleSlot, allDucksIn, get seats() { scheduledSeat(); return seatsOk; }, seatNow() { scheduledSeat(); return seatsOk.length ? hustleSlot(Date.now(), seatsOk.length) : null; }, forceSeat(i) { forced = i === null || i === undefined ? null : i; LIVE.wake(); }
     };
 })();

@@ -721,7 +721,7 @@ function wallSpot(w, l, px, py) {
 /* the picture's own rectangle on the map, wherever its origin is */
 function wallItemRect(l, q) { const c = wallItemCentre(l, q); if (q.k === "i_window") { const b = windowBox(q); return { x0: c[0] - b.w / 2, y0: c[1] - b.h / 2, w: b.w, h: b.h }; }
     /* a scribble is as long as its words, and slopes with the wall: about as hw3's scrawlPixels lays it out */
-    if (q.k === "i_scrawl") { const lines = String(q.text || "Frank woz ere").split(/\n|\|/).filter(t => t.trim()).slice(0, 2), tiny = q.size === "tiny", W = Math.max(16, ...lines.map(t => tiny ? [...t].length * 4 : Math.round(signTextW(t) * .85))) + 6, Hh = (lines.length || 1) * (tiny ? 9 : 12) + Math.ceil(W / 2) + 6; return { x0: c[0] - W / 2, y0: c[1] - Hh / 2, w: W, h: Hh }; } const def = wallItemOf(q.k), box = def && (q.axis === "x" ? def.x : def.y); if (!box) return null; const L = box.layers[0]; return { x0: c[0] + L.x, y0: c[1] + L.y, w: box.w, h: box.h }; }
+    if (q.k === "i_scrawl") { const lines = String(q.text || "Frank woz ere").split(/\n|\|/).filter(t => t.trim()).slice(0, 2), tiny = q.size === "tiny", W = Math.max(16, ...lines.map(t => tiny ? [...t].length * 6 : Math.round(signTextW(t) * .85))) + 6, Hh = (lines.length || 1) * (tiny ? 9 : 12) + Math.ceil(W * .6) + 6; /* tiny letters are wider since 29 Nov; .6: the wall's slope plus the most tilt */ return { x0: c[0] - W / 2, y0: c[1] - Hh / 2, w: W, h: Hh }; } const def = wallItemOf(q.k), box = def && (q.axis === "x" ? def.x : def.y); if (!box) return null; const L = box.layers[0]; return { x0: c[0] + L.x, y0: c[1] + L.y, w: box.w, h: box.h }; }
 /* (28 Nov fixes, item 11) a wall item hung across an opening in its own wall: a door, a tunnel, the entrance, a theatre's arch or a lift.
    Allowed (his call: a warning, not a refusal); says which, or null. Only the opening itself counts (the 3 middle tiles of an 8-tile arch,
    a door's 2, a lift's 3), and only up to its top: the banners flanking the F2 tunnel's arch, or a picture light over a door, are fine */
@@ -923,7 +923,7 @@ const LIGHTS_UP = k => k === "lamp" || k === "tablelamp" || k === "rarecase" || 
 function dirtyRegion(oldText, newText) {
     let a, b; try { a = JSON.parse(oldText); b = JSON.parse(newText); } catch (e) { return null; }
     /* the hunts, scraps, Leet Show times and Basement odds aren't in the pictures either (18 Nov scan: a word typed in a clue had every square redrawn) */
-    const rest = m => JSON.stringify({ ...m.map, levels: undefined, rooms: undefined, lostSpots: undefined, hustle: undefined, hunts: undefined, scraps: undefined, leetShow: undefined, scareOdds: undefined }) + JSON.stringify([m.liftOpen, m.cut]);      // the Lost Property spots and his seat are drawn live, not in the pictures
+    const rest = m => JSON.stringify({ ...m.map, levels: undefined, rooms: undefined, lostSpots: undefined, hustle: undefined, hustleSeats: undefined, hunts: undefined, scraps: undefined, leetShow: undefined, scareOdds: undefined }) + JSON.stringify([m.liftOpen, m.cut]);      // the Lost Property spots and his seat are drawn live, not in the pictures
     if (rest(a) !== rest(b) || a.map.levels.length !== b.map.levels.length) return null;
     const LISTS = ["props", "wallItems", "garlands", "medals"], boxes = [];
     for (let i = 0; i < a.map.levels.length; i++) {
@@ -2612,8 +2612,18 @@ function select(hit) {
               ta.value = v; if (v !== (q.text || "")) set("text", v);
               if ([...typed.replace(/[\s|]/g, "")].some(ch => !has(ch))) flash("Some of those letters can't be written, so they were left out.");
           }); row("What it says (two short lines at most)", ta);
-          const pick = (label, k, opts, dflt) => { const s = document.createElement("select"); s.className = "f-ctl"; for (const [v, t] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.appendChild(o); } s.value = String(q[k] === undefined ? dflt : q[k]); s.addEventListener("change", () => { const v = s.value; set(k, v === String(dflt) ? undefined : (k === "tilt" ? +v : v)); lastScrawl[k] = k === "tilt" ? +v : v; }); row(label, s); };
-          pick("Written in", "pen", [["chalk", "Chalk"], ["biro", "Blue biro"], ["pencil", "Pencil"], ["felt", "Black felt pen"], ["red", "Red pen"], ["green", "Green pen"], ["tippex", "Tipp-Ex (shows on dark wood)"]], "chalk");
+          const pick = (label, k, opts, dflt) => { const s = document.createElement("select"); s.className = "f-ctl"; for (const [v, t] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.appendChild(o); } s.value = String(q[k] === undefined ? dflt : q[k]); s.addEventListener("change", () => { const v = s.value; set(k, v === String(dflt) ? undefined : (k === "tilt" ? +v : v)); lastScrawl[k] = k === "tilt" ? +v : v; }); row(label, s); return s; };
+          const penSel = pick("Written in", "pen", [["chalk", "Chalk"], ["biro", "Blue biro"], ["pencil", "Pencil"], ["felt", "Black felt pen"], ["red", "Red pen"], ["green", "Green pen"], ["tippex", "Tipp-Ex (shows on dark wood)"]], "chalk");
+          /* how strong the pen shows, 1-100% (29 Nov, his: "any number I want"); left out, each pen's own strength (hw3 scrawlOpacity: its SCRAWL_PENS a[1]) */
+          const PEN_OP = { chalk: 95, biro: 95, pencil: 75, felt: 100, red: 100, green: 100, tippex: 100 }, opDef = () => PEN_OP[q.pen] || 95, opNow = () => { const o = Math.round(+q.opacity); return o >= 1 && o <= 100 ? o : opDef(); };
+          const opWrap = document.createElement("span"); opWrap.style.cssText = "display:flex;align-items:center;gap:6px";
+          const opR = document.createElement("input"); opR.type = "range"; opR.min = "1"; opR.max = "100"; opR.step = "1"; opR.style.flex = "1"; opR.setAttribute("aria-label", "Opacity slider");
+          const opN = document.createElement("input"); opN.type = "number"; opN.min = "1"; opN.max = "100"; opN.step = "1"; opN.className = "f-ctl"; opN.style.width = "4.5em"; opN.setAttribute("aria-label", "Opacity, per cent");
+          const opShow = () => { opR.value = opN.value = String(opNow()); }; opShow();
+          const opSet = raw => { const n = Math.round(+raw); if (!(n >= 1 && n <= 100)) { opShow(); flash("Opacity is a number from 1 to 100."); return; } const v = n === opDef() ? undefined : n; if (v !== q.opacity) set("opacity", v); opShow(); };
+          opR.addEventListener("input", () => { opN.value = opR.value; }); opR.addEventListener("change", () => opSet(opR.value)); opN.addEventListener("change", () => opSet(opN.value));
+          opWrap.append(opR, opN, document.createTextNode("%")); row("Opacity", opWrap);
+          penSel.addEventListener("change", opShow);
           pick("Slope", "tilt", [["2", "Climbs a lot"], ["1", "Climbs a little"], ["0", "Level"], ["-1", "Drops a little"], ["-2", "Drops a lot"]], 0);
           pick("Size", "size", [["small", "Small (chat size)"], ["tiny", "Tiny (initials, dates)"]], "small");
           const ln = document.createElement("input"); ln.type = "checkbox"; ln.checked = q.lean !== false; ln.addEventListener("change", () => { set("lean", ln.checked ? undefined : false); lastScrawl.lean = ln.checked; }); row("Leaning letters", ln);
@@ -4685,6 +4695,10 @@ function runChecks(only) {
     { const stuck = []; for (const s of (map.lostSpots || [])) { const lv = byId(s.level), bad = lostSpotStuck(lv, s); if (bad) stuck.push({ lv, s }); }
       for (const c of stuck.slice(0, 8)) card(`A Lost Property spot on ${c.lv.name} at ${c.s.x}, ${c.s.y} can't be picked up: nobody can reach it, or a free tile next to it. Move or remove it in the Lost Property tab. Show it.`, "err", () => { level = c.lv; buildLevels(); const a = P(c.s.x + .5, c.s.y + .5, nodeZ(c.lv, c.s.x, c.s.y) || levelZ(c.lv)); cam.x = a[0]; cam.y = a[1] - 20; clampCam(); paint(); });
       if (stuck.length > 8) card(`And ${stuck.length - 8} more Lost Property spots can't be picked up.`, "err"); }
+    /* one of hustle's seats (29 Nov 2026) whose chair has gone: he never sits there (live-lost.js leaves it out), so it's only said */
+    { const SEAT = k => k === "chair" || k === "sofa" || k === "barstool" || k === "ghsofa" || k === "ghchair";
+      for (const s of (map.hustleSeats || [])) { const lv = byId(s.level); if (lv && (lv.props || []).some(p => SEAT(p.k) && Parts.tiles(p).some(t => t[0] === s.x && t[1] === s.y))) continue;
+        card(`One of hustle's seats${lv ? " on " + lv.name : ""} at ${s.x}, ${s.y} has no chair or sofa now, so he never sits there. Pick it again in the Lost Property tab.`, ""); } }
     /* lamps and wall items whose wall has gone: the renderer leaves them out (render/hw3.js report.lost), so they're never seen. One click
        takes them out of the map (9 Nov 2026, his: "just remove those items"); anything else it lists is only named */
     if (lastReport && lastReport.lost && lastReport.lost.length) {
@@ -4927,6 +4941,7 @@ function buildUI() {
            that isn't there, and the Lost Property and Hunts tabs listed spots on "?". A hunt clue there shows on the Problems tab to move */
         if (map.lostSpots) map.lostSpots = map.lostSpots.filter(s => s.level !== gone.id);
         if (map.hustle && map.hustle.level === gone.id) delete map.hustle;
+        if (map.hustleSeats) map.hustleSeats = map.hustleSeats.filter(s => s.level !== gone.id);      // his seats (29 Nov 2026) go with their floor too
         if (root.scraps) { root.scraps = root.scraps.filter(s => s.level !== gone.id); if (!root.scraps.length) delete root.scraps; }
         level = map.levels.find(l => l.k === gone.k + (gone.k < 0 ? 1 : -1)) || map.levels.find(l => l.k === 0) || map.levels[0];
         select(null); buildLevels(); changed(); flash(gone.name + " deleted. Undo brings it back.");

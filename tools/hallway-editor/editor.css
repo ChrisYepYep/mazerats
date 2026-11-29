@@ -340,6 +340,12 @@ body.hw-screensaver .hw-lost-hud, body.hw-screensaver .hw-lost-flash { visibilit
 .hw-lp-slot { height: 58px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; }
 .hw-lp-slot img { image-rendering: pixelated; max-width: 44px; max-height: 44px; filter: brightness(0) opacity(.45); }
 .hw-lp-slot.got img { filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .45)); }
+/* the Habloon coins handed in, each kind with its count (29 Nov 2026) */
+.hw-lp-coins + .hw-lp-count { margin-top: 12px !important; }
+.hw-lp-coins { display: flex; flex-wrap: wrap; gap: 8px; }
+.hw-lp-coin { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(0, 0, 0, .6); border-radius: 4px; color: #e8dcc4; }
+.hw-lp-coin img { image-rendering: pixelated; width: 26px; height: 20px; filter: grayscale(1) opacity(.45); }
+.hw-lp-coin.got img { filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .45)); }
 .hw-lp-board { width: 100%; border-collapse: collapse; }
 .hw-lp-board th { text-align: left; color: #c9b89a; font-weight: 400; padding: 2px 6px; border-bottom: 1px solid #000; }
 .hw-lp-board td { padding: 3px 6px; border-bottom: 1px solid rgba(0, 0, 0, .4); }
@@ -356,31 +362,56 @@ body.hw-screensaver .hw-lost-hud, body.hw-screensaver .hw-lost-flash { visibilit
 body.hw-screensaver .hw-clue { visibility: hidden; }
 /* a long column of answers on a short screen scrolls rather than running off the bottom */
 .hw-replies.hw-replies-under { max-height: 46vh; overflow-y: auto; }
-/* the Lost Property tab (lost-editor.js) */
-#lostBox h4 { margin: 12px 0 4px; }
-#lostBox .lp-spots { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; margin-top: 6px; }
-#lostBox .lp-spot { display: flex; align-items: center; gap: 6px; padding: 1px 2px; border-radius: 3px; }
-#lostBox .lp-spot.on { background: rgba(255, 224, 102, .14); }
-#lostBox .lp-spot-name { flex: none; background: none; border: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; padding: 2px 0; }
-#lostBox .lp-spot-meta { flex: 1; opacity: .65; font-size: 11px; }
-#lostBox .lp-x { padding: 0 6px; }
-#lostBox .lp-now { display: flex; gap: 10px; align-items: center; padding: 8px; background: rgba(0, 0, 0, .25); border-radius: 4px; }
-#lostBox .lp-now img { width: auto; height: 48px; image-rendering: pixelated; flex: none; min-width: 48px; object-fit: contain; }
+/* the Lost Property tab (lost-editor.js), laid out again 29 Nov 2026: seats, spots, the picked spot, the desk, what goes missing */
+#lostBox [hidden] { display: none !important; }
+#lostBox .lp-sec { padding: 12px 0 2px; }
+#lostBox .lp-sec + .lp-sec { border-top: 1px solid var(--line); margin-top: 10px; }
+#lostBox .lp-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: 13px; }
+#lostBox .lp-n { color: var(--dim); font-weight: 500; font-variant-numeric: tabular-nums; }
+#lostBox .lp-picking { position: sticky; top: -12px; z-index: 2; display: flex; align-items: center; gap: 10px; margin: -4px 0 4px; padding: 8px 10px; border-radius: 7px; background: var(--gold); color: var(--gold-ink); font-size: 12px; font-weight: 600; line-height: 1.35; }
+#lostBox .lp-picking .btn { margin-left: auto; background: var(--gold-ink); border-color: var(--gold-ink); color: var(--gold); }
+#lostBox .btn.on { border-color: var(--gold); color: var(--gold); }
+#lostBox .lp-list { display: flex; flex-direction: column; gap: 1px; margin: 8px 0 0; padding: 0; list-style: none; }
+#lostBox .lp-spots { max-height: 236px; overflow-y: auto; scrollbar-width: thin; }
+#lostBox .lp-row { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 2px 0 8px; border-radius: 6px; }
+#lostBox .lp-row:hover { background: var(--panel-2); }
+#lostBox .lp-row.on { background: rgba(242, 204, 78, .14); box-shadow: inset 2px 0 0 var(--gold); }
+#lostBox .lp-row.bad .lp-meta { color: var(--amber); }
+#lostBox .lp-name { flex: none; min-width: 64px; padding: 4px 0; background: none; border: 0; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+#lostBox .lp-name:hover { color: var(--gold); }
+#lostBox .lp-meta { flex: 1; min-width: 0; color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lostBox .lp-x { width: 26px; padding: 0; color: var(--dim); }
+#lostBox .lp-x:hover:not(:disabled) { color: var(--red); }
+#lostBox .lp-num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--blue); color: #111; font-size: 11px; font-weight: 700; flex: none; }
+#lostBox .lp-group { margin: 6px 0 2px; padding-left: 8px; color: var(--text-2); font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; }
+#lostBox .lp-empty { padding: 4px 8px; }
+#lostBox .lp-quiet { margin-top: 6px; color: var(--dim); font-weight: 500; }
+#lostBox .lp-detail { margin-top: 10px; padding: 10px; border: 1px solid rgba(242, 204, 78, .4); border-radius: 9px; background: var(--panel-2); }
+#lostBox .lp-detail-top { display: flex; align-items: center; gap: 6px; }
+#lostBox .lp-detail-top .lp-head { flex: 1; margin: 0; }
+#lostBox .lp-seg { display: flex; margin: 8px 0 2px; padding: 2px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); }
+#lostBox .lp-seg .btn { flex: 1; border-color: transparent; background: none; color: var(--text-2); }
+#lostBox .lp-seg .btn.on { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
+#lostBox .lp-now { display: flex; gap: 10px; align-items: center; min-height: 64px; margin-top: 6px; padding: 8px; background: rgba(0, 0, 0, .25); border-radius: 6px; }
+#lostBox .lp-now img { width: auto; height: 48px; min-width: 48px; image-rendering: pixelated; flex: none; object-fit: contain; }
 #lostBox .lp-now-words { display: flex; flex-direction: column; gap: 3px; }
-#lostBox .lp-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 3px; max-height: 260px; overflow-y: auto; margin-top: 6px; }
-#lostBox .lp-thumb { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 3px 1px 1px; background: rgba(0, 0, 0, .25); border: 1px solid transparent; border-radius: 3px; cursor: pointer; color: inherit; }
-#lostBox .lp-thumb img { height: 22px; width: auto; image-rendering: pixelated; }
+#lostBox .lp-nav { align-items: center; margin-top: 4px; }
+#lostBox .lp-nav .lp-quiet { margin: 0 0 0 auto; }
+#lostBox .lp-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 3px; max-height: 196px; overflow-y: auto; margin-top: 6px; scrollbar-width: thin; }
+#lostBox .lp-thumb { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 3px 1px 1px; background: rgba(0, 0, 0, .25); border: 1px solid transparent; border-radius: 4px; cursor: pointer; color: inherit; }
+#lostBox .lp-thumb img { height: 22px; max-width: 36px; width: auto; object-fit: contain; image-rendering: pixelated; }
+#lostBox .lp-thumb.coin { background: rgba(242, 204, 78, .08); }
 #lostBox .lp-thumb small { font-size: 9px; }
 #lostBox .lp-thumb small.good { color: #9fe08a; }
 #lostBox .lp-thumb small.bad { color: #ff8a5c; }
 #lostBox .lp-thumb.on { border-color: #ffe066; background: rgba(255, 224, 102, .14); }
-#lostBox .lp-thumb.skip img { opacity: .3; }
-#lostBox [hidden] { display: none !important; }
-#lostBox .lp-sec + .lp-sec { border-top: 1px solid rgba(255, 255, 255, .1); margin-top: 10px; }
-#lostBox .lp-detail { min-height: 420px; }
-#lostBox .lp-nav { align-items: center; }
-#lostBox .lp-now { min-height: 64px; }
-#lostBox .lp-strip { max-height: 230px; }
+#lostBox .lp-thumb.skip img { opacity: .25; }
+#lostBox .lp-keys { margin-top: 6px; font-size: 11px; color: var(--dim); }
+#lostBox .lp-things summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+#lostBox .lp-thing-grid { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+#lostBox .lp-thing { display: grid; place-items: center; width: 34px; height: 40px; background: rgba(0, 0, 0, .25); border-radius: 4px; }
+#lostBox .lp-thing.big { box-shadow: inset 0 0 0 1px rgba(79, 209, 255, .5); }
+#lostBox .lp-thing img { max-width: 30px; max-height: 36px; image-rendering: pixelated; }
 /* the Warren sign-in has run out (edit.js) */
 .signin-note { position: fixed; z-index: 60; top: 64px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(640px, calc(100vw - 24px)); padding: 12px 14px; background: var(--raised); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); color: var(--text); }
 .signin-note b { white-space: nowrap; }

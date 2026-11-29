@@ -2,7 +2,7 @@
 (function () {
     "use strict";
     const KEY = "hallway-progress", FN = "/.netlify/functions/hallway-progress";
-    const blank = () => ({ scraps: [], key: false, lost: { day: "", streak: 0, shelf: [], points: 0, best: 0, missed: 0 }, hunts: {} });
+    const blank = () => ({ scraps: [], key: false, lost: { day: "", streak: 0, shelf: [], points: 0, best: 0, missed: 0, coins: {}, told: false }, hunts: {} });
     const union = (a, b) => [...new Set([...(a || []), ...(b || [])])];
     function merge(a, b) {
         const out = { scraps: union(a.scraps, b.scraps), key: !!(a.key || b.key), lost: { ...a.lost }, hunts: { ...a.hunts } };
@@ -10,6 +10,9 @@
         out.lost = { day: (bl.day || "") >= (al.day || "") ? bl.day || "" : al.day || "", streak: Math.max(al.streak || 0, bl.streak || 0), shelf: union(al.shelf, bl.shelf) };
         /* Lost Property's totals only go up */
         for (const k of ["points", "best", "missed"]) out.lost[k] = Math.max(al[k] || 0, bl[k] || 0);
+        /* the Habloon coins handed in, by kind, and hustle's thanks for every duck (29 Nov 2026): counts only go up, told stays told */
+        const ac = al.coins || {}, bc = bl.coins || {}; out.lost.coins = {}; for (const k of new Set([...Object.keys(ac), ...Object.keys(bc)])) { const n = Math.max(+ac[k] || 0, +bc[k] || 0); if (n > 0) out.lost.coins[k] = n; }
+        out.lost.told = !!(al.told || bl.told);
         for (const [id, h] of Object.entries(b.hunts || {})) { const o = out.hunts[id] || { found: [], done: false }; out.hunts[id] = { found: union(o.found, h.found), done: !!(o.done || h.done), ...(o.place || h.place ? { place: o.place || h.place } : {}) }; }
         return out;
     }

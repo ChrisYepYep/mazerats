@@ -4,7 +4,7 @@
    to their account"). Guests never come here: hallway progress stays in their
    browser, and is merged in here the first time they sign in.
 
-   GET   { scraps: [id, ...], key: bool, lost: { day, streak, shelf: [...], points, best, missed }, hunts: { id: { found: [...], done } } }
+   GET   { scraps: [id, ...], key: bool, lost: { day, streak, shelf: [...], points, best, missed, coins: { class: n }, told }, hunts: { id: { found: [...], done } } }
    POST  the same shape, or any part of it. It only ever adds: scraps and found
          clues are added to, the key can't be lost, a hunt can't be un-finished,
          and an older Lost Property day can't overwrite a newer one. So two
@@ -73,13 +73,16 @@ function sameOrigin(event) {
 const ids = (list) => (Array.isArray(list) ? [...new Set(list.filter((s) => typeof s === "string" && ID.test(s)))].slice(0, MAX_LIST) : []);
 
 const num = v => (Number.isInteger(v) && v > 0 && v < 1e9 ? v : 0);
+/* Lost Property's Habloon coins (29 Nov 2026): how many of each kind handed in, { class: count }, the three classes only */
+const COIN_KS = ["CF_1_coin_bronze", "CF_5_coin_silver", "CF_10_coin_gold"];
+const coins = c => Object.fromEntries(COIN_KS.filter(k => c && typeof c === "object" && num(c[k])).map(k => [k, c[k]]));
 const view = (doc) => {
     const d = doc || {};
     const lost = d.lost || {};
     return {
         scraps: ids(d.scraps),
         key: d.key === true,
-        lost: { day: DAY.test(lost.day || "") ? lost.day : "", streak: Number.isInteger(lost.streak) && lost.streak > 0 ? lost.streak : 0, shelf: ids(lost.shelf), points: num(lost.points), best: num(lost.best), missed: num(lost.missed) },
+        lost: { day: DAY.test(lost.day || "") ? lost.day : "", streak: Number.isInteger(lost.streak) && lost.streak > 0 ? lost.streak : 0, shelf: ids(lost.shelf), points: num(lost.points), best: num(lost.best), missed: num(lost.missed), coins: coins(lost.coins), told: lost.told === true },
         hunts: Object.fromEntries(Object.entries(d.hunts && typeof d.hunts === "object" ? d.hunts : {}).map(([id, h]) => [id, { found: ids(h && h.found), done: !!(h && h.done), ...(h && h.place ? { place: h.place } : {}) }]))
     };
 };
@@ -91,7 +94,7 @@ function cleanBody(body) {
     const l = body.lost;
     /* a day after tomorrow is a wrong clock, not a day: it would hold the count still for good (8 Nov 2026) */
     const latest = new Date(Date.now() + 36 * 3600e3).toISOString().slice(0, 10);
-    if (l && typeof l === "object" && DAY.test(l.day || "") && l.day <= latest && Number.isInteger(l.streak) && l.streak >= 0 && l.streak < 100000) out.lost = { day: l.day, streak: l.streak, shelf: ids(l.shelf), points: num(l.points), best: num(l.best), missed: num(l.missed) };
+    if (l && typeof l === "object" && DAY.test(l.day || "") && l.day <= latest && Number.isInteger(l.streak) && l.streak >= 0 && l.streak < 100000) out.lost = { day: l.day, streak: l.streak, shelf: ids(l.shelf), points: num(l.points), best: num(l.best), missed: num(l.missed), coins: coins(l.coins), told: l.told === true };
     if (body.hunts && typeof body.hunts === "object" && !Array.isArray(body.hunts)) {
         for (const [id, h] of Object.entries(body.hunts).slice(0, 50)) {
             if (!ID.test(id) || id.includes(".") || !h || typeof h !== "object") continue;
@@ -143,6 +146,8 @@ function mergeInto(doc, clean, map, now = Date.now()) {
     }
     /* Lost Property's own totals (8 Nov 2026): points, best find and misses only go up. They're the player's record, not the board: hallway-lost.js keeps that, on its own clock */
     if (clean.lost) for (const k of ["points", "best", "missed"]) next.lost[k] = Math.max(was.lost[k] || 0, clean.lost[k] || 0);
+    /* the coins of each kind only go up too, and hustle's thanks for every duck, once heard, stays heard (29 Nov 2026) */
+    if (clean.lost) { next.lost.coins = coins(Object.fromEntries(COIN_KS.map(k => [k, Math.max(was.lost.coins[k] || 0, clean.lost.coins[k] || 0)]))); next.lost.told = !!(was.lost.told || clean.lost.told); }
     /* (9 Nov scan, findings 4 and 6) One POST of every clue used to pass the in-order check, and the hunt finished at any save once
        (n-1) x MIN_CLUE_MS had gone by since c0: a scripted finish and a place in two requests. Now a save takes at most ONE new clue per
        hunt, and only once MIN_CLUE_MS has passed since the clue before it came in; the page sends its whole found list each time, and

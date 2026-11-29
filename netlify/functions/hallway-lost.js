@@ -14,7 +14,10 @@
                                 open per player; asked again while it's still
                                 open, it hands back that one, clock running
                                 (resumed: true). Once it's over, a new one.
-                                { k, spot: {level, x, y}, left, limit, hints, swapsLeft, v? }
+                                { k, spot: {level, x, y}, left, limit, hints, swapsLeft, ducksLeft, v? }
+                                Since 29 Nov 2026 only ducks and Habloon coins
+                                go missing: a duck you haven't handed in while
+                                there are any, then only coins (choose()).
    POST {act: "swap", v?}       "ask for a different one": another thing, on
                                 the same clock, MAX_SWAPS times a search; then
                                 409 { noSwaps: true }.
@@ -134,16 +137,32 @@ let spotMemo = { map: undefined, spots: [] };
 const liveSpots = async () => { const m = await publishedMap(); if (!m) return []; if (spotMemo.map !== m) spotMemo = { map: m, spots: spotsOf(m) }; return spotMemo.spots; };
 const sameSpot = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && (a.level === b.level || a.level === null || b.level === null);
 
-/* What to send them for: a thing they haven't found yet if there is one (his: avoid repeats), never the one they
-   were just sent for, at a spot that suits it (skip lists the things that don't show well there). */
-function choose(spots, seen, notK) {
-    const all = THINGS.filter(t => t.k !== notK), fresh = all.filter(t => !seen.has(t.k)), pool = fresh.length ? fresh : all;
+/* What to send them for (29 Nov 2026, his: "Only Habloon coins and ducks are hidden" and "NO coins until a player has found every duck"):
+   - while any duck is still to be found, a duck they haven't handed in, never the one they were just sent for (unless it's the last one
+     and this is a fresh start, not a swap), at a spot that suits it (skip lists the things that don't show well there). If no spot suits
+     any of the ducks left, any spot will do: a duck is never held back by the skip lists.
+   - once every duck is in, only coins: copper 60, silver 30, gold 10 in a hundred, the same kind as last time allowed (a swap moves it to
+     another spot instead), at a spot that suits it.
+   { k, spot } or null. `swap`: this is "ask for a different one", so it has to differ from `notK` (a duck) or `notSpot` (a coin). */
+const DUCKS = THINGS.filter(t => t.kind === "duck"), COINS = THINGS.filter(t => t.kind === "coin");
+const COIN_WEIGHT = { copper: 60, silver: 30, gold: 10 };
+const ducksLeft = seen => DUCKS.filter(t => !seen.has(t.k)).length;
+function choose(spots, seen, notK, swap, notSpot) {
     const r = n => crypto.randomInt(n);
-    for (const t of pool.map(x => [r(1e9), x]).sort((a, b) => a[0] - b[0]).map(x => x[1])) {
-        const fit = spots.filter(s => !s.skip.includes(t.k));
-        if (fit.length) return { k: t.k, spot: fit[r(fit.length)] };
+    const shuffle = list => list.map(x => [r(1e9), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const left = DUCKS.filter(t => !seen.has(t.k));
+    if (left.length) {
+        let pool = left.filter(t => t.k !== notK); if (!pool.length && !swap) pool = left;
+        if (!pool.length || !spots.length) return null;
+        for (const t of shuffle(pool)) { const fit = spots.filter(s => !s.skip.includes(t.k)); if (fit.length) return { k: t.k, spot: fit[r(fit.length)] }; }
+        const t = pool[r(pool.length)]; return { k: t.k, spot: spots[r(spots.length)] };
     }
-    return null;
+    if (!COINS.length || !spots.length) return null;
+    const total = COINS.reduce((s, t) => s + (COIN_WEIGHT[t.coin] || 0), 0);
+    let n = r(total), coin = COINS[0]; for (const t of COINS) { n -= COIN_WEIGHT[t.coin] || 0; if (n < 0) { coin = t; break; } }
+    let fit = spots.filter(s => !s.skip.includes(coin.k)); if (!fit.length) fit = spots;
+    if (swap && notSpot) { const other = fit.filter(s => !sameSpot(s, notSpot)); if (other.length) fit = other; else { const any = spots.filter(s => !sameSpot(s, notSpot)); if (!any.length) return null; fit = any; } }
+    return { k: coin.k, spot: fit[r(fit.length)] };
 }
 
 /* ---- Visitors ---- */
@@ -336,14 +355,15 @@ async function handler(event) {
         if (act === "start" || act === "swap") {
             const was = await opens.findOne({ playerId: id }, { projection: { _id: 0, k: 1, spot: 1, t0: 1, hints: 1, swaps: 1, cancelled: 1 } });
             const live = was && was.t0 && now - was.t0 <= (LIMIT_SECS + GRACE_SECS) * 1000 ? was : null;
-            const answer = (o, extra) => { const out = { k: o.k, spot: o.spot, left: Math.max(0, LIMIT_SECS * 1000 - (now - o.t0)), limit: LIMIT_SECS, grace: GRACE_SECS, name: who.name, hints: o.hints || 0, swapsLeft: Math.max(0, MAX_SWAPS - (o.swaps || 0)), ...(extra || {}) }; if (who.token) out.v = who.token; return json(200, out); };
+            /* what they've handed in: ducks first, then coins (29 Nov 2026). ducksLeft goes back with every search, so the page knows which */
+            const seenRow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1 } }), seen = new Set((seenRow && seenRow.ks) || []);
+            const answer = (o, extra) => { const out = { k: o.k, spot: o.spot, left: Math.max(0, LIMIT_SECS * 1000 - (now - o.t0)), limit: LIMIT_SECS, grace: GRACE_SECS, name: who.name, hints: o.hints || 0, swapsLeft: Math.max(0, MAX_SWAPS - (o.swaps || 0)), ducksLeft: ducksLeft(seen), ...(extra || {}) }; if (who.token) out.v = who.token; return json(200, out); };
             if (act === "swap" && (!live || live.cancelled)) return json(409, { error: "No search open" });
             /* a search given up is taken up again on its own clock, the same thing at the same spot (10 Nov scan, server finding 4: start,
                cancel, start re-rolled the thing, the spot and the clock as often as anyone liked) */
             if (act === "start" && live && live.k && live.spot) { if (live.cancelled) await opens.updateOne({ playerId: id, t0: live.t0 }, { $set: { cancelled: 0 } }); return answer(live, { resumed: true }); }
             if (act === "swap" && (live.swaps || 0) >= MAX_SWAPS) return json(409, { error: "No more swaps for this one", noSwaps: true, swapsLeft: 0 });
-            const seenRow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1 } });
-            const pick = choose(await liveSpots(), new Set((seenRow && seenRow.ks) || []), was && was.k);
+            const pick = choose(await liveSpots(), seen, was && was.k, act === "swap", act === "swap" && live ? live.spot : null);
             if (!pick) return json(503, { error: "Nothing to find just now" });
             const spot = { level: pick.spot.level, name: pick.spot.name, x: pick.spot.x, y: pick.spot.y };
             /* a fresh start clears the last search's `cancelled` (15 Nov scan, server finding 1: leave mid-search, come back after the 15
@@ -378,16 +398,18 @@ async function handler(event) {
         const o = gone && (gone.value !== undefined ? gone.value : gone);
         if (!o) return json(409, { error: "No search open for that" });
         await seenCol.updateOne({ playerId: id }, { $addToSet: { ks: k }, $set: { at: new Date(now) } }, { upsert: true });
+        /* how many ducks are still out, now this one's in: at 0 the page has hustle thank them, and coins come next (29 Nov 2026) */
+        const seenNow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1 } }), left = ducksLeft(new Set((seenNow && seenNow.ks) || [k]));
         const secs = Math.round((now - o.t0) / 1000), points = pointsFor(secs, o.hints);
-        if (!points) return json(200, { points: 0, secs, late: true, week: wk.week });
+        if (!points) return json(200, { points: 0, secs, late: true, week: wk.week, ducksLeft: left });
         const today = new Date(now).toISOString().slice(0, 10), was = await col.findOne({ playerId: id, week: wk.week }, { projection: { _id: 0, day: 1, dayFinds: 1 } });
         const dayFinds = was && was.day === today ? (was.dayFinds || 0) : 0;
-        if (dayFinds >= DAY_CAP) return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week });
+        if (dayFinds >= DAY_CAP) return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left });
         await col.updateOne({ playerId: id, week: wk.week }, {
             $inc: { points, finds: 1 }, $max: { best: points },
             $set: { name: who.name, day: today, dayFinds: dayFinds + 1, at: new Date(now).toISOString() }
         }, { upsert: true });
-        return json(200, { points, secs, hints: o.hints, week: wk.week });
+        return json(200, { points, secs, hints: o.hints, week: wk.week, ducksLeft: left });
     } catch (e) {
         console.error("hallway-lost: write failed", e);
         return json(500, { error: "Couldn't save that" });
@@ -395,5 +417,5 @@ async function handler(event) {
 }
 
 exports.handler = handler;
-exports._for = { pointsFor, weekOf, spotsOf, choose, visitorName, LIMIT_SECS, THINGS, resetSpots: () => { resetMap(); spotMemo = { map: undefined, spots: [] }; } };
+exports._for = { pointsFor, weekOf, spotsOf, choose, visitorName, LIMIT_SECS, THINGS, DUCKS, COINS, COIN_WEIGHT, resetSpots: () => { resetMap(); spotMemo = { map: undefined, spots: [] }; } };
 exports.handler = require("./_errors").withErrorReporting("hallway-lost", exports.handler);

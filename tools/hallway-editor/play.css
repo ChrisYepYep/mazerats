@@ -255,6 +255,12 @@ body.hw-screensaver .hw-lost-hud, body.hw-screensaver .hw-lost-flash { visibilit
 .hw-lp-slot { height: 58px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; }
 .hw-lp-slot img { image-rendering: pixelated; max-width: 44px; max-height: 44px; filter: brightness(0) opacity(.45); }
 .hw-lp-slot.got img { filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .45)); }
+/* the Habloon coins handed in, each kind with its count (29 Nov 2026) */
+.hw-lp-coins + .hw-lp-count { margin-top: 12px !important; }
+.hw-lp-coins { display: flex; flex-wrap: wrap; gap: 8px; }
+.hw-lp-coin { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(0, 0, 0, .6); border-radius: 4px; color: #e8dcc4; }
+.hw-lp-coin img { image-rendering: pixelated; width: 26px; height: 20px; filter: grayscale(1) opacity(.45); }
+.hw-lp-coin.got img { filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .45)); }
 .hw-lp-board { width: 100%; border-collapse: collapse; }
 .hw-lp-board th { text-align: left; color: #c9b89a; font-weight: 400; padding: 2px 6px; border-bottom: 1px solid #000; }
 .hw-lp-board td { padding: 3px 6px; border-bottom: 1px solid rgba(0, 0, 0, .4); }
