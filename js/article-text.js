@@ -37,7 +37,7 @@
 
    1. STORED FORM. One line of the body, on its own:
 
-          {{video key=articles/abc/1700000000000-clip.mp4 poster=articles/abc/1700000000000-clip.png}}
+          {{video key=videos/abc/1700000000000-clip.mp4 poster=articles/abc/1700000000000-clip.png}}
           {{wheel ref=draw-1 draw=a1b2c3}}
 
       type   [a-z][a-z0-9-]{0,23}
