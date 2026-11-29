@@ -517,7 +517,7 @@
         if (sketches.size > 40) sketches.clear();
         sketches.set(key, job); job.then(c => { if (!c) sketches.delete(key); }); return job;
     }
-    /* A picture, in one of the site's windows, at half its size with every pixel kept hard */
+    /* A picture, in one of the site's windows, at its own size (smaller only to fit the screen) with every pixel kept hard */
     function pictureWindow(host, p, title, onClose) {
         const back = el("div", "mr-overlay rb-picture"), win = el("div", "mr-window"), bar = el("div", "mr-titlebar"), x = el("button", "mr-close"), frame = el("div", "mr-frame"), i = el("img"), close = document.createElement("img");
         back.setAttribute("role", "dialog"); back.setAttribute("aria-label", p.label || title); back.hidden = true;
@@ -526,7 +526,8 @@
         const shut = () => { back.remove(); document.removeEventListener("keydown", key, true); removeEventListener("resize", fitPic); if (onClose) onClose(); };
         /* half size, but never wider or taller than the screen: on a phone it opened 986 px wide with its X off the edge (15 Nov scan, rooms 3).
            The window round it takes 24 + 15 a side, and its title bar 16 more */
-        const fitPic = () => { if (!i.naturalWidth) return; const w0 = Math.max(1, Math.floor(i.naturalWidth / 2)), h0 = Math.max(1, Math.floor(i.naturalHeight / 2)), k = Math.min(1, (innerWidth - 80) / w0, (innerHeight - 96) / h0); i.width = Math.max(1, Math.floor(w0 * Math.max(.05, k))); i.height = Math.max(1, Math.floor(h0 * Math.max(.05, k))); };
+        /* at its own size (29 Nov 2026, his: half size read as "a scaled down version of the image"), only made smaller to fit the screen */
+        const fitPic = () => { if (!i.naturalWidth) return; const w0 = Math.max(1, i.naturalWidth), h0 = Math.max(1, i.naturalHeight), k = Math.min(1, (innerWidth - 80) / w0, (innerHeight - 96) / h0); i.width = Math.max(1, Math.floor(w0 * Math.max(.05, k))); i.height = Math.max(1, Math.floor(h0 * Math.max(.05, k))); i.style.imageRendering = k < 1 ? "auto" : "pixelated"; };      // hard pixels at its own size, smooth when shrunk to fit
         addEventListener("resize", fitPic);
         /* no Escape on a phone: a tap on the picture shuts it */
         if (matchMedia("(pointer: coarse)").matches) i.addEventListener("click", shut);
