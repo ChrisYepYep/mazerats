@@ -204,8 +204,8 @@
         }
         const rec = ctx.createBufferSource(); rec.buffer = nb; rec.loop = true;
         const recF = ctx.createBiquadFilter(); recF.type = "bandpass"; recF.frequency.value = 1800; recF.Q.value = .35;
-        const recG = ctx.createGain(); recG.gain.value = .075;
-        rec.connect(recF); recF.connect(recG); recG.connect(top); rec.start();
+        /* taken out (29 Nov 2026, his: "white noise in the background ... i don't like it"): the node stays for noRecord, silent and never started */
+        const recG = ctx.createGain(); recG.gain.value = 0; void rec; void recF;
         /* one noise for all the drums */
         const hit = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), hd = hit.getChannelData(0); for (let i = 0; i < hd.length; i++) hd[i] = r() * 2 - 1;
         /* a silent output for the clock below to tick through */
@@ -359,7 +359,10 @@
     const ride = (e, bus, t, vel) => { noiseHit(e, bus, t, .34, vel, "bandpass", 3700, 1.5, .12); noiseHit(e, bus, t, .03, vel * .9, "highpass", 3000, .5, 0); };
     const shaker = (e, bus, t, vel) => noiseHit(e, bus, t, .05, vel, "bandpass", 3300, 1, 0);
     /* a brush going round the snare: the noise swells and falls */
+    /* taken out (29 Nov 2026, his): the swells were the "waves of white noise". The brushes' taps stay */
+    const BRUSH_SWIRL = false;
     function brush(e, bus, t, dur, vel) {
+        if (!BRUSH_SWIRL) return;
         const c = e.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = e.hit; s.loop = true; f.type = "bandpass"; f.frequency.value = 2500; f.Q.value = .5;
         g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + dur * .4); g.gain.linearRampToValueAtTime(0, t + dur);
         s.connect(f); f.connect(g); g.connect(bus.drum); s.start(t, (t * 3.1) % .8); s.stop(t + dur + .02); reap(s, g);
