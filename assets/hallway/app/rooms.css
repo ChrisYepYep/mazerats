@@ -28,43 +28,57 @@
 .rb-picture .mr-frame { line-height: 0; }
 .rb-picture img { display: block; max-width: none; image-rendering: pixelated; }
 
-/* ---------- the book: laid out at the font's own 9px, and doubled whole where there's room ---------- */
-.rb-back { position: absolute; inset: 0; z-index: 34; display: flex; padding: 16px; overflow: auto; background: rgba(6, 4, 2, .82); }
-.rb-book { position: relative; display: grid; grid-template-columns: 1fr 1fr; flex: none; box-sizing: border-box; width: 420px; height: 270px; margin: auto; padding: 9px; background: #2e180c; border: 1px solid #26140a; box-shadow: inset 0 0 0 2px #462410; }
-.rb-book::before { content: ""; position: absolute; inset: 4px; border: 1px solid #b08434; pointer-events: none; }
-.rb-book::after { content: ""; position: absolute; top: 8px; bottom: 8px; left: 50%; width: 2px; margin-left: -1px; background: #3a2212; pointer-events: none; }
-.rb-page { position: relative; display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; min-height: 0; padding: 10px 11px 4px 13px; overflow: hidden; color: #341e10; background: #e2d0a8; border: 2px solid #ac946c; font: 400 9px/11px 'Volter Goldfish', monospace; }
-.rb-page:first-child { border-right: 0; background: linear-gradient(to left, #b9a27c 0, #d4c096 5px, #dfcca3 10px, #e2d0a8 13px); }
-.rb-page:nth-child(2) { padding-left: 14px; padding-right: 13px; border-left: 0; background: linear-gradient(to right, #b9a27c 0, #d4c096 5px, #dfcca3 10px, #e2d0a8 13px); }
+/* ---------- the book (29 Nov 2026, his picture): art/rooms/book-open.png drawn on a canvas at its own pixels (room-view.js bookArt), the
+   pages' writing laid inside its frame lines at the font's own 9px, and the whole book doubled where there's room. Ink colours are taken
+   from the art: the page is #eae5dd, its frame #b7b7b6 ---------- */
+@font-face { font-family: 'Caveat'; src: url('art/rooms/Caveat.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+.rb-back { position: absolute; inset: 0; z-index: 34; display: flex; padding: 12px; overflow: auto; background: rgba(6, 4, 2, .82); }
+.rb-book { position: relative; flex: none; margin: auto; outline: none; }
+.rb-art { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; pointer-events: none; }
+.rb-page { position: absolute; display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; overflow: hidden; color: #3b332d; font: 400 9px/11px 'Volter Goldfish', monospace; }
 .rb-body { flex: 1 1 0; min-height: 0; overflow: hidden; }
-.rb-page h2 { margin: 0 0 3px; overflow-wrap: anywhere; color: #7a1c16; font: 400 9px/12px 'Volter Goldfish Bold', 'Volter Goldfish', monospace; }
-.rb-by { margin: 0 0 3px; overflow-wrap: anywhere; }
-.rb-page dl { display: grid; grid-template-columns: 56px 1fr; gap: 0; margin: 0 0 5px; padding: 3px 0 4px; border-block: 1px solid #ac946c; }
-.rb-page dt { color: #705032; }
+/* the running head at the top of a page: the maze on the left, which book on the right */
+.rb-runhead { margin: 0 0 5px; overflow: hidden; color: #9d958c; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+/* the ledger's first page: the maze, who built it, its facts, then its notes in a hand */
+.rb-title { margin: 0; overflow-wrap: anywhere; color: #7c2b1f; font: 400 9px/12px 'Volter Goldfish Bold', 'Volter Goldfish', monospace; text-align: center; }
+.rb-by { margin: 0 0 3px; overflow-wrap: anywhere; color: #5a4d42; font: 500 13px/13px 'Caveat', cursive; text-align: center; }
+.rb-page dl { display: grid; grid-template-columns: max-content 1fr; align-items: baseline; column-gap: 8px; row-gap: 0; margin: 0 0 4px; padding: 3px 0 3px; border-block: 1px solid #c9c4bc; }
+.rb-page dt { color: #8f867c; }
 .rb-page dd { margin: 0; overflow-wrap: anywhere; }
-.rb-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.rb-text { margin: 0; color: #3b332d; font: 500 13px/12px 'Caveat', cursive; white-space: pre-line; overflow-wrap: anywhere; }
 .rb-pic { margin: 0; cursor: url('art/rooms/pointer.png') 2 0, pointer; }
-.rb-pic img { display: block; box-sizing: border-box; width: 100%; object-fit: cover; background: #000; border: 1px solid #b08434; outline: 1px solid #3c2412; }
-.rb-pic figcaption { margin-top: 2px; overflow: hidden; color: #705032; text-overflow: ellipsis; white-space: nowrap; }
-.rb-grid { display: grid; grid-template-columns: 78px 78px; column-gap: 10px; row-gap: 5px; margin-top: 3px; }
-.rb-grid-right { margin-top: 15px; }
-.rb-grid .rb-pic img { height: 54px; }
-.rb-two { display: flex; flex-direction: column; gap: 6px; }
-.rb-two .rb-pic img { height: 92px; }
-.rb-foot { flex: none; display: flex; align-items: center; justify-content: space-between; height: 14px; color: #705032; }
-.rb-turn { padding: 0; color: #705032; background: none; border: 0; font: inherit; cursor: url('art/rooms/pointer.png') 2 0, pointer; }
+.rb-pic:focus { outline: none; }
+.rb-pic:focus-visible .rb-print, .rb-pic:focus-visible .rb-sketch-pic { outline: 1px dotted #7c2b1f; outline-offset: 1px; }
+.rb-pic figcaption { overflow: hidden; color: #5a4d42; text-overflow: ellipsis; white-space: nowrap; }
+/* the entrance and finish, in pencil on the page; clicked, the photograph itself */
+.rb-sketches { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+.rb-sketch-pic { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.rb-sketch-canvas { display: block; max-width: 100%; max-height: 100%; }
+.rb-sketch-photo { display: block; max-width: 100%; max-height: 100%; filter: grayscale(1) contrast(1.5) brightness(1.12); mix-blend-mode: multiply; opacity: .78; -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent); mask-image: radial-gradient(closest-side, #000 72%, transparent); }
+.rb-sketch-photo[hidden] { display: none; }
+.rb-sketch figcaption { margin-top: 1px; font: 500 13px/13px 'Caveat', cursive; text-align: center; }
+.rb-pic:hover figcaption { color: #7c2b1f; }
+.rb-hint { margin: 4px 0 0; color: #9d958c; text-align: center; }
+/* an album: photographs tipped in, a white print border, black photo corners, the print a touch warm with age */
+.rb-grid { display: grid; grid-template-columns: var(--pw) var(--pw); justify-content: center; column-gap: 8px; row-gap: 6px; }
+.rb-print { position: relative; display: block; box-sizing: border-box; width: var(--pw); height: var(--ph); padding: 2px; background: #f8f6f1; box-shadow: 0 0 0 1px #cbc5bb, 1px 1px 0 1px rgba(70, 58, 46, .16); }
+.rb-print img { display: block; width: 100%; height: 100%; object-fit: cover; background: #2b2622; filter: sepia(.16) saturate(.92) contrast(1.03); }
+.rb-print::after { content: ""; position: absolute; inset: -2px; pointer-events: none;
+    background: linear-gradient(135deg, #2c2622 0 5px, transparent 5px) top left / 8px 8px no-repeat, linear-gradient(225deg, #2c2622 0 5px, transparent 5px) top right / 8px 8px no-repeat,
+        linear-gradient(45deg, #2c2622 0 5px, transparent 5px) bottom left / 8px 8px no-repeat, linear-gradient(315deg, #2c2622 0 5px, transparent 5px) bottom right / 8px 8px no-repeat; }
+.rb-photo figcaption { display: -webkit-box; width: var(--pw); margin-top: 3px; line-height: 11px; white-space: normal; overflow-wrap: break-word; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.rb-no { color: #a39b91; }
+/* the page number and the turners, in the margin under the frame */
+.rb-foot { position: absolute; height: 12px; overflow: hidden; color: #b7b7b6; font: 400 9px/12px 'Volter Goldfish', monospace; text-align: center; white-space: nowrap; pointer-events: none; }
+/* his arrows, 20 x 7 each, cut from his picture into art/rooms/book-arrows.png; a little darker under the pointer or keyboard focus */
+.rb-turn { position: absolute; width: 20px; height: 7px; padding: 0; background: url('art/rooms/book-arrows.png') 0 0 / 40px 7px no-repeat; border: 0; image-rendering: pixelated; cursor: url('art/rooms/pointer.png') 2 0, pointer; }
+.rb-turn.is-next { background-position: -20px 0; }
+.rb-turn::before { content: ""; position: absolute; inset: -5px -4px; }
 .rb-turn[hidden] { display: none; }
-.rb-turn:hover { color: #7a1c16; }
-.rb-close { position: absolute; top: 44px; right: 12px; z-index: 1; }
-/* a phone held upright (15 Nov scan, rooms 3): the two pages one above the other, each its own size, so the book is never cut off at the
-   right; the spine runs across. The page turners get a bigger touch area without moving */
-@media (max-width: 459px) {
-    .rb-book { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; width: 220px; height: 520px; }
-    .rb-book::after { top: 50%; bottom: auto; left: 8px; right: 8px; width: auto; height: 2px; margin: -1px 0 0; }
-    .rb-page:first-child { border-right: 2px solid #ac946c; border-bottom: 0; background: linear-gradient(to top, #b9a27c 0, #d4c096 5px, #dfcca3 10px, #e2d0a8 13px); }
-    .rb-page:nth-child(2) { padding-left: 13px; border-left: 2px solid #ac946c; border-top: 0; background: linear-gradient(to bottom, #b9a27c 0, #d4c096 5px, #dfcca3 10px, #e2d0a8 13px); }
-}
-@media (pointer: coarse) { .rb-turn { margin: -10px -6px; padding: 10px 6px; } }
+.rb-turn:hover, .rb-turn:focus-visible { filter: brightness(.78); outline: none; }
+/* on the book's top right corner, just above it, doubled with the book where it's doubled (29 Nov visual scan 15: it sat in the screen's corner) */
+.rb-close { position: absolute; right: 0; bottom: 100%; z-index: 1; margin-bottom: 3px; padding: 1px 7px; line-height: 1.4; }
+@media (pointer: coarse) { .rb-turn::before { inset: -9px -8px; } .rb-close { padding: 4px 10px; } }
 
 /* the editor */
 .re-host { position: fixed; inset: 0; z-index: 90; display: grid; grid-template: 48px 1fr / 190px 1fr 260px; color: #e8e4dc; background: #101114; font: 13px system-ui, sans-serif; }
@@ -123,3 +137,19 @@
 .re-maze { grid-template-columns: 1fr auto auto auto; }
 .re-maze .btn { height: 24px; padding: 0 7px; font-size: 11px; }
 .re-issues .btn { height: 24px; margin: 2px 0 6px; padding: 0 8px; font-size: 11px; }
+
+/* (29 Nov visual scan 2) Done wrapped under Rooms at 1400 wide, over the palette: Save and Done keep the bar's right end, and only
+   the rest may wrap, which at 1280 and up it doesn't */
+.re-bar { flex-wrap: nowrap; align-items: flex-start; gap: 12px; }
+.re-bar-main { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.re-bar-end { display: flex; flex: none; align-items: center; gap: 8px; min-height: 32px; }
+.re-bar-main > * { flex: none; }
+.re-bar-main > strong { margin-right: 2px; }
+/* the Size and Show with lists give way first, down to a short name, so it all stays one row */
+.re-bar .re-lab { gap: 5px; white-space: nowrap; }
+.re-bar .re-lab select { max-width: 150px; }
+.re-bar-main > .re-lab:has(.re-give) { flex: 0 1 auto; min-width: 0; }
+.re-bar .re-lab select.re-give { flex: 0 1 auto; min-width: 72px; }
+@media (max-width: 1219px) { .re-bar-main { flex-wrap: wrap; } }
+/* (29 Nov visual scan 16) a thumbnail cut to its art's box is a canvas in the img's place, sized the same */
+.re-grid .re-tool canvas { width: 44px; height: 40px; object-fit: contain; image-rendering: pixelated; }

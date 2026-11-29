@@ -1407,6 +1407,9 @@ const WALL_ITEM = new Map(require("../wall-items.js").map(i => [i.id, i]));
 const HallWindow = require("./hall-window.js");
 const FLOOR_PIECES = (() => { try { return require("../wall-items.js").floor || {}; } catch (e) { return {}; } })();
 const glowsAfterDark = c => (c[0] === 46 && c[1] === 224 && c[2] === 124) || (c[0] === 255 && c[1] === 255 && c[2] === 255);
+/* a gallery light's lit art: the pixels it changes from the unlit art (its glass and flame) are the ones that glow. glowsAfterDark's two colours
+   aren't in them, so the egg lights went grey at night with their lamps on (29 Nov 2026 scan, gallery 3) */
+const litGlowMemo = new Map(), litGlow = (f, lf) => { const key = f + "|" + lf; if (!litGlowMemo.has(key)) { const a = wallArt(f), b = wallArt(lf), m = new Uint8Array(b.w * b.h); if (a.w === b.w && a.h === b.h) for (let i = 0; i < m.length; i++) { const q = i * 4; m[i] = a.rgba[q] !== b.rgba[q] || a.rgba[q + 1] !== b.rgba[q + 1] || a.rgba[q + 2] !== b.rgba[q + 2] ? 1 : 0; } litGlowMemo.set(key, m); } return litGlowMemo.get(key); };
 const wallArtCache = new Map(), wallArt = f => { if (!wallArtCache.has(f)) wallArtCache.set(f, H_readPng(require("path").join(__dirname, "../art/wall", f))); return wallArtCache.get(f); };
 const H_readPng = require("path").resolve(__dirname, "../../png-decode.js") && require("../../png-decode.js").readPng;
 const W2 = require("./hw2.js");
@@ -2133,8 +2136,8 @@ const customSignMemo = new Map();
    classrooms or toilets") ----
    Words written straight on the wall, a line or two, in Habbo's small Volter (v), or a tiny hand for initials and dates. Each letter
    leans a pixel at its top, the line tilts a little, letters bob and space unevenly (the same every time: seeded by the item), and the
-   pen's colour is laid over the wall as a tint, so the wall's colouring comes first and the lamps after, as on any wall. Each letter is
-   kept whole and stepped down the wall's slant as a block: sheared column by column, letters this small split in two (his mock-ups). */
+   pen's colour is laid over the wall as a tint, so the wall's colouring comes first and the lamps after, as on any wall. Until 29 Nov each
+   letter was stepped down the wall as a flat block; now the letters are sheared onto the wall's plane column by column (scrawlPixels). */
 const SCRAWL_PENS = {
     chalk: { c: [242, 239, 228], a: [.65, .95], drop: .14, halo: .25 }, biro: { c: [39, 65, 184], a: [.8, .95], drop: .03 },
     pencil: { c: [52, 51, 58], a: [.55, .75], drop: .08 }, felt: { c: [23, 21, 28], a: [.9, 1], drop: 0, thick: true },
@@ -2153,45 +2156,75 @@ const SCRAWL_LOW = {
     y: ["...", "...", "#.#", "#.#", ".##", "..#", "##."], z: ["...", "...", "###", ".#.", "#..", "###", "..."], "+": ["...", "...", ".#.", "###", ".#.", "...", "..."],
     ":": [".", ".", "#", ".", "#", ".", "."], "/": ["..#", "..#", ".#.", ".#.", "#..", "#..", "..."], "&": ["...", ".#.", "#.#", ".#.", "#.#", ".##", "..."]
 };
+/* 29 Nov 2026: round letters a pixel wider, so their holes survive the wall's slope (3 wide, an a, p or s closed up into a blot) */
+Object.assign(SCRAWL_LOW, {
+    a: ["....", "....", ".###", "#..#", "#..#", ".###", "...."], b: ["#...", "#...", "###.", "#..#", "#..#", "###.", "...."], d: ["...#", "...#", ".###", "#..#", "#..#", ".###", "...."],
+    e: ["....", "....", ".##.", "####", "#...", ".###", "...."], g: ["....", "....", ".###", "#..#", ".###", "...#", ".##."], o: ["....", "....", ".##.", "#..#", "#..#", ".##.", "...."],
+    p: ["....", "....", "###.", "#..#", "#..#", "###.", "#..."], q: ["....", "....", ".###", "#..#", "#..#", ".###", "...#"], s: ["....", ".##.", "#...", ".##.", "...#", "###.", "...."],
+    k: ["#...", "#...", "#..#", "#.#.", "###.", "#..#", "...."], t: [".#.", ".#.", "###", ".#.", ".#.", "..#", "..."]
+});
 const scrawlGlyph = (ch, tiny) => {
     if (tiny) {
-        if (SCRAWL_LOW[ch]) return { rows: SCRAWL_LOW[ch], adv: SCRAWL_LOW[ch][0].length + 1, top: 3 };
-        const f = H.F3[ch] || H.F3[String(ch).toUpperCase()] || H.F3["?"];
-        return { rows: ["...", ...[0, 1, 2, 3, 4].map(r => f.slice(r * 3, r * 3 + 3).replace(/0/g, ".").replace(/1/g, "#")), "..."], adv: 4, top: 3 };
+        /* two pixels between tiny letters (29 Nov): on the wall's slope a one-pixel gap closes up corner to corner */
+        if (SCRAWL_LOW[ch]) return { rows: SCRAWL_LOW[ch], adv: SCRAWL_LOW[ch][0].length + 2, top: 2 };
+        /* capitals and digits: the 3x5 ones (hw.js F3) came out as blots once on the wall's slope (29 Nov, his "letters look broken"), so
+           they are Volter's, sat on the tiny hand's baseline: initials and dates stay clear */
+        const V = H.VOL.v, g = V[ch] || V["?"];
+        return { rows: g.rows.slice(2, 14).map(r => r.slice(0, g.w).replace(/0/g, ".").replace(/1/g, "#")), adv: g.w + 1, top: 4, y0: -3 };
     }
     const V = H.VOL.v, g = V[ch] || V["?"];
-    return { rows: g.rows.slice(2, 14).map(r => r.slice(0, g.w).replace(/0/g, ".").replace(/1/g, "#")), adv: g.w, top: 6 };
+    /* top: the rows that lean, those above the small letters' height (29 Nov: leaning the top of an e or an a as well, on the wall's slope, made them blots) */
+    return { rows: g.rows.slice(2, 14).map(r => r.slice(0, g.w).replace(/0/g, ".").replace(/1/g, "#")), adv: g.w, top: 4 };
 };
 const SCRAWL_MAX = 40;      // letters on a line (the editor keeps to this too)
 /* the lines as drawn: one or two, the font's letters only (signText), each cut to SCRAWL_MAX */
 const scrawlLines = text => { const L = String(text == null ? "" : text).split(/\n|\|/).map(t => signText(t.trim(), "v").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 2).map(t => [...t].slice(0, SCRAWL_MAX).join("")); return L.length ? L : ["Frank woz ere"]; };
 /* its pixels, from the item's middle: [dx, dy, alpha 0-1], and the pen's colour. axis "x": a wall running down to the right on screen; "y": up to the right */
 const scrawlMemo = new Map();
+/* the pen's strength when the item doesn't say (it.opacity, 1-100): its strongest pixels, as every scribble was drawn before 29 Nov */
+const scrawlOpacity = it => { const P = SCRAWL_PENS[it.pen] || SCRAWL_PENS.chalk, o = Math.round(+it.opacity); return o >= 1 && o <= 100 ? o : Math.round(P.a[1] * 100); };
+/* 29 Nov 2026 (his: "doesn't look like it's orientated correctly as if it's written on a wall ... letters look broken"): written ON the
+   wall now, as the wall signs' words are (customSign's at()): every column of every letter steps 1px down the wall for each 2px along,
+   so the baseline and the letters follow the wall's plane; the slope (tilt) only bends that a little. Where the step lands between two
+   pixels of a diagonal stroke, one pixel is added between them, so no stroke comes apart. Chalk and pencil show their grain as fainter
+   pixels, never missing ones, and chalk's dust only falls beside the small letters, never the tiny ones. */
 function scrawlPixels(it) {
     const tiny = it.size === "tiny", pen = SCRAWL_PENS[it.pen] ? it.pen : "chalk", tilt = Math.max(-2, Math.min(2, Math.round(+it.tilt || 0))), lean = it.lean === false ? 0 : 1, sgn = it.axis === "y" ? -1 : 1, lines = scrawlLines(it.text);
-    const key = JSON.stringify([lines, pen, tilt, lean, tiny, sgn]); if (scrawlMemo.has(key)) return scrawlMemo.get(key);
-    let seed = 7; for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483646; seed = seed || 1;
+    const P = SCRAWL_PENS[pen], op = scrawlOpacity(it), mul = op / 100 / P.a[1];
+    const look = JSON.stringify([lines, pen, tilt, lean, tiny, sgn]), key = look + op; if (scrawlMemo.has(key)) return scrawlMemo.get(key);
+    let seed = 7; for (const ch of look) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483646; seed = seed || 1;      // the grain is the same at every opacity
     const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-    const P = SCRAWL_PENS[pen], LH = tiny ? 9 : 12, pts = new Map(), put = (u, v, xs, a) => { const k = u + "," + v; const was = pts.get(k); if (!was || was[3] < a) pts.set(k, [u, v, xs, a]); };
+    /* how far down (+) the wall a column u is: 1 in 2 along the wall's own slope, less or more with the tilt; never more than 1 between neighbours */
+    const off = u => sgn * Math.floor(u * (.5 - sgn * tilt * .05));
+    const LH = tiny ? 9 : 12, pts = new Map(), put = (u, v, a) => { const k = u + "," + v; const was = pts.get(k); if (!was || was[2] < a) pts.set(k, [u, v, a]); };
     let W = 1;
     lines.forEach((line, li) => {
         let x = 0, bob = 0;
         for (const ch of line) {
             if (ch === " ") { x += (tiny ? 2 : 3) + (rnd() < .3 ? 1 : 0); continue; }
             if (rnd() < .15) bob = Math.max(-1, Math.min(1, bob + (rnd() < .5 ? -1 : 1)));
-            const G = scrawlGlyph(ch, tiny), rise = Math.round(-tilt * x / 20);
+            const G = scrawlGlyph(ch, tiny), cells = new Map(), cell = (c, r, a) => { const k = c + "," + r, was = cells.get(k); if (was === undefined || was < a) cells.set(k, a); };
+            /* the letter flat first: its lean (the top leans a pixel on), the grain, a fat pen's second pixel */
             G.rows.forEach((row, r) => { for (let c = 0; c < row.length; c++) {
-                if (row[c] !== "#" || rnd() < (P.drop || 0)) continue;
-                const u = x + c + (r < G.top ? lean : 0), v = li * LH + r + bob + rise, a = P.a[0] + rnd() * (P.a[1] - P.a[0]);
-                put(u, v, x, a); if (P.thick && !tiny) put(u + 1, v, x, a * .8);      // a fat pen's letters this small are a blot
-                if (P.halo && rnd() < P.halo) put(u + (rnd() < .5 ? -1 : 1), v + (rnd() < .5 ? -1 : 1), x, .25);
-                W = Math.max(W, u + 2);
+                if (row[c] !== "#") continue;
+                let a = P.a[0] + rnd() * (P.a[1] - P.a[0]); if (rnd() < (P.drop || 0)) a *= .6;
+                const gc = c + (r < G.top ? lean : 0), gr = r + (G.y0 || 0); cell(gc, gr, a); if (P.thick && !tiny) cell(gc + 1, gr, a * .8);      // a fat pen's letters this small are a blot
             } });
+            /* then onto the wall, column by column. Where the steps fall inside the letter is picked per letter (it moves the letter at most
+               a pixel): the way that leaves fewest diagonal strokes pulled apart or squashed flat */
+            const top = li * LH + bob, list = [...cells].map(([k, a]) => { const [c, r] = k.split(",").map(Number); return [c, r, a]; });
+            const hurt = o => { let n = 0; for (const [c, r] of list) for (const dr of [-1, 1]) if (cells.has((c + 1) + "," + (r + dr))) { const d = dr + o(x + c + 1) - o(x + c); n += Math.abs(d) >= 2 ? 3 : d === 0 ? 1 : 0; } return n; };
+            const offA = off, offB = u => sgn * Math.floor(u * (.5 - sgn * tilt * .05) + .5), o = hurt(offB) < hurt(offA) ? offB : offA;
+            for (const [c, r, a] of list) {
+                const u = x + c, v = top + r + o(u); put(u, v, a); W = Math.max(W, u + 2);
+                for (const dr of [-1, 1]) { const b = cells.get((c + 1) + "," + (r + dr)); if (b === undefined) continue; const v1 = top + r + dr + o(u + 1), d = v1 - v; if (Math.abs(d) >= 2) put(u + 1, v1 - Math.sign(d), Math.min(a, b)); }
+                if (P.halo && !tiny && rnd() < P.halo * .5) { const hu = u + (rnd() < .5 ? -1 : 1); put(hu, top + r + 1 + o(hu), .2); }      // chalk dust, falling
+            }
             x += G.adv + (rnd() < .15 ? 1 : 0);
         }
     });
     const Hh = lines.length * LH, mid = Math.floor(W / 2), out = { c: P.c, pts: [] };
-    for (const [u, v, xs, a] of pts.values()) out.pts.push([u - mid, v - Math.floor(Hh / 2) + sgn * (Math.floor(xs / 2) - Math.floor(mid / 2)), a]);
+    for (const [u, v, a] of pts.values()) out.pts.push([u - mid, v - Math.floor(Hh / 2) - off(mid), Math.min(1, a * mul)]);
     scrawlMemo.set(key, out); if (scrawlMemo.size > 400) scrawlMemo.delete(scrawlMemo.keys().next().value);      // every version of the words typed is a new one: only the latest are kept (29 Nov scan, renderer)
     return out;
 }
@@ -2275,7 +2308,10 @@ const endHidden = (beyond, zB, zz) => beyond !== null && beyond !== undefined &&
    "Yes, fix them", the sawtooth strips at the G y34 62-68 and x60 36-42 ends). Followed back from a strip pixel's point (cc, dd, z above the
    run's foot) along the line of sight to that end's plane: if it meets the wall there, below the higher floor, the wall keeps the pixel.
    side(d): the height of the floor beyond that end at d along the run, or null where there's no higher floor */
-const sideWallCovers = (side, c0, zB, cc, dd, z) => { if (!side) return false; const t = c0 - cc, zw = z + 16 * t; if (t > 0 || zw < 0) return false; const hz = side(dd + t); return hz !== null && hz !== undefined && zB + zw < hz; };
+/* Retired 29 Nov 2026 (his picture: Ground 70,48, the drop wall on x 70 drawn over the flight's lower treads): that end's wall stands behind the
+   flight, never in front (the line of sight towards you leaves the end's plane), so it covered treads that show. The flight runs up to the wall,
+   its end the steps' own staircase outline. */
+const sideWallCovers = () => false;
 /* ...and the run's last end (c1), the one nearer you (16 Nov 2026, his: "small steps ... are overlapping floor tiles that should be drawn over the
    small steps", Floor 3 128,-45): a higher floor beyond that end stands in front of the treads, so a strip pixel whose line of sight towards
    you passes under that floor's top where it starts (c1) is behind it and isn't laid. side1(d): that floor's height at d along the run, or null */
@@ -2712,6 +2748,9 @@ function portalArchTop(axis, at, k, T) {
 function drawPortal(w, axis, line, at, part, theatre, frameOnly, clip) {
     const b = w.b, T = w.wallTop, ph = ((at % 8) + 8) % 8, art = theatre === "tunnel" ? tunnelArt(ph, axis, part)      /* the original tunnel in the Events Gallery too, the gallery's own wall and dado round it (14 Nov 2026, his) */ : theatre ? theatreArt(ph, axis, part, T) : portalArt(ph)[axis][part];
     const p = axis === "x" ? w.S(at, line) : w.S(line, at), x0 = axis === "x" ? p[0] : p[0] - 138;
+    /* the arch's own copy of the alcove's floor (a few pixels at the left jamb's foot): the tunnel's floor, as the alcove draws it. In the wall's
+       palette it was a gold and tan dot on the floor (29 Nov 2026 scan: gallery 25,-18) */
+    const alc = GHP && theatre === "tunnel" && part === "arch" ? portalArt(ph)[axis].alcove : null, alcFloor = q => alc && alc.w === art.w && alc.rgba[q + 3] >= 128 && alc.rgba[q] === art.rgba[q] && alc.rgba[q + 1] === art.rgba[q + 1] && alc.rgba[q + 2] === art.rgba[q + 2];
     /* the wall carries straight on either side, so its pieces' end posts aren't wanted */
     const i0 = axis === "x" ? 0 : 10, i1 = axis === "x" ? 128 : 138;
     for (let j = 0; j < art.h; j++) for (let i = i0; i < i1; i++) {
@@ -2723,7 +2762,7 @@ function drawPortal(w, axis, line, at, part, theatre, frameOnly, clip) {
         let c = [art.rgba[q], art.rgba[q + 1], art.rgba[q + 2]];
         /* the Events Gallery's tunnel floor is its own herringbone, shaded as the tunnel's parquet was (14 Nov 2026, his: "Floor is bugged") */
         const grp = GROUPS.get((c[0] << 16) | (c[1] << 8) | c[2]);
-        if (GHP && theatre === "tunnel" && part === "alcove" && (grp === "parquet" || (grp === undefined && (c[0] || c[1] || c[2]) && c[0] > c[2] && c[0] * .3 + c[1] * .59 + c[2] * .11 < 95))) {
+        if (GHP && theatre === "tunnel" && (part === "alcove" || (grp === "parquet" && alcFloor(q))) && (grp === "parquet" || (grp === undefined && (c[0] || c[1] || c[2]) && c[0] > c[2] && c[0] * .3 + c[1] * .59 + c[2] * .11 < 95))) {
             const rx = x0 + i - w.ox, ry = p[1] - T + j - w.oy + w.z, fx = (rx + 2 * ry) / 32, fy = (2 * ry - rx) / 32, deep = axis === "x" ? line - fy : line - fx, across = (axis === "x" ? fx : fy) - at - 2, k = Math.max(.42, Math.min(.95, .95 - .13 * deep)),      /* darker the further in, not the parquet's own stripes and joints */ wd = ghWood(fx * 16, fy * 16, false);
             /* only where it is the tunnel's floor: its inner walls share the parquet's colours, but they lie outside its footprint on the floor */
             if (across > -.4 && across < 4.4 && deep > -1.5 && deep < 4.6) c = [Math.round(wd[0] * k), Math.round(wd[1] * k), Math.round(wd[2] * k)];
@@ -3910,7 +3949,7 @@ function build(cfg) {
         try { doorOrBook0(w, x, y, o, it); } finally { if (own) layer.set = was; else delete layer.set; } };
     const doorOrBook0 = (w, x, y, o, it) => { const fp = it && it.kind === "book" && FLOOR_PIECES.bookdoor; if (!fp) return H.door(w, x, y, o); const flip = !o.mapY, s = flip ? w.S(x - .5, y) : w.S(x, y - 2.5), im = wallArt(fp.f), a0 = Math.round(s[0]), a1 = Math.round(s[1]); for (let j = 0; j < im.h; j++) for (let i = 0; i < im.w; i++) { const q = (j * im.w + i) * 4; if (im.rgba[q + 3] < 128) continue; const sx = a0 - fp.ox + i + BKX, X = flip ? 2 * a0 - sx - 1 : sx, Y = a1 - fp.oy + j - BKY, c = [im.rgba[q], im.rgba[q + 1], im.rgba[q + 2]]; layer.set(X, Y, c); if (X >= 0 && Y >= 0 && X < bw && Y < bh) w.keep[Y * bw + X] = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; } };
     /* a tint or see-through pixel of a new piece: remembered with what's under it now, and worked out after the colouring, on whatever colour the wall ends up. If something's gone over it by then, it's dropped */
-    const pieceTint = (X, Y, c, A) => { if (X < 0 || Y < 0 || X >= bw || Y >= bh || furniX[Y * bw + X] !== NO_FURNI) return; const p = (Y * bw + X) * 4; w.tints.push([X, Y, c, A, (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]]); };
+    const pieceTint = (X, Y, c, A) => { if (X < 0 || Y < 0 || X >= bw || Y >= bh || furniX[Y * bw + X] !== NO_FURNI) return; const p = (Y * bw + X) * 4; w.tints.push([X, Y, c, A, (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2], wallPaint[Y * bw + X]]); };
     const furniX = new Int16Array(bw * bh), furniY = new Int16Array(bw * bh), furniC = new Int32Array(bw * bh), furniRun = new Uint8Array(bw * bh), NO_FURNI = -32768;
     /* what hangs on a wall (pictures, posters, garlands): never wallpaper, whatever is done to its colour afterwards, so the wall going up
        under a floor above never copies it upwards (9 Nov 2026, his: the Leet Show poster's top showed again above it under a ledge) */
@@ -3920,6 +3959,8 @@ function build(cfg) {
     const portalPx = new Uint8Array(bw * bh); let portalOn = false;
     /* stairPatch: which stairwell (1 + its index in the floor's parts) drew a stair pixel, so the wall going up under a floor above can tell a flight behind it from one in front */
     const wallOwner = new Uint16Array(bw * bh), stairPx = new Uint8Array(bw * bh), stairPatch = new Uint16Array(bw * bh), railUnder = new Map();
+    /* how many times a wall has painted each pixel: a tint (pieceTint) a wall painted over after it went down is under that wall, and is dropped */
+    const wallPaint = new Uint32Array(bw * bh);
     const mask = new Uint8Array(bw * bh), zb = new Int16Array(bw * bh), fc = new Int32Array(bw * bh), done = new Uint8Array(bw * bh);
     const gx = oxx - view[0], gy = oyy - view[1];
     GH_OX = gx;
@@ -4274,7 +4315,7 @@ function build(cfg) {
                        painted over the top of the slope and showed as a light triangle of tiles between the moulding and the wall below (14 Nov 2026,
                        his, the Ground's y34 flight by x122). The level rest of the wall keeps its place, or a flight beside its end lost its corner. */
                     const runRect = axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b };
-                    for (const part of sloped ? ["level", "slope"] : ["all"]) (lv.later = lv.later || []).push({ withFloor: true, tops, runRect, depth: Math.min((axis === "x" ? a + line : line + a) - .2, ...liftBy), tx: axis === "x" ? a : line, ty: axis === "x" ? line : a, ...(sloped ? { rect: axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b } } : {}), ...(part === "slope" ? { over: axis === "x" ? { x0: sa, x1: sb, y0: line - 1, y1: line } : { x0: line - 1, x1: line, y0: sa, y1: sb } } : {}), draw: () => tagged(() => {
+                    for (const part of sloped ? ["level", "slope"] : ["all"]) (lv.later = lv.later || []).push({ withFloor: true, tops, runRect, dropAxis: axis, depth: Math.min((axis === "x" ? a + line : line + a) - .2, ...liftBy), tx: axis === "x" ? a : line, ty: axis === "x" ? line : a, ...(sloped ? { rect: axis === "x" ? { x0: a, x1: b, y0: line, y1: line + 1 } : { x0: line, x1: line + 1, y0: a, y1: b } } : {}), ...(part === "slope" ? { over: axis === "x" ? { x0: sa, x1: sb, y0: line - 1, y1: line } : { x0: line - 1, x1: line, y0: sa, y1: sb } } : {}), draw: () => tagged(() => {
                         const zs = w.z; w.z = zr;
                         /* However the order comes out, a floor nearer on the line of sight covers this wall: a part of the same height diagonally in front of the one above it mustn't get its corner painted over */
                         const under = Object.prototype.hasOwnProperty.call(layer, "set") ? layer.set : null;
@@ -4542,7 +4583,7 @@ function build(cfg) {
             const beforeWalls = Object.prototype.hasOwnProperty.call(layer, "set") ? layer.set : null, ownerId = lv.patches.indexOf(P) + 1;
             /* a wall painted over a piece that keeps its own colours isn't that piece any more: where the wall's colour matched the piece's (the tall
                pillar's dark wood is the dado's own), the recolouring took it for the piece and left raw specks in the dado (28 Nov scan, renderer) */
-            if (ownerId) { const was = layer.set; layer.set = function (x, y, c) { if (was.call(layer, x, y, c) === false) return false; if (x >= 0 && y >= 0 && x < bw && y < bh) { wallOwner[y * bw + x] = ownerId; stairPx[y * bw + x] = 0; w.keep[y * bw + x] = 0; } }; }
+            if (ownerId) { const was = layer.set; layer.set = function (x, y, c) { if (was.call(layer, x, y, c) === false) return false; if (x >= 0 && y >= 0 && x < bw && y < bh) { wallOwner[y * bw + x] = ownerId; wallPaint[y * bw + x]++; stairPx[y * bw + x] = 0; w.keep[y * bw + x] = 0; } }; }
             /* every pixel of this part's walls as drawn, painted or refused (a nearer wall in front): a wall climbing small steps is lifted from
                these, so what a nearer wall hid at its foot still comes up with it, and goes on only where nothing nearer is (14 Nov 2026, his) */
             const drawn = ownerId && ((lv.src && lv.src.steps) || []).some(st => st.a === (st.axis === "y" ? P.x0 : P.y0)) ? new Map() : null;
@@ -4646,7 +4687,7 @@ function build(cfg) {
                         const i = y * bw + sx; if (!lowCopy.has(i)) continue;
                         const j = (y - liftC) * bw + sx; lowCopy.add(j);
                         layer.d[j * 4] = layer.d[i * 4]; layer.d[j * 4 + 1] = layer.d[i * 4 + 1]; layer.d[j * 4 + 2] = layer.d[i * 4 + 2];
-                        wallOwner[j] = ownerId; if (wallTag) { wallTag[j] = wallTag[i]; wallC[j] = wallC[i]; } if (drawn && drawn.has(i)) drawn.set(j, drawn.get(i));
+                        wallOwner[j] = ownerId; wallPaint[j]++; if (wallTag) { wallTag[j] = wallTag[i]; wallC[j] = wallC[i]; } if (drawn && drawn.has(i)) drawn.set(j, drawn.get(i));
                     }
                 }
                 for (const { d, exact, sx, foot, low } of cols) {
@@ -4657,7 +4698,7 @@ function build(cfg) {
                         const j = (y - lift) * bw + sx;
                         if (q) { const ok = layer.set(sx, y - lift, [q[0] >> 16, (q[0] >> 8) & 255, q[0] & 255]) !== false; drawn.set(j, q); if (ok && wallTag) { wallTag[j] = q[1]; wallC[j] = q[0]; } continue; }
                         layer.d[j * 4] = layer.d[i * 4]; layer.d[j * 4 + 1] = layer.d[i * 4 + 1]; layer.d[j * 4 + 2] = layer.d[i * 4 + 2];
-                        wallOwner[j] = ownerId; if (wallTag) { wallTag[j] = wallTag[i]; wallC[j] = wallC[i]; }
+                        wallOwner[j] = ownerId; wallPaint[j]++; if (wallTag) { wallTag[j] = wallTag[i]; wallC[j] = wallC[i]; }
                     }
                 }
             }
@@ -4763,13 +4804,13 @@ function build(cfg) {
                     if (it.k === "i_scrawl") { const s = scrawlPixels(it); for (const [dx, dy, a] of s.pts) pieceTint(cx + dx, cy + dy, s.c, 1 + Math.round(a * 100)); return; }
                     if (it.k === "i_garland" && def.spots) { const BAUB = { red: ["c8352a", "ff8a78", "7a1b16"], gold: ["d6ad56", "fff4c8", "86601f"], blue: ["3a7ad6", "a8d0ff", "1f4a90"], silver: ["c9cdd4", "ffffff", "7a808a"], purple: ["8a3ac8", "d0a0ff", "4e1f7a"], pink: ["e0568c", "ffb0cc", "8a2450"], teal: ["2aa8a0", "a0f0e8", "146a64"] }, hx = s => [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)], chosen = ((cfg.map && cfg.map.baubles) || Object.keys(BAUB)).filter(n => BAUB[n]), use = chosen.length ? chosen : Object.keys(BAUB), lay = (it.axis === "x" ? def.x : def.y).layers[0], ROW = ["..c..", ".KKK.", "KHGGK", "KGGGK", "KGGDK", ".KKK."], iw = wallArt(lay.f).w; (() => def.spots.forEach((q, n) => { const B = BAUB[use[n % use.length]], X = cx + lay.x + (lay.flip ? iw - 1 - q[0] : q[0]) - 2, Y = cy + lay.y + q[1]; ROW.forEach((r, j) => { for (let u = 0; u < 5; u++) { const ch = r[u]; if (ch === ".") continue; layer.set(X + u, Y + j, ch === "K" ? [0, 0, 0] : ch === "c" ? hx("d6ad56") : ch === "H" ? hx(B[1]) : ch === "D" ? hx(B[2]) : hx(B[0])); } }); }))(); }
                     for (const l of (it.axis === "x" ? def.x : def.y).layers) {
-                        const im = wallArt(litNow && l.litF ? l.litF : l.f);
+                        const im = wallArt(litNow && l.litF ? l.litF : l.f), glowPx = litNow && l.litF && def.kind === "gallery" ? litGlow(l.f, l.litF) : null;
                         for (let j = 0; j < im.h; j++) for (let i = 0; i < im.w; i++) {
                             const q = (j * im.w + i) * 4, A = im.rgba[q + 3]; if (def.tell ? !A : A < 128) continue;
                             const X = cx + l.x + (l.flip ? im.w - 1 - i : i), Y = cy + l.y + j, c = [im.rgba[q], im.rgba[q + 1], im.rgba[q + 2]];
                             if (def.tell && A < 255) { pieceTint(X, Y, c, A); continue; }
                             layer.set(X, Y, c);
-                            if (X >= 0 && Y >= 0 && X < bw && Y < bh) { const v = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; w.keep[Y * bw + X] = v; if (litNow && glowsAfterDark(c)) w.glowing[Y * bw + X] = v; }
+                            if (X >= 0 && Y >= 0 && X < bw && Y < bh) { const v = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1; w.keep[Y * bw + X] = v; if (litNow && (glowsAfterDark(c) || (glowPx && glowPx[j * im.w + i]))) w.glowing[Y * bw + X] = v; }
                         }
                     }
                     if (litNow) { const g = def.lit.at, flip = it.axis === "x", gu = flip ? -(g[0] - g[1]) : g[0] - g[1], gv = (g[0] + g[1]) / 2 - g[2]; w.lamps.push({ x: Math.round(base0[0] + gu), y: Math.round(base0[1] + gv), tx: it.axis === "x" ? it.at : P.x0, ty: it.axis === "x" ? P.y0 : it.at, i: w.lamps.length, colour: def.lit.colour, axisY: it.axis !== "x", lz: zHere, sign: true }); }
@@ -4929,6 +4970,15 @@ function build(cfg) {
                    took in, so the part's edge painted over the wall's top in the whole picture and not in its squares (28 Nov scan, renderer 3:
                    local F2 22,3) */
                 if (A.q && B.P && A.q.runRect && patchBehind(A.q.runRect, B.P) && !A.q.tops.includes(B.P)) { before(A, B); continue; }
+                /* a drop's wall goes before what stands in front of it on its low floor, within a few tiles: a thing on the wall's own first row
+                   counted as neither behind nor in front of it, so which went first hung on when each was ready, and with the floors above in the
+                   picture the wall came after and painted over it (29 Nov 2026, his picture: the bookcase at Ground 122,30 under the pit's wall) */
+                /* small steps too: a flight starting at the foot of a drop's wall climbs over it (29 Nov 2026, his picture: Ground 70,48, the wall on x 70 painted over the treads) */
+                if (A.q && B.q && A.q.runRect && A.q.dropAxis && !B.q.runRect && B.foot) {
+                    const r = A.q.runRect, f = B.foot, ax = A.q.dropAxis === "x";
+                    const along = ax ? f.x0 < r.x1 && f.x1 > r.x0 : f.y0 < r.y1 && f.y1 > r.y0, ahead = ax ? f.y0 >= r.y0 && f.y0 < r.y0 + 3 : f.x0 >= r.x0 && f.x0 < r.x0 + 3;
+                    if (along && ahead) { before(A, B); continue; }
+                }
                 if (A.P && B.q) { if (B.q.afterFloors) { const R = B.q.rect || B.foot, P0 = A.P, firm = !R || (R.x0 < P0.x1 && R.x1 > P0.x0 && R.y0 < P0.y1 && R.y1 > P0.y0) || patchBehind(P0, R); before(A, B, firm ? 0 : 2); continue; } const R = B.q.rect || B.foot, O = B.q.over; if ((R && R.x0 < A.P.x1 && R.x1 > A.P.x0 && R.y0 < A.P.y1 && R.y1 > A.P.y0) || (O && O.x0 < A.P.x1 && O.x1 > A.P.x0 && O.y0 < A.P.y1 && O.y1 > A.P.y0)) before(A, B); continue; }
                 if (A.q && B.P) { if (A.q.afterFloors) continue; const R = A.q.rect || A.foot; if (R && !(R.x0 < B.P.x1 && R.x1 > B.P.x0 && R.y0 < B.P.y1 && R.y1 > B.P.y0) && patchBehind(R, B.P) && !A.q.withFloor) before(A, B); continue; }
                 /* Between a tile of small steps and furniture, each is exactly its tile, with no grace. With it, a tile of steps counted as behind a railing beside the
@@ -5157,7 +5207,9 @@ function build(cfg) {
                 /* the higher floor's first column shares its pixels with the lower tile, whose moulding hung on there below the higher one's: cleared to the same depth as the higher floor's */
                 { const u = dir > 0 ? -1 : 0, sx = (axis === "x" ? (at - line) : (line - at)) * 16 + u + gx, base = ((axis === "x" ? at + line : line + at) * 8) + gy - lo + (axis === "x" ? Math.floor(u / 2) : -Math.ceil(u / 2));
                   const edgeC = new Set(FLOOR_EDGE.map(c => (c[0] << 16) | (c[1] << 8) | c[2]));
-                  for (let y = base + 1 - drop + FLOOR_EDGE.length; y <= base + FLOOR_EDGE.length; y++) { if (!inB(sx, y)) continue; const i = y * bw + sx, q = i * 4; if (furniX[i] !== NO_FURNI || !edgeC.has((layer.d[q] << 16) | (layer.d[q + 1] << 8) | layer.d[q + 2])) continue; layer.d[q] = VOID[0]; layer.d[q + 1] = VOID[1]; layer.d[q + 2] = VOID[2]; } }
+                  /* ...and the lower tile's own corner, its last two pixels of floor on that column: left there, they floated in the void under the
+                     edge as a 2px tan dot (29 Nov 2026 scan: Hallway G 165,23 and F1 107,-2) */
+                  for (let y = base + 1 - drop + FLOOR_EDGE.length; y <= base + FLOOR_EDGE.length; y++) { if (!inB(sx, y)) continue; const i = y * bw + sx, q = i * 4, v = (layer.d[q] << 16) | (layer.d[q + 1] << 8) | layer.d[q + 2]; if (furniX[i] !== NO_FURNI || !(edgeC.has(v) || (mask[i] && zb[i] === lo && fc[i] === v))) continue; layer.d[q] = VOID[0]; layer.d[q + 1] = VOID[1]; layer.d[q + 2] = VOID[2]; } }
                 for (let n = 0; n < L; n++) {
                     /* n pixels along from the junction: u is the screen column from the point (at, line) */
                     const u = dir > 0 ? n : -1 - n, along = axis === "x" ? (u + .5) / 16 : -(u + .5) / 16;
@@ -5245,7 +5297,8 @@ function build(cfg) {
         const colour = cfg.single || lv.way;
         /* only what's still showing: furniture or a nearer wall may have gone over it since */
         for (const [i, c] of lampPx) { const p = i * 4; if (((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) !== c) lampPx.delete(i); }
-        const tintsLeft = w.tints.filter(t => { const p = (t[1] * bw + t[0]) * 4; return ((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) === t[4] || furniX[t[1] * bw + t[0]] === NO_FURNI; });
+        /* ...nor a wall: the rare-item case's glass stayed on the wall drawn in front of it (29 Nov 2026 scan, Hallway F3 154,-50) */
+        const tintsLeft = w.tints.filter(t => { const p = (t[1] * bw + t[0]) * 4; return wallPaint[t[1] * bw + t[0]] === t[5] && (((layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]) === t[4] || furniX[t[1] * bw + t[0]] === NO_FURNI); });
         recolour(layer, colour, [0, 0, bw, bh], w.keep, wallTag ? { tag: wallTag, ways: wallWays } : null);
         for (const [X, Y, c, A] of tintsLeft) { const p = (Y * bw + X) * 4; if (A === 200) { for (let k = 0; k < 3; k++) layer.d[p + k] = Math.min(255, layer.d[p + k] * c[k] / 128); } else { const m = (A - 1) / 100; for (let k = 0; k < 3; k++) layer.d[p + k] = layer.d[p + k] * (1 - m) + c[k] * m; } }
         /* a lamp's foot shadow, on the floor only: after the colouring, since a darkened pixel isn't one of the floor's colours any more */
@@ -5434,7 +5487,7 @@ function shot(world, px, py, vw, vh, zoom, o) {
     }
     return out;
 }
-module.exports = { H2_TABLES, scrawlPixels, SCRAWL_PENS, SCRAWL_MAX, rugParts: () => ({ CORNER, RUG }), smallGlobe, lift, recolour, drawPortal, portalArt, build, shot, plan, fromMap, WAYS, LIGHTS, LAMP_STYLES, signIso, stairPlaque, customSign, plaqueWidth, PLAQUE, floorLamp, H, Buf };
+module.exports = { H2_TABLES, scrawlPixels, scrawlOpacity, SCRAWL_PENS, SCRAWL_MAX, rugParts: () => ({ CORNER, RUG }), smallGlobe, lift, recolour, drawPortal, portalArt, build, shot, plan, fromMap, WAYS, LIGHTS, LAMP_STYLES, signIso, stairPlaque, customSign, plaqueWidth, PLAQUE, floorLamp, H, Buf };
 
 } };
 MODULES["floor-lamps.js"] = { dir: "/site/tools/hallway-editor/render", run: function (module, exports, require, __dirname) {

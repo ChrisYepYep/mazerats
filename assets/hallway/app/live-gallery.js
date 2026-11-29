@@ -177,7 +177,16 @@
 
     /* ---- the editor's Exhibits tab, and the event pick on a selected frame or placard ---- */
     const Exhibits = window.GalleryExhibits = { load, get events() { return events; }, eventOf, onEvents: null };
-    if (PLAY) { load(); if (LIVE.onPlace) LIVE.onPlace(p => { if (p === "gallery" && window.hwTrack) window.hwTrack("hallway_gallery_enter"); }); return; }
+    /* on the site the events (about 87KB) are asked for only once you're on the floor with the tunnel, or in the gallery, so they're in
+       before you come through, and a visit that never goes near it doesn't fetch them (29 Nov scan, gallery 3) */
+    if (PLAY) {
+        const near = f => LIVE.place === "gallery" || !!(f && LIVE.root && (LIVE.root.tunnels || []).some(t => t.level === f.id));
+        const maybe = f => { if (!asked && !events.length && near(f)) load(); };
+        if (LIVE.onFloor) LIVE.onFloor(f => maybe(f));
+        if (LIVE.onPlace) LIVE.onPlace(p => { if (p === "gallery") { maybe(LIVE.floor); if (window.hwTrack) window.hwTrack("hallway_gallery_enter"); } });
+        maybe(LIVE.floor); if (!LIVE.onFloor) load();
+        return;
+    }
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
     const btn = (t, fn, cls) => { const b = el("button", "btn small " + (cls || ""), t); b.type = "button"; b.addEventListener("click", fn); return b; };
     const api = () => LIVE.editorApi();

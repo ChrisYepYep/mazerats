@@ -721,7 +721,7 @@ function wallSpot(w, l, px, py) {
 /* the picture's own rectangle on the map, wherever its origin is */
 function wallItemRect(l, q) { const c = wallItemCentre(l, q); if (q.k === "i_window") { const b = windowBox(q); return { x0: c[0] - b.w / 2, y0: c[1] - b.h / 2, w: b.w, h: b.h }; }
     /* a scribble is as long as its words, and slopes with the wall: about as hw3's scrawlPixels lays it out */
-    if (q.k === "i_scrawl") { const lines = String(q.text || "Frank woz ere").split(/\n|\|/).filter(t => t.trim()).slice(0, 2), tiny = q.size === "tiny", W = Math.max(16, ...lines.map(t => tiny ? [...t].length * 4 : Math.round(signTextW(t) * .85))) + 6, Hh = (lines.length || 1) * (tiny ? 9 : 12) + Math.ceil(W / 2) + 6; return { x0: c[0] - W / 2, y0: c[1] - Hh / 2, w: W, h: Hh }; } const def = wallItemOf(q.k), box = def && (q.axis === "x" ? def.x : def.y); if (!box) return null; const L = box.layers[0]; return { x0: c[0] + L.x, y0: c[1] + L.y, w: box.w, h: box.h }; }
+    if (q.k === "i_scrawl") { const lines = String(q.text || "Frank woz ere").split(/\n|\|/).filter(t => t.trim()).slice(0, 2), tiny = q.size === "tiny", W = Math.max(16, ...lines.map(t => tiny ? [...t].length * 6 : Math.round(signTextW(t) * .85))) + 6, Hh = (lines.length || 1) * (tiny ? 9 : 12) + Math.ceil(W * .6) + 6; /* tiny letters are wider since 29 Nov; .6: the wall's slope plus the most tilt */ return { x0: c[0] - W / 2, y0: c[1] - Hh / 2, w: W, h: Hh }; } const def = wallItemOf(q.k), box = def && (q.axis === "x" ? def.x : def.y); if (!box) return null; const L = box.layers[0]; return { x0: c[0] + L.x, y0: c[1] + L.y, w: box.w, h: box.h }; }
 /* (28 Nov fixes, item 11) a wall item hung across an opening in its own wall: a door, a tunnel, the entrance, a theatre's arch or a lift.
    Allowed (his call: a warning, not a refusal); says which, or null. Only the opening itself counts (the 3 middle tiles of an 8-tile arch,
    a door's 2, a lift's 3), and only up to its top: the banners flanking the F2 tunnel's arch, or a picture light over a door, are fine */
@@ -923,7 +923,7 @@ const LIGHTS_UP = k => k === "lamp" || k === "tablelamp" || k === "rarecase" || 
 function dirtyRegion(oldText, newText) {
     let a, b; try { a = JSON.parse(oldText); b = JSON.parse(newText); } catch (e) { return null; }
     /* the hunts, scraps, Leet Show times and Basement odds aren't in the pictures either (18 Nov scan: a word typed in a clue had every square redrawn) */
-    const rest = m => JSON.stringify({ ...m.map, levels: undefined, rooms: undefined, lostSpots: undefined, hustle: undefined, hunts: undefined, scraps: undefined, leetShow: undefined, scareOdds: undefined }) + JSON.stringify([m.liftOpen, m.cut]);      // the Lost Property spots and his seat are drawn live, not in the pictures
+    const rest = m => JSON.stringify({ ...m.map, levels: undefined, rooms: undefined, lostSpots: undefined, hustle: undefined, hustleSeats: undefined, hunts: undefined, scraps: undefined, leetShow: undefined, scareOdds: undefined }) + JSON.stringify([m.liftOpen, m.cut]);      // the Lost Property spots and his seat are drawn live, not in the pictures
     if (rest(a) !== rest(b) || a.map.levels.length !== b.map.levels.length) return null;
     const LISTS = ["props", "wallItems", "garlands", "medals"], boxes = [];
     for (let i = 0; i < a.map.levels.length; i++) {
@@ -1553,7 +1553,9 @@ window.HallwayLive = {
     sitOn(l, x, y, then) { if (!walker || walker.busy) return false; const u = seatOnTile(l, x, y); return u ? !!sitOn(u, then) : false; },
     walkTo(l, x, y, then) { if (!walker || walker.busy) return false; const s = walkerStart(), path = graphFrom(s.l, s.x, s.y, [l, x, y]); if (!path) return false; followRoute(path, s.here, then || null); return true; },
     get graphLevels() { return stairLevels().list; },
-    get busy() { return !!roomSession || !$("liftPanel").hidden || !!(walker && (walker.walking || walker.busy)) || !!document.querySelector(".hw-sheet:not([hidden]), #picker:not([hidden]), #playPicker:not([hidden]), .hw-clue:not([hidden])"); }
+    /* not the hunt's clue card: it stays up for the whole hunt, so counting it kept the screensaver (and the Basement's scare) off for good. The
+       screensaver hides it while it runs and it comes back after (play.css, editor.css body.hw-screensaver .hw-clue) (29 Nov visual scan) */
+    get busy() { return !!roomSession || !$("liftPanel").hidden || !!(walker && (walker.walking || walker.busy)) || !!document.querySelector(".hw-sheet:not([hidden]), #picker:not([hidden]), #playPicker:not([hidden])"); }
 };
 function overlay() {
     const z = levelZ(level);
@@ -2610,8 +2612,18 @@ function select(hit) {
               ta.value = v; if (v !== (q.text || "")) set("text", v);
               if ([...typed.replace(/[\s|]/g, "")].some(ch => !has(ch))) flash("Some of those letters can't be written, so they were left out.");
           }); row("What it says (two short lines at most)", ta);
-          const pick = (label, k, opts, dflt) => { const s = document.createElement("select"); s.className = "f-ctl"; for (const [v, t] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.appendChild(o); } s.value = String(q[k] === undefined ? dflt : q[k]); s.addEventListener("change", () => { const v = s.value; set(k, v === String(dflt) ? undefined : (k === "tilt" ? +v : v)); lastScrawl[k] = k === "tilt" ? +v : v; }); row(label, s); };
-          pick("Written in", "pen", [["chalk", "Chalk"], ["biro", "Blue biro"], ["pencil", "Pencil"], ["felt", "Black felt pen"], ["red", "Red pen"], ["green", "Green pen"], ["tippex", "Tipp-Ex (shows on dark wood)"]], "chalk");
+          const pick = (label, k, opts, dflt) => { const s = document.createElement("select"); s.className = "f-ctl"; for (const [v, t] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.appendChild(o); } s.value = String(q[k] === undefined ? dflt : q[k]); s.addEventListener("change", () => { const v = s.value; set(k, v === String(dflt) ? undefined : (k === "tilt" ? +v : v)); lastScrawl[k] = k === "tilt" ? +v : v; }); row(label, s); return s; };
+          const penSel = pick("Written in", "pen", [["chalk", "Chalk"], ["biro", "Blue biro"], ["pencil", "Pencil"], ["felt", "Black felt pen"], ["red", "Red pen"], ["green", "Green pen"], ["tippex", "Tipp-Ex (shows on dark wood)"]], "chalk");
+          /* how strong the pen shows, 1-100% (29 Nov, his: "any number I want"); left out, each pen's own strength (hw3 scrawlOpacity: its SCRAWL_PENS a[1]) */
+          const PEN_OP = { chalk: 95, biro: 95, pencil: 75, felt: 100, red: 100, green: 100, tippex: 100 }, opDef = () => PEN_OP[q.pen] || 95, opNow = () => { const o = Math.round(+q.opacity); return o >= 1 && o <= 100 ? o : opDef(); };
+          const opWrap = document.createElement("span"); opWrap.style.cssText = "display:flex;align-items:center;gap:6px";
+          const opR = document.createElement("input"); opR.type = "range"; opR.min = "1"; opR.max = "100"; opR.step = "1"; opR.style.flex = "1"; opR.setAttribute("aria-label", "Opacity slider");
+          const opN = document.createElement("input"); opN.type = "number"; opN.min = "1"; opN.max = "100"; opN.step = "1"; opN.className = "f-ctl"; opN.style.width = "4.5em"; opN.setAttribute("aria-label", "Opacity, per cent");
+          const opShow = () => { opR.value = opN.value = String(opNow()); }; opShow();
+          const opSet = raw => { const n = Math.round(+raw); if (!(n >= 1 && n <= 100)) { opShow(); flash("Opacity is a number from 1 to 100."); return; } const v = n === opDef() ? undefined : n; if (v !== q.opacity) set("opacity", v); opShow(); };
+          opR.addEventListener("input", () => { opN.value = opR.value; }); opR.addEventListener("change", () => opSet(opR.value)); opN.addEventListener("change", () => opSet(opN.value));
+          opWrap.append(opR, opN, document.createTextNode("%")); row("Opacity", opWrap);
+          penSel.addEventListener("change", opShow);
           pick("Slope", "tilt", [["2", "Climbs a lot"], ["1", "Climbs a little"], ["0", "Level"], ["-1", "Drops a little"], ["-2", "Drops a lot"]], 0);
           pick("Size", "size", [["small", "Small (chat size)"], ["tiny", "Tiny (initials, dates)"]], "small");
           const ln = document.createElement("input"); ln.type = "checkbox"; ln.checked = q.lean !== false; ln.addEventListener("change", () => { set("lean", ln.checked ? undefined : false); lastScrawl.lean = ln.checked; }); row("Leaning letters", ln);
@@ -3516,6 +3528,8 @@ function liftTile() {
     const e = map.entrance, le = e && byId(e.level);
     if (le) { const m = entranceTiles(e)[1]; return e.axis === "x" ? [le, m, e.line] : [le, e.line, m]; }
     const q = map.lifts[0], l = q && byId(q.level); if (l) return [l, ...liftPt(q, 1, 0)];
+    /* the Events Gallery has no entrance or lift: visitors come in by its tunnel from the Hallways, so Walk it starts in front of that (29 Nov scan, gallery 1: it started in a corner of the first floor square) */
+    if (mapNow === "gallery") for (const t of (map.tunnels || [])) { const f = findTunnel(t.to), tl = byId(t.level); if (!f || f.place !== "hallway" || !tl) continue; const m = entranceTiles(t)[1], p = t.axis === "x" ? [m, t.line] : [t.line, m]; if (hasFloor(tl, p[0], p[1])) return [tl, p[0], p[1]]; }
     const g = map.levels.find(l => l.k === 0 && l.cells.length) || map.levels.find(l => l.cells.length), c = g.cells[0].split(",").map(Number); return [g, c[0] * 2, c[1] * 2];
 }
 /* Everywhere a Habbo can get to: on foot from where they arrive, and from any lift once they can walk to one, since any lift goes to all the
@@ -3889,8 +3903,9 @@ function drawDoorways(ox, oy) {
 async function enterDoor(low, d) {
     const me = walker; if (!me || me.busy || !window.RoomView) return; me.busy = true; me.pts = []; me.walking = false;
     /* a slow archive says so, rather than leaving you gone into a dark doorway; RoomView.mazes gives up at 8 seconds (15 Nov scan, rooms 7) */
-    const slow = setTimeout(() => { if (walker === me && me.busy && !roomSession) flash("Fetching the archive..."); }, 1500);
-    let list = []; try { await RoomView.load(); list = await RoomView.mazes(); } catch (e) { list = []; } finally { clearTimeout(slow); const t = $("toast"); if (t && t.textContent === "Fetching the archive...") t.classList.remove("show"); }
+    /* a door with d.to (staff corridor, passage, the Lounge) needs no maze: it opens at once, not after up to 8 s of archive (29 Nov scan, rooms approval 6) */
+    const slow = d.to ? 0 : setTimeout(() => { if (walker === me && me.busy && !roomSession) flash("Fetching the archive..."); }, 1500);
+    let list = []; try { await RoomView.load(); if (!d.to) list = await RoomView.mazes(); } catch (e) { list = []; } finally { clearTimeout(slow); const t = $("toast"); if (t && t.textContent === "Fetching the archive...") t.classList.remove("show"); }
     const maze = d.to ? null : list.find(m => FurniParts.mazeName(m.name) === FurniParts.mazeName(d.name)), target = d.to ? doorTarget(d) : null;
     if (walker !== me) return;
     const backOut = () => { const f = doorFront(d), free = q => !(low.props || []).some(p => Parts.tiles(p).some(t => t[0] === q[0] && t[1] === q[1])), t = f.find(q => free(q) && (d.axis === "x" ? q[0] === me.x : q[1] === me.y)) || f.find(free) || f[0]; me.l = low; me.x = t[0]; me.y = t[1]; me.z = tileZ(low, t[0], t[1]); me.st = null; me.dir = d.axis === "x" ? 4 : 2; me.busy = false; };
@@ -4671,7 +4686,7 @@ function runChecks(only) {
     if (hidden.length > 8) card(`And ${hidden.length - 8} more doors are hidden by the floor above.`, "err");
     const fromWhere = mapNow === "gallery" ? "the tunnels from the Hallways" : "the entrance";
     if (!cut.length) card("Every door can be reached from " + fromWhere + ", on foot or by lift", "ok");
-    for (const c of cut.slice(0, 8)) card(`A door on ${c.lv.name} can't be reached from ${fromWhere}, on foot or by lift. Show it.`, "err", () => { level = c.lv; buildLevels(); const a = P(c.tx, c.ty, levelZ(c.lv)); cam.x = a[0]; cam.y = a[1]; setTool("select"); select({ type: "door", l: c.lv, o: c.d }); });
+    for (const c of cut.slice(0, 8)) card(`${doorName(c.d) || "A door"} on ${c.lv.name}, at ${Math.floor(c.tx)}, ${Math.floor(c.ty)}, can't be reached from ${fromWhere}, on foot or by lift. Show it.`, "err", () => { level = c.lv; buildLevels(); const a = P(c.tx, c.ty, levelZ(c.lv)); cam.x = a[0]; cam.y = a[1]; setTool("select"); select({ type: "door", l: c.lv, o: c.d }); });
     if (cut.length > 8) card(`And ${cut.length - 8} more doors can't be reached.`, "err");
     /* a Lost Property spot nobody can get to, or under furniture with no free tile beside it that anyone can get to, can only end in a miss (9 Nov scan, content finding 1) */
     /* each spot nobody can get to is marked in the map (noReach), so the server never deals it even if he publishes anyway: it can't walk the
@@ -4680,6 +4695,10 @@ function runChecks(only) {
     { const stuck = []; for (const s of (map.lostSpots || [])) { const lv = byId(s.level), bad = lostSpotStuck(lv, s); if (bad) stuck.push({ lv, s }); }
       for (const c of stuck.slice(0, 8)) card(`A Lost Property spot on ${c.lv.name} at ${c.s.x}, ${c.s.y} can't be picked up: nobody can reach it, or a free tile next to it. Move or remove it in the Lost Property tab. Show it.`, "err", () => { level = c.lv; buildLevels(); const a = P(c.s.x + .5, c.s.y + .5, nodeZ(c.lv, c.s.x, c.s.y) || levelZ(c.lv)); cam.x = a[0]; cam.y = a[1] - 20; clampCam(); paint(); });
       if (stuck.length > 8) card(`And ${stuck.length - 8} more Lost Property spots can't be picked up.`, "err"); }
+    /* one of hustle's seats (29 Nov 2026) whose chair has gone: he never sits there (live-lost.js leaves it out), so it's only said */
+    { const SEAT = k => k === "chair" || k === "sofa" || k === "barstool" || k === "ghsofa" || k === "ghchair";
+      for (const s of (map.hustleSeats || [])) { const lv = byId(s.level); if (lv && (lv.props || []).some(p => SEAT(p.k) && Parts.tiles(p).some(t => t[0] === s.x && t[1] === s.y))) continue;
+        card(`One of hustle's seats${lv ? " on " + lv.name : ""} at ${s.x}, ${s.y} has no chair or sofa now, so he never sits there. Pick it again in the Lost Property tab.`, ""); } }
     /* lamps and wall items whose wall has gone: the renderer leaves them out (render/hw3.js report.lost), so they're never seen. One click
        takes them out of the map (9 Nov 2026, his: "just remove those items"); anything else it lists is only named */
     if (lastReport && lastReport.lost && lastReport.lost.length) {
@@ -4717,9 +4736,11 @@ function runChecks(only) {
           if (!toHere.length) card(mapNow === "hallway" ? "The Events Gallery has no tunnel to the Hallways, so nobody can get in. Link a tunnel there to one here." : "No tunnel in the Hallways leads here, so nobody can get in. Link one.", "err");
           const dead = (there.tunnels || []).filter(t => t.to && !findTunnel(t.to)).length; if (dead) card(`${dead} tunnel${dead === 1 ? "" : "s"} in ${nameThere} lead${dead === 1 ? "s" : ""} to one that isn't there any more. Switch to it to see.`, "err");
           const E = window.GalleryExhibits, seen = new Map(), go = (lv, q, wall) => () => { if (mapNow !== "gallery") setPlace("gallery"); level = lv; buildLevels(); const a = wall ? wallItemCentre(lv, q) : P(q.x + .5, q.y + .5, tileZ(lv, q.x, q.y)); cam.x = a[0]; cam.y = a[1]; setTool("select"); select(wall ? { type: "wallitem", l: lv, o: q } : { type: "prop", l: lv, o: q }); paint(); };
+          /* each line says where, as the other cards do: seven placards with no event were seven identical lines (29 Nov visual scan, R14) */
+          const spot = (q, wall) => wall ? (q.axis === "x" ? [q.at, q.line] : [q.line, q.at]).map(Math.floor).join(", ") : q.x + ", " + q.y;
           for (const lv of G.levels) {
-              for (const q of lv.wallItems || []) if (/^g_frame_/.test(q.k)) { if (!q.ev) card(`A frame on ${lv.name} in the Events Gallery has no event yet. Show it.`, "", go(lv, q, true)); else { if (seen.has(q.ev)) card(`${(E && E.eventOf(q.ev) || {}).title || q.ev} is hung twice. Show it.`, "", go(lv, q, true)); seen.set(q.ev, q); } }
-              for (const p of lv.props || []) if (p.k === "gh_placard" && !p.ev) card(`A placard on ${lv.name} in the Events Gallery has no event, so it opens nothing. Show it.`, "", go(lv, p, false));
+              for (const q of lv.wallItems || []) if (/^g_frame_/.test(q.k)) { if (!q.ev) card(`A frame on ${lv.name} in the Events Gallery, at ${spot(q, true)}, has no event yet. Show it.`, "", go(lv, q, true)); else { if (seen.has(q.ev)) card(`${(E && E.eventOf(q.ev) || {}).title || q.ev} is hung twice, the second time on ${lv.name} at ${spot(q, true)}. Show it.`, "", go(lv, q, true)); seen.set(q.ev, q); } }
+              for (const p of lv.props || []) if (p.k === "gh_placard" && !p.ev) card(`A placard on ${lv.name} in the Events Gallery, at ${spot(p)}, has no event, so it opens nothing. Show it.`, "", go(lv, p, false));
           }
           if (E && E.events.length) for (const [k, q] of seen) if (!E.eventOf(k)) card(`An exhibit is for an event that isn't on the site any more (${k}). Show it.`, "err", go(G.levels.find(l => (l.wallItems || []).includes(q)), q, true));
           /* a placard's own event gone too: clicking it only walked you up to it (29 Nov scan) */
@@ -4920,6 +4941,7 @@ function buildUI() {
            that isn't there, and the Lost Property and Hunts tabs listed spots on "?". A hunt clue there shows on the Problems tab to move */
         if (map.lostSpots) map.lostSpots = map.lostSpots.filter(s => s.level !== gone.id);
         if (map.hustle && map.hustle.level === gone.id) delete map.hustle;
+        if (map.hustleSeats) map.hustleSeats = map.hustleSeats.filter(s => s.level !== gone.id);      // his seats (29 Nov 2026) go with their floor too
         if (root.scraps) { root.scraps = root.scraps.filter(s => s.level !== gone.id); if (!root.scraps.length) delete root.scraps; }
         level = map.levels.find(l => l.k === gone.k + (gone.k < 0 ? 1 : -1)) || map.levels.find(l => l.k === 0) || map.levels[0];
         select(null); buildLevels(); changed(); flash(gone.name + " deleted. Undo brings it back.");
