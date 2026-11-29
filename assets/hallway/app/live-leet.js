@@ -35,9 +35,16 @@
         return [day, clock(next)];
     }
     window.LeetShow = { lines, get feed() { return feed; } };
-    /* ask on opening and every five minutes; the site keeps its own copy for a minute, so this is cheap */
-    const ask = () => { if (document.hidden) return; fetch("/.netlify/functions/leet-schedule", { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(j => { if (!j) return; const was = JSON.stringify(feed); feed = j; if (JSON.stringify(feed) !== was && window.HallwayLive) HallwayLive.wake(); }).catch(() => { /* the typed times stand */ }); };
-    ask(); setInterval(ask, 5 * 60000);
+    /* asked every five minutes, but on the walking page only while you're on a floor with a poster, or one next to it (where you'd see it
+       from, and from where you'd go up or down to it), so it's in before you arrive; a lift straight there asks on arrival. Every visitor
+       asked on opening and every five minutes after, wherever they were (29 Nov launch scan). The editor asks as before */
+    let askedAt = 0; const AGAIN_ASK = 5 * 60000;
+    const ask = () => { if (document.hidden) return; askedAt = Date.now(); fetch("/.netlify/functions/leet-schedule", { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(j => { if (!j) return; const was = JSON.stringify(feed); feed = j; if (JSON.stringify(feed) !== was && window.HallwayLive) HallwayLive.wake(); }).catch(() => { /* the typed times stand */ }); };
+    const hasPoster = l => !!l && (l.wallItems || []).some(q => q.k === "i_leet_poster" || q.k === "i_leet_bill");
+    const nearPoster = () => { const H = window.HallwayLive, f = H && H.floor, m = H && H.map; if (!f || !m || H.place === "gallery") return false; return m.levels.some(l => hasPoster(l) && Math.abs((l.k || 0) - (f.k || 0)) <= 1); };
+    const maybeAsk = () => { if (window.HALLWAY_PLAY && !nearPoster()) return; if (!askedAt || Date.now() - askedAt >= AGAIN_ASK || !feed) { if (!feed && askedAt && Date.now() - askedAt < 30000) return; ask(); } };
+    if (window.HALLWAY_PLAY && window.HallwayLive && HallwayLive.onFloor) HallwayLive.onFloor(() => maybeAsk());
+    maybeAsk(); setInterval(maybeAsk, 30000);
     const LIVE = window.HallwayLive, SF = window.StampFont; if (!LIVE || !SF) return;
     const DARK = [44, 40, 42];   // the narrow stand's ink: a dark grey, nearly black (9 Nov 2026, his)
     const SLIP = [0xf3, 0xe7, 0xc7], RIM = [0xd9, 0xc4, 0x9a], DK = [0xb4, 0x9c, 0x6e], INK = [112, 12, 14], SHEEN = [0xef, 0xe1, 0xbd];   // SHEEN: the light streaks across the paper on his narrow stand (9 Nov 2026), paper too
@@ -92,12 +99,19 @@
         const here = LIVE.floor || (!window.HALLWAY_PLAY && LIVE.editorApi && LIVE.editorApi().level); if (!here) return;
         const z = LIVE.zoom; if (z < 1) return;                                   // too small to read anyway
         const list = allPosters(); if (!list.length) return;
-        const v = LIVE.view(), W = c.canvas.width, H = c.canvas.height, m = LIVE.mood(), view = [ox, oy, z, W, H, m ? m.a + "|" + m.b + "|" + (+m.f || 0).toFixed(2) : "-", LIVE.tileGen, !!window.hallwayXmas].join(",");
+        const v = LIVE.view(), W = c.canvas.width, H = c.canvas.height, m = LIVE.mood(), view = [z, m ? m.a + "|" + m.b + "|" + (+m.f || 0).toFixed(2) : "-", LIVE.tileGen, !!window.hallwayXmas].join(",");
         if (stampedFor !== LIVE.map) { stamped.clear(); stampedFor = LIVE.map; }
         for (const P of list) {
             const s = slipOf(P.f, P.flip); if (!s) continue;
             const im = img(P.f), w = im.naturalWidth, h = im.naturalHeight; if (P.x0 > v.x1 || P.x0 + w < v.x0 || P.y0 > v.y1 || P.y0 + h < v.y0) continue;
-            const text = lines(LIVE.map, Date.now(), feed, s), ln = s.rows >= 16 ? text : [text.join("  ")], key = P.f + "|" + P.x0 + "," + P.y0, sig = view + "|" + ln.join("/");
+            /* not the camera: the slip's light is the same wherever it sits on the screen, so a pan only draws the same ink somewhere else (it read
+               the screen back every frame while the view moved; 29 Nov launch scan, as the gallery's exhibits since 14 Nov). Half off the screen,
+               what shows of it counts, in map pixels */
+            let sTop = 1e9, sBot = -1; for (const cc of s.cols.values()) { sTop = Math.min(sTop, cc[0]); sBot = Math.max(sBot, cc[1]); }
+            const bx0 = P.x0 + s.x0, bx1 = P.x0 + s.x1 + 1, by0 = P.y0 + sTop, by1 = P.y0 + sBot + 1;
+            const whole = ox + bx0 * z >= 0 && oy + by0 * z >= 0 && ox + bx1 * z <= W && oy + by1 * z <= H;
+            const part = whole ? "all" : [Math.max(bx0, Math.floor(-ox / z)), Math.max(by0, Math.floor(-oy / z)), Math.min(bx1, Math.ceil((W - ox) / z)), Math.min(by1, Math.ceil((H - oy) / z))].join(",");
+            const text = lines(LIVE.map, Date.now(), feed, s), ln = s.rows >= 16 ? text : [text.join("  ")], key = P.f + "|" + P.x0 + "," + P.y0, sig = view + "|" + W + "x" + H + "|" + part + "|" + ln.join("/");
             const was = stamped.get(key); if (was && was.sig === sig && now - was.at < AGAIN_MS) { put(c, ox, oy, z, P, was.px); continue; }
             const px = []; stamped.set(key, { sig, at: now, px }); if (stamped.size > 60) stamped.clear();
             /* the slip's box on screen, read once */

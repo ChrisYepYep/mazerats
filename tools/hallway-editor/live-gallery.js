@@ -15,7 +15,8 @@
     /* the local editor (tools/hallway-editor/server.js) asks through its own read-only routes; the site and the Warren's editor ask the site */
     const LOCAL = !PLAY && !/\/assets\/hallway\//.test(location.pathname);
     const EV_URL = LOCAL ? "/api/events" : "/.netlify/functions/events";
-    const picUrl = u => !u || !/^\//.test(u) ? "" : LOCAL ? "/api/eventimg?u=" + encodeURIComponent(u) : u;
+    /* the site's own paths only: "//host/..." (and "/\host", which browsers read the same way) is another site's address (29 Nov launch scan) */
+    const picUrl = u => typeof u !== "string" || !/^\/(?![\/\\])/.test(u) ? "" : LOCAL ? "/api/eventimg?u=" + encodeURIComponent(u) : u;
     const MOUNT = [0x3a, 0x30, 0x28], CARD = [0x6a, 0x5a, 0x48];
 
     /* ---- the events ---- */

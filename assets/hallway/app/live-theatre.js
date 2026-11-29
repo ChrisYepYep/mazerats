@@ -109,8 +109,9 @@
     function tick() {
         /* in the Theatredrome's own tunnel (29 Nov 2026, walkable now) it's heard as on the floor in front, only nearer */
         const w = LIVE.walker; if (!w || !w.l || (w.l.stair && !w.l.stair.theatre)) { wanted = 0; return apply(); }
-        const wl = w.l.stair ? w.l.stair.low : w.l;
-        let best = 1e9; for (const t of theatres()) { if (t.l !== wl) continue; const f = front(t), d = Math.hypot(w.x + .5 - f[0], w.y + .5 - f[1]); if (d < best) best = d; }
+        const wl = w.l.stair ? w.l.stair.low : w.l, inTunnel = !!w.l.stair;
+        /* in the tunnel it's as near as it gets, at full: measured from the tile in front of the curtain, it went quieter the deeper you went (29 Nov launch scan) */
+        let best = 1e9; for (const t of theatres()) { if (t.l !== wl) continue; const f = front(t), d = inTunnel ? 0 : Math.hypot(w.x + .5 - f[0], w.y + .5 - f[1]); if (d < best) best = d; }
         wanted = best > NEAR || quiet() ? 0 : Math.pow(1 - best / NEAR, 1.6);
         if (wanted > 0 && !ctx) { if (!setup()) return; }
         if (!ctx) return; if (wanted > 0) { load(); if (ctx.state === "suspended") ctx.resume().catch(() => {}); }
