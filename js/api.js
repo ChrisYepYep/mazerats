@@ -119,12 +119,20 @@ const Api = {
             url: t.u || "",
             releaseDate: t.d || ""
         }));
-        return (payload.rooms || []).map(record => {
-            if (!record.furni) return record;
+        /* One odd record no longer costs the rest (30 Nov 2026, the bug scan):
+           a null record, or a furni list that is not a list, threw here and
+           took the whole archive down to the one-maze fallback. A record that
+           is not an object is left out; a furni list that is not a list is
+           skipped. */
+        return (Array.isArray(payload.rooms) ? payload.rooms : []).filter(record => record && typeof record === "object" && !Array.isArray(record)).map(record => {
+            if (!record.furni || typeof record.furni !== "object") return record;
             const furni = {};
             for (const [image, hits] of Object.entries(record.furni)) {
+                if (!Array.isArray(hits)) continue;
                 furni[image] = {
-                    items: hits.map(([index, sprite]) => {
+                    items: hits.map(hit => {
+                        if (!Array.isArray(hit)) return null;
+                        const [index, sprite] = hit;
                         const base = table[index];
                         if (!base) return null;
                         return { ...base, sprite: sprite ? at(sprite) : base.icon };
