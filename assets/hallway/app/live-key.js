@@ -71,7 +71,7 @@
         const q = where(s), x0 = q.X - 16, y0 = q.Y - 50, m = LIVE.mood(), key = [x0, y0, s.l.id, LIVE.tileGen, m ? m.a + m.b + (Math.round((+m.f || 0) * 40) / 40) : "-", nearer].join("|");
         /* small, flat on its tile, cut by whatever stands in front and tinted by the time of day, once per spot and light, as the lost things are. No glow */
         if (key !== cutKey) { cutKey = key; g.clearRect(0, 0, 33, 56); g.imageSmoothingEnabled = false; g.drawImage(img, 16 - (img.naturalWidth >> 1), 50 - (img.naturalHeight >> 1));
-            LIVE.as({ x: s.x, y: s.y, z: q.z, l: s.l, dir: 2, frame: 0, st: null, under: underFurni(s) }, () => { LIVE.cutInFront(g, x0, y0); LIVE.tint(g); }); }
+            LIVE.as({ x: s.x, y: s.y, z: q.z, l: s.l, dir: 2, frame: 0, st: null, under: !(s.up > 0) && underFurni(s) }, () => { LIVE.cutInFront(g, x0, y0); LIVE.tint(g); }); }
         c.save(); c.translate(ox, oy); c.scale(LIVE.zoom, LIVE.zoom); c.imageSmoothingEnabled = false; c.drawImage(cv, x0, y0); c.restore();
     }
     let layerErrors = 0; const safe = fn => (c, ox, oy) => { try { fn(c, ox, oy); } catch (e) { if (++layerErrors <= 3) console.error("Lift key:", e); } };
@@ -178,7 +178,7 @@
     function drawKeyAt(c, ox, oy, s) {
         if (!img.complete || !img.naturalWidth) return; const q = where(s), x0 = q.X - 16, y0 = q.Y - 50, k = [x0, y0, s.l.id, s.x, s.y, s.up | 0, LIVE.tileGen].join("|");
         if (k !== gKey) { gKey = k; gg.clearRect(0, 0, 33, 56); gg.imageSmoothingEnabled = false; gg.drawImage(img, 16 - (img.naturalWidth >> 1), 50 - (img.naturalHeight >> 1));
-            LIVE.as({ x: s.x, y: s.y, z: q.z, l: s.l, dir: 2, frame: 0, st: null, under: underFurni(s) }, () => LIVE.cutInFront(gg, x0, y0)); }
+            LIVE.as({ x: s.x, y: s.y, z: q.z, l: s.l, dir: 2, frame: 0, st: null, under: !(s.up > 0) && underFurni(s) }, () => LIVE.cutInFront(gg, x0, y0)); }
         c.save(); c.translate(ox, oy); c.scale(LIVE.zoom, LIVE.zoom); c.imageSmoothingEnabled = false; c.drawImage(gcv, x0, y0); c.restore();
     }
     /* the spots: Lost Property's markers (lost-editor.js), a diamond on the tile and a pin over it; gold for the one the key's on now, red for one
