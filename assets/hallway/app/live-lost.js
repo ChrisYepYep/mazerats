@@ -31,7 +31,7 @@
     const visitor = () => { try { return localStorage.getItem(VISITOR) || undefined; } catch (e) { return undefined; } };
     /* every search goes through the server on the site, signed in or not; the editor on its own has no server, so it chooses for itself */
     const adminHeader = () => { try { const t = localStorage.getItem("mazerats_admin_token"); return t ? { "x-admin-token": t } : {}; } catch (e) { return {}; } };      // an admin walking it before it opens still saves (10 Nov scan, server finding 7)
-    const lostPost = body => { if (!PLAY) return Promise.resolve(null); return fetch(LOSTFN, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json", ...adminHeader() }, body: JSON.stringify({ ...body, v: visitor() }) }).then(r => r.json().catch(() => ({})).then(j => r.ok ? j : { error: j.error || "status " + r.status, status: r.status, noSwaps: !!j.noSwaps })).catch(() => ({ error: "offline" })); };
+    const lostPost = body => { if (!PLAY) return Promise.resolve(null); return fetch(LOSTFN, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json", ...adminHeader() }, body: JSON.stringify({ ...body, v: visitor() }) }).then(r => r.json().catch(() => ({})).then(j => r.ok ? j : { error: j.error || "status " + r.status, status: r.status, noSwaps: !!j.noSwaps, closed: !!j.closed, wait: +j.wait || 0 })).catch(() => ({ error: "offline" })); };      // closed and wait too (29 Nov launch scan): the desk's 409 "closed" was read as the search ended, handed in "Not counted"
     /* "ask for a different one": a few times a search, on the same clock, as the server allows (9 Nov scan, finding 2) */
     const MAX_SWAPS = 2;
     let carryPts = 0;
@@ -98,7 +98,8 @@
     }
     /* coming back: a search you left has ended (his: go back to hustle). What you were carrying you still have. */
     function restore() { let polls = 0; const wait = setInterval(() => { if (!LIVE.map) { if (++polls > 600) clearInterval(wait); return; } clearInterval(wait);
-        try { if (sessionStorage.getItem(ROUND)) { sessionStorage.removeItem(ROUND); lostPost({ act: "cancel" }); } try { localStorage.removeItem(ROUND); } catch (e) { /* the old shared flag */ } const c = localStorage.getItem(CARRY), t = c && things.find(q => q.k === c); if (t) { setCarry(t); carryPts = +localStorage.getItem(CARRY + "-pts") || 0; try { const m = JSON.parse(localStorage.getItem(CARRY + "-at") || "null"); carryMeta = m && m.k === t.k && m.at && m.t0 ? m : null; } catch (e) { carryMeta = null; } } } catch (e) { /* start afresh */ } tick(); }, 200); }
+        /* not a search this page has just started (29 Nov launch scan): with the list late, restore() runs from the start's own loadThings(), and a quick start was cancelled */
+        try { if (sessionStorage.getItem(ROUND) && !round) { sessionStorage.removeItem(ROUND); lostPost({ act: "cancel" }); } try { localStorage.removeItem(ROUND); } catch (e) { /* the old shared flag */ } const c = localStorage.getItem(CARRY), t = c && things.find(q => q.k === c); if (t) { setCarry(t); carryPts = +localStorage.getItem(CARRY + "-pts") || 0; try { const m = JSON.parse(localStorage.getItem(CARRY + "-at") || "null"); carryMeta = m && m.k === t.k && m.at && m.t0 ? m : null; } catch (e) { carryMeta = null; } } } catch (e) { /* start afresh */ } tick(); }, 200); }
     /* leaving: the search ends on the server too */
     /* not when the page is only being kept for Back and Forward (e.persisted): brought back, it's still mid-search, and so is the server
        (scan 18 Nov evening). If it's thrown away instead, the next visit's restore() ends the search */

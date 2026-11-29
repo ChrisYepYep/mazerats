@@ -189,14 +189,22 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         }
 
+        /* The Hallway's windows are thrown away when shut (29 Nov 2026 launch
+           scan): every listener on window below is let go of, and both
+           observers stopped, once the box has left the page, or each window
+           opened kept 15 listeners and its whole contents for good. The
+           ResizeObserver hears it go (its size drops to nothing). A box only
+           hidden (display: none) is still in the page and keeps its bar. */
+        const gone = new AbortController(), sig = { signal: gone.signal };
         el.addEventListener("scroll", refresh);
-        window.addEventListener("resize", refresh);
+        window.addEventListener("resize", refresh, sig);
 
         // Catches content being added/removed/resized (room rows loading in,
         // a modal description swapping text, a strip being rebuilt for a
         // different maze) without any of the pages that use these elements
         // needing to call back into this file.
-        new ResizeObserver(refresh).observe(el);
+        const ro = new ResizeObserver(() => { if (!wrap.isConnected) { letGo(); return; } refresh(); });
+        ro.observe(el);
         /* Once a frame at most for a run of mutations (1 Nov 2026, the bug
            scan): refresh() reads layout, and a list drawn in several steps
            (the archive while the page loads, the maze window opening) paid a
@@ -208,7 +216,13 @@ document.addEventListener("DOMContentLoaded", () => {
             if (refreshFrame) return;
             refreshFrame = requestAnimationFrame(() => { refreshFrame = 0; refresh(); });
         };
-        new MutationObserver(refreshSoon).observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style", "class"] });
+        const mo = new MutationObserver(refreshSoon);
+        mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style", "class"] });
+        function letGo() {
+            gone.abort(); ro.disconnect(); mo.disconnect();
+            if (refreshFrame) cancelAnimationFrame(refreshFrame);
+            stopDrag(); stopTrackPaging();
+        }
 
         /* Pointer events, not mouse events (30 Sept 2026), so the thumb, the
            track and the arrows work with a finger or a pen as well as a
@@ -283,8 +297,8 @@ document.addEventListener("DOMContentLoaded", () => {
         thumb.addEventListener("pointerup", stopDrag);
         thumb.addEventListener("pointercancel", stopDrag);
         thumb.addEventListener("lostpointercapture", stopDrag);
-        window.addEventListener("blur", stopDrag);
-        window.addEventListener("contextmenu", onMenuElsewhere(stopDrag));
+        window.addEventListener("blur", stopDrag, sig);
+        window.addEventListener("contextmenu", onMenuElsewhere(stopDrag), sig);
 
         // Click/hold on one of the two track segments (not the thumb) —
         // page toward the click, then keep paging while the button stays
@@ -337,10 +351,10 @@ document.addEventListener("DOMContentLoaded", () => {
            hold is let go of early, and a captured pointer never leaves. (A
            finger is captured to what it touched by the browser anyway, so
            on a touchscreen it is the lift that stops it.) */
-        window.addEventListener("pointerup", stopTrackPaging);
-        window.addEventListener("pointercancel", stopTrackPaging);
-        window.addEventListener("blur", stopTrackPaging);
-        window.addEventListener("contextmenu", onMenuElsewhere(stopTrackPaging));
+        window.addEventListener("pointerup", stopTrackPaging, sig);
+        window.addEventListener("pointercancel", stopTrackPaging, sig);
+        window.addEventListener("blur", stopTrackPaging, sig);
+        window.addEventListener("contextmenu", onMenuElsewhere(stopTrackPaging), sig);
         track.addEventListener("pointerleave", stopTrackPaging);
 
         // Arrow buttons — a single nudge on press, repeating while held.
@@ -360,10 +374,11 @@ document.addEventListener("DOMContentLoaded", () => {
                     intervalId = null;
                 }
             }
-            window.addEventListener("pointerup", stop);
-            window.addEventListener("pointercancel", stop);
-            window.addEventListener("blur", stop);
-            window.addEventListener("contextmenu", onMenuElsewhere(stop));
+            window.addEventListener("pointerup", stop, sig);
+            window.addEventListener("pointercancel", stop, sig);
+            window.addEventListener("blur", stop, sig);
+            window.addEventListener("contextmenu", onMenuElsewhere(stop), sig);
+            gone.signal.addEventListener("abort", stop);
             btn.addEventListener("pointerleave", stop);
         }
         wireArrow(arrowUp, -1);

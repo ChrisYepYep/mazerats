@@ -17,10 +17,14 @@
         return out;
     }
     const readLocal = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return v && typeof v === "object" ? merge(blank(), v) : blank(); } catch (e) { return blank(); } };
-    const writeLocal = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode: it lasts this visit */ } };
+    /* added to what's there, not written over it (29 Nov launch scan): with two tabs open, the one that saved last threw away what the other had
+       found (the key, a duck, its points) */
+    const writeLocal = v => { try { const had = localStorage.getItem(KEY); localStorage.setItem(KEY, JSON.stringify(had ? merge(readLocal(), v) : v)); } catch (e) { /* private mode: it lasts this visit */ } };
 
     let state = readLocal(), signedIn = false, ready = null;
     const listeners = new Set(), tell = () => { for (const f of listeners) { try { f(state); } catch (e) { console.error(e); } } };
+    /* what another tab finds shows here too, as a guest (signed in, the account has it) */
+    if (typeof addEventListener === "function") addEventListener("storage", e => { if (e.key !== KEY || !e.newValue || signedIn) return; const was = JSON.stringify(state); state = merge(state, readLocal()); if (JSON.stringify(state) !== was) tell(); });
     async function post(part) {
         const adminHeader = () => { try { const t = localStorage.getItem("mazerats_admin_token"); return t ? { "x-admin-token": t } : {}; } catch (e) { return {}; } };      // an admin walking it before it opens still saves (10 Nov scan, server finding 7)
         const r = await fetch(FN, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json", ...adminHeader() }, body: JSON.stringify(part) });
