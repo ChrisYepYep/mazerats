@@ -137,7 +137,7 @@
         const tables = r.items.filter(it => it.k === "album"); if (!facts || !tables.length) return new Map();
         const pics = facts.pictures; if (!pics.length) return new Map();      // no album that opens blank (15 Nov scan, rooms 20)
         const wanted = Math.min(tables.length, Math.max(1, Math.ceil(pics.length / 25))), each = Math.ceil(pics.length / wanted) || 1, out = new Map();
-        for (let i = 0; i < wanted; i++) out.set(tables[i], { n: i, from: i * each, pics: pics.slice(i * each, (i + 1) * each), colour: BOOK_ROTA[(hash(facts.name.length, i) + i) % BOOK_ROTA.length] });
+        for (let i = 0; i < wanted; i++) out.set(tables[i], { n: i, of: wanted, from: i * each, pics: pics.slice(i * each, (i + 1) * each), colour: BOOK_ROTA[(hash(facts.name.length, i) + i) % BOOK_ROTA.length] });
         return out;
     }
 
@@ -396,9 +396,127 @@
 
     /* ---------- the book: what opens when you walk up to the ledger or an album ---------- */
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-    const PER_SPREAD = 8;
-    function clean(t) { return String(t || "").replace(/\*\*/g, "").replace(/<[^>]*>/g, ""); }
-    const fontsReady = () => document.fonts ? Promise.all(["9px 'Volter Goldfish'", "9px 'Volter Goldfish Bold'"].map(f => document.fonts.load(f))).catch(() => { }) : Promise.resolve();
+    function clean(t) { return String(t || "").replace(/\*\*/g, "").replace(/<[^>]*>/g, "").trim(); }
+    const fontsReady = () => document.fonts ? Promise.all(["9px 'Volter Goldfish'", "9px 'Volter Goldfish Bold'", "13px 'Caveat'"].map(f => document.fonts.load(f))).catch(() => { }) : Promise.resolve();
+
+    /* The ledger's facts, written as a person keeps a ledger: "Very Hard", not "very-hard"; "23 June 2024", not "2024-06-23" (29 Nov 2026, his:
+       lower-case status and type "doesn't look good"). Names are kept as they were typed */
+    const DIFFICULTY = { easy: "Easy", medium: "Medium", hard: "Hard", "very-hard": "Very Hard", extreme: "Extreme", impossible: "Impossible" };
+    const HOTEL = { COM: "Habbo.com", ES: "Habbo.es", BR: "Habbo.com.br" };
+    const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const niceDate = s => { s = String(s || "").trim(); const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(s); if (!m || !MONTHS[+m[2] - 1]) return s; return (m[3] && +m[3] ? +m[3] + " " : "") + MONTHS[+m[2] - 1] + " " + m[1]; };
+    /* a tag typed in capitals ("FURNI MAZE", "LONG-FORM") reads "Furni Maze", "Long-form"; one typed in mixed case is left alone */
+    const tagName = t => { t = String(t || "").trim(); return t && t === t.toUpperCase() ? t.toLowerCase().replace(/(^|\s)(\p{L})/gu, (a, s, c) => s + c.toUpperCase()) : t; };
+    const people = s => { const list = String(s || "").split(/\s*,\s*/).map(x => x.trim()).filter(Boolean); return list.length > 1 ? list.slice(0, -1).join(", ") + " and " + list[list.length - 1] : list[0] || ""; };
+    function ledgerRows(m, facts) {
+        const st = String(m.status || "").trim().toLowerCase(), d = String(m.difficulty || "").trim().toLowerCase().replace(/\s+/g, "-"), hotel = String(m.hotel || "").trim();
+        const status = st ? capital(st) + (m.collab ? " · Collab" : "") : m.collab ? "Collab" : "";
+        const tags = (Array.isArray(m.tags) ? m.tags : []).map(tagName).filter(Boolean);
+        return [["Status", status], ["Difficulty", DIFFICULTY[d] || (d ? capital(d.replace(/-/g, " ")) : "")], [tags.length > 1 ? "Types" : "Type", tags.join(", ")],
+            ["Opened", niceDate(m.added)], ["Hotel", HOTEL[hotel.toUpperCase()] || hotel], ["Pictures", facts.pictures.length ? String(facts.pictures.length) : ""]]
+            .filter(r => r[1] && !/^(undefined|null)$/i.test(r[1]));
+    }
+
+    /* ---------- the open book's art: his picture (art/rooms/book-open.png, 391 x 230, 29 Nov 2026), cut in nine ----------
+       Its page middles are plain columns (x 32-161 and 229-358), and the rows from 31 to 188 repeat in pairs (the gutter's dither), so the
+       book grows wider by repeating a column and taller two rows at a time, and every pixel of the frame, the corners and the gutter stays his */
+    const BOOK_ART = { w: 391, h: 230, top: 31, bottom: 41 };
+    let bookPng = null;
+    const bookImage = () => bookPng || (bookPng = Object.assign(new Image(), { src: ART + "book-open.png" }));
+    const bookArts = new Map();
+    function bookArt(g) {
+        const key = (g.single ? "s" : "d") + g.w + "x" + g.h; let c = bookArts.get(key); if (c) return c;
+        const src = bookImage(); if (!src.complete || !src.naturalWidth) return null;
+        const mid = g.single ? g.w - 64 : (g.w - 131) / 2;
+        const a = document.createElement("canvas"); a.width = g.w; a.height = BOOK_ART.h; const x = a.getContext("2d"); x.imageSmoothingEnabled = false;
+        /* across: [from, width, drawn width]: a spread is cover and left page, its middle, the gutter, the right page's middle, its edge and
+           cover; a single page (a phone) is the left page's outer edge and the right page's */
+        const cols = g.single ? [[0, 32], [32, 1, mid], [359, 32]] : [[0, 32], [32, 1, mid], [162, 67], [229, 1, mid], [359, 32]];
+        let at = 0; for (const [sx, sw, dw] of cols) { const w = dw === undefined ? sw : dw; x.drawImage(src, sx, 0, sw, BOOK_ART.h, at, 0, w, BOOK_ART.h); at += w; }
+        c = document.createElement("canvas"); c.width = g.w; c.height = g.h; const y = c.getContext("2d"); y.imageSmoothingEnabled = false;
+        const T = BOOK_ART.top, B = BOOK_ART.bottom, midH = g.h - T - B;
+        y.drawImage(a, 0, 0, g.w, T, 0, 0, g.w, T);
+        for (let r = 0; r < midH; r += 2) y.drawImage(a, 0, T, g.w, 2, 0, T + r, g.w, 2);
+        y.drawImage(a, 0, BOOK_ART.h - B, g.w, B, 0, g.h - B, g.w, B);
+        if (bookArts.size > 8) bookArts.clear(); bookArts.set(key, c); return c;
+    }
+    /* How big the book opens: a spread at twice the art's pixels where it fits, else once; too narrow for a spread (a phone held upright),
+       one page at a time, doubled where it can be. Widths keep the spread's middles whole and heights even (the gutter's pairs) */
+    function bookGeometry(W, H) {
+        if (W >= 455 * 2 + 32 && H >= 254 * 2 + 56) return { single: false, z: 2, w: 455, h: 254 };
+        if (W >= 455 + 24 && H >= 254 + 48) return { single: false, z: 1, w: 455, h: 254 };
+        const z = W >= 2 * 176 + 24 && H >= 2 * 230 + 56 ? 2 : 1;
+        const w = Math.max(160, Math.min(z === 2 ? 260 : 380, Math.floor((W - 24) / z))), h = Math.max(200, Math.min(340, Math.floor((H - 56) / z)));
+        return { single: true, z, w, h: h - (h % 2) };
+    }
+    /* each page's writing area, inside his frame lines and clear of their corner pieces, and its footer below the frame */
+    function pageBoxes(g) {
+        const dy = g.h - BOOK_ART.h;
+        if (g.single) return [{ x: 28, y: 27, w: g.w - 57, h: 166 + dy, fx: 22, fw: g.w - 44, fy: 203 + dy }];
+        const dx = (g.w - BOOK_ART.w) / 2;
+        return [{ x: 28, y: 27, w: 137 + dx, h: 166 + dy, fx: 22, fw: 150 + dx, fy: 203 + dy }, { x: 225 + dx, y: 27, w: 137 + dx, h: 166 + dy, fx: 219 + dx, fw: 150 + dx, fy: 203 + dy }];
+    }
+
+    /* ---------- the pencil: a maze's entrance and finish drawn into the ledger as graphite on its page ----------
+       Read through a same-origin path (the local editor's own /api/eventimg for the live site's pictures, which send no CORS header), so
+       the canvas can be read back. A picture that can't be read stays a photograph, greyed by CSS. Kept per picture and size */
+    function readableUrl(u) {
+        try {
+            const a = new URL(u, location.href); if (a.origin === location.origin) return a.href;
+            if (a.origin === "https://mazerats.net" && !window.HALLWAY_PLAY && !window.HALLWAY_EDIT) return "/api/eventimg?u=" + encodeURIComponent(a.pathname + a.search);
+        } catch (e) { /* not a url */ }
+        return null;
+    }
+    function boxBlur(src, w, h, r) {
+        const a = new Float32Array(src), b = new Float32Array(src.length), n = r * 2 + 1;
+        for (let pass = 0; pass < 3; pass++) {
+            for (let y = 0; y < h; y++) { const o = y * w; let s = 0; for (let i = -r; i <= r; i++) s += a[o + Math.min(w - 1, Math.max(0, i))]; for (let x = 0; x < w; x++) { b[o + x] = s / n; s += a[o + Math.min(w - 1, x + r + 1)] - a[o + Math.max(0, x - r)]; } }
+            for (let x = 0; x < w; x++) { let s = 0; for (let i = -r; i <= r; i++) s += b[Math.min(h - 1, Math.max(0, i)) * w + x]; for (let y = 0; y < h; y++) { a[y * w + x] = s / n; s += b[Math.min(h - 1, y + r + 1) * w + x] - b[Math.max(0, y - r) * w + x]; } }
+        }
+        return a;
+    }
+    /* a photograph's pixels into graphite: its edges as pencil lines (the grey picture over its own blur, a colour dodge), its darker
+       parts hatched one way and then crossed, a faint tone, the paper's grain through all of it, and its edges left unfinished. u is the
+       size of one of the book's pixels, so the strokes keep one weight at every size */
+    function pencilPixels(d, w, h, u) {
+        const n = w * h, L = new Float32Array(n);
+        for (let i = 0; i < n; i++) { const p = i * 4, a = d[p + 3] / 255; L[i] = (d[p] * .3 + d[p + 1] * .59 + d[p + 2] * .11) * a + 255 * (1 - a); }
+        const near = boxBlur(L, w, h, Math.max(1, Math.round(u))), wide = boxBlur(L, w, h, Math.max(2, Math.round(3 * u)));
+        const sp = Math.max(4, Math.round(3 * u)), fade = Math.max(4, Math.min(w, h) * .07);
+        const rnd = (x, y, k) => { let t = Math.imul(x * 374761393 + y * 668265263 + k * 2246822519, 1274126177); t ^= t >>> 15; return (t >>> 0) / 4294967296; };
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const i = y * w + x, p = i * 4;
+            const line = Math.min(1, Math.max(0, 1 - L[i] / Math.max(1, near[i])) * 2.6);
+            const tone = 1 - wide[i] / 255;
+            const s1 = (x + y) % sp === 0 && rnd(x >> 2, y >> 3, 1) > .12 ? 1 : 0, s2 = (x - y + 4096 * sp) % sp === 0 && rnd(x >> 3, y >> 2, 2) > .12 ? 1 : 0;
+            const hatch = s1 * Math.min(1, Math.max(0, (tone - .35) * 2.2)) * .36 + s2 * Math.min(1, Math.max(0, (tone - .66) * 2.6)) * .24;
+            let a = 1 - (1 - line * .92) * (1 - hatch) * (1 - tone * .08);
+            a *= .7 + .3 * rnd(x, y, 3);
+            const e = Math.min(x, y, w - 1 - x, h - 1 - y) / fade + (rnd(x >> 1, y >> 1, 4) - .5) * .5;
+            if (e < 1) a *= Math.max(0, e) * Math.max(0, e) * (3 - 2 * Math.max(0, e));
+            d[p] = 50; d[p + 1] = 52; d[p + 2] = 60; d[p + 3] = Math.round(Math.min(1, a) * 235);
+        }
+    }
+    const sketches = new Map();
+    function pencilSketch(url, W, H, u) {
+        const key = url + "|" + W + "x" + H; if (sketches.has(key)) return sketches.get(key);
+        const job = new Promise(res => {
+            const src = readableUrl(url), i = new Image(); if (!src) { i.crossOrigin = "anonymous"; }
+            i.onload = () => {
+                try {
+                    const s = Math.min(1, W / i.naturalWidth, H / i.naturalHeight), w = Math.max(1, Math.round(i.naturalWidth * s)), h = Math.max(1, Math.round(i.naturalHeight * s));
+                    const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true });
+                    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high"; x.drawImage(i, 0, 0, w, h);
+                    const im = x.getImageData(0, 0, w, h); pencilPixels(im.data, w, h, u); x.putImageData(im, 0, 0);
+                    res(c);
+                } catch (e) { res(null); }      // a tainted canvas: the CSS look stands in
+            };
+            i.onerror = () => res(null); i.src = src || url;
+        });
+        if (sketches.size > 40) sketches.clear();
+        sketches.set(key, job); job.then(c => { if (!c) sketches.delete(key); }); return job;
+    }
     /* A picture, in one of the site's windows, at half its size with every pixel kept hard */
     function pictureWindow(host, p, title, onClose) {
         const back = el("div", "mr-overlay rb-picture"), win = el("div", "mr-window"), bar = el("div", "mr-titlebar"), x = el("button", "mr-close"), frame = el("div", "mr-frame"), i = el("img"), close = document.createElement("img");
@@ -421,61 +539,162 @@
         i.onerror = shut; i.src = p.url;
         return shut;
     }
-    /* The book, as the client's own books are: drawn at the font's native size and doubled whole where it fits, so its lettering and its lines all stay on the pixel */
+    /* The book: his open book (bookArt), laid out at the art's own pixels and the font's native size, and doubled whole where it fits, so
+       its frame, its lettering and its lines all stay on the pixel. A spread where there's room, one page at a time on a phone held upright */
     function openBook(host, facts, what, onClose) {
         if (what.kind === "picture") return pictureWindow(host, what.pic, facts.name, onClose);
-        const back = el("div", "rb-back"), book = el("div", "rb-book"), left = el("div", "rb-page"), right = el("div", "rb-page"); back.setAttribute("role", "dialog"); back.setAttribute("aria-label", what.kind === "ledger" ? "The ledger" : "An album");
+        const ledger = what.kind === "ledger", m = facts.m || {};
+        const back = el("div", "rb-back"), book = el("div", "rb-book"), art = el("canvas", "rb-art");
+        back.setAttribute("role", "dialog"); back.setAttribute("aria-modal", "true"); back.setAttribute("aria-label", (facts.name ? facts.name + ": " : "") + (ledger ? "the ledger" : "an album"));
+        book.tabIndex = -1;
         /* Close sits on the book's own top corner, doubled with it, not in the screen's far corner 500 px away (29 Nov visual scan 15) */
-        book.append(left, right); back.appendChild(book); const close = el("button", "mr-btn rb-close", "Close"); close.type = "button"; book.appendChild(close); host.appendChild(back);
-        const fit = () => { book.style.zoom = host.clientWidth >= 980 && host.clientHeight >= 580 ? 2 : 1; }; fit(); addEventListener("resize", fit);
-        let shutPic = null;
-        const shut = () => { if (shutPic) shutPic(); back.remove(); removeEventListener("resize", fit); document.removeEventListener("keydown", key, true); if (onClose) onClose(); };
+        const close = el("button", "mr-btn rb-close", "Close"); close.type = "button";
+        book.append(art, close); back.appendChild(book); host.appendChild(back);
+        const before = document.activeElement;
+        let g = null, laid = "", cells = [], pages = [], page = 0, shutPic = null, gen = 0;
+        const shut = () => {
+            if (shutPic) shutPic(); back.remove(); removeEventListener("resize", layout); document.removeEventListener("keydown", key, true); if (onClose) onClose();
+            if (before && before.isConnected && before.focus) try { before.focus({ preventScroll: true }); } catch (e) { /* gone */ }
+        };
         close.addEventListener("click", shut); back.addEventListener("click", e => { if (e.target === back) shut(); });
-        const key = e => { if (shutPic) return; if (e.key === "Escape" || e.key === "ArrowRight" || e.key === "ArrowLeft") e.stopPropagation(); if (e.key === "Escape") shut(); if (e.key === "ArrowRight") turn(2); if (e.key === "ArrowLeft") turn(-2); }; document.addEventListener("keydown", key, true);
-        const figure = p => { const f = el("figure", "rb-pic"), i = el("img"); i.src = p.url; i.alt = p.label || ""; i.loading = "lazy"; f.appendChild(i); if (p.label) f.appendChild(el("figcaption", "", p.label)); f.addEventListener("click", () => { if (shutPic) return; shutPic = pictureWindow(back, p, facts.name, () => { shutPic = null; }); }); return f; };
-        /* the pages: each a function that fills one */
-        let pages = [], page = 0;
-        const body = host_ => { const b = el("div", "rb-body"); host_.appendChild(b); return b; };
-        const paint = () => {
-            for (const [cell, n] of [[left, page], [right, page + 1]]) {
-                cell.textContent = ""; const b = body(cell); if (pages[n]) pages[n](b);
-                const foot = el("div", "rb-foot"), turner = (label, dir, on) => { const g = el("button", "rb-turn", label); g.type = "button"; g.hidden = !on; g.addEventListener("click", () => turn(dir)); return g; };
-                if (n === page) foot.append(el("span", "", pages.length > 2 && pages[n] ? String(n + 1) : ""), turner("< previous page", -2, page > 0));
-                else foot.append(turner("next page >", 2, page + 2 < pages.length), el("span", "", pages.length > 2 && pages[n] ? String(n + 1) : ""));
-                cell.appendChild(foot);
+        const openPic = p => { if (shutPic) return; shutPic = pictureWindow(back, p, facts.name, () => { shutPic = null; if (back.isConnected) book.focus({ preventScroll: true }); }); };
+        /* Tab stays in the book (it's modal); arrows turn its pages; Escape shuts it */
+        const key = e => {
+            if (shutPic) return;
+            if (e.key === "Escape" || e.key === "ArrowRight" || e.key === "ArrowLeft") e.stopPropagation();
+            if (e.key === "Escape") shut(); if (e.key === "ArrowRight") turn(1); if (e.key === "ArrowLeft") turn(-1);
+            if (e.key === "Tab") {
+                const f = [...back.querySelectorAll("button:not([hidden]), [tabindex='0']")].filter(q => q.offsetParent !== null); if (!f.length) return;
+                const i = f.indexOf(document.activeElement), n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i < 0 || i === f.length - 1 ? 0 : i + 1);
+                e.preventDefault(); e.stopPropagation(); f[n].focus();
             }
         };
-        const turn = d => { const n = page + d; if (n >= 0 && n < pages.length) { page = n; paint(); } };
-        if (what.kind === "album") {
-            const pics = what.album.pics;
-            for (let i = 0; i < pics.length; i += PER_SPREAD) {
-                const s = pics.slice(i, i + PER_SPREAD), first = what.album.from + i + 1, last = what.album.from + i + s.length;
-                pages.push(b => { b.appendChild(el("h2", "", "Pictures " + first + " to " + last)); const g = el("div", "rb-grid"); s.slice(0, 4).forEach(p => g.appendChild(figure(p))); b.appendChild(g); });
-                pages.push(b => { const g = el("div", "rb-grid rb-grid-right"); s.slice(4).forEach(p => g.appendChild(figure(p))); b.appendChild(g); });
+        document.addEventListener("keydown", key, true);
+        const clickable = (f, p) => { f.tabIndex = 0; f.setAttribute("role", "button"); f.setAttribute("aria-label", (p.label || "A picture") + ", open the full picture"); f.addEventListener("click", () => openPic(p)); f.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPic(p); } }); return f; };
+        const runningHead = (b, n) => b.appendChild(el("p", "rb-runhead", n % 2 ? (ledger ? "The Ledger" : albumTitle) : facts.name));
+        const albumTitle = !ledger && what.album.of > 1 ? "Album " + (what.album.n + 1) + " of " + what.album.of : "Album";
+
+        /* the pages: each a function that fills one */
+        /* his page-turn arrows (art/rooms/book-arrows.png, cut from his picture) in the bottom outer corners, and "Page n/N" under every
+           page's frame (29 Nov 2026, his pictures). An arrow with nowhere to go is hidden, not dimmed: the first spread has no back arrow,
+           the last no next, and a book of one spread neither */
+        const arrow = (cls, label, dir) => { const t = el("button", "rb-turn " + cls); t.type = "button"; t.setAttribute("aria-label", label); t.title = label; t.addEventListener("click", () => turn(dir)); return t; };
+        const prevBtn = arrow("is-prev", "Previous page", -1), nextBtn = arrow("is-next", "Next page", 1);
+        book.insertBefore(prevBtn, close); book.insertBefore(nextBtn, close);
+        const paint = () => {
+            const step = cells.length;
+            cells.forEach((c, i) => {
+                const n = page + i; c.body.textContent = ""; c.body.scrollTop = 0;
+                if (pages[n]) pages[n](c.body, n);
+                c.foot.textContent = pages[n] ? "Page " + (n + 1) + "/" + pages.length : "";
+            });
+            const was = document.activeElement;
+            prevBtn.hidden = page <= 0; nextBtn.hidden = page + step >= pages.length;
+            if ((was === prevBtn && prevBtn.hidden) || (was === nextBtn && nextBtn.hidden)) book.focus({ preventScroll: true });      // focus never left on a hidden arrow
+        };
+        const turn = d => { const n = page + d * cells.length; if (n >= 0 && n < pages.length) { page = n; paint(); } };
+
+        /* an album: its pictures tipped in, as many to a page as the page holds at a sensible size */
+        const albumPages = box => {
+            /* a row is the print (its picture and 2 px of border a side), a caption of up to two lines, and a gap; the prints grow to fill the page's height */
+            const pics = what.album.pics, gap = 8, pw = Math.floor((box.w - gap) / 2), rows = Math.max(1, Math.floor((box.h - 16) / (Math.round(pw * .62) + 4 + 25 + 6))), ph = Math.max(24, Math.min(Math.round(pw * .75), Math.floor((box.h - 16) / rows) - 35)), per = rows * 2, out = [];
+            for (let i = 0; i < pics.length; i += per) {
+                const s = pics.slice(i, i + per), from = what.album.from + i;
+                out.push((b, n) => {
+                    runningHead(b, n);
+                    const grid = el("div", "rb-grid"); grid.style.setProperty("--pw", pw + "px"); grid.style.setProperty("--ph", ph + "px");
+                    s.forEach((p, k) => {
+                        const f = clickable(el("figure", "rb-pic rb-photo"), p), frame = el("span", "rb-print"), im = el("img"); im.src = p.url; im.alt = p.label || ""; im.loading = "lazy"; im.decoding = "async";
+                        frame.appendChild(im); f.appendChild(frame);
+                        const cap = el("figcaption"); if (p.label) cap.textContent = p.label; else cap.append(el("span", "rb-no", "Picture " + (from + k + 1))); f.appendChild(cap); f.title = p.label || "";      /* captions as typed; one with none says which picture it is ( ) */
+                        grid.appendChild(f);
+                    });
+                    b.appendChild(grid);
+                });
             }
-            paint(); return shut;
-        }
-        /* The ledger: its facts, its write-up, and the entrance and finish opposite. Whatever doesn't fit carries on over the page, measured, so none of it is ever cut off */
-        const m = facts.m, rows = [["Status", m.status], ["Difficulty", String(m.difficulty || "").replace(/-/g, " ")], ["Hotel", m.hotel], ["Archived", m.added], ["Pictures", facts.pictures.length], ["Type", (Array.isArray(m.tags) ? m.tags : []).map(t => String(t).toLowerCase()).join(", ")]];
-        const head = b => { b.appendChild(el("h2", "", facts.name)); b.appendChild(el("p", "rb-by", "Built by " + (m.creator || "unknown"))); const dl = el("dl"); for (const [k, v] of rows) if (v !== undefined && v !== "" && v !== null) { dl.appendChild(el("dt", "", k)); dl.appendChild(el("dd", "", String(v))); } b.appendChild(dl); };
+            return out;
+        };
+
+        /* The ledger: its facts, its write-up, and the entrance and finish opposite, drawn in pencil. Whatever doesn't fit carries on over the
+           page, measured, so none of it is ever cut off */
+        const rows = ledgerRows(m, facts), by = people(m.creator);
+        const head = b => {
+            b.appendChild(el("h2", "rb-title", facts.name || "An unnamed maze"));
+            if (by) b.appendChild(el("p", "rb-by", "Built by " + by));
+            if (rows.length) { const dl = el("dl"); for (const [k, v] of rows) { dl.appendChild(el("dt", "", k)); dl.appendChild(el("dd", "", v)); } b.appendChild(dl); }
+        };
         const lead = clean(m.description), more = clean(m.details), text = more && lead && !more.startsWith(lead.slice(0, 30)) ? lead + "\n\n" + more : (more || lead);
-        const pics = []; if (m.entrance && m.entrance.image) pics.push({ url: picUrl(m.entrance.image), label: "The entrance" }); if (m.finish && m.finish.image) pics.push({ url: picUrl(m.finish.image), label: "The finish" }); if (!pics.length && facts.pictures[0]) pics.push(facts.pictures[0]);
-        const picsPage = b => { const w = el("div", "rb-two"); pics.forEach(p => w.appendChild(figure(p))); b.appendChild(w); };
-        /* how many of these words fit on a page, by trying them */
-        const words = text.split(/(\s+)/), pageOf = (from, withHead) => {
-            left.textContent = ""; const b = body(left); left.appendChild(el("div", "rb-foot")); if (withHead) head(b); const p = el("p", "rb-text"); if (!withHead) p.style.paddingRight = "3px"; b.appendChild(p);
-            const fits = n => { p.textContent = words.slice(from, n).join("").trimStart(); return b.scrollHeight <= b.clientHeight; };
+        const pics = []; if (m.entrance && m.entrance.image) pics.push({ url: picUrl(m.entrance.image), label: "The Entrance" }); if (m.finish && m.finish.image) pics.push({ url: picUrl(m.finish.image), label: "The Finish" }); if (!pics.length && facts.pictures[0]) pics.push(facts.pictures[0]);
+        const sketchPage = box => (b, n) => {
+            runningHead(b, n);
+            /* the drawings share what's left under the running head and above the hint, each as big as its picture's shape allows */
+            const wrap = el("div", "rb-sketches"), u = g.z * (window.devicePixelRatio || 1), cap = 15, ph = Math.floor((box.h - 16 - 16 - cap * pics.length - 8 * (pics.length - 1)) / pics.length), h = Math.max(30, Math.min(ph, Math.round(box.w * .75)));
+            for (const p of pics) {
+                const f = clickable(el("figure", "rb-pic rb-sketch"), p), pic = el("div", "rb-sketch-pic"), im = el("img", "rb-sketch-photo"); pic.style.height = h + "px";
+                im.alt = ""; im.src = p.url; im.hidden = true; pic.appendChild(im); f.appendChild(pic); f.appendChild(el("figcaption", "", p.label || "")); wrap.appendChild(f);
+                pencilSketch(p.url, Math.round(box.w * u), Math.round(h * u), u).then(c => {
+                    if (!f.isConnected) return;
+                    if (!c) { im.hidden = false; return; }      // couldn't be read: the photograph, greyed by CSS
+                    const cv = el("canvas", "rb-sketch-canvas"); cv.width = c.width; cv.height = c.height; cv.style.width = c.width / u + "px"; cv.style.height = c.height / u + "px"; cv.getContext("2d").drawImage(c, 0, 0);
+                    pic.replaceChild(cv, im); pic.style.height = Math.ceil(c.height / u) + "px";      // the caption sits right under the drawing
+                });
+            }
+            b.appendChild(wrap);
+            b.appendChild(el("p", "rb-hint", matchMedia("(pointer: coarse)").matches ? "Tap a drawing to enlarge it." : "Click a drawing to enlarge it."));
+        };
+        const words = text.split(/(\s+)/);
+        /* how many of these words fit on the first page box, by trying them there */
+        const pageOf = (from, withHead) => {
+            const c = cells[0]; c.body.textContent = ""; if (!withHead) runningHead(c.body, 0); else head(c.body);
+            const p = el("p", "rb-text"); c.body.appendChild(p);
+            const fits = n => { p.textContent = words.slice(from, n).join("").trim(); return c.body.scrollHeight <= c.body.clientHeight; };
             let lo = from, hi = words.length; if (fits(hi)) return hi;
             while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }
             return lo;
         };
-        fontsReady().then(() => {
-            if (!back.isConnected) return;
+        const ledgerPages = box => {
             const chunks = []; let at = 0, first = true;
-            do { const to = pageOf(at, first); const t = words.slice(at, to).join("").trim(), f = first; chunks.push(b => { if (f) head(b); if (t) { const p = el("p", "rb-text"); p.textContent = t; b.appendChild(p); } }); if (to <= at && !first) break; at = to; first = false; } while (at < words.length);
-            pages = [chunks[0]]; if (pics.length) pages.push(picsPage); for (const c of chunks.slice(1)) pages.push(c);
-            paint();
-        });
+            do {
+                const to = pageOf(at, first), t = words.slice(at, to).join("").trim(), f = first;
+                chunks.push((b, n) => { if (f) head(b); else runningHead(b, n); if (t) b.appendChild(el("p", "rb-text", t)); });
+                if (to <= at && !first) break; at = to; first = false;
+            } while (at < words.length);
+            const out = [chunks[0]];
+            /* a spread keeps the drawings opposite the facts; a single page has the whole write-up first */
+            if (g.single) { out.push(...chunks.slice(1)); if (pics.length) out.push(sketchPage(box)); }
+            else { if (pics.length) out.push(sketchPage(box)); out.push(...chunks.slice(1)); }
+            return out;
+        };
+
+        /* lay the book out for the room it has, and again when that changes (a phone turned, a window resized) */
+        /* placed on whole pixels: centred by margin: auto, an odd gap left it half a pixel over and his art went soft */
+        const place = () => {
+            const free = (n, s) => Math.max(0, Math.floor((n - 24 - s * g.z) / 2)), top = Math.max(20 * g.z, free(back.clientHeight, g.h));      // room above for Close
+            book.style.margin = (top / g.z) + "px 0 " + (12 / g.z) + "px " + (free(back.clientWidth, g.w) / g.z) + "px";
+        };
+        function layout() {
+            const ng = bookGeometry(host.clientWidth, host.clientHeight), k = JSON.stringify(ng); if (k === laid) { place(); return; } laid = k; g = ng;
+            book.style.zoom = g.z; book.style.width = g.w + "px"; book.style.height = g.h + "px"; book.classList.toggle("is-single", g.single); place();
+            art.width = g.w; art.height = g.h; art.style.width = g.w + "px"; art.style.height = g.h + "px";
+            const drawArt = () => { const a = bookArt(g); if (a) { const x = art.getContext("2d"); x.clearRect(0, 0, g.w, g.h); x.drawImage(a, 0, 0); } else bookImage().addEventListener("load", drawArt, { once: true }); }; drawArt();
+            for (const c of cells) { c.page.remove(); c.foot.remove(); }
+            const boxes = pageBoxes(g);
+            cells = boxes.map((b, i) => {
+                const pg = el("div", "rb-page " + (i ? "is-right" : "is-left")), body = el("div", "rb-body"), foot = el("div", "rb-foot");
+                Object.assign(pg.style, { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px" });
+                Object.assign(foot.style, { left: b.fx + "px", top: b.fy + "px", width: b.fw + "px" });
+                pg.appendChild(body); book.insertBefore(pg, prevBtn); book.insertBefore(foot, prevBtn); return { page: pg, body, foot };
+            });
+            /* the arrows where his picture has them: 12 px under the frame's bottom line, 18 px in from each side of the book */
+            const ay = 210 + g.h - BOOK_ART.h;
+            Object.assign(prevBtn.style, { left: 18 + "px", top: ay + "px" }); Object.assign(nextBtn.style, { left: g.w - 38 + "px", top: ay + "px" });
+            const box = boxes[0], mine = ++gen, at = pages.length ? page : 0;
+            const done = list => { if (mine !== gen || !back.isConnected) return; pages = list; page = Math.min(Math.max(0, pages.length - 1), at) ; page -= page % cells.length; paint(); };
+            if (ledger) fontsReady().then(() => { if (mine === gen && back.isConnected) done(ledgerPages(box)); });
+            else done(albumPages(box));
+        }
+        addEventListener("resize", layout); layout();
+        book.focus({ preventScroll: true });
         return shut;
     }
 
