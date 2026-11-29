@@ -21,9 +21,11 @@
    after the clue before it came in (9 Nov scan); the page sends what it has
    again until the server has caught up (progress.js), so a guest's whole
    hunt arriving at sign-in goes in a clue at a time. A hunt is finished,
-   with its place and the key, when every clue is in: a page saying "done"
-   decides nothing. The key comes only from a finished hunt. With the map
-   unreadable, clues are kept but nothing finishes until it's back.
+   with its place, when every clue is in: a page saying "done" decides
+   nothing. With the map unreadable, clues are kept but nothing finishes
+   until it's back. Since 29 Nov 2026 a hunt no longer gives the key: it's
+   picked up off the floor, POSTed as { key: true, keyAt: { level, x, y } }
+   and checked against the key's clock (mergeInto, live-key.js).
 
    STILL TAKEN ON TRUST: that a clue was really found. A script can still
    finish a hunt by posting its clues one by one, MIN_CLUE_MS apart; only a
@@ -41,6 +43,8 @@ const { playerFrom, sessionRevoked } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 const { writeRefusal } = require("./_bans");
 const { publishedMap } = require("./_hallway-map");
+/* the lift key's clock (29 Nov 2026): the page's own file, so the two can't disagree on where the key is */
+const { keyThereAt } = require("../../tools/hallway-editor/live-key.js");
 
 const COLLECTION = "hallway_progress";
 const PLACES = "hallway_hunt_places";
@@ -90,7 +94,9 @@ const view = (doc) => {
 /* What's in the request, and nothing else. Anything malformed is left out
    rather than refused, so one bad field can't lose the rest. */
 function cleanBody(body) {
-    const out = { scraps: ids(body.scraps), key: body.key === true, lost: null, hunts: {} };
+    const out = { scraps: ids(body.scraps), key: body.key === true, keyAt: null, lost: null, hunts: {} };
+    /* where the key was picked up from: a floor id and a whole tile */
+    const ka = body.keyAt; if (out.key && ka && typeof ka === "object" && typeof ka.level === "string" && ID.test(ka.level) && Number.isInteger(ka.x) && Number.isInteger(ka.y) && Math.abs(ka.x) < 1e5 && Math.abs(ka.y) < 1e5) out.keyAt = { level: ka.level, x: ka.x, y: ka.y };
     const l = body.lost;
     /* a day after tomorrow is a wrong clock, not a day: it would hold the count still for good (8 Nov 2026) */
     const latest = new Date(Date.now() + 36 * 3600e3).toISOString().slice(0, 10);
@@ -182,7 +188,12 @@ function mergeInto(doc, clean, map, now = Date.now()) {
         if (!Array.from({ length: n }, (_, i) => "c" + i).every(k => found.includes(k))) { if (!clean.hunts[id] && raw.at === undefined && found.length) next.hunts[id] = { ...raw, found, at }; continue; }
         next.hunts[id] = { ...raw, found, at, done: true };
     }
-    next.key = was.key || Object.values(next.hunts).some(h => h.done);
+    /* THE KEY (29 Nov 2026, his: "Keys for the lift shouldn't be locked in to hunts"; "Finishing a hunt should NO LONGER give the key").
+       It's found on the floor, at one of the map's keySpots at a time, on one clock for everybody (live-key.js keySlot). Taken only with the
+       spot it was picked up from, and only if the clock has the key there now, or had it there up to GRACE_MS ago (picked up just as it
+       moved). With the map unreadable it isn't taken (the page has it for that visit only). A key already held is kept: players who
+       got it from a hunt before this keep theirs. */
+    next.key = was.key || !!(clean.key && clean.keyAt && map && keyThereAt(map, clean.keyAt, now));
     return next;
 }
 

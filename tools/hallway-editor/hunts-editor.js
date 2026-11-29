@@ -2,8 +2,8 @@
 
    What it's for, said at the top of the tab:
    - A hunt is a chain of clues. A player picks one from the Hunts list on the walking page; each clue's card says where to look, and it's
-     solved by clicking the right spot. Finishing any hunt gives the key, kept for good: it turns in the lift's B slot (the Basement) and
-     opens the Finders' Lounge. With no hunt published nobody can get the key, and the tab says so.
+     solved by clicking the right spot. Finishing any hunt opens the Finders' Lounge. Since 29 Nov 2026 it no longer gives the lift's key
+     (his: "Keys for the lift shouldn't be locked in to hunts"): that's found on the floor at the Map tab's key spots (live-key.js).
    - Scraps are bits of paper on the floor to collect and read again from the Scraps menu. Nothing to do with the key.
 
    How it's used:
@@ -80,10 +80,9 @@
 
         const intro = el("div", "hx-intro");
         intro.append(el("p", "", "A hunt is a chain of clues. On the walking page a player picks one from the Hunts list; each clue's card says where to look, and it's solved by clicking the right spot."),
-            el("p", "", "Finishing any hunt gives the key, kept for good. It turns in the lift's B slot to reach the Basement, and opens the Finders' Lounge."),
+            el("p", "", "Finishing any hunt opens the Finders' Lounge. It doesn't give the lift's key: that's found on the floor, at the spots picked in the Map tab (Lift key spots)."),
             el("p", "", "Scraps are bits of paper on the floor to collect and read again from the Scraps menu. They're just for reading."));
         box.appendChild(intro);
-        if (!hs.some(h => h.clues.length && h.clues.every(c => c.level))) box.appendChild(el("p", "hx-warn", "No finished hunt on this map yet, so nobody can get the key or reach the Basement. Add a hunt, give every clue a spot, then Publish."));
         if (picking) box.appendChild(el("p", "hx-picking", "Click the map for " + picking + ". Esc cancels."));
 
         /* hunts */
@@ -139,7 +138,7 @@
         art.value = c.art === "key" && !last ? "note" : (c.art || "note");
         art.addEventListener("change", () => { if (art.value !== "none" && c.x === undefined && c.level) { flash("Its spot isn't a floor tile: pick a floor tile first for a note or the key."); art.value = c.art || "none"; return; } set(C => { C.art = art.value; }); });
         const af = el("label", "field"); af.append(el("span", "f-label", "Found by"), art); q.appendChild(af);
-        q.appendChild(el("p", "hint hx-small", art.value === "none" ? "Nothing is drawn: the player clicks whatever is at the spot (a bookcase, a painting, a torn corner)." : art.value === "key" ? "The key lies there: finding it finishes the hunt and gives the key." : "A folded note lies on the tile: clicking it solves the clue."));
+        q.appendChild(el("p", "hint hx-small", art.value === "none" ? "Nothing is drawn: the player clicks whatever is at the spot (a bookcase, a painting, a torn corner)." : art.value === "key" ? "A key is drawn on the tile: clicking it solves the clue. It's only a picture: the lift's key comes from the Map tab's key spots." : "A folded note lies on the tile: clicking it solves the clue."));
         const nf = el("label", "field hx-check"), ni = el("input"); ni.type = "checkbox"; ni.dataset.k = key + ":night"; ni.checked = !!c.night; ni.addEventListener("change", () => set(C => { C.night = ni.checked; })); nf.append(ni, el("span", "", "Only after dark (the Hallway's own clock)")); q.appendChild(nf);
         const row = el("div", "btn-row"); row.append(
             btn(c.level ? "Move spot" : "Pick spot", () => pickSpot("clue " + (i + 1) + " of " + h.name, false, (m, hit) => { const H = m.hunts.find(x => x.id === h.id), C = H && H.clues[i]; if (C) setClueSpot(C, hit); selKey = key; }), c.level ? "" : "primary"),

@@ -499,6 +499,8 @@
         /* his seats (29 Nov 2026): which is his now and until when, and the editor's "sit him here" (null: back to the clock) */
         hustleSlot, allDucksIn, get seats() { scheduledSeat(); return seatsOk; }, seatNow() { scheduledSeat(); return seatsOk.length ? hustleSlot(Date.now(), seatsOk.length) : null; }, forceSeat(i) { forced = i === null || i === undefined ? null : i; LIVE.wake(); },
         /* for Vincent (live-vincent.js, 29 Nov 2026): a counted clue for the search on now, a thing's name as hustle says it, and the clock */
-        clueFacts, nameOf: t => the(t), LIMIT_MS, GRACE_MS
+        clueFacts, nameOf: t => the(t), LIMIT_MS, GRACE_MS,
+        /* for the lift key (live-key.js, 29 Nov 2026): the same speech bubble over your Habbo, the same flash, and the same pick-up rules */
+        say, flash, reachFrom: spot => reachFrom(spot), underFurni: spot => underFurni(spot)
     };
 })();

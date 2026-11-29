@@ -39,12 +39,12 @@ const call = async (method, body, headers = {}) => { const r = await handler({ h
     r = await call("POST", { hunts: { nope: { found: ["c0"], done: true } } }); assert.ok(!("nope" in r.body.hunts), "only hunts on the map");
     me = { id: "p9" }; r = await call("POST", { hunts: { keys: { found: ["c1", "c2"], done: true } } }); assert.deepStrictEqual(r.body.hunts.keys.found, [], "clues only in order");
     r = await call("POST", { hunts: { keys: { found: ["c0"] } } }); clock += 9e3; r = await call("POST", { hunts: { keys: { found: ["c0", "c1"] } } }); clock += 9e3; r = await call("POST", { hunts: { keys: { found: ["c0", "c1"] } } }); clock += 9e3; r = await call("POST", { hunts: { keys: { found: ["c0", "c1", "c2", "c7"], done: true } } });
-    assert.deepStrictEqual(r.body.hunts.keys, { found: ["c0", "c1", "c2"], done: true, place: 1 }, "played through: finished, first"); assert.equal(r.body.key, true, "the key comes with it");
+    assert.deepStrictEqual(r.body.hunts.keys, { found: ["c0", "c1", "c2"], done: true, place: 1 }, "played through: finished, first"); assert.equal(r.body.key, false, "a hunt no longer gives the key (29 Nov 2026)");
     r = await call("POST", { hunts: { keys: { found: [], done: false } } }); assert.equal(r.body.hunts.keys.done, true, "a hunt can't be un-finished");
     me = { id: "p1" }; clock += 60e3; r = await call("POST", { scraps: ["later"] }); assert.deepStrictEqual(r.body.hunts.keys, { found: ["c0"], done: false }, "a save that doesn't send the hunt takes nothing for it");
     /* the page sending its list again, as progress.js does while the server's behind: a clue each time */
     r = await call("POST", { hunts: { keys: { found: ["c0", "c1", "c2"], done: true } } }); assert.deepStrictEqual(r.body.hunts.keys.found, ["c0", "c1"]);
-    clock += 9e3; r = await call("POST", { hunts: { keys: { found: ["c0", "c1", "c2"], done: true } } }); assert.deepStrictEqual(r.body.hunts.keys, { found: ["c0", "c1", "c2"], done: true, place: 2 }, "caught up: finished, second"); assert.equal(r.body.key, true);
+    clock += 9e3; r = await call("POST", { hunts: { keys: { found: ["c0", "c1", "c2"], done: true } } }); assert.deepStrictEqual(r.body.hunts.keys, { found: ["c0", "c1", "c2"], done: true, place: 2 }, "caught up: finished, second"); assert.equal(r.body.key, false, "still no key from a hunt");
     /* two finishing at once can't share a place */
     for (const p of ["r1", "r2"]) { me = { id: p }; for (const f of [["c0"], ["c0", "c1"], ["c0", "c1"]]) { clock += 9e3; await call("POST", { hunts: { keys: { found: f } } }); } }
     clock += 9e3; const [ra, rb] = await Promise.all(["r1", "r2"].map(p => call("POST", { hunts: { keys: { found: ["c0", "c1", "c2"] } } }, { me: p })));
@@ -54,8 +54,41 @@ const call = async (method, body, headers = {}) => { const r = await handler({ h
     r = await call("POST", { hunts: { keys: { found: ["c0", "c1", "c2"] } } }); assert.deepStrictEqual(r.body.hunts.keys.found, ["c0", "c1"], "timed from now, not taken at once"); assert.equal(typeof docs.get("old").hunts.keys.at.c1, "number");
     clock += 9e3; r = await call("POST", { hunts: { keys: { found: ["c0", "c1", "c2"] } } }); assert.equal(r.body.hunts.keys.done, true, "and it can finish (it never could)");
     docs.set("old2", { playerId: "old2", rev: 1, hunts: { keys: { found: ["c0", "c1", "c2"], done: false } } }); me = { id: "old2" }; r = await call("POST", { scraps: ["x"] }); assert.equal(r.body.hunts.keys.done, true, "an old complete row finishes at its next save");
+    /* THE LIFT KEY (29 Nov 2026): picked up off the floor at the spot its clock has it on now (live-key.js), never from a hunt */
+    {
+        const K = require(path.join(__dirname, "hallway-editor", "live-key.js")), hunted = MAP;
+        MAP = { levels: [{ id: "g", k: 0 }, { id: "f1", k: 1 }, { id: "b", k: -1 }], hunts: hunted.hunts, keySpots: [{ level: "g", x: 3, y: 4 }, { level: "f1", x: 7, y: 2 }, { level: "b", x: 1, y: 1 }], gallery: { levels: [{ id: "gg", k: 0 }], keySpots: [{ level: "gg", x: 5, y: 5 }] } };
+        assert.deepStrictEqual(K.keySpotsOf(MAP).map(s => s.level), ["g", "f1", "gg"], "both maps' spots, never the Basement's");
+        /* the server's map has the gallery's floors in levels too (_hallway-map.js withGallery): the same list */
+        assert.deepStrictEqual(K.keySpotsOf({ ...MAP, levels: [...MAP.levels, ...MAP.gallery.levels] }), K.keySpotsOf(MAP));
+        /* the clock: 60 to 120 minutes a spot, never the same twice running */
+        { let t = K.KEY_EPOCH, prev = -1; for (let i = 0; i < 500; i++) { const s = K.keySlot(t, 3), mins = (s.to - s.from) / 60e3; assert.ok(mins >= 60 && mins <= 120, "a stretch of " + mins); assert.notEqual(s.seat, prev, "never the same spot twice running"); prev = s.seat; t = s.to; } }
+        const spotAt = t => { const s = K.keySpotAt(MAP, t); return { level: s.level, x: s.x, y: s.y }; }, wrong = t => K.keySpotsOf(MAP).find(s => !(s.level === spotAt(t).level && s.x === spotAt(t).x && s.y === spotAt(t).y));
+        me = { id: "keyA" };
+        r = await call("POST", { key: true }); assert.equal(r.body.key, false, "no spot said: refused");
+        r = await call("POST", { key: true, keyAt: wrong(clock) }); assert.equal(r.body.key, false, "the wrong spot: refused");
+        r = await call("POST", { key: true, keyAt: { ...spotAt(clock), x: 2.5 } }); assert.equal(r.body.key, false, "half a tile isn't a spot");
+        r = await call("POST", { key: false, keyAt: spotAt(clock) }); assert.equal(r.body.key, false, "a spot without key: true takes nothing");
+        r = await call("POST", { key: true, keyAt: spotAt(clock) }); assert.equal(r.body.key, true, "the spot it's on now: taken");
+        r = await call("POST", { scraps: ["b"], key: false }); assert.equal(r.body.key, true, "the key can't be lost");
+        /* grace: picked up just before it moved, the save landing just after */
+        const slot = K.keySlot(clock, 3), before = spotAt(slot.to - 1000), saved = clock;
+        me = { id: "keyB" }; clock = slot.to + 60e3; assert.notDeepStrictEqual(spotAt(clock), before, "it has moved");
+        r = await call("POST", { key: true, keyAt: before }); assert.equal(r.body.key, true, "a minute after it moved: the old spot still counts");
+        me = { id: "keyC" }; clock = slot.to + 121e3; r = await call("POST", { key: true, keyAt: before }); assert.equal(r.body.key, false, "over two minutes after: refused");
+        r = await call("POST", { key: true, keyAt: spotAt(clock) }); assert.equal(r.body.key, true, "and its new spot is taken");
+        /* no map to read: not taken; no spots on the map: nobody can take it */
+        me = { id: "keyD" }; const hold = MAP, here = spotAt(clock); MAP = null; r = await call("POST", { key: true, keyAt: here }); assert.equal(r.body.key, false, "map unreadable: refused");
+        MAP = { ...hold, keySpots: [], gallery: { levels: [] } }; r = await call("POST", { key: true, keyAt: { level: "g", x: 3, y: 4 } }); assert.equal(r.body.key, false, "no spots: refused"); MAP = hold;
+        /* someone who got it from a hunt before this keeps it */
+        docs.set("oldKey", { playerId: "oldKey", rev: 3, key: true, hunts: { keys: { found: ["c0", "c1", "c2"], done: true, place: 9 } } }); me = { id: "oldKey" };
+        r = await call("POST", { scraps: ["z1"] }); assert.equal(r.body.key, true, "a key from a hunt is kept"); r = await call("GET"); assert.equal(r.body.key, true);
+        /* a hunt finished from now on gives no key */
+        me = { id: "newHunter" }; for (const f of [["c0"], ["c0"], ["c0", "c1"], ["c0", "c1", "c2"]]) { clock += 9e3; r = await call("POST", { hunts: { quick: { found: f.filter(k => k !== "c2") } } }); }
+        assert.equal(r.body.hunts.quick.done, true, "finished the quick hunt"); assert.equal(r.body.key, false, "and no key for it");
+        assert.ok(clock > saved); MAP = hunted;
+    }
     me = { id: "p1" };
-    r = await call("POST", { scraps: ["b"], key: false }); assert.equal(r.body.key, true, "the key can't be lost");
     MAP = null; r = await call("POST", { hunts: { quick: { found: ["c0", "c1"], done: true } } }); assert.equal(r.body.hunts.quick, undefined, "no map to read just now: nothing new is taken (10 Nov scan, server finding 2)"); MAP = { levels: [{ id: "g", k: 0 }], hunts: [{ id: "keys", clues: [{}, {}, {}] }, { id: "quick", clues: [{}, {}] }] };
     clock += 30e3; r = await call("POST", {}); assert.equal(r.body.hunts.quick, undefined, "and nothing finishes when it's back"); r = await call("POST", { hunts: { quick: { found: ["c0", "c1"] } } }); assert.deepStrictEqual(r.body.hunts.quick.found, [], "once it is, its clock starts"); clock += 8e3; r = await call("POST", { hunts: { quick: { found: ["c0", "c1"] } } }); assert.deepStrictEqual(r.body.hunts.quick.found, ["c0"], "and one clue a save as ever");
     /* (15 Nov scan) the walk between two clues on tiles of one floor: 30 tiles apart is (30 - 2) x 500 ms = 14 s, not 8; another floor, or a

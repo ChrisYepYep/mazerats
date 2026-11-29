@@ -923,7 +923,7 @@ const LIGHTS_UP = k => k === "lamp" || k === "tablelamp" || k === "rarecase" || 
 function dirtyRegion(oldText, newText) {
     let a, b; try { a = JSON.parse(oldText); b = JSON.parse(newText); } catch (e) { return null; }
     /* the hunts, scraps, Leet Show times and Basement odds aren't in the pictures either (18 Nov scan: a word typed in a clue had every square redrawn) */
-    const rest = m => JSON.stringify({ ...m.map, levels: undefined, rooms: undefined, lostSpots: undefined, hustle: undefined, hustleSeats: undefined, vincentSeats: undefined, hunts: undefined, scraps: undefined, leetShow: undefined, scareOdds: undefined }) + JSON.stringify([m.liftOpen, m.cut]);      // the Lost Property spots and his seat are drawn live, not in the pictures
+    const rest = m => JSON.stringify({ ...m.map, levels: undefined, rooms: undefined, lostSpots: undefined, hustle: undefined, hustleSeats: undefined, vincentSeats: undefined, keySpots: undefined, hunts: undefined, scraps: undefined, leetShow: undefined, scareOdds: undefined }) + JSON.stringify([m.liftOpen, m.cut]);      // the Lost Property spots, his seat and the lift key (live-key.js) are drawn live, not in the pictures
     if (rest(a) !== rest(b) || a.map.levels.length !== b.map.levels.length) return null;
     const LISTS = ["props", "wallItems", "garlands", "medals"], boxes = [];
     for (let i = 0; i < a.map.levels.length; i++) {
@@ -4784,6 +4784,11 @@ function runChecks(only) {
         for (const s of (map.vincentSeats || [])) { const lv = byId(s.level), ok = lv && (lv.props || []).some(p => SEAT(p.k) && Parts.tiles(p).some(t => t[0] === s.x && t[1] === s.y));
           if (!ok) { card(`One of Vincent's seats${lv ? " on " + lv.name : ""} at ${s.x}, ${s.y} has no chair or sofa now, so he never sits there. Pick it again in the Lost Property tab.`, ""); continue; }
           if (![[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([i, j]) => reached.has(nodeKey(lv, s.x + i, s.y + j)))) card(`Vincent can't walk to his seat on ${lv.name} at ${s.x}, ${s.y}: no tile beside it can be reached. Pick another in the Lost Property tab.`, ""); } } }
+    /* the lift key's spots (29 Nov 2026, live-key.js): with none on either map nobody can get the key, so nobody reaches the Basement; a spot
+       nobody can get to (or to a free tile beside it, under furniture) leaves the key out of reach for as long as it's there */
+    { const K = window.HallwayKey, both = K ? K.keySpotsOf(root).length : (map.keySpots || []).length;
+      if (!both) card("There are no lift key spots, so nobody can get the key or reach the Basement. Pick some in the Map tab, under Lift key spots.", "err");
+      for (const s of (map.keySpots || [])) { const lv = byId(s.level); if (!lv) continue; if (lostSpotStuck(lv, s)) card(`A lift key spot on ${lv.name} at ${s.x}, ${s.y} can't be reached, so nobody can pick the key up while it's there. Move or remove it in the Map tab. Show it.`, "err", () => { level = lv; buildLevels(); const a = P(s.x + .5, s.y + .5, nodeZ(lv, s.x, s.y) || levelZ(lv)); cam.x = a[0]; cam.y = a[1] - 20; clampCam(); paint(); }); } }
     /* lamps and wall items whose wall has gone: the renderer leaves them out (render/hw3.js report.lost), so they're never seen. One click
        takes them out of the map (9 Nov 2026, his: "just remove those items"); anything else it lists is only named */
     if (lastReport && lastReport.lost && lastReport.lost.length) {
@@ -5028,6 +5033,7 @@ function buildUI() {
         if (map.hustle && map.hustle.level === gone.id) delete map.hustle;
         if (map.hustleSeats) map.hustleSeats = map.hustleSeats.filter(s => s.level !== gone.id);      // his seats (29 Nov 2026) go with their floor too
         if (map.vincentSeats) { map.vincentSeats = map.vincentSeats.filter(s => s.level !== gone.id); if (!map.vincentSeats.length) delete map.vincentSeats; }      // and Vincent's (live-vincent.js)
+        if (map.keySpots) { map.keySpots = map.keySpots.filter(s => s.level !== gone.id); if (!map.keySpots.length) delete map.keySpots; }      // and the lift key's spots (live-key.js, 29 Nov 2026)
         if (root.scraps) { root.scraps = root.scraps.filter(s => s.level !== gone.id); if (!root.scraps.length) delete root.scraps; }
         level = map.levels.find(l => l.k === gone.k + (gone.k < 0 ? 1 : -1)) || map.levels.find(l => l.k === 0) || map.levels[0];
         select(null); buildLevels(); changed(); flash(gone.name + " deleted. Undo brings it back.");

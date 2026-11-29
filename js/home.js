@@ -10384,8 +10384,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
        Cleared: <difficulty> went the same day, for Expert. */
     const BADGES = [
-        /* the Hallway's treasure hunts (7 Nov 2026, the owner's): finish any one and the Caretaker's key is yours */
-        { key: "hallway-key", name: "The Caretaker's Key", means: "Finished a treasure hunt in the Hallway.", how: "Finish a treasure hunt in the Hallway.", test: (f, d) => !!(d && d.hallwayKey) },
+        /* the Caretaker's key (7 Nov 2026, the owner's; since 29 Nov found on the Hallway's floor, no longer from a hunt: live-key.js) */
+        { key: "hallway-key", name: "The Caretaker's Key", means: "Found the Caretaker's key in the Hallway.", how: "Find the key lying somewhere in the Hallway. It moves every hour or two.", test: (f, d) => !!(d && d.hallwayKey) },
         ...MILESTONES.map(m => ({
             key: m.key, name: m.name,
             means: m.at === 1 ? "Completed a first maze." : `Completed ${m.at} mazes.`,

@@ -2,7 +2,7 @@
      map.scraps = [{ id, level, x, y, text }]                 a scrap of paper on the floor
      map.hunts  = [{ id, name, clues: [{ title, words, hint, level, px, py, art: "note"|"key"|"none", x, y, night }] }]
    A clue is solved by clicking its spot. A note or key lies on its tile; nothing else is drawn. A torn-paper corner can hide a note or a door (q.behind), and a rope can be night-only.
-   Finishing any hunt gives the key, which stays yours, and opens the Finders' Lounge. Progress is progress.js: the browser for guests, the account when signed in. */
+   Finishing any hunt opens the Finders' Lounge. It no longer gives the lift's key (29 Nov 2026, his): that's found on the floor (live-key.js). Progress is progress.js: the browser for guests, the account when signed in. */
 (function () {
     "use strict";
     const LIVE = window.HallwayLive; if (!LIVE) return;
@@ -58,7 +58,7 @@
         /* a bookcase by the spot swings open */
         const c = h.clues[i], l = levelOf(c.level); if (l) for (const d of (l.doors || [])) { if (d.kind !== "book" || !c.px) continue; const a = d.axis === "x" ? LIVE.mapPoint(d.at + 1, d.line, LIVE.nodeZ(l, Math.floor(d.at), d.line) || 0) : LIVE.mapPoint(d.line, d.at - 1, LIVE.nodeZ(l, d.line, Math.floor(d.at) - 1) || 0); if (Math.abs(a[0] - c.px) < 34 && c.py < a[1] + 6 && c.py > a[1] - 96) window.__hallway && __hallway.setDoor && __hallway.setDoor(d, true, 15000); }
         const finished = found.filter(k => /^c\d+$/.test(k)).length >= h.clues.length;
-        p.save({ hunts: { [h.id]: { found, done: finished } }, key: finished || p.get().key });
+        p.save({ hunts: { [h.id]: { found, done: finished } } });      // no key any more (29 Nov 2026, his): that's found on the floor (live-key.js)
         window.hwTrack(finished ? "hallway_hunt_done" : "hallway_clue");
         if (finished) finish(h); else showPanel();
     }
@@ -69,7 +69,7 @@
         const placeEl = el("div", "f"), ord = n => n + (["th", "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th"); placeEl.hidden = true;
         const fill = () => { const s = (prog().get().hunts || {})[h.id] || {}; if (!s.place) return false; placeEl.textContent = "Your place: " + ord(s.place) + " to finish"; placeEl.hidden = false; return true; };
         b.appendChild(el("h4", "", h.name)); b.appendChild(placeEl); if (!fill() && st && prog().onChange) { const off = prog().onChange(() => { if (fill() || !b.isConnected) off(); }); setTimeout(off, 120000); } b.appendChild(el("div", "f", "Your time: " + mins + (mins === 1 ? " min" : " mins") + (loc.hints ? ", " + loc.hints + (loc.hints === 1 ? " hint" : " hints") : "")));
-        b.appendChild(el("h5", "", "What you get")); for (const t of ["The badge.", "A Finders' Lounge: a room only finishers can open, with a trophy per hunt.", "His key, on your Lost Property shelf and Mazer Card."]) b.appendChild(el("p", "", t)); win().open("Well found", b);
+        b.appendChild(el("h5", "", "What you get")); for (const t of ["The badge.", "A Finders' Lounge: a room only finishers can open, with a trophy per hunt."]) b.appendChild(el("p", "", t)); win().open("Well found", b);
     }
     LIVE.onClick((px, py) => {
         const w = LIVE.walker;
@@ -94,7 +94,7 @@
     }
     function start(h) { current = h.id; try { localStorage.setItem(NOW_KEY, h.id); } catch (e) { /* only this visit */ } const l = localOf(h.id); keepLocal(h.id, l); hintShown = false; showPanel();
         /* told to the server as it's picked, so its clock for the first clue (8 s from the hunt's first save) starts now, not at the first find (15 Nov scan, server) */
-        const p = prog(); if (p && p.get()) { const st = (p.get().hunts || {})[h.id] || {}; if (!st.done) p.save({ hunts: { [h.id]: { found: st.found || [] } }, key: p.get().key }); } }
+        const p = prog(); if (p && p.get()) { const st = (p.get().hunts || {})[h.id] || {}; if (!st.done) p.save({ hunts: { [h.id]: { found: st.found || [] } } }); } }
     function board() {
         const list = hunts(), b = el("div", "hunts"); if (!list.length) b.appendChild(el("p", "", "Nothing's pinned up just now.")); let w = null;
         for (const h of list) { const row = el("button", "h"); row.type = "button"; row.append(el("b", "", h.name), el("span", "", doneOf(h) ? "Found" : (h.clues || []).length + " clues")); row.addEventListener("click", () => { if (w) w.shut(); if (doneOf(h)) { win().open(h.name, "<p>You've already finished this hunt. Well found!</p>"); return; } start(h); });      /* a finished one says so: it shut the board without a word (28 Nov scan) */ b.appendChild(row); }

@@ -1,0 +1,177 @@
+/* The Caretaker's key, found on the floor (29 Nov 2026, his: "Keys for the lift shouldn't be locked in to hunts").
+   It turns the lift's B slot (live-basement.js) and opens the Finders' Lounge (live-hunts.js), and once you have it it's yours for good.
+   - Where it can be: map.keySpots [{ level, x, y }], picked in the editor's Map tab (Lift key spots), on the Hallways and on the Events
+     Gallery each. One spot at a time, the same for everybody: keySlot cuts the time into stretches of 60 to 120 minutes, as live-lost.js's
+     hustleSlot does for his seats, with its own seed, never the same spot twice running. Pure arithmetic on the time, so the page and the
+     server (netlify/functions/hallway-progress.js, which requires this file) agree without asking each other.
+   - Somebody who has the key never sees it. Click it and your Habbo walks to it, or beside it under furniture, and picks it up: a bubble,
+     a flash, and the key saved in your progress (progress.js). The server takes the key only with the spot it was picked up from, and only
+     if that's where the clock has it now, or had it up to GRACE_MS ago (picked up just as it moved).
+   - Finishing a hunt no longer gives it. A key already held is never taken away. */
+(function () {
+    "use strict";
+    /* ---------- the clock: pure, for the page and the server ---------- */
+    const KEY_EPOCH = Date.UTC(2026, 10, 1), GRACE_MS = 120e3;
+    const hash32 = n => { let h = (n ^ 0x7f4a7c15) >>> 0; h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0; h = Math.imul(h ^ (h >>> 13), 0x2c1b3c6d) >>> 0; return (h ^ (h >>> 16)) >>> 0; };
+    let memo = null;
+    /* the stretch `t` falls in, and the spot (0 to n-1) for it: { seat, from, to, i } */
+    function keySlot(t, n) {
+        n = Math.max(1, n | 0); if (!(t >= KEY_EPOCH)) return { seat: 0, from: -Infinity, to: KEY_EPOCH, i: -1 };
+        let m = memo && memo.n === n && memo.from <= t ? memo : { n, i: 0, from: KEY_EPOCH, seat: hash32(7e6) % n };
+        for (;;) { const to = m.from + (60 + hash32(m.i + 8e6) % 61) * 60e3; if (t < to) { memo = m; return { seat: m.seat, from: m.from, to, i: m.i }; } const i = m.i + 1; m = { n, i, from: to, seat: n > 1 ? (m.seat + 1 + hash32(i + 9e6) % (n - 1)) % n : 0 }; }
+    }
+    /* every spot on the file, the Hallways' first, then the Events Gallery's; only well-formed ones on a floor that's there and not the
+       Basement. The same list on the page (the whole file) and on the server (its map, the gallery's floors already added to levels) */
+    const okSpot = s => !!s && typeof s.level === "string" && Number.isInteger(s.x) && Number.isInteger(s.y);
+    function keySpotsOf(root) {
+        if (!root || typeof root !== "object") return []; const g = root.gallery && typeof root.gallery === "object" ? root.gallery : null;
+        const floors = new Set([...(Array.isArray(root.levels) ? root.levels : []), ...(g && Array.isArray(g.levels) ? g.levels : [])].filter(l => l && typeof l.id === "string" && !((l.k | 0) < 0)).map(l => l.id));
+        return [...(Array.isArray(root.keySpots) ? root.keySpots : []), ...(g && Array.isArray(g.keySpots) ? g.keySpots : [])].filter(s => okSpot(s) && floors.has(s.level)).map(s => ({ level: s.level, x: s.x, y: s.y }));
+    }
+    /* where the key is at time t: { level, x, y, from, to, n } or null with no spots */
+    function keySpotAt(root, t) { const list = keySpotsOf(root); if (!list.length) return null; const s = keySlot(t, list.length); return { ...list[s.seat], from: s.from, to: s.to, n: list.length }; }
+    /* the spot `at` is where the key is now, or was up to GRACE_MS ago */
+    const same = (a, b) => !!a && !!b && a.level === b.level && a.x === b.x && a.y === b.y;
+    const keyThereAt = (root, at, now) => okSpot(at) && (same(keySpotAt(root, now), at) || same(keySpotAt(root, now - GRACE_MS), at));
+    const pure = { keySlot, keySpotsOf, keySpotAt, keyThereAt, KEY_EPOCH, GRACE_MS };
+    if (typeof module !== "undefined" && module.exports) module.exports = pure;
+    if (typeof window === "undefined") return;
+    window.HallwayKey = { ...pure };
+    const LIVE = window.HallwayLive; if (!LIVE) return;
+    const PLAY = !!window.HALLWAY_PLAY;
+
+    /* ---------- the key on the floor ---------- */
+    const prog = () => window.HallwayProgress, LOST = () => window.HallwayLost;
+    const rootNow = () => LIVE.root || LIVE.map;
+    const allLevels = () => { const r = rootNow(); return r ? [...(r.levels || []), ...((r.gallery && r.gallery.levels) || [])] : []; };
+    /* on the site, nothing is shown till this visitor's progress is in: a signed-in holder saw it for a moment */
+    let ready = !PLAY; if (PLAY && prog()) prog().load().then(() => { ready = true; LIVE.wake(); }, () => { ready = true; });
+    const held = () => { const p = prog(); return !!(p && p.get() && p.get().key); };
+    const tabOpen = () => { const p = document.getElementById("tab-map"); return !PLAY && !!p && !p.hidden; };
+    /* the key's spot now, with its floor: null when nobody should see it */
+    function now() {
+        const s = keySpotAt(rootNow(), Date.now()); if (!s) return null; const l = allLevels().find(q => q.id === s.level); if (!l) return null;
+        return { ...s, l };
+    }
+    function showing() {
+        if (!ready || held() || document.body.classList.contains("hw-screensaver")) return null;
+        if (!LIVE.walker && !tabOpen()) return null;      // in the editor: while walking, or with the Map tab open to see where it is
+        const s = now(); return s && LIVE.map && LIVE.map.levels.includes(s.l) ? s : null;
+    }
+    const img = new Image(); img.onload = () => LIVE.wake(); img.src = "art/wall/i_key.png";
+    const cv = document.createElement("canvas"); cv.width = 33; cv.height = 56; const g = cv.getContext("2d", { willReadFrequently: true });
+    const underFurni = s => LOST() && LOST().underFurni ? LOST().underFurni(s) : !LIVE.tileFree(s.l)(s.x, s.y);
+    const where = s => { const z = LIVE.nodeZ(s.l, s.x, s.y) || 0, p = LIVE.mapPoint(s.x + .5, s.y + .5, z); return { z, X: Math.round(p[0]), Y: Math.round(p[1]) }; };
+    /* what's in front: on your floor whatever's nearer the camera, across floors the floor above (live-lost.js inFront) */
+    function inFront(l, x, y) { const w = LIVE.walker; if (!w) return false; const wl = LIVE.floor || w.l; if (l === wl) return x + y > w.x + w.y; return (l.k || 0) > (wl.k || 0); }
+    let cutKey = "";
+    function draw(c, ox, oy, nearer) {
+        const s = showing(); if (!s || !img.complete || !img.naturalWidth) return; if (inFront(s.l, s.x, s.y) !== nearer) return;
+        const q = where(s), x0 = q.X - 16, y0 = q.Y - 50, m = LIVE.mood(), key = [x0, y0, s.l.id, LIVE.tileGen, m ? m.a + m.b + (Math.round((+m.f || 0) * 40) / 40) : "-", nearer].join("|");
+        /* small, flat on its tile, cut by whatever stands in front and tinted by the time of day, once per spot and light, as the lost things are. No glow */
+        if (key !== cutKey) { cutKey = key; g.clearRect(0, 0, 33, 56); g.imageSmoothingEnabled = false; g.drawImage(img, 16 - (img.naturalWidth >> 1), 50 - (img.naturalHeight >> 1));
+            LIVE.as({ x: s.x, y: s.y, z: q.z, l: s.l, dir: 2, frame: 0, st: null, under: underFurni(s) }, () => { LIVE.cutInFront(g, x0, y0); LIVE.tint(g); }); }
+        c.save(); c.translate(ox, oy); c.scale(LIVE.zoom, LIVE.zoom); c.imageSmoothingEnabled = false; c.drawImage(cv, x0, y0); c.restore();
+    }
+    let layerErrors = 0; const safe = fn => (c, ox, oy) => { try { fn(c, ox, oy); } catch (e) { if (++layerErrors <= 3) console.error("Lift key:", e); } };
+    LIVE.add({ still: true, under: safe((c, ox, oy) => draw(c, ox, oy, false)), over: safe((c, ox, oy) => draw(c, ox, oy, true)) });
+    /* it moves on the clock: the still picture is drawn again when it does, or when it's picked up elsewhere (another tab) */
+    let lastSig = ""; setInterval(() => { if (document.hidden) return; const s = showing(), sig = s ? s.level + "," + s.x + "," + s.y : "-"; if (sig !== lastSig) { lastSig = sig; LIVE.wake(); } }, 5000);
+
+    /* ---------- picking it up ---------- */
+    let going = null;      // the spot being walked to
+    function pickUp(s) {
+        going = null; const p = prog(); if (!p || held()) return;
+        const at = { level: s.level, x: s.x, y: s.y };
+        /* it moved on while you walked over (and the grace is up): it's somewhere else now */
+        if (!keyThereAt(rootNow(), at, Date.now())) { if (LOST() && LOST().say) LOST().say("You", "Huh? It's gone.", false, 3000); LIVE.wake(); return; }
+        p.save({ key: true, keyAt: at });      // the server checks keyAt against the clock (hallway-progress.js)
+        const L = LOST(); if (L && L.say) L.say("You", "Found a key!", false, 3000);
+        if (L && L.flash) L.flash("Found a key!", "It turns in the lift's B slot, down to the Basement.");
+        LIVE.wake();
+    }
+    const reachFrom = s => LOST() && LOST().reachFrom ? LOST().reachFrom(s) : [[s.x, s.y]];
+    LIVE.onClick((px, py) => {
+        const s = showing(), w = LIVE.walker; if (!s || !w) return false; const q = where(s);
+        if (Math.abs(px - q.X) > 13 || py > q.Y + 9 || py < q.Y - 11) return false;
+        const near = (a, b) => Math.hypot(a[0] - w.x, a[1] - w.y) - Math.hypot(b[0] - w.x, b[1] - w.y), from = reachFrom(s).sort(near);
+        if (!w.walking && w.l === s.l && from.some(([x, y]) => Math.round(w.x) === x && Math.round(w.y) === y)) { pickUp(s); return true; }
+        for (const [x, y] of from) if (LIVE.walkTo(s.l, x, y, () => pickUp(s))) { going = s; return true; }
+        /* boxed in by furniture: from a seat beside it, sitting down, as Lost Property does */
+        const api = LIVE.editorApi && LIVE.editorApi(), seats = api && api.lostSeatsBeside ? api.lostSeatsBeside(s.l, s.x, s.y) : [];
+        if (w.seat && !w.walking && seats.some(([x, y]) => w.seat.l === s.l && w.seat.x === x && w.seat.y === y)) { pickUp(s); return true; }
+        for (const [x, y] of seats.sort(near)) if (LIVE.sitOn && LIVE.sitOn(s.l, x, y, () => pickUp(s))) { going = s; return true; }
+        return true;      // it's the key, even if there's no way to it just now: the click isn't a walk to the floor under it
+    });
+
+    window.HallwayKey = { ...pure, now, showing, pickUp, get going() { return going; } };
+    if (PLAY) return;
+
+    /* ---------- the editor's Map tab: Lift key spots (map.keySpots [{ level, x, y }]) ----------
+       "Pick spots", then click floor tiles to add or take them off; Done or Esc stops. Each spot is listed, with x to remove it and a click
+       to go to it. While the Map tab is open every spot on the floor shown has a marker, the one the clock has now in gold, and the key
+       itself lies there as players see it. Undo, redo and Save are the editor's own (snapshot/changed). The Problems tab says when there
+       are none, and when one can't be reached (editor.js). */
+    const api = () => LIVE.editorApi(), flash = t => api().flash(t);
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+    const btn = (t, fn, cls) => { const b = el("button", "btn small " + (cls || ""), t); b.type = "button"; b.addEventListener("click", fn); return b; };
+    const spots = () => (LIVE.map && Array.isArray(LIVE.map.keySpots) ? LIVE.map.keySpots : []);
+    const edit = fn => { const a = api(); a.snapshot(); fn(LIVE.map); a.changed(); };
+    const levelOf = s => LIVE.map.levels.find(q => q.id === s.level);
+    const reachable = (l, x, y) => !api().lostSpotReachable || api().lostSpotReachable(l, x, y);
+    const STUCK = "Nobody can reach that tile, or a free tile next to it, so the key couldn't be picked up there.";
+    const hhmm = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    let box = null, picking = false; const ui = {};
+    function build() {
+        box.textContent = "";
+        ui.hint = el("p", "hint"); ui.picking = el("div", "lp-picking"); ui.picking.hidden = true; ui.picking.append(el("span", "", "Click floor tiles to add a spot. Click a spot again to take it off."), btn("Done", () => setPicking(false), "primary"));
+        const row = el("div", "btn-row"); ui.pick = btn("Pick spots", () => setPicking(!picking)); ui.show = btn("Show where it is now", () => { const s = now(); if (s) go(s.l, s.x, s.y); }, "ghost"); row.append(ui.pick, ui.show);
+        ui.list = el("ol", "lp-list"); ui.now = el("p", "hint dim");
+        box.append(ui.picking, ui.hint, row, ui.list, ui.now); rows();
+    }
+    const place = s => { const l = levelOf(s); return (l ? l.name : "?") + " " + s.x + ", " + s.y; };
+    function rows() {
+        if (!ui.list) return; const all = spots(), n = now(), both = keySpotsOf(rootNow()).length, here = n && LIVE.map.levels.includes(n.l);
+        ui.hint.textContent = all.length ? "The key lies on one of these at a time, the same for everyone, and moves to another every hour or two. Whoever has it never sees it again." : both ? "None on this map. The key moves between the spots on the other map." : "None yet, so nobody can get the key or reach the Basement. Pick a few spots players can walk to.";
+        ui.pick.textContent = picking ? "Picking spots" : "Pick spots"; ui.pick.classList.toggle("primary", picking); ui.picking.hidden = !picking;
+        ui.show.hidden = !n; ui.now.textContent = n ? "Now: " + (here ? place(n) : (n.l.name || "?") + " " + n.x + ", " + n.y + " on the other map") + ", until " + hhmm(n.to) + "." : "";
+        ui.list.textContent = ""; ui.list.hidden = !all.length;
+        all.forEach((s, i) => { const l = levelOf(s), stuck = !l || !reachable(l, s.x, s.y), li = el("li", "lp-row" + (here && n.level === s.level && n.x === s.x && n.y === s.y ? " on" : "") + (stuck ? " bad" : "")), b = el("button", "lp-name", place(s)); b.type = "button"; b.title = "Show it";
+            b.addEventListener("click", () => { if (l) go(l, s.x, s.y); });
+            li.append(el("span", "lp-num", String(i + 1)), b, el("span", "lp-meta", stuck ? "can't be reached" : here && same(n, s) ? "the key is here now" : ""), btn("×", () => remove(i), "ghost lp-x")); li.lastChild.setAttribute("aria-label", "Remove this spot"); ui.list.appendChild(li); });
+    }
+    function go(l, x, y) { if (api().level !== l) api().setFloor(l); const p = LIVE.mapPoint(x + .5, y + .5, LIVE.nodeZ(l, x, y) || 0); LIVE.camera(p[0], p[1] - 20); LIVE.wake(); }
+    function remove(i) { edit(m => { if (m.keySpots) { m.keySpots.splice(i, 1); if (!m.keySpots.length) delete m.keySpots; } }); rows(); LIVE.wake(); }
+    function setPicking(on) { picking = on; if (on) arm(); else api().pickOnce(null); rows(); LIVE.wake(); }
+    /* armed again before the click is dealt with, so what the click says isn't covered by pickOnce's own "Click the spot on the map" */
+    function arm() { if (!picking) return; api().pickOnce(hit => { if (!picking) return; arm(); click(hit); }); }
+    function click(hit) {
+        const l = hit && LIVE.map.levels.find(q => q.id === hit.level);
+        if (!hit || hit.x === undefined || !l) { flash("That's not a floor tile."); return; }
+        const i = spots().findIndex(s => s.level === hit.level && s.x === hit.x && s.y === hit.y);
+        if (i >= 0) { remove(i); flash("Key spot taken off."); return; }
+        if (l.k < 0) { flash("Not in the Basement: the key is what gets you there."); return; }
+        if (!reachable(l, hit.x, hit.y)) { flash(STUCK); return; }
+        edit(m => { (m.keySpots = m.keySpots || []).push({ level: hit.level, x: hit.x, y: hit.y }); }); rows(); LIVE.wake(); flash("Key spot added on " + l.name + " at " + hit.x + ", " + hit.y + ".");
+    }
+    document.addEventListener("keydown", e => { if (picking && e.key === "Escape") setPicking(false); }, true);
+    document.addEventListener("hw-pick-cancel", () => { if (picking) { picking = false; rows(); } });
+    /* a gold key-shaped pin over each spot on the floor shown, brighter for the one the key's on now */
+    LIVE.add({ still: true, over: (c, ox, oy) => {
+        if (!tabOpen() || !LIVE.map) return; const z = LIVE.zoom, lv = api().level, n = now();
+        spots().forEach((s, i) => { const l = levelOf(s); if (!l || l !== lv) return; const p = LIVE.mapPoint(s.x + .5, s.y + .5, LIVE.nodeZ(l, s.x, s.y) || 0), X = ox + p[0] * z, Y = oy + p[1] * z, on = same(n, s), stuck = !reachable(l, s.x, s.y), col = stuck ? "#ff6a5c" : on ? "#ffd24a" : "#c9a646";
+            c.save(); c.beginPath(); c.moveTo(X, Y - 8 * z); c.lineTo(X + 16 * z, Y); c.lineTo(X, Y + 8 * z); c.lineTo(X - 16 * z, Y); c.closePath(); c.lineWidth = Math.max(2, z) * (on ? 1.5 : 1); c.setLineDash(on ? [] : [4 * z, 3 * z]); c.strokeStyle = col; c.fillStyle = on ? "rgba(255,210,74,.28)" : "rgba(201,166,70,.16)"; c.fill(); c.stroke(); c.setLineDash([]);
+            const h = Math.max(22, 18 * z), r = Math.max(9, 6 * z), cy = Y - h - r; c.lineWidth = Math.max(1.5, z); c.strokeStyle = "rgba(0,0,0,.75)"; c.beginPath(); c.moveTo(X, Y); c.lineTo(X, cy + r); c.stroke();
+            c.beginPath(); c.arc(X, cy, r, 0, Math.PI * 2); c.fillStyle = col; c.fill(); c.stroke();
+            /* a little key in the disc: a ring and a shaft with a tooth */
+            c.strokeStyle = "#111"; c.lineWidth = Math.max(1.5, r * .18); c.beginPath(); c.arc(X - r * .38, cy, r * .26, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.moveTo(X - r * .12, cy); c.lineTo(X + r * .6, cy); c.moveTo(X + r * .45, cy); c.lineTo(X + r * .45, cy + r * .3); c.stroke();
+            /* its number in the list, to the right of the pin */
+            c.font = "bold " + Math.round(Math.max(10, r * .95)) + "px sans-serif"; c.textAlign = "left"; c.textBaseline = "middle"; c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.85)"; c.strokeText(String(i + 1), X + r + 3, cy); c.fillStyle = col; c.fillText(String(i + 1), X + r + 3, cy); c.restore(); });
+    } });
+    /* the list follows undo, redo, a map switch, the floor shown and the clock */
+    let sig = "";
+    setInterval(() => { if (!box) { box = document.getElementById("keyBox"); if (box && LIVE.map) build(); return; } const o = tabOpen(); if (!o && picking) setPicking(false); if (!o) return;
+        const n = now(), s = JSON.stringify(spots()) + "|" + (LIVE.map && LIVE.map.levels.length) + "|" + (api().level && api().level.id) + "|" + (n ? n.level + n.x + "," + n.y + n.to : "") + picking + keySpotsOf(rootNow()).length;
+        if (s !== sig) { sig = s; rows(); LIVE.wake(); } }, 400);
+    window.HallwayKey = { ...window.HallwayKey, setPicking, click, get picking() { return picking; } };
+})();
