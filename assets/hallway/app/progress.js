@@ -36,8 +36,9 @@
         if (ready) return ready;
         ready = (async () => {
             let r; try { r = await fetch(FN, { credentials: "same-origin", headers: { Accept: "application/json" } }); } catch (e) { return state; }
-            if (!r.ok) return state;
             let online; try { online = await r.json(); } catch (e) { return state; }
+            setClock(online);
+            if (!r.ok) return state;
             signedIn = true;
             /* the lift key isn't carried over from a guest's browser (29 Nov 2026, his: they find it again): the server only takes it from the
                spot it lies on now, so a carried one was refused and then lost on the next visit, kept for this one only. Signed in, it's the account's */
@@ -82,5 +83,27 @@
         else writeLocal(state);
         return state;
     }
-    window.HallwayProgress = { load, save, get: () => state, get signedIn() { return signedIn; }, onChange(f) { listeners.add(f); return () => listeners.delete(f); }, _merge: merge, _blank: blank };
+    /* the server's clock (29 Nov 2026 launch scan): where the lift key lies is worked out from the time, and the server checks a pick-up
+       against its own, so a PC clock a few minutes out showed the key where the server never had it. Its `now`, with any answer that has one */
+    let clockOffset = 0;
+    function setClock(v) { if (v && typeof v.now === "number" && isFinite(v.now)) clockOffset = v.now - Date.now(); }
+    /* the lift key, picked up from `at` (29 Nov 2026 launch scan, his: a refused key doesn't count). A guest keeps it in the browser as before;
+       signed in, it's only theirs once the server has said yes: { ok } | { refused } | { error } */
+    async function takeKey(at) {
+        await load();
+        if (!signedIn) { save({ key: true }); return { ok: true }; }
+        let v; try { v = await post({ key: true, keyAt: at }); } catch (e) { return { error: true }; }
+        setClock(v); state = merge(state, merge(blank(), { ...v, key: false })); if (v && v.key === true && !v.keyRefused) state.key = true; tell();
+        return state.key ? { ok: true } : { refused: true };
+    }
+    /* the account's copy again (29 Nov 2026 launch scan): signed in on two tabs, each added its own hand-ins to its own old totals, and the
+       server keeps the larger, so the other tab's were lost. Read before a total is added to, and when the tab comes back into view */
+    let fresh = null;
+    function refresh() {
+        if (!signedIn) return Promise.resolve(state); if (fresh) return fresh;
+        fresh = Promise.race([(async () => { try { const r = await fetch(FN, { credentials: "same-origin", headers: { Accept: "application/json" } }); if (!r.ok) return state; const v = await r.json(); setClock(v); state = merge(state, v); tell(); } catch (e) { /* what's here will do */ } return state; })(), new Promise(res => setTimeout(() => res(state), 4000))]).finally(() => { fresh = null; });
+        return fresh;
+    }
+    if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (!document.hidden && signedIn) refresh(); });
+    window.HallwayProgress = { load, save, takeKey, refresh, get clockOffset() { return clockOffset; }, get: () => state, get signedIn() { return signedIn; }, onChange(f) { listeners.add(f); return () => listeners.delete(f); }, _merge: merge, _blank: blank };
 })();

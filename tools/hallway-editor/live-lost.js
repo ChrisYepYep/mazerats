@@ -31,7 +31,7 @@
     const visitor = () => { try { return localStorage.getItem(VISITOR) || undefined; } catch (e) { return undefined; } };
     /* every search goes through the server on the site, signed in or not; the editor on its own has no server, so it chooses for itself */
     const adminHeader = () => { try { const t = localStorage.getItem("mazerats_admin_token"); return t ? { "x-admin-token": t } : {}; } catch (e) { return {}; } };      // an admin walking it before it opens still saves (10 Nov scan, server finding 7)
-    const lostPost = body => { if (!PLAY) return Promise.resolve(null); return fetch(LOSTFN, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json", ...adminHeader() }, body: JSON.stringify({ ...body, v: visitor() }) }).then(r => r.json().catch(() => ({})).then(j => r.ok ? j : { error: j.error || "status " + r.status, status: r.status, noSwaps: !!j.noSwaps, closed: !!j.closed, wait: +j.wait || 0 })).catch(() => ({ error: "offline" })); };      // closed and wait too (29 Nov launch scan): the desk's 409 "closed" was read as the search ended, handed in "Not counted"
+    const lostPost = body => { if (!PLAY) return Promise.resolve(null); return fetch(LOSTFN, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json", ...adminHeader() }, body: JSON.stringify({ ...body, v: visitor() }) }).then(r => r.json().catch(() => ({})).then(j => r.ok ? j : { error: j.error || "status " + r.status, status: r.status, noSwaps: !!j.noSwaps, onlyOne: !!j.onlyOne, closed: !!j.closed, wait: +j.wait || 0 })).catch(() => ({ error: "offline" })); };      // closed and wait too (29 Nov launch scan): the desk's 409 "closed" was read as the search ended, handed in "Not counted"
     /* "ask for a different one": a few times a search, on the same clock, as the server allows (9 Nov scan, finding 2) */
     const MAX_SWAPS = 2;
     let carryPts = 0;
@@ -47,7 +47,8 @@
     const ducks = () => (things || []).filter(t => t.kind === "duck"), isCoin = t => !!t && t.kind === "coin";
     let ducksLeftSrv = null;
     const shelfSet = () => new Set(((prog() && prog().get().lost) || {}).shelf || []);
-    function allDucksIn() { if (ducksLeftSrv === 0) return true; const d = ducks(), have = shelfSet(); return d.length > 0 && d.every(t => have.has(t.k)); }
+    /* by the server's count where it has given one, else this page's shelf (29 Nov 2026 launch scan, his) */
+    function allDucksIn() { if (ducksLeftSrv !== null) return ducksLeftSrv === 0; const d = ducks(), have = shelfSet(); return d.length > 0 && d.every(t => have.has(t.k)); }
     const COIN_WEIGHT = { copper: 60, silver: 30, gold: 10 };
     let round = null, carrying = null;
     const KIND_OF = k => k === "sofa" || k === "ghsofa" ? "sofa" : k === "chair" || k === "ghchair" ? "chair" : /table/.test(k) ? "table" : /^ero/.test(k) ? "planter" : null;
@@ -76,6 +77,19 @@
     const shuffled = list => { const o = [...list]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
     /* per tab (10 Nov scan, server finding 13): a second Hallway tab read it and cancelled the first tab's search */
     const saveRound = () => { try { if (round) sessionStorage.setItem(ROUND, "1"); else sessionStorage.removeItem(ROUND); } catch (e) { /* this visit only */ } };
+    /* the other Hallway tabs (29 Nov 2026 launch scan, his). The server keeps one search a player, and a second tab asking hustle gets the same
+       one back, so: a tab that closes doesn't end it while another tab still has it on or carries its find; a find, a swap or a miss in one
+       tab ends it quietly in the others (hustle gives it back if asked); and only one tab counts a miss */
+    const TAB = Math.random().toString(36).slice(2), tabs = new Map(), chan = (() => { try { return typeof BroadcastChannel === "function" ? new BroadcastChannel("hallway-lost") : null; } catch (e) { return null; } })();
+    const busyHere = () => !!(round || (carrying && carryMeta));
+    const tellTabs = (what, t0) => { if (!chan) return; try { chan.postMessage({ from: TAB, what, busy: what !== "bye" && busyHere(), t0: t0 || (round ? round.t0 : 0) }); } catch (e) { /* alone, then */ } };
+    const otherTabBusy = () => [...tabs.values()].some(b => b);
+    const sameSearch = t0 => !!round && Math.abs((t0 || 0) - round.t0) < 15e3;      // each tab's t0 is the server's, give or take the trip
+    if (chan) chan.onmessage = e => { const m = e.data; if (!m || m.from === TAB) return; if (m.what === "bye") tabs.delete(m.from); else tabs.set(m.from, !!m.busy); if (m.what === "who") tellTabs("here");
+        if ((m.what === "found" || m.what === "swap" || m.what === "missed") && sameSearch(m.t0)) { round = null; saveRound(); tick(); LIVE.wake(); } };
+    tellTabs("who");
+    const MISSED = "hallway-lost-missed";      // the t0 of the last search a miss was counted for, by any tab
+    const missCounted = t0 => { try { const was = +localStorage.getItem(MISSED); if (was && Math.abs(was - t0) < 15e3) return true; localStorage.setItem(MISSED, String(t0)); } catch (e) { /* this tab only */ } return false; };
     /* the editor on its own: a thing you haven't found, at a spot that suits it */
     /* by the server's rules (hallway-lost.js choose): a duck not yet handed in while there are any, then coins, copper 60, silver 30, gold 10 */
     function chooseHere(notK, swap) { const sp = mapSpots().filter(s => LIVE.map.levels.includes(s.l)).filter(canPickUp), have = shelfSet(), rnd = list => list[Math.floor(Math.random() * list.length)]; if (!sp.length) return null;
@@ -90,20 +104,20 @@
         let pick;
         /* the server isn't asked until this page knows the things it might name: a start without the list spent the clock, and a swap */
         if (PLAY && !(things && things.length)) { await loadThings(); if (!(things && things.length)) return "nolist"; }
-        if (PLAY) { const r = await lostPost({ act: swap ? "swap" : "start" }); if (!r || r.error) { if (r && r.noSwaps && round) { round.swapsLeft = 0; return "noswaps"; } return r && r.status === 429 ? "busy" : r && (r.error === "offline" || r.status >= 500) ? "offline" : null; } pick = fromServer(r);      // out of reach isn't "nothing missing" (15 Nov scan, live L7)
+        if (PLAY) { const r = await lostPost({ act: swap ? "swap" : "start" }); if (!r || r.error) { if (r && r.onlyOne && round) return "onlyone"; if (r && r.noSwaps && round) { round.swapsLeft = 0; return "noswaps"; } return r && r.status === 429 ? "busy" : r && (r.error === "offline" || r.status >= 500) ? "offline" : null; } pick = fromServer(r);      // out of reach isn't "nothing missing" (15 Nov scan, live L7)
             /* a thing this page's list doesn't know (the two lists drifted apart): swapped for one it does, on the same clock (10 Nov scan, server finding 21) */
             if (!pick && r.swapsLeft > 0) { const r2 = await lostPost({ act: "swap" }); if (r2 && !r2.error) pick = fromServer(r2); } }
-        else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k, !!swap); if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now(), swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
-        if (!pick) return null; round = pick; saveRound(); window.hwTrack(swap ? "hallway_lost_swap" : "hallway_lost_start"); thingImg(pick.thing.f); tick(); LIVE.wake(); return pick;
+        else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k, !!swap); if (!c && was && ducks().filter(t => !shelfSet().has(t.k)).length === 1 && !isCoin(was.thing)) return "onlyone"; if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now(), swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
+        if (!pick) return null; round = pick; saveRound(); tellTabs(swap ? "swap" : "start"); window.hwTrack(swap ? "hallway_lost_swap" : "hallway_lost_start"); thingImg(pick.thing.f); tick(); LIVE.wake(); return pick;
     }
     /* coming back: a search you left has ended (his: go back to hustle). What you were carrying you still have. */
     function restore() { let polls = 0; const wait = setInterval(() => { if (!LIVE.map) { if (++polls > 600) clearInterval(wait); return; } clearInterval(wait);
         /* not a search this page has just started (29 Nov launch scan): with the list late, restore() runs from the start's own loadThings(), and a quick start was cancelled */
-        try { if (sessionStorage.getItem(ROUND) && !round) { sessionStorage.removeItem(ROUND); lostPost({ act: "cancel" }); } try { localStorage.removeItem(ROUND); } catch (e) { /* the old shared flag */ } const c = localStorage.getItem(CARRY), t = c && things.find(q => q.k === c); if (t) { setCarry(t); carryPts = +localStorage.getItem(CARRY + "-pts") || 0; try { const m = JSON.parse(localStorage.getItem(CARRY + "-at") || "null"); carryMeta = m && m.k === t.k && m.at && m.t0 ? m : null; } catch (e) { carryMeta = null; } } } catch (e) { /* start afresh */ } tick(); }, 200); }
+        try { if (sessionStorage.getItem(ROUND) && !round) { sessionStorage.removeItem(ROUND); if (!otherTabBusy()) lostPost({ act: "cancel" }); }      /* not while another tab still has it */ try { localStorage.removeItem(ROUND); } catch (e) { /* the old shared flag */ } const c = localStorage.getItem(CARRY), t = c && things.find(q => q.k === c); if (t) { setCarry(t); carryPts = +localStorage.getItem(CARRY + "-pts") || 0; try { const m = JSON.parse(localStorage.getItem(CARRY + "-at") || "null"); carryMeta = m && m.k === t.k && m.at && m.t0 ? m : null; } catch (e) { carryMeta = null; } } } catch (e) { /* start afresh */ } tick(); }, 200); }
     /* leaving: the search ends on the server too */
     /* not when the page is only being kept for Back and Forward (e.persisted): brought back, it's still mid-search, and so is the server
        (scan 18 Nov evening). If it's thrown away instead, the next visit's restore() ends the search */
-    addEventListener("pagehide", e => { if (!round || !PLAY || e.persisted) return; try { const b = new Blob([JSON.stringify({ act: "cancel", v: visitor() })], { type: "application/json" }); navigator.sendBeacon(LOSTFN, b); } catch (e) { /* it ends when they next start one */ } });
+    addEventListener("pagehide", e => { if (e.persisted) return; tellTabs("bye"); if (!round || !PLAY || otherTabBusy()) return; try { const b = new Blob([JSON.stringify({ act: "cancel", v: visitor() })], { type: "application/json" }); navigator.sendBeacon(LOSTFN, b); } catch (e) { /* it ends when they next start one */ } });
     function setCarry(t) { carrying = t; window.HallwayCarry.item = t ? thingImg(t.f) : null; try { if (t) localStorage.setItem(CARRY, t.k); else localStorage.removeItem(CARRY); } catch (e) { /* only this visit */ } LIVE.wake(); }
     const wanted = () => round;
 
@@ -181,7 +195,7 @@
         const t = showing(); if (!t || t === preview) return; const secs = Math.round((Date.now() - (t.t0 || Date.now())) / 1000); carryPts = pointsFor(PLAY ? Math.max(secs, 120) : secs, t.hints); round = null; saveRound();      // no hand-in before two minutes, so never more than that pays
         carryMeta = { k: t.thing.k, at: { level: t.spot.l.id, x: t.spot.x, y: t.spot.y }, t0: t.t0 || Date.now(), hints: t.hints | 0 }; setCarry(t.thing); window.hwTrack("hallway_lost_found");
         say("You", "Got it! That's " + the(t.thing) + ".", false, 3000); flash("Found it!", fmt(secs * 1000) + " to find" + (t.hints ? ", " + t.hints + (t.hints === 1 ? " clue" : " clues") : ", no clues") + ". Hand it in at the desk.");
-        saveCarryPts(); tick();
+        saveCarryPts(); tellTabs("found", t.t0); tick();
     }
     let carryMeta = null;
     const saveCarryPts = () => { try { if (carrying) { localStorage.setItem(CARRY + "-pts", String(carryPts)); if (carryMeta) localStorage.setItem(CARRY + "-at", JSON.stringify(carryMeta)); } else { localStorage.removeItem(CARRY + "-pts"); localStorage.removeItem(CARRY + "-at"); } } catch (e) { /* this visit */ } };
@@ -237,7 +251,8 @@
             if (wait > 0) { if (clicked || !shutShown) deskClosed(wait); return; }
             /* standing at the desk after a failed try: not asked again every 300ms, only on a click or the next visit to the desk (18 Nov scan) */
             if (deskDown && !clicked) return;
-            handing = true; const r = await lostPost({ act: "found", k: carryMeta.k, at: carryMeta.at }).finally(() => { handing = false; });
+            /* and the account's totals read again first, so another tab's hand-ins aren't added over (29 Nov 2026 launch scan); still "handing" meanwhile */
+            handing = true; let r; try { r = await lostPost({ act: "found", k: carryMeta.k, at: carryMeta.at }); const P = prog(); if (r && !r.error && P && P.refresh) await P.refresh(); } finally { handing = false; }
             if (!carrying) return;
             if (r && r.closed) { deskDown = true; deskClosed(r.wait || 1000); return; }
             /* the server down or busy (a 5xx, or too many asks) isn't the search ending: the thing is kept, to try again. A 503 had handed it in
@@ -256,7 +271,7 @@
         /* a coin is counted by kind, as many as are handed in (29 Nov 2026, his: "The record counts each kind") */
         const coins = { ...(lost.coins || {}) }; if (isCoin(got)) coins[got.k] = (coins[got.k] || 0) + 1;
         if (p) p.save({ lost: { day: today(), streak: total, shelf: [...new Set([...(lost.shelf || []), got.k])], points: (lost.points || 0) + pts, best: Math.max(lost.best || 0, pts), missed: lost.missed || 0, coins, told: !!lost.told } });
-        carryPts = 0; carryMeta = null; setCarry(null); saveCarryPts(); window.hwTrack("hallway_lost_handed");
+        carryPts = 0; carryMeta = null; setCarry(null); saveCarryPts(); tellTabs("here"); window.hwTrack("hallway_lost_handed");
         say("You", "Here's " + the(got) + ", for Lost Property.");
         const lastDuck = !hadAll && !isCoin(got) && allDucksIn();
         if (note) flash(note[0], note[1]); else flash(pts ? "+" + pts + " points" : "Handed in", lastDuck ? "That's every missing duck back in Lost Property. Go and tell hustle." : cap(the(got)) + " is back in Lost Property. That's " + total + " you've brought back."); tick();
@@ -326,7 +341,7 @@
     const NOT_NOW = ["Not right now", () => say(H, vary("notnow", ["No problem. I'll be sat here.", "No worries. You know where I am.", "Fair enough. Come back any time.", "That's fine. I'm not going anywhere. Well, not far."]))];
     /* no clues from hustle, and no "What was it again?" (29 Nov 2026, his: "Only vincent can give clues"; what it is, he says each time you come back) */
     const onIt = () => vary("onit", ["Good luck. Mind the rats.", "Good luck!", "Thanks! The clock's ticking.", "Off you go then. Good luck!"].concat(vincentAbout() ? ["Good luck. If you get stuck, Vincent might have seen something.", "If you're stuck, find Vincent. He's always wandering about, he might have seen it."] : []));
-    function chatMenu() { const list = []; if (round && !carrying) { list.push(["I'm on it", () => say(H, onIt())]); if (round.swapsLeft !== 0) list.push(["Ask for a different one", async () => { busy = true; const again = await newSearch(true).finally(() => { busy = false; }); if (again === "noswaps") say(H, "No, that's the last one I can swap. Keep looking for that one, the clock's still going."); else if (again === "offline" || again === "nolist") say(H, "I can't reach the Lost Property office just now. Keep looking for that one."); else if (again && again !== "busy") say(H, "Fine, forget that one. " + asking(again) + (again.swapsLeft === 0 ? " That's the last swap, mind." : "")); else say(H, "I can't think of another just now. Keep looking for that one."); chatMenu(); }]); } list.push(["Lost Property record", () => { ledger(); chatMenu(); }]); replies(list); }
+    function chatMenu() { const list = []; if (round && !carrying) { list.push(["I'm on it", () => say(H, onIt())]); if (round.swapsLeft !== 0) list.push(["Ask for a different one", async () => { busy = true; const again = await newSearch(true).finally(() => { busy = false; }); if (again === "noswaps") say(H, "No, that's the last one I can swap. Keep looking for that one, the clock's still going."); else if (again === "onlyone") say(H, "That's the only one still missing, I'm afraid. Keep looking for it, the clock's still going."); else if (again === "offline" || again === "nolist") say(H, "I can't reach the Lost Property office just now. Keep looking for that one."); else if (again && again !== "busy") say(H, "Fine, forget that one. " + asking(again) + (again.swapsLeft === 0 ? " That's the last swap, mind." : "")); else say(H, "I can't think of another just now. Keep looking for that one."); chatMenu(); }]); } list.push(["Lost Property record", () => { ledger(); chatMenu(); }]); replies(list); }
     let talked = false, busy = false;
     function talk() {
         if (busy) return; talked = true;
@@ -366,7 +381,7 @@
         /* out of time: it's gone, a miss, and hustle will have another */
         /* after the server's 20 seconds' grace too, as it does (scan 18 Nov evening: "Time's up" at 15:00 while it still held the search open, so
            asking hustle in that gap gave back the same search and a second miss) */
-        if (t && !carrying && t.t0 && Date.now() - t.t0 > LIMIT_MS + GRACE_MS) { const name = the(t.thing), p = prog(), st = p && p.get(), lost = (st && st.lost) || {}; if (p) p.save({ lost: { ...lost, day: lost.day || today(), shelf: lost.shelf || [], missed: (lost.missed || 0) + 1 } }); round = null; saveRound(); window.hwTrack("hallway_lost_missed"); LIVE.wake(); flash("Time's up", "Too slow: " + name + " went missing for good. Ask hustle for another."); }
+        if (t && !carrying && t.t0 && Date.now() - t.t0 > LIMIT_MS + GRACE_MS) { const name = the(t.thing), p = prog(), st = p && p.get(), lost = (st && st.lost) || {}, first = !missCounted(t.t0); if (p && first) p.save({ lost: { ...lost, day: lost.day || today(), shelf: lost.shelf || [], missed: (lost.missed || 0) + 1 } }); round = null; saveRound(); tellTabs("missed", t.t0); if (first) window.hwTrack("hallway_lost_missed"); LIVE.wake(); flash("Time's up", "Too slow: " + name + " went missing for good. Ask hustle for another."); }
         const now = round, show = !!(now || carrying) && !document.body.classList.contains("hw-screensaver");
         if (!show) { if (hud) hud.hidden = true; return; }
         if (!hud) { hud = document.createElement("button"); hud.type = "button"; hud.className = "hw-lost-hud"; hud.setAttribute("aria-label", "Lost Property: open your record"); hud.addEventListener("pointerdown", e => e.stopPropagation()); hud.addEventListener("click", () => ledger()); stage.appendChild(hud); }
@@ -504,6 +519,8 @@
         wanted: () => round, talk, newSearch, get carrying() { return carrying; }, get round() { return round; }, desks, ledger, pick, handIn, hustleSeat, mapSpots, showsAt, thingImg, OLD_SPOTS, kindOf,
         get things() { return things; }, setPreview(p) { preview = p; LIVE.wake(); }, get preview() { return preview; },
         /* his seats (29 Nov 2026): which is his now and until when, and the editor's "sit him here" (null: back to the clock) */
+        /* every seat he's on from now till `ms` from now (29 Nov 2026 launch scan, his: Vincent never sits where hustle is or is about to move to) */
+        hustleSeatsSoon(ms) { const out = [], now = hustleSeat(); if (now) out.push(now); scheduledSeat(); if (seatsOk.length && forced === null) for (let t = Date.now(), end = t + (ms || 0); ; ) { const s = hustleSlot(t, seatsOk.length); out.push(seatsOk[s.seat]); if (s.to > end) break; t = s.to; } return out; },
         hustleSlot, allDucksIn, get seats() { scheduledSeat(); return seatsOk; }, seatNow() { scheduledSeat(); return seatsOk.length ? hustleSlot(Date.now(), seatsOk.length) : null; }, forceSeat(i) { forced = i === null || i === undefined ? null : i; LIVE.wake(); },
         /* for Vincent (live-vincent.js, 29 Nov 2026): a counted clue for the search on now, a thing's name as hustle says it, and the clock */
         clueFacts, nameOf: t => the(t), LIMIT_MS, GRACE_MS,

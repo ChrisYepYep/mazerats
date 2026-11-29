@@ -49,15 +49,19 @@
     let ready = !PLAY; if (PLAY && prog()) prog().load().then(() => { ready = true; LIVE.wake(); }, () => { ready = true; });
     const held = () => { const p = prog(); return !!(p && p.get() && p.get().key); };
     const tabOpen = () => { const p = document.getElementById("tab-map"); return !PLAY && !!p && !p.hidden; };
+    /* the time by the server's clock where it's known (progress.js, 29 Nov 2026 launch scan), so the key lies where the server has it */
+    const clock = () => Date.now() + ((prog() && prog().clockOffset) || 0);
+    /* a spot the server has just said no to: not shown again till the key moves on */
+    let refused = null;
     /* the key's spot now, with its floor: null when nobody should see it */
     function now() {
-        const s = keySpotAt(rootNow(), Date.now()); if (!s) return null; const l = allLevels().find(q => q.id === s.level); if (!l) return null;
+        const s = keySpotAt(rootNow(), clock()); if (!s) return null; const l = allLevels().find(q => q.id === s.level); if (!l) return null;
         return { ...s, l };
     }
     function showing() {
         if (!ready || held() || document.body.classList.contains("hw-screensaver")) return null;
         if (!LIVE.walker && !tabOpen()) return null;      // in the editor: while walking, or with the Map tab open to see where it is
-        const s = now(); return s && LIVE.map && LIVE.map.levels.includes(s.l) ? s : null;
+        const s = now(); if (s && refused && refused.from === s.from && same(refused, s)) return null; return s && LIVE.map && LIVE.map.levels.includes(s.l) ? s : null;
     }
     const img = new Image(); img.onload = () => LIVE.wake(); img.src = "art/wall/i_key.png";
     const cv = document.createElement("canvas"); cv.width = 33; cv.height = 56; const g = cv.getContext("2d", { willReadFrequently: true });
@@ -80,15 +84,19 @@
     let lastSig = ""; setInterval(() => { if (document.hidden) return; const s = showing(), sig = s ? s.level + "," + s.x + "," + s.y : "-"; if (sig !== lastSig) { lastSig = sig; LIVE.wake(); } }, 5000);
 
     /* ---------- picking it up ---------- */
-    let going = null;      // the spot being walked to
-    function pickUp(s) {
-        going = null; const p = prog(); if (!p || held()) return;
-        const at = { level: s.level, x: s.x, y: s.y };
+    let going = null, taking = false;      // the spot being walked to; a pick-up waiting on the server
+    async function pickUp(s) {
+        going = null; const p = prog(); if (!p || held() || taking) return;
+        const at = { level: s.level, x: s.x, y: s.y }, L = LOST(), says = (t, ms) => { if (L && L.say) L.say("You", t, false, ms || 3000); };
         /* it moved on while you walked over (and the grace is up): it's somewhere else now */
-        if (!keyThereAt(rootNow(), at, Date.now())) { if (LOST() && LOST().say) LOST().say("You", "Huh? It's gone.", false, 3000); LIVE.wake(); return; }
-        p.save({ key: true, keyAt: at });      // the server checks keyAt against the clock (hallway-progress.js)
+        if (!keyThereAt(rootNow(), at, clock())) { says("Huh? It's gone."); LIVE.wake(); return; }
+        /* signed in, it's only yours once the server says so (it checks keyAt against its clock, hallway-progress.js); a guest's is kept in the
+           browser at once. Nothing is said or opened till then (29 Nov 2026 launch scan, his) */
+        let r; taking = true; try { r = p.takeKey ? await p.takeKey(at) : (p.save({ key: true, keyAt: at }), { ok: true }); } catch (e) { r = { error: true }; } finally { taking = false; }
+        if (r.refused) { refused = { ...at, from: s.from }; says("Huh? It seems to have moved on. It'll turn up somewhere else.", 4500); LIVE.wake(); return; }
+        if (!r.ok) { says("Hmm, I can't pick it up just now."); LIVE.wake(); return; }
         if (window.hwTrack) window.hwTrack("hallway_key_found");      // the Warren's Activity page (29 Nov 2026, his)
-        const L = LOST(); if (L && L.say) L.say("You", "Found a key!", false, 3000);
+        if (L && L.say) L.say("You", "Found a key!", false, 3000);
         if (L && L.flash) L.flash("Found a key!", "It turns in the lift's B slot, down to the Basement.");
         LIVE.wake();
     }

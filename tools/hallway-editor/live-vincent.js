@@ -129,7 +129,8 @@
         if (!r) return null; return { ...r, pts: [...head, ...r.pts] };
     }
     function pickSeat() {
-        const L = LOST(), hs = L && L.hustleSeat && L.hustleSeat(), w = LIVE.walker, ok = seatList().filter(seatOk).filter(s => !(hs && hs.l.id === s.level && hs.x === s.x && hs.y === s.y) && !(w && w.seat && w.seat.l.id === s.level && w.seat.x === s.x && w.seat.y === s.y));
+        /* not a seat hustle is on, or moves to before the search can be over (29 Nov 2026 launch scan, his) */
+        const L = LOST(), hss = L && L.hustleSeatsSoon ? L.hustleSeatsSoon((L.LIMIT_MS || 900e3) + (L.GRACE_MS || 20e3) + 5 * 60e3) : [L && L.hustleSeat && L.hustleSeat()].filter(Boolean), w = LIVE.walker, ok = seatList().filter(seatOk).filter(s => !hss.some(hs => hs && hs.l.id === s.level && hs.x === s.x && hs.y === s.y) &&!(w && w.seat && w.seat.l.id === s.level && w.seat.x === s.x && w.seat.y === s.y));
         for (const s of ok.sort(() => Math.random() - .5)) if (seatRoute(s, places() && places().deep)) return s;
         return null;
     }
