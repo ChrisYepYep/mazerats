@@ -4291,6 +4291,7 @@ const spriteImgs = {};
 function spriteImg(path) { let i = spriteImgs[path]; if (!i) { i = spriteImgs[path] = new Image(); i.onload = () => { spriteLoads++; paint(); }; i.src = path; } return i; }      // spriteLoads: the selector's cut is worked out again
 const avCanvas = document.createElement("canvas"); avCanvas.width = 33; avCanvas.height = 56;
 const avCtx = avCanvas.getContext("2d", { willReadFrequently: true });
+let theatreCurtain = null; const theatreCurtainImg = () => { if (!theatreCurtain) { theatreCurtain = new Image(); theatreCurtain.onload = () => paint(); theatreCurtain.src = "art/wall/i_theatre_curtains.png"; } return theatreCurtain; };
 function cutSprite(c, img, x, y, flip) {
     if (!img.complete || !img.naturalWidth) return;
     c.save();
@@ -4564,6 +4565,13 @@ function cutInFront(c, x0, y0, soft) {
             cutPoly(c, [P(X, Y, zu), P(X + 1, Y, zu), P(X + 1, Y + 1, zu), P(X, Y + 1, zu)]);
             if (!hasFloor(up, X, Y + 1)) cutPoly(c, [P(X, Y + 1, zu), P(X + 1, Y + 1, zu), P(X + 1, Y + 1, zu - 13), P(X, Y + 1, zu - 13)]);
         }
+    }
+    /* deep in the Theatredrome's tunnel, behind the line its curtains hang on (hw3 theatreArt's CD, 1.25 tiles in), the curtains are in front:
+       Vincent comes out from behind the right one (29 Nov 2026, his). The curtains are his picture, put where hw3 drawPortal puts them */
+    const thNow = onStair && onStair.theatre;
+    if (thNow && thNow.line - ((thNow.axis === "x" ? ay : ax) + .5) > 1.25) {
+        const im = theatreCurtainImg(), zq = tileZ(l, thNow.axis === "x" ? thNow.at + 2 : thNow.line, thNow.axis === "x" ? thNow.line : thNow.at + 2), p = thNow.axis === "x" ? P(thNow.at, thNow.line, zq) : P(thNow.line, thNow.at, zq);
+        if (thNow.axis === "x") cutSprite(c, im, p[0] - 14, p[1] - WALL - 14, false); else cutSprite(c, im, p[0] - 138 + 151 - (im.naturalWidth || 0), p[1] - WALL - 13, true);
     }
     if (inDoor && inDoor.line - ((inDoor.axis === "x" ? ay : ax) + .5) > .05) { const a = doorPoint(l, inDoor), f = inDoor.axis === "x" ? 1 : -1; c.globalCompositeOperation = "destination-in"; c.beginPath(); c.moveTo(a[0], a[1] + 2); c.lineTo(a[0] + 32, a[1] + f * 16 + 2); c.lineTo(a[0] + 32, a[1] + f * 16 - 62); c.lineTo(a[0], a[1] - 62); c.closePath(); c.fill(); }
     c.restore();
