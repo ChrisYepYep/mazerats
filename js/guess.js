@@ -843,7 +843,7 @@
         if (reply && sheet && state.round === i) {
             const body = reply.body || {};
             if (reply.status === 401 || (reply.status === 403 && body.signInToPlay)) {
-                signInLapsed(sheet);
+                signInLapsed(sheet, i);
                 return;
             }
             // A ban or a nickname lock: js/account.js's window says why.
@@ -1104,9 +1104,13 @@
 
     // ("Carry on unlisted" sat beside "Sign in again" until there was no
     // unrecorded play to carry on with; 10 Oct 2026.)
-    function signInLapsed(sheet) {
-        statusWithAction(sheet,
-            "You've been signed out, so that guess wasn't recorded. Sign in again to carry on. The rooms already recorded are kept.",
+    /* room: the room couldn't be dealt (no guess was made), its number from 0 (30 Nov 2026, his: "that guess wasn't recorded" read oddly
+       before any guess) */
+    function signInLapsed(sheet, room) {
+        const words = room === undefined ? "You've been signed out, so that guess wasn't recorded. Sign in again to carry on. The rooms already recorded are kept."
+            : room === 0 ? "You've been signed out, so today's rooms can't be dealt to you. Sign in again to play."
+            : "You've been signed out, so this room can't be dealt to you. Sign in again to carry on. The rooms already recorded are kept.";
+        statusWithAction(sheet, words,
             "Sign in again", () => { if (window.Account && Account.signIn) Account.signIn(); });
     }
 
