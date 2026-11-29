@@ -4466,6 +4466,91 @@ function cutHungInFront(c, l, ax, ay, x0, y0, pastDoor, only, lost) {      // on
    included) from row wallTop (101 + 49) at the floor, and its top rows, the cap and its black edge, come out 4 to 5 px over WALL in every
    column (measured from the art, 28 Nov); 5 and the cut's own straight edge covers the cap's 4/5 step */
 const WALL_CAP_UP = 5;
+/* a sofa end's side panel in its picture (unmirrored): from this column, below this row (measured from the art, 29 Nov 2026) */
+const SOFA_SIDE = { hw_sofa3_a_0_2_0: [12, 10], gh_sofac_a_0_4_0: [11, 13] };
+/* ---- a stair's banisters, as render/hw3.js flightRails draws them (29 Nov 2026, his: "On stair cases, habbos draw over the banister that
+   should be drawn over them"). They're in the floor's picture, and nothing told the cut about them, so a Habbo on the steps was drawn over
+   the near banister, its posts and its garland. Here are the same pixels (rails, spindles, posts, the landing's run, the garland at
+   Christmas), each with the point of the rail it belongs to, for cutBanisters to cover you with where the rail is nearer. hw3's numbers:
+   cutStairs lays each kind of flight out, railsFor drops a near rail walled in at its foot ---- */
+const railMemo = new WeakMap();
+function stairFlights(st) {
+    const z = levelZ(byId(st.low)), g = !!st.garland;
+    if (st.kind === "straight") return [{ axis: "y", c0: st.a, c1: st.b, dTop: st.y - 10, steps: 20, zB: z, g }];
+    if (st.kind === "side") return [{ axis: "x", c0: st.a, c1: st.b, dTop: st.x - 10, steps: 20, zB: z, g }];
+    if (st.kind === "turn") return [{ axis: "x", c0: st.y - 10, c1: st.y - 6, dTop: st.a - 4, steps: 8, zB: z + 96, g, near: false, run: st.b - st.a }, { axis: "y", c0: st.a, c1: st.b, dTop: st.y - 6, steps: 12, zB: z, g, landRun: 4 }];
+    if (st.kind === "sideturn") return [{ axis: "y", c0: st.x - 10, c1: st.x - 6, dTop: st.a - 4, steps: 8, zB: z + 96, g, near: false, run: st.b - st.a }, { axis: "x", c0: st.a, c1: st.b, dTop: st.x - 6, steps: 12, zB: z, g, landRun: 4 }];
+    return [];
+}
+function stairRails(st) {
+    const low = byId(st.low); if (!low) return [];
+    const xmas = !!window.hallwayXmas, key = JSON.stringify(st) + "|" + xmas + "|" + low.cells.length + "|" + map.stairs.length; let m = railMemo.get(st); if (m && m.key === key) return m.rails;
+    const hs = holes(low), inFloor = (A, B) => hasFloor(low, Math.floor(A), Math.floor(B)) && !hs.some(h => inRect(h, Math.floor(A), Math.floor(B))), rails = [];
+    for (const f of stairFlights(st)) {
+        const alongY = f.axis === "y", dTop = f.dTop, dBot = dTop + f.steps * .5, len = f.steps * 8, RAIL = 22, zB = f.zB;
+        /* railsFor: floor beyond its open side at its foot means a wall in front of that side, and no rail there */
+        const fb = dBot - .5, walled = !inFloor(alongY ? f.c1 : fb, alongY ? fb : f.c1) && (alongY ? inFloor(f.c1, fb + 1) : inFloor(fb + 1, f.c1));
+        const at = (c, d, z) => alongY ? [Math.round((c - d) * 16), Math.round((c + d) * 8) - zB - z] : [Math.round((d - c) * 16), Math.round((c + d) * 8) - zB - z];
+        const one = (c, near) => {
+            const r = { alongY, c, d0: near ? dTop - (f.landRun || 0) : dTop, d1: near ? dBot : dBot + (f.run || 0), px: [] }, seen = new Set();
+            const put = (x, y, d) => { const k = x * 8192 + y; if (seen.has(k)) return; seen.add(k); r.px.push(x, y, d); };
+            const spindles = (d, z) => { for (let h = 1; h < RAIL - 2; h++) { const q = at(c, d, z + h); put(q[0], q[1], d); put(q[0] + 1, q[1], d); put(q[0] + 2, q[1], d); } };
+            const prof = (d, z) => { const q = at(c, d, z); for (let k = 0; k < 6; k++) put(q[0], q[1] - (3 - k), d); return q; };
+            const post = (d, z, tall) => { for (let h = 0; h < tall + 3; h++) { const q = at(c, d, z + h); for (let k = -2; k <= 2; k++) put(q[0] + k, q[1], d); } };
+            for (let i = 8; i < len; i += 8) spindles(dBot - i / 16, i);
+            const rowOf = i => at(c, dBot - i / 16, i + RAIL)[1];
+            for (let i = 0; i <= len; i++) { const d = dBot - i / 16, q = prof(d, i + RAIL), rise = i < len ? q[1] - rowOf(i + 1) : 0, sag = i > 0 ? rowOf(i - 1) - q[1] : 0; for (let g = 1; g < rise; g++) put(q[0], q[1] - 3 - g, d); for (let g = 1; g < sag; g++) put(q[0], q[1] + 2 + g, d); }
+            post(dBot, 0, RAIL + 3); post(dTop, len, RAIL + 3);
+            if (!near && f.run) { const n = f.run * 16; for (let j = 1; j <= n; j++) { const d = dBot + j / 16; prof(d, RAIL); if (j % 8 === 0 && j < n) spindles(d, 0); } post(dBot + f.run, 0, RAIL + 3); }
+            if (near && f.landRun) { const n = f.landRun * 16; for (let j = 1; j <= n; j++) { const d = dTop - j / 16; prof(d, len + RAIL); if (j % 8 === 0 && j < n) spindles(d, len); } post(dTop - f.landRun, len, RAIL + 3); }
+            /* the garland: hw3's coil, its shape only (the rope where it shows, its outline, holly and bulbs) */
+            if (xmas && f.g) {
+                const PITCH = 10, RC = 3.9, TUBE = 1.45, RAILH = 2.6, mk = new Map();
+                const axisAt = i => { const q = at(c, dBot - i / 16, i + RAIL); return [q[0], q[1] + .5]; };
+                const a0 = axisAt(0), a1 = axisAt(1), dx = a1[0] - a0[0], dy = a1[1] - a0[1], L = Math.hypot(dx, dy), nx = -dy / L, ny = dx / L, sg = ny < 0 ? -1 : 1, Nx = nx * sg, Ny = ny * sg;
+                for (let i = 0; i <= len; i += .08) {
+                    const th = 2 * Math.PI * i / PITCH, cs = Math.cos(th), sn = Math.sin(th), a = axisAt(i), front = cs > 0 ? 1 : 0, cx = a[0] - Nx * RC * sn, cy = a[1] - Ny * RC * sn;
+                    for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) {
+                        const X = Math.round(cx + u), Y = Math.round(cy + v), ex = X - cx, ey = Y - cy, rr = Math.hypot(ex, ey), rag = ((((X * 2654435761) ^ (Y * 40503)) >>> 0) % 100) / 100; if (rr > TUBE + .25 + (rag > .7 ? .7 : 0)) continue;
+                        if (!front && Math.abs((X - a[0]) * Nx + (Y - a[1]) * Ny) < RAILH) continue;
+                        const lit = -(ex * Nx + ey * Ny) / TUBE * .55 - ex / TUBE * .25 + (front ? cs * .45 : -.6), k = X + "," + Y, was = mk.get(k);
+                        if (!was || front > was.front || (front === was.front && lit > was.rank)) mk.set(k, { front, rank: lit, i: i + (Y < a[1] ? 2 : 0) });
+                    }
+                }
+                for (const [k, v] of mk) { const [X, Y] = k.split(",").map(Number); put(X, Y, dBot - v.i / 16);
+                    for (const [p, q] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k2 = (X + p) + "," + (Y + q); if (mk.has(k2)) continue; if (!v.front) { const a = axisAt(Math.max(0, Math.min(len, v.i))); if (Math.abs((X + p - a[0]) * Nx + (Y + q - a[1]) * Ny) < RAILH) continue; } put(X + p, Y + q, dBot - v.i / 16); } }
+                for (let t = 0; (t + .5) * PITCH <= len; t++) {
+                    const i = t * PITCH + PITCH * .25, a = axisAt(i), d = dBot - i / 16, top = [Math.round(a[0] - Nx * 2), Math.round(a[1] - Ny * 2)], bot = [Math.round(a[0] + Nx * 3), Math.round(a[1] + Ny * 3)];
+                    for (const [p, q] of t % 2 === 0 ? [[-2, 0], [-1, -1], [0, -1], [1, -1], [2, 0], [-1, 0], [0, 0], [1, 0], [-3, 1], [3, 1], [-2, 1], [2, 1], [0, -2], [-1, -2], [1, -2], [0, -3]] : [[0, -1], [-1, -1]]) put(top[0] + p, top[1] + q, d);      // the holly (either way round) and berries
+                    for (const [p, q] of [[0, -1], [0, 0], [-1, 0], [1, 0], [0, 1]]) put(bot[0] + p, bot[1] + q, d);
+                }
+            }
+            return r;
+        };
+        rails.push(one(f.c0 + .3, false));
+        if (f.near !== false && !walled) rails.push(one(f.c1 - .3, true));
+    }
+    railMemo.set(st, { key, rails }); return rails;
+}
+/* each pixel of a banister that's nearer than you: beside the rail (your line of sight crosses its line within its length), it's nearer if it's
+   on your side of you, as the client sorts the rail by where it stands; past its ends, the nearer diagonal decides. The far banister is
+   always behind you on the steps, the near one always in front */
+function cutBanisters(c, ax, ay, x0, y0, floors) {
+    const W = c.canvas.width, H = c.canvas.height, cx = ax + .5, cy = ay + .5;
+    for (const st of (map.stairs || [])) {
+        if (!floors.some(lv => lv && (lv.id === st.low || lv.id === st.up))) continue;
+        for (const r of stairRails(st)) {
+            const cr = r.c, cw = r.alongY ? cx : cy, dw = r.alongY ? cy : cx, at = dw + cr - cw, beside = at >= r.d0 && at <= r.d1;
+            if (beside && cr <= cw) continue;
+            const px = r.px;
+            for (let i = 0; i < px.length; i += 3) {
+                const x = px[i] - x0, y = px[i + 1] - y0; if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                if (!beside && cr + px[i + 2] <= cx + cy) continue;
+                c.fillRect(px[i], px[i + 1], 1, 1);
+            }
+        }
+    }
+}
 /* soft: keep the canvas's own soft pixels (the window snow, the festoons' glow, halos and shadow); everything else gets hard edges, as below */
 function cutInFront(c, x0, y0, soft) {
     const ax = walker.x, ay = walker.y;
@@ -4501,6 +4586,21 @@ function cutInFront(c, x0, y0, soft) {
             if (walker.seat && walker.seat.p === p) {
                 /* you sit on the seat. A chair turned away from the camera has its back nearer than you, so that part covers you. */
                 if (p.k === "chair" && ((p.rot || 0) & 3) >= 2) for (const q of Parts.parts(p, map.style)) { const a = P(q.x, q.y, tileZ(lv, q.x, q.y)), name = q.names[1], reg = REGS.hall[name], img = spriteImg("art/hall/hh_room_hallway/" + name + ".png"), lx = a[0] - 16, ly = a[1] + 8; if (reg) cutSprite(c, img, q.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], ly - reg[1], q.flip); }
+                /* (29 Nov 2026, his: "the side of sofa's doesn't draw over habbos, ensure the fix applies to npc's too") a sofa you sit on was never
+                   in front of you, not even the end beside you. Its tiles nearer than yours cover you, as any furniture does, and on your own tile
+                   so does its end's side panel (SOFA_SIDE: where it starts in the end's picture); its back and seat stay behind you. The Habbo,
+                   hustle and Vincent all sit through here (LIVE.as hands their seat over as walker.seat) */
+                if (p.k === "sofa" || p.k === "ghsofa") for (const q of Parts.parts(p, map.style)) {
+                    const own = q.x === Math.floor(ax) && q.y === Math.floor(ay); if (!own && !inFrontOfYou(q.x, q.y, ax, ay)) continue;
+                    const a = P(q.x, q.y, tileZ(lv, q.x, q.y)), lx = a[0] - 16, ly = a[1] + 8;
+                    for (const name of q.names) {
+                        const reg = REGS.hall[name], img = spriteImg("art/hall/hh_room_hallway/" + name + ".png"), side = SOFA_SIDE[Parts.baseName(name)]; if (!reg || (own && !side)) continue;
+                        const X = q.flip ? lx + 32 + reg[0] - img.naturalWidth : lx - reg[0], Y = ly - reg[1];
+                        if (!own) { cutSprite(c, img, X, Y, q.flip); continue; }
+                        if (!img.complete || !img.naturalWidth) continue; const w = img.naturalWidth - side[0];
+                        c.save(); c.beginPath(); c.rect(q.flip ? X : X + side[0], Y + side[1], w, img.naturalHeight - side[1]); c.clip(); cutSprite(c, img, X, Y, q.flip); c.restore();
+                    }
+                }
                 continue;
             }
             for (const q of Parts.parts(p, map.style)) {
@@ -4534,6 +4634,8 @@ function cutInFront(c, x0, y0, soft) {
             for (const q of EdgeItems.pixels({ ...run, a: a2, b: b2 }, (fx, fy) => P(fx, fy, zv), lift)) c.fillRect(q[0], q[1], 1, 1);
         }
     }
+    /* a stair's banisters nearer than you, on this floor's flights and the floor's above (and below, at a stair head) */
+    if (!doorNow) cutBanisters(c, ax, ay, x0, y0, [l, topNow]);
     cutHungInFront(c, l, ax, ay, x0, y0, pastDoor, null, lostNow); if (topNow) cutHungInFront(c, topNow, ax, ay, x0, y0, () => false, topNow);
     /* in a lift: its doors are in front of you, as far as they've closed */
     const inLift = walker.l.stair && walker.l.stair.lift;

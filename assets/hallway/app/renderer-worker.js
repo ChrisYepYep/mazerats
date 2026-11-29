@@ -3958,7 +3958,7 @@ function build(cfg) {
        over a tunnel as a strip of dado, 14 Nov 2026, his), and not to be painted over by it */
     const portalPx = new Uint8Array(bw * bh); let portalOn = false;
     /* stairPatch: which stairwell (1 + its index in the floor's parts) drew a stair pixel, so the wall going up under a floor above can tell a flight behind it from one in front */
-    const wallOwner = new Uint16Array(bw * bh), stairPx = new Uint8Array(bw * bh), stairPatch = new Uint16Array(bw * bh), railUnder = new Map();
+    const wallOwner = new Uint16Array(bw * bh), stairPx = new Uint8Array(bw * bh), stairPatch = new Uint16Array(bw * bh), railUnder = new Map(), railAt = new Map();
     /* how many times a wall has painted each pixel: a tint (pieceTint) a wall painted over after it went down is under that wall, and is dropped */
     const wallPaint = new Uint32Array(bw * bh);
     const mask = new Uint8Array(bw * bh), zb = new Int16Array(bw * bh), fc = new Int32Array(bw * bh), done = new Uint8Array(bw * bh);
@@ -4015,7 +4015,7 @@ function build(cfg) {
         wallOwner.fill(0);
         const signs = [], pushSign = signs.push.bind(signs); let signPatch = null;
         signs.push = o => pushSign({ ...o, wallZ: signPatch ? signPatch.z : w.z, wallLine: signPatch ? (o.alongY ? signPatch.x0 : signPatch.y0) : null });
-        furniX.fill(NO_FURNI); itemPx.fill(0); portalPx.fill(0); stairPx.fill(0); railUnder.clear(); doorPx.clear();
+        furniX.fill(NO_FURNI); itemPx.fill(0); portalPx.fill(0); stairPx.fill(0); railUnder.clear(); railAt.clear(); doorPx.clear();
         const drawSprite = s => {
             if (!s.furni) return s.draw();
             const own = Object.prototype.hasOwnProperty.call(layer, "set"), was = layer.set;
@@ -4033,7 +4033,7 @@ function build(cfg) {
                 const t = side ? Q.x0 - (x - gx) / 16 : (x - gx) / 16 + Q.y0, footY = side ? (Q.x0 + t) * 8 + gy - Q.z : (t + Q.y0) * 8 + gy - Q.z;
                 if (Q.z + footY - y <= standZ + WALL_CAP) return false;
                 return side ? R.x1 <= Q.x0 && R.y0 < Q.y1 : R.y1 <= Q.y0 && R.x0 < Q.x1; };      // left of its corner the pixel is its side wall's, right of it its back wall's      // left of its corner the pixel is its side wall's, right of it its back wall's
-            layer.set = function (x, y, c) { if (wallAhead(x, y)) return false; was.call(layer, x, y, c); if (x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x; furniX[i] = s.tx; furniY[i] = s.ty; furniRun[i] = s.run || 0; touched.push(i); } };
+            layer.set = function (x, y, c) { if (wallAhead(x, y) || railAhead(x, y, R)) return false; was.call(layer, x, y, c); if (x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x; furniX[i] = s.tx; furniY[i] = s.ty; furniRun[i] = s.run || 0; touched.push(i); } };
             s.draw();
             if (own) layer.set = was; else delete layer.set;
             for (const i of touched) { const p = i * 4; furniC[i] = (layer.d[p] << 16) | (layer.d[p + 1] << 8) | layer.d[p + 2]; }
@@ -4252,6 +4252,16 @@ function build(cfg) {
             (lv.later = lv.later || []).push({ withFloor: true, depth: TX + TY + .5, tx: TX, ty: TY, rect: { x0: Math.floor(xa), x1: Math.ceil(xb), y0: Math.floor(ya), y1: Math.ceil(yb) }, draw: () => litAsFloor((k.hi + k.lo) / 2, () => stepGroup(w, { runs: G.runs, corners: G.corners, steps: count, zB: k.lo, way: stepWay, vis: G.vis, box: { x0: xa, x1: xb, y0: ya, y1: yb },
                 only: (X, Y) => X >= xa - 1e-6 && X <= xb + 1e-6 && Y >= ya - 1e-6 && Y <= yb + 1e-6 })) });
         }
+        /* (29 Nov 2026, his: "parts of these railings get overlapped by the floor/rug/planters on the floor at the top of those stairs") a stair's
+           rails, as their pixels go down, so what's drawn after them can tell whether it really stands in front. A rail runs the length of its
+           flight, but in the order it counts as one tile at the flight's top: a planter beside the far rail further down, or by the stair head,
+           counted as nearer and was drawn over it. A thing beside a rail (its line of sight crosses the rail's line within the rail's length) is
+           behind it if it's on the far side of that line; past either end, the nearer diagonal decides */
+        const railRecs = new Map(), railRecOf = f => { let r = railRecs.get(f); if (!r) railRecs.set(f, r = { alongY: f.axis === "y", d0: f.dTop - (f.landRun || 0), d1: f.dTop + f.steps * .5 + (f.run || 0) }); return r; };
+        const noteRail = (x, y, r, X, Y) => { if (x >= 0 && y >= 0 && x < bw && y < bh) railAt.set(y * bw + x, { r, X, Y }); };
+        const railAhead = (x, y, R) => { if (!R || x < 0 || y < 0 || x >= bw || y >= bh) return false; const q = railAt.get(y * bw + x); if (!q) return false;
+            const cx = (R.x0 + R.x1) / 2, cy = (R.y0 + R.y1) / 2, cr = q.r.alongY ? q.X : q.Y, cw = q.r.alongY ? cx : cy, dw = q.r.alongY ? cy : cx, at = dw + cr - cw;
+            if (at >= q.r.d0 && at <= q.r.d1) return cr > cw; return q.X + q.Y > cx + cy; };
         /* A stair's rail is in front of everything but what stands between it and you: this floor's own parts and walls, on the line of sight */
         const seesRail = (x, y, z) => {
             let t = 0, px = Math.floor(x), py = Math.floor(y); const reach = (Z1 + 64) / 16;
@@ -4434,7 +4444,7 @@ function build(cfg) {
                     for (let t = run.a; t < run.b; t++) {
                         const tile = onTile(t);
                         const owner = tileOf.get(tile.join(","));
-                        (lv.later = lv.later || []).push({ depth: tile[0] + tile[1] + (run.dir > 0 ? -.1 : .6), tx: tile[0], ty: tile[1], furni: true, rect: { x0: tile[0], x1: tile[0] + 1, y0: tile[1], y1: tile[1] + 1 }, foot: run.axis === "x" ? { x0: tile[0], x1: tile[0] + 1, y0: tile[1] + (run.dir > 0 ? 0 : 1), y1: tile[1] + (run.dir > 0 ? 0 : 1) } : { x0: tile[0] + (run.dir > 0 ? 0 : 1), x1: tile[0] + (run.dir > 0 ? 0 : 1), y0: tile[1], y1: tile[1] + 1 }, draw: () => {
+                        (lv.later = lv.later || []).push({ depth: tile[0] + tile[1] + (run.dir > 0 ? -.1 : .6), tx: tile[0], ty: tile[1], furni: true, railEdge: { axis: run.axis, line: run.line, t }, rect: { x0: tile[0], x1: tile[0] + 1, y0: tile[1], y1: tile[1] + 1 }, foot: run.axis === "x" ? { x0: tile[0], x1: tile[0] + 1, y0: tile[1] + (run.dir > 0 ? 0 : 1), y1: tile[1] + (run.dir > 0 ? 0 : 1) } : { x0: tile[0] + (run.dir > 0 ? 0 : 1), x1: tile[0] + (run.dir > 0 ? 0 : 1), y0: tile[1], y1: tile[1] + 1 }, draw: () => {
                             for (const [X, Y, c] of (pixelsOf().get(t) || [])) {
                                 layer.set(X, Y, c);
                                 if (w.keep && X >= 0 && Y >= 0 && X < bw && Y < bh) w.keep[Y * bw + X] = ((c[0] << 16) | (c[1] << 8) | c[2]) + 1;
@@ -4928,7 +4938,8 @@ function build(cfg) {
         /* the top of a handrail coming up the stairs stands above this floor, so it's in this floor's picture */
         for (const q of levels) if (q !== lv) for (const P of q.patches) if (P.notch && P.upLv === lv) for (const f of (P.sf || [])) {
             if (!f.axis || f.tiled) continue; const zUp = P.z + Z1;
-            (lv.later = lv.later || []).push({ furni: true, afterFloors: true, depth: f.c0 + f.dTop + 1, tx: f.axis === "y" ? f.c0 : Math.floor(f.dTop), ty: f.axis === "y" ? Math.floor(f.dTop) : f.c0, rect: f.axis === "y" ? { x0: f.c0, x1: f.c1, y0: Math.floor(f.dTop), y1: Math.floor(f.dTop) + 2 } : { x0: Math.floor(f.dTop), x1: Math.floor(f.dTop) + 2, y0: f.c0, y1: f.c1 }, draw: () => flightRails(w, (ro => xmasOn ? ro : { ...ro, garland: false })(railsFor(f, q.patches)), (x, y, col, c, d, z) => { if (z > zUp && seesRail(c, d, z)) layer.set(x, y, col); }) });      // its garland only at Christmas (10 Nov scan b, renderer 1)
+            const railRec = railRecOf(f);
+            (lv.later = lv.later || []).push({ furni: true, afterFloors: true, depth: f.c0 + f.dTop + 1, tx: f.axis === "y" ? f.c0 : Math.floor(f.dTop), ty: f.axis === "y" ? Math.floor(f.dTop) : f.c0, rect: f.axis === "y" ? { x0: f.c0, x1: f.c1, y0: Math.floor(f.dTop), y1: Math.floor(f.dTop) + 2 } : { x0: Math.floor(f.dTop), x1: Math.floor(f.dTop) + 2, y0: f.c0, y1: f.c1 }, draw: () => flightRails(w, (ro => xmasOn ? ro : { ...ro, garland: false })(railsFor(f, q.patches)), (x, y, col, c, d, z) => { if (z > zUp && seesRail(c, d, z)) { layer.set(x, y, col); noteRail(x, y, railRec, c, d); } }) });      // its garland only at Christmas (10 Nov scan b, renderer 1)
         }
         /* The stair rails go in the one queue before anything is drawn: a stairwell can be drawn from that queue itself, and what's added to it by then is never reached */
         for (const P of drawList) if (P.notch && P.upLv && (!P.raised || raisedLater.includes(P))) {
@@ -4939,7 +4950,7 @@ function build(cfg) {
                 /* what stands on the landing and nearer than this bit of rail stays in front of it */
                 if (x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x, fx = furniX[i]; if (fx !== NO_FURNI) { const fy = furniY[i]; if (landings.some(L => fx >= L.x0 && fx < L.x1 && fy >= L.y0 && fy < L.y1) && fx + fy + 2 > c + d) return; } }
                 if (x >= 0 && y >= 0 && x < bw && y < bh) { const i = y * bw + x; if (!railUnder.has(i) && furniX[i] === NO_FURNI && !stairPx[i]) { const p = i * 4; railUnder.set(i, [layer.d[p], layer.d[p + 1], layer.d[p + 2]]); } }
-                layer.set(x, y, col);
+                layer.set(x, y, col); noteRail(x, y, railRecOf(f), c, d);
             }); } });
         }
         /* a landing's things are drawn with the landing, as part of it, so only the other parts' go in the queue */
@@ -4958,6 +4969,10 @@ function build(cfg) {
             for (const n of nodes) if (n.q && n.q.withFloor) { const own = tileOf.get(Math.floor(n.q.tx) + "," + Math.floor(n.q.ty)); if (own && own.raised) n.key = own.x0 + own.y0 - .49; else n.q.withFloor = false; }
             const sees = (A, B, G = .99) => (A.x1 <= B.x0 && A.y0 < B.y1 + G && B.y0 < A.y1 + G) || (A.y1 <= B.y0 && A.x0 < B.x1 + G && B.x0 < A.x1 + G);
             const patchBehind = (A, B) => (A.x1 <= B.x0 && A.y0 < B.y1) || (A.y1 <= B.y0 && A.x0 < B.x1);
+            /* a railing tile on its line against the ground a thing covers, beside it or touching its ends: 1 the thing is on the near side
+               (the railing first), -1 the far side (the thing first), 0 neither wholly */
+            const railSide = (e, f) => { const across = e.axis === "y", lo = across ? f.x0 : f.y0, hi = across ? f.x1 : f.y1, a0 = across ? f.y0 : f.x0, a1 = across ? f.y1 : f.x1;
+                if (a0 > e.t + 1 || a1 < e.t) return 0; return lo >= e.line && hi > e.line ? 1 : hi <= e.line && lo < e.line ? -1 : 0; };
             for (let i = 0; i < nodes.length; i++) for (let j = 0; j < nodes.length; j++) {
                 if (i === j) continue; const A = nodes[i], B = nodes[j];
                 /* the parts keep the order already worked out for them; where neither part is behind the other either order would do, so that
@@ -4980,6 +4995,11 @@ function build(cfg) {
                     if (along && ahead) { before(A, B); continue; }
                 }
                 if (A.P && B.q) { if (B.q.afterFloors) { const R = B.q.rect || B.foot, P0 = A.P, firm = !R || (R.x0 < P0.x1 && R.x1 > P0.x0 && R.y0 < P0.y1 && R.y1 > P0.y0) || patchBehind(P0, R); before(A, B, firm ? 0 : 2); continue; } const R = B.q.rect || B.foot, O = B.q.over; if ((R && R.x0 < A.P.x1 && R.x1 > A.P.x0 && R.y0 < A.P.y1 && R.y1 > A.P.y0) || (O && O.x0 < A.P.x1 && O.x1 > A.P.x0 && O.y0 < A.P.y1 && O.y1 > A.P.y0)) before(A, B); continue; }
+                /* (29 Nov 2026, his: "these small steps on the ground floor don't get drawn behind the piece of floor that the planter is on", Ground
+                   68,45) a tile of small steps goes down with the part it stands on, and before a raised part wholly nearer than it, as a drop's wall
+                   does. Nothing said so: the steps waited on the things round them and the raised part beside their top end went down first, so the
+                   treads painted over its corner and face */
+                if (A.q && B.P && A.q.withFloor && !A.q.runRect && A.q.rect && B.P.raised) { const R = A.q.rect; if (!(R.x0 < B.P.x1 && R.x1 > B.P.x0 && R.y0 < B.P.y1 && R.y1 > B.P.y0) && patchBehind(R, B.P)) before(A, B); continue; }
                 if (A.q && B.P) { if (A.q.afterFloors) continue; const R = A.q.rect || A.foot; if (R && !(R.x0 < B.P.x1 && R.x1 > B.P.x0 && R.y0 < B.P.y1 && R.y1 > B.P.y0) && patchBehind(R, B.P) && !A.q.withFloor) before(A, B); continue; }
                 /* Between a tile of small steps and furniture, each is exactly its tile, with no grace. With it, a tile of steps counted as behind a railing beside the
                    next tile, which goes before the steps' own floor; the circle that made let the steps go down early, under the planters and
@@ -4987,6 +5007,15 @@ function build(cfg) {
                 const g = A.q && B.q && ((A.q.withFloor && B.q.furni) || (B.q.withFloor && A.q.furni)) ? 0 : .99;      // only against furniture: walls beside the steps keep it
                 /* weak (cutWeak may drop it to open a circle): a rule only the grace made, or one between things more than 4 tiles apart, whose
                    pictures can't meet (27 Nov 2026) */
+                /* RAILINGS ALONG AN EDGE (29 Nov 2026, his: "these railings clip some of these sofa sprites", the sofa at Floor 1 156,-6 backed onto
+                   the stairwell's railing on x 156). A tile of railing stands on its line, so furniture wholly on the near side of that line, beside
+                   it or touching its ends, is in front of it. Where the tile's grace can't say (a sofa tile a row behind along the line counted as
+                   behind the railing's next tile as much as in front of it), that decides it, so the railing's posts no longer go down after the
+                   sofa's back and over it */
+                if (A.q && B.q && A.foot && B.foot && (A.q.railEdge || B.q.railEdge) && !(A.q.railEdge && B.q.railEdge) && sees(A.foot, B.foot, g) === sees(B.foot, A.foot, g)) {
+                    const E = A.q.railEdge ? A : B, T = E === A ? B : A, o = T.q.furni && !T.q.withFloor && !T.q.railsOf ? railSide(E.q.railEdge, T.foot) : 0;
+                    if (o) { if ((o > 0) === (E === A)) before(A, B); continue; }
+                }
                 if (A.foot && B.foot && sees(A.foot, B.foot, g) && !sees(B.foot, A.foot, g)) before(A, B, !sees(A.foot, B.foot, 0) || Math.max(B.foot.x0 - A.foot.x1, B.foot.y0 - A.foot.y1) > 4);
             }
             /* a sloped drop wall still goes down as early as it may: straight after the last floor it stands over, so the railings and
