@@ -913,7 +913,10 @@ const endHidden = (beyond, zB, zz) => beyond !== null && beyond !== undefined &&
    "Yes, fix them", the sawtooth strips at the G y34 62-68 and x60 36-42 ends). Followed back from a strip pixel's point (cc, dd, z above the
    run's foot) along the line of sight to that end's plane: if it meets the wall there, below the higher floor, the wall keeps the pixel.
    side(d): the height of the floor beyond that end at d along the run, or null where there's no higher floor */
-const sideWallCovers = (side, c0, zB, cc, dd, z) => { if (!side) return false; const t = c0 - cc, zw = z + 16 * t; if (t > 0 || zw < 0) return false; const hz = side(dd + t); return hz !== null && hz !== undefined && zB + zw < hz; };
+/* Retired 29 Nov 2026 (his picture: Ground 70,48, the drop wall on x 70 drawn over the flight's lower treads): that end's wall stands behind the
+   flight, never in front (the line of sight towards you leaves the end's plane), so it covered treads that show. The flight runs up to the wall,
+   its end the steps' own staircase outline. */
+const sideWallCovers = () => false;
 /* ...and the run's last end (c1), the one nearer you (16 Nov 2026, his: "small steps ... are overlapping floor tiles that should be drawn over the
    small steps", Floor 3 128,-45): a higher floor beyond that end stands in front of the treads, so a strip pixel whose line of sight towards
    you passes under that floor's top where it starts (c1) is behind it and isn't laid. side1(d): that floor's height at d along the run, or null */
@@ -3575,7 +3578,8 @@ function build(cfg) {
                 /* a drop's wall goes before what stands in front of it on its low floor, within a few tiles: a thing on the wall's own first row
                    counted as neither behind nor in front of it, so which went first hung on when each was ready, and with the floors above in the
                    picture the wall came after and painted over it (29 Nov 2026, his picture: the bookcase at Ground 122,30 under the pit's wall) */
-                if (A.q && B.q && A.q.runRect && A.q.dropAxis && !B.q.runRect && !B.q.withFloor && B.foot) {
+                /* small steps too: a flight starting at the foot of a drop's wall climbs over it (29 Nov 2026, his picture: Ground 70,48, the wall on x 70 painted over the treads) */
+                if (A.q && B.q && A.q.runRect && A.q.dropAxis && !B.q.runRect && B.foot) {
                     const r = A.q.runRect, f = B.foot, ax = A.q.dropAxis === "x";
                     const along = ax ? f.x0 < r.x1 && f.x1 > r.x0 : f.y0 < r.y1 && f.y1 > r.y0, ahead = ax ? f.y0 >= r.y0 && f.y0 < r.y0 + 3 : f.x0 >= r.x0 && f.x0 < r.x0 + 3;
                     if (along && ahead) { before(A, B); continue; }
