@@ -11504,6 +11504,24 @@ document.addEventListener("DOMContentLoaded", () => {
         return el;
     }
 
+    /* Whether the window was opened by its own address (/profile, /profiles),
+       which it keeps while open (see PROFILE_PATH below). */
+    let profileAtAddress = false;
+    function leaveProfileAddress() {
+        if (!profileAtAddress) return;
+        profileAtAddress = false;
+        if (window.PageMeta) window.PageMeta.restore("profile-address");
+        if (!/^\/profiles?\/?$/.test(location.pathname)) return;
+        try {
+            const url = new URL(location.href);
+            url.pathname = "/home";
+            url.searchParams.delete("p");
+            history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+        } catch (e) { /* a sandboxed frame */ }
+        // A view picked while the window was open (/timeline...) takes its address now.
+        syncViewAddress({ replace: true });
+    }
+
     /* `pid`: a player's public id, to open on their profile rather than
        your own (3 Oct 2026). */
     function openProgress(pid) {
@@ -11597,6 +11615,7 @@ document.addEventListener("DOMContentLoaded", () => {
         overlay.classList.remove("open");
         viewing = null;
         profileSearch.reset();
+        leaveProfileAddress();
         const back = progressTriggerEl;
         progressTriggerEl = null;
         if (opts.keepFocus) return;
@@ -11931,22 +11950,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /* /profile — YOUR PROFILE'S ADDRESS (4 Oct 2026). The homepage with the
        window open (netlify.toml rewrites it here), and /profile?p=<public
-       id> one player's. The window keeps no address of its own, so once it
-       is open the address goes back to the archive's, as #nickname does,
-       and a reload is just the archive again. */
+       id> one player's. Opened by its address it keeps it while open (30 Nov
+       2026, below); opened from the menu it has none of its own. */
     // /profiles too (4 Oct 2026, the owner's: the window is titled Profiles).
     const PROFILE_PATH = /^\/profiles?\/?$/;
     if (PROFILE_PATH.test(location.pathname)) {
         let pid = null;
         try { pid = new URLSearchParams(location.search).get("p"); } catch (e) { /* none */ }
-        try { history.replaceState(history.state, "", "/home"); } catch (e) { /* a sandboxed frame */ }
-        /* The tab's title and the canonical go back to the archive's with the
-           address: nobody else holds them on this page, so nothing would put
-           them back when the window closes. */
-        if (window.PageMeta) {
-            window.PageMeta.set("profile-address", null, null);
-            window.PageMeta.restore("profile-address");
-        }
+        /* THE ADDRESS KEPT WHILE THE WINDOW IS OPEN (30 Nov 2026, the owner's
+           pick in the scan), as /guess, /guides and the others keep theirs:
+           the tab is titled Profiles and the bar still says /profile. Closing
+           it puts the archive's back (leaveProfileAddress, in closeProgress).
+           It used to go to /home at once, so the link in the bar was not the
+           one that had been opened. */
+        profileAtAddress = true;
+        if (window.PageMeta) window.PageMeta.set("profile-address", "Profiles | Maze Rats", "https://mazerats.net" + location.pathname.replace(/\/+$/, ""));
         openProgress(pid && /^[A-Za-z0-9_-]{16}$/.test(pid) ? pid : null);
         /* Focused again once the page is shown (27 Oct 2026, the overnight
            scan). The gate in home.html's <head> keeps <html> hidden while it
@@ -11964,6 +11982,19 @@ document.addEventListener("DOMContentLoaded", () => {
             }, { once: true });
         }
     }
+    /* Back onto the /profile entry after the window has shut (a maze opened
+       from it stacked its own address on top): the archive's address, as
+       closing it directly gives. */
+    window.addEventListener("popstate", () => {
+        const overlay = document.getElementById("progress-overlay");
+        if (!PROFILE_PATH.test(location.pathname) || (overlay && overlay.classList.contains("open"))) return;
+        try {
+            const url = new URL(location.href);
+            url.pathname = "/home";
+            url.searchParams.delete("p");
+            history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+        } catch (e) { /* a sandboxed frame */ }
+    });
 
     /* PURA PANIC (6 Oct 2026): fetched the first time somebody opens it, as
        the daily games are (js/daily-loader.js) — the rules, then the game,
@@ -14457,18 +14488,56 @@ document.addEventListener("DOMContentLoaded", () => {
        screen (css/style.css), its collage dealt by js/skin-gta.js; it is
        held until 3s after the page began, unless the phone's Settings have
        it off. The archive is ready underneath meanwhile. */
+    /* 30 Nov 2026, the owner's "fix all": only while the Vice City SKIN is
+       worn, on the session's first visit (both decided in home.html's <head>,
+       data-gta-loader), and a click, a tap or a key skips it. */
+    let gtaSkipped = false;
     function gtaHold() {
+        if (gtaSkipped) return 0;
         // Only the archive's own address waits (scan 18 Nov evening): a game
         // link (/odd, /guess) sat 3s behind the black Vice loader.
         if (!/^\/(home\/?)?$/.test(location.pathname)) return 0;
         if (document.documentElement.getAttribute("data-theme") !== "vice") return 0;
+        if (!document.documentElement.hasAttribute("data-gta-loader")) return 0;
         try { const p = JSON.parse(localStorage.getItem("mazerats_gta_prefs") || "null"); if (p && p.loading === false) return 0; } catch (e) { /* default: on */ }
         return Math.max(0, 3000 - performance.now());
+    }
+    // Shown once a session: the next /home in this tab's session has the plain loader.
+    /* A press while it is up (even before the archive has arrived) ends the
+       3s hold: the loader then goes as soon as the archive is in. */
+    function skipGtaHold(e) {
+        if (!loaderEl || loaderEl.dataset.done) return;
+        // Modifier keys alone are not a press (a screenshot shortcut, Alt-Tab).
+        if (e && e.type === "keydown" && /^(Shift|Control|Alt|Meta|CapsLock|OS)$/.test(e.key)) return;
+        gtaSkipped = true;
+        document.removeEventListener("pointerdown", skipGtaHold, true);
+        document.removeEventListener("keydown", skipGtaHold, true);
+        if (loaderEl.dataset.held) hideLoader();
+    }
+    if (document.documentElement.hasAttribute("data-gta-loader")) {
+        try { sessionStorage.setItem("mazerats_gta_seen", "1"); } catch (e) { /* private mode: every visit, as before */ }
+        document.addEventListener("pointerdown", skipGtaHold, true);
+        document.addEventListener("keydown", skipGtaHold, true);
+        /* The <head> went on what this browser remembered; skin-wear knows
+           what is worn now. The skin switched off in the Warren since the last
+           visit: the plain loader at once, and no hold. */
+        const notGta = () => {
+            document.documentElement.removeAttribute("data-gta-loader");
+            gtaSkipped = true;
+            if (loaderEl && loaderEl.dataset.held) hideLoader();
+        };
+        document.addEventListener("mazerats:skin-changed", e => {
+            if (!(e.detail && e.detail.skin === "gta" && window.SkinWear && SkinWear.mode && SkinWear.mode() === "full")) notGta();
+        });
+        // skin-wear runs before this file, and has usually decided already.
+        if (window.SkinWear && typeof SkinWear.current === "function" && (SkinWear.current() !== "gta" || (SkinWear.mode && SkinWear.mode() !== "full"))) notGta();
     }
     function hideLoader() {
         if (!loaderEl || loaderEl.dataset.done) return;
         const hold = gtaHold();
         if (hold > 0) { if (!loaderEl.dataset.held) { loaderEl.dataset.held = "1"; setTimeout(hideLoader, hold); } return; }
+        document.removeEventListener("pointerdown", skipGtaHold, true);
+        document.removeEventListener("keydown", skipGtaHold, true);
         /* 20 Nov 2026, the scan: with the gate's settings check slow, the
            archive landed first and this took the loader away while the page
            was still held hidden (data-gate-peek shows only the loader), so a

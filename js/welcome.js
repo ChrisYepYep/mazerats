@@ -1706,9 +1706,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                hash, so no hashchange — does nothing at all. */
             if (hashEventId() === id) {
                 leaveEventHash(false);
-                // Said only when the list itself is in doubt; a link to an
-                // event since deleted is dropped quietly, as before.
-                if (!events.length || (Api._degraded && Api._degraded.has("event data"))) showEventMissing();
+                /* Said whatever the reason (30 Nov 2026, the owner's "fix
+                   all"): a link to an event since deleted, or mistyped, used to
+                   be dropped quietly, so the page just sat there. */
+                showEventMissing();
             }
             return;
         }
@@ -1885,7 +1886,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             markEntry(eventDepth);
         }
         const id = hashEventId();
-        if (id === null) return;
+        // A hash that will not decode names no event: said, as for one not found.
+        if (id === null) { leaveEventHash(false); showEventMissing(); return; }
         openEventModalById(id, true);
     }
 

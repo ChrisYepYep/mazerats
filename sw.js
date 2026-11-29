@@ -113,6 +113,7 @@ const REFRESH_MS = 24 * 60 * 60 * 1000;
 const SETTINGS_MAX_AGE = 14 * 24 * 60 * 60 * 1000;
 const SETTINGS_KEY = "/.netlify/functions/settings";
 const SET_KEY = "/.mr-set";
+const PRIVACY = "/privacy";
 const STAMP = "X-MR-Stored";
 const HASH = "X-MR-Hash";
 
@@ -162,6 +163,10 @@ function classify(req, url) {
 
 function pageKind(path) {
     if (path === "/" || path === "/home") return "page";
+    /* The Privacy Policy (30 Nov 2026, the scan): the archive's footer links
+       to it, and offline that link was the browser's "no internet" page. Kept
+       on its own, outside the set, as "/" is; it runs on the set's scripts. */
+    if (path === PRIVACY) return "privacy";
     // A maze, event or guide's own address is the archive page with that
     // record's preview tags (share.js); offline it is the archive page.
     // An article's own address and the Articles list too (2 Nov 2026).
@@ -367,6 +372,11 @@ async function keep(req, url, kind, res, client) {
         await storeIfChanged(PAGES, "/", res);
         return;
     }
+    if (kind === "privacy") {
+        if (!/text\/html/.test(type) || res.redirected) { res.body && res.body.cancel(); return; }
+        await storeIfChanged(PAGES, PRIVACY, res);
+        return;
+    }
     if (kind === "page" || kind === "shell") {
         const page = await readPage(res, kind);
         if (page && client) { heldPages.set(client, page); builds.set(client, page.build); }
@@ -507,7 +517,8 @@ async function clearUp(statics, pages, pageKey, list) {
     const wanted = new Set(Object.values(list).map(f => f.key));
     for (const k of await statics.keys()) if (!wanted.has(k.url)) await statics.delete(k);
     const path = new URL(SET_KEY, self.location.origin).href, root = new URL("/", self.location.origin).href;
-    for (const k of await pages.keys()) if (k.url !== pageKey && k.url !== path && k.url !== root) await pages.delete(k);
+    const privacy = new URL(PRIVACY, self.location.origin).href;
+    for (const k of await pages.keys()) if (k.url !== pageKey && k.url !== path && k.url !== root && k.url !== privacy) await pages.delete(k);
 }
 
 /* A file asked for after the set was made (a game opened on this page). It
@@ -535,6 +546,7 @@ async function fromCache(event, req, url, kind) {
     }
     if (kind === "data") return caches.match(url.pathname, { cacheName: DATA });
     if (kind === "pic") return caches.match(req.url, { cacheName: PICS });
+    if (kind === "privacy") return caches.match(PRIVACY, { cacheName: PAGES });
 
     if (kind === "page" && url.pathname === "/") {
         const landing = await caches.match("/", { cacheName: PAGES });
@@ -603,4 +615,18 @@ async function loaded(d, source) {
     await Promise.race([Promise.all([...loading]), new Promise(ok => setTimeout(ok, 10000))]);
     if (broken.has(source.id)) return;
     await inTurn(() => makeSet(source.id, String(d.page), String(d.build), asked)).catch(() => {});
+    await keepPrivacy().catch(() => {});
+}
+
+/* The Privacy Policy, fetched once the archive has loaded if there is no
+   copy yet or it is a day old: a visitor who has never opened it still
+   reaches it offline. Never in a browser last told the site is shut (the
+   page has already said "forget"; nothing is kept then). */
+async function keepPrivacy() {
+    const had = await caches.match(PRIVACY, { cacheName: PAGES });
+    if (had && Date.now() - storedAt(had) < REFRESH_MS) return;
+    const res = await fetch(PRIVACY, { credentials: "same-origin" });
+    if (!res.ok || res.status !== 200 || res.type !== "basic") return;
+    const url = new URL(PRIVACY, self.location.origin);
+    await keep(new Request(url.href), url, "privacy", res);
 }

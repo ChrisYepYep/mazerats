@@ -206,15 +206,24 @@
         t = t == null ? Date.now() : +t;
         const pub = resolve(site, t);
         if (pub.why === "override") return false;
-        if (pub.why === "schedule" && pub.since > pick.at) return false;
+        if (pickEnded(site, pick, t, pub)) return false;
+        return pick.skin === "classic" ? choices(site, t).length > 0 : pickable(site, pick.skin, t);
+    }
+    /* A pick gone for good, not just set aside for now (an override, or the
+       skin not offered today, only sets it aside): a window has started since
+       it was made, or its own skin's dates have ended since. */
+    function pickEnded(site, pick, t, pub) {
+        if (!pick) return false;
+        pub = pub || resolve(site, t);
+        if (pub.why === "schedule" && pub.since > pick.at) return true;
         /* and its own dates ending (29 Nov 2026, the owner's: "when a skin's dates have ended ... everyone is sent back to classic, or
            whatever skin is now live", picks of it included): a pick of a skin goes once one of that skin's windows has ended since it was
            made, ended early in the Warren too; they can pick it again after, where it may still be picked */
         if (pick.skin !== "classic") for (const w of (site && Array.isArray(site.skinSchedule) ? site.skinSchedule : [])) {
             if (!w || w.skin !== pick.skin) continue;
-            for (const [, e] of spans(w, t)) if (e > pick.at && e <= t) return false;
+            for (const [, e] of spans(w, t)) if (e > pick.at && e <= t) return true;
         }
-        return pick.skin === "classic" ? choices(site, t).length > 0 : pickable(site, pick.skin, t);
+        return false;
     }
     // A window's palette: its own if it names one (null meaning the site's), else its skin's default.
     const themeOf = (w) => ("theme" in w ? (w.theme || null) : (PAIRED[w.skin] || null));
@@ -408,9 +417,11 @@
     function pickNow() {
         const pick = storedPick();
         if (!pick) return null;
-        const pub = resolve(site, Date.now());
-        if (pub.why === "schedule" && pub.since > pick.at) { put(localStorage, PICK_KEY, null); return null; }
-        return pickStands(site, pick, Date.now()) ? pick : null;
+        const t = Date.now(), pub = resolve(site, t);
+        /* Tidied away once it can never count again (30 Nov 2026, the scan):
+           a dropped pick used to stay stored, ignored. */
+        if (pickEnded(site, pick, t, pub)) { put(localStorage, PICK_KEY, null); return null; }
+        return pickStands(site, pick, t) ? pick : null;
     }
 
     let boundary = 0;
@@ -437,6 +448,17 @@
             wearTheme(own ? pairedTheme(site, own) : null, Math.min(next == null ? Infinity : next, Date.now() + 30 * 864e5), false, true);
         }
         else wearTheme(p ? pairedTheme(site, p) : pub.theme, p ? null : pub.until);
+        /* Which skin is worn whole, beside the palette it brought (30 Nov
+           2026): home.html's <head> shows the GTA loading screen only for
+           skin: "gta", not for the Vice palette on its own. */
+        try {
+            const r = JSON.parse(get(localStorage, SKIN_THEME_KEY) || "null");
+            if (r && typeof r === "object") {
+                const had = r.skin;
+                if (want) r.skin = want; else delete r.skin;
+                if (had !== r.skin) put(localStorage, SKIN_THEME_KEY, JSON.stringify(r));
+            }
+        } catch (e) { /* unreadable: the plain loader next time */ }
         // The Style tab (js/style-tab.js) redraws from this.
         try { document.dispatchEvent(new CustomEvent("mazerats:skin-changed", { detail: { skin: current, source } })); } catch (e) { /* an old browser */ }
         // Wake at the schedule's next boundary. setTimeout holds about 24 days; a longer wait re-arms.

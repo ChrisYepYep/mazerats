@@ -3909,6 +3909,28 @@ html[data-skin][data-skin] .opening-featured .chrome-list-row .ec-title .ec-titl
 .status-past { color: var(--unknown-text); }
 .status-archive { color: var(--danger-text); }
 
+/* THE SMALLEST WORDS, READABLE (30 Nov 2026, the owner's "fix all": V1 of
+   the night scan). The 8-9px lines measured under the 4.5:1 that small text
+   needs on the lighter card grounds (#554736): the opening view's names and
+   "by"/date lines and its game cards (3.9 and 3.5), What's New's change
+   lines (3.5), and the timeline's badges (Open 2.4-3.3, Past 3.0, Closed
+   2.9-3.9). Each is lifted just enough to pass there (4.6), keeping its
+   hue. Classic only and not in dark mode: html:not([data-theme]):not([data-dark]),
+   so dark mode and the other palettes are left exactly as they were. */
+/* Only on the dark tiles (Recently added, Games): the On now rows are cream
+   with dark lettering of their own. */
+html:not([data-theme]):not([data-dark]) .opening-card .opening-name,
+html:not([data-theme]):not([data-dark]) .opening-game .opening-name { color: #d1b690; }
+html:not([data-theme]):not([data-dark]) .opening-card .opening-sub,
+html:not([data-theme]):not([data-dark]) .opening-game .opening-sub,
+html:not([data-theme]):not([data-dark]) .updatelog-change { color: #cab79e; }
+html:not([data-theme]):not([data-dark]) .timeline-badge.status-open,
+html:not([data-theme]):not([data-dark]) .timeline-badge.status-upcoming { color: #aac291; }
+html:not([data-theme]):not([data-dark]) .timeline-badge.status-past,
+html:not([data-theme]):not([data-dark]) .timeline-badge.status-unknown { color: #c1b9aa; }
+html:not([data-theme]):not([data-dark]) .timeline-badge.status-closed,
+html:not([data-theme]):not([data-dark]) .timeline-badge.status-archive { color: #e6ad9d; }
+
 /* LIVE is the one status that's time-critical rather than descriptive — an
    event happening right now. Brighter than --danger (which Archive already
    uses, and which is muted enough to read as "old" rather than "now"), plus
@@ -11071,8 +11093,14 @@ html[data-gate-peek] body > *:not(.site-loader) {
    remembered), so html[data-theme="vice"] is already true. Black, the
    title bottom right, the bar along the bottom as GTA's tip strip; the
    collage itself is dealt into it by js/skin-gta.js when it starts, and
-   js/home.js keeps it up for 3s at least. Above everything the skin adds. */
-html[data-theme="vice"] .site-loader {
+   js/home.js keeps it up for 3s at least. Above everything the skin adds.
+   ONLY WITH THE SKIN (30 Nov 2026, the owner's "fix all"): [data-gta-loader],
+   set in home.html's <head> while the Vice City skin itself is worn, on the
+   session's first visit to /home. The Vice palette alone has the site's own
+   loader, and the collage skin-gta.js deals is not shown in that. */
+html:not([data-gta-loader]) .site-loader > .gx-collage,
+html:not([data-gta-loader]) .site-loader .gx-load-tip { display: none; }
+html[data-theme="vice"][data-gta-loader] .site-loader {
     z-index: 10080;
     background: #000;
     display: block;
@@ -11086,7 +11114,7 @@ html[data-theme="vice"] .site-loader {
    letters are upright where they are measured and nothing is lost; a line
    each so the two stay lined up on the right as the italic did. The
    shadows' x is a step more so they still sit 4px and 8px across. */
-html[data-theme="vice"] .site-loader .site-loader-inner .site-loader-wordmark {
+html[data-theme="vice"][data-gta-loader] .site-loader .site-loader-inner .site-loader-wordmark {
     display: block;
     position: absolute;
     right: 40px;
@@ -11100,12 +11128,12 @@ html[data-theme="vice"] .site-loader .site-loader-inner .site-loader-wordmark {
     text-shadow: 5px 4px 0 #ff2e88, 10px 8px 0 #000;
     pointer-events: none;
 }
-html[data-theme="vice"] .site-loader .site-loader-wordmark span {
+html[data-theme="vice"][data-gta-loader] .site-loader .site-loader-wordmark span {
     font-size: 1em;
     transform: skewX(-14deg);
     transform-origin: 50% 85%;
 }
-html[data-theme="vice"] .site-loader::before {
+html[data-theme="vice"][data-gta-loader] .site-loader::before {
     content: "VICE CITY";
     position: absolute;
     right: 40px;
@@ -11119,7 +11147,7 @@ html[data-theme="vice"] .site-loader::before {
     box-shadow: 3px 3px 0 #000;
     pointer-events: none;
 }
-html[data-theme="vice"] .site-loader .site-loader-inner {
+html[data-theme="vice"][data-gta-loader] .site-loader .site-loader-inner {
     position: absolute;
     left: 0;
     right: 0;
@@ -11132,8 +11160,8 @@ html[data-theme="vice"] .site-loader .site-loader-inner {
     padding: 0 30px;
     background: #000;
 }
-html[data-theme="vice"] .site-loader .site-loader-label { color: #ffd166; min-width: 9ch; }
-html[data-theme="vice"] .site-loader .site-loader-track {
+html[data-theme="vice"][data-gta-loader] .site-loader .site-loader-label { color: #ffd166; min-width: 9ch; }
+html[data-theme="vice"][data-gta-loader] .site-loader .site-loader-track {
     position: absolute;
     left: 0;
     right: 0;
@@ -11145,11 +11173,11 @@ html[data-theme="vice"] .site-loader .site-loader-track {
     background: #1a1a1a;
     box-shadow: none;
 }
-html[data-theme="vice"] .site-loader .site-loader-fill { background: #ff5fa2; }
+html[data-theme="vice"][data-gta-loader] .site-loader .site-loader-fill { background: #ff5fa2; }
 @media (max-width: 600px) {
-    html[data-theme="vice"] .site-loader::after { right: 18px; bottom: 108px; }
-    html[data-theme="vice"] .site-loader::before { right: 18px; bottom: 76px; }
-    html[data-theme="vice"] .site-loader .site-loader-inner { padding: 0 16px; }
+    html[data-theme="vice"][data-gta-loader] .site-loader::after { right: 18px; bottom: 108px; }
+    html[data-theme="vice"][data-gta-loader] .site-loader::before { right: 18px; bottom: 76px; }
+    html[data-theme="vice"][data-gta-loader] .site-loader .site-loader-inner { padding: 0 16px; }
 }
 
 /* ==========================================================================
@@ -12410,6 +12438,21 @@ body[data-page="admin"] #activity-sessions {
     color: var(--amber-bright);
     text-decoration: underline;
     text-underline-offset: 2px;
+}
+
+/* THE WHOLE CARD OPENS IT, with a mouse too (30 Nov 2026, the owner's
+   "fix all"; a phone has had it since the 18 Nov scan, further down). The
+   name's button is static, so its invisible ::after is the card's size;
+   nothing else in a card can be pressed. Pointing anywhere on the card lights
+   the name, as pointing at the name did. */
+.timeline-entry-body { position: relative; }
+.timeline-entry-body .timeline-open { position: static; }
+.timeline-entry-body .timeline-open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 8px;
+    background: transparent;
 }
 
 .timeline-medal {
@@ -24161,8 +24204,13 @@ a.modal-share-btn { text-decoration: none; }
     /* The sleeping rat sat 36px up into the window and covered the bottom-
        left of whatever card was there (the builder line, the date, the
        OPEN pill) at 430, 600 and 768px. 15px lower, so it rests on the
-       frame's bottom rim instead. */
-    .window-sleep-rat { bottom: -40px; }
+       frame's bottom rim instead.
+       AND CLEAR OF THE LIST (30 Nov 2026, the owner's "fix all"): at -40px
+       he still lay 21px over the list's foot, so a card scrolled down to it
+       (the first Games card, at 768 and on a phone) had his head over its
+       corner. Now his ears meet the list's bottom edge, and he lies on the
+       rim and below the window. */
+    .window-sleep-rat { bottom: -61px; }
 
     /* A furni name cut at two lines: the clamp's dots are drawn after the
        second line, which had been broken to the tile's full width, so on a

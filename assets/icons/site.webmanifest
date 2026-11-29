@@ -1,0 +1,13 @@
+{
+    "name": "Maze Rats",
+    "short_name": "Maze Rats",
+    "description": "Every maze. One place. An archive of Habbo Origins maze rooms and maze events.",
+    "start_url": "/home",
+    "scope": "/",
+    "display": "browser",
+    "theme_color": "#120c07",
+    "background_color": "#120c07",
+    "icons": [
+        { "src": "/assets/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+    ]
+}
