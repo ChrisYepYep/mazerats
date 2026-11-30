@@ -20,6 +20,8 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
         const lite = new URLSearchParams(location.search).get("lite");
         if (lite) document.documentElement.setAttribute("data-wiz-lite", lite.toLowerCase().replace(/[^a-z,]/g, "").replace(/,/g, " "));
+        // nomap: the page without the map at all, to tell the map from the page round it.
+        if (lite && /(^|,)nomap(,|$)/i.test(lite)) return;
     } catch (e) { /* no URLSearchParams: nothing switched off */ }
 
     const tooltipEl = document.getElementById("wiz-tooltip");

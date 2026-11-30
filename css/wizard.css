@@ -392,9 +392,26 @@
     }
 }
 
+/* ON A TOUCH SCREEN NOTHING ON THE MAP FADES (30 Nov 2026, the same iPhone
+   crash, still there with the stains as pictures and with every ?lite= part
+   switched off). Rooms, trails, pictures and the detail sheet fade as the zoom
+   crosses their bands, and the opening glide crosses dozens at once. Safari
+   hands an element to the graphics chip while its opacity is animating, and a
+   handed-over element inside the scaled 5400x4600 canvas takes the canvas with
+   it, drawn at its full unscaled size: near a gigabyte on a 3x iPhone. With no
+   fades the canvas stays painted straight to the screen at the size it is
+   shown. They show and hide at once instead; a computer keeps its fades. */
+@media (pointer: coarse) {
+    .wiz-canvas .wiz-layer,
+    .wiz-canvas .wiz-trail,
+    .wiz-canvas .wiz-room,
+    .wiz-canvas .wiz-bg-detail { transition: none; }
+}
+
 /* ?lite= on the atlas's address (30 Nov 2026), for finding what a phone cannot
    draw: paper, blend, layers, prints, trails or shadow, any of them, comma
-   separated. js/wizard.js copies it onto <html>. Nothing links to it. */
+   separated, and nomap for the page with no map at all (js/wizard.js). js/wizard.js
+   copies it onto <html>. Nothing links to it. */
 html[data-wiz-lite~="paper"] .wiz-paper { background-image: none !important; }
 html[data-wiz-lite~="shadow"] .wiz-paper { box-shadow: none !important; }
 html[data-wiz-lite~="blend"] .wiz-layer { mix-blend-mode: normal !important; }
