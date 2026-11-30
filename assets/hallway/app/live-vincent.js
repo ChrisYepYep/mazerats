@@ -96,12 +96,16 @@
             else if (q.k === "i_board") out.push({ name: "the notice board", type: "sign", flavour: "board", at: onWall(q) });      // not "Handy, that sign" (30 Nov 2026)
             else if (q.k === "i_custsign" && q.text) out.push({ name: "the " + q.text + " sign", type: "sign", at: onWall(q) });
         }
-        const arc = (l.props || []).filter(p => /^arcade_/.test(p.k)); if (arc.length) out.push({ name: "the arcade machines", short: "arcade", type: "arcade", at: [arc.reduce((s, p) => s + p.x, 0) / arc.length, arc.reduce((s, p) => s + p.y, 0) / arc.length] });
+        /* a group of pieces is a landmark where the group stands, one per group (30 Nov 2026, his: F1 71,-10 was "near the glass display
+           cases", the middle of two cases 80 tiles apart, near neither). How far is to the nearest piece of the group */
+        const groups = list => { const left = [...list], out2 = []; while (left.length) { const g = [left.shift()]; for (let i = 0; i < g.length; i++) for (let j = left.length - 1; j >= 0; j--) if (cheb([g[i].x, g[i].y], [left[j].x, left[j].y]) <= 6) g.push(left.splice(j, 1)[0]); out2.push(g); } return out2; };
+        const centreOf = g => [g.reduce((s, p) => s + p.x, 0) / g.length + .5, g.reduce((s, p) => s + p.y, 0) / g.length + .5], ptsOf = g => g.map(p => [p.x + .5, p.y + .5]);
+        for (const g of groups((l.props || []).filter(p => /^arcade_/.test(p.k)))) out.push({ name: g.length > 1 ? "the arcade machines" : nounOf(g[0]), short: "arcade", type: "arcade", at: centreOf(g), pts: ptsOf(g) });
         /* the named door nearest each staircase: used only when two to the same floor are both near the spot (spotFacts) */
         const named = (l.doors || []).filter(d => d && d.name && !d.spare);
         for (const m of out) if (m.type === "stairs" && named.length) m.by = named.map(q => ({ q, g: dist(doorTile(q), m.at) })).sort((a, b) => a.g - b.g)[0].q.name;
         for (const p of (l.props || [])) if (p.k === "statue") out.push({ name: xmas ? "the big Christmas tree" : "the big statue", type: "statue", at: [p.x + 1, p.y + 1] });
-        const rc = (l.props || []).filter(p => p.k === "rarecase"); if (rc.length) out.push({ name: "the glass display cases", type: "cases", at: [rc.reduce((s, p) => s + p.x, 0) / rc.length, rc.reduce((s, p) => s + p.y, 0) / rc.length] });
+        for (const g of groups((l.props || []).filter(p => p.k === "rarecase"))) out.push({ name: g.length > 1 ? "the glass display cases" : "the glass display case", type: "cases", at: centreOf(g), pts: ptsOf(g) });
         return out;
     }
     const hasFloorAt = (l, x, y) => (l.cells || []).includes(Math.floor(x / 2) + "," + Math.floor(y / 2));
@@ -109,7 +113,7 @@
         const xmas = !!(opts && opts.xmas), f = floorsOf(root).find(q => q.l.id === spot.level); if (!f) return null; const l = f.l, gallery = f.gallery, S = [spot.x, spot.y];
         const floor = floorName(l, gallery), Floor = floorName(l, gallery, true);
         /* 1. the area */
-        const marks = landmarksOf(root, l, gallery, xmas).map(m => ({ ...m, d: dist(S, m.at) })).sort((a, b) => a.d - b.d);
+        const marks = landmarksOf(root, l, gallery, xmas).map(m => ({ ...m, d: m.pts ? Math.min(...m.pts.map(p => dist(S, p))) : dist(S, m.at) })).sort((a, b) => a.d - b.d);
         /* and which part of the floor as you look at it (the screen runs x - y across, x + y into it), for a spot with no big landmark near */
         let a0 = Infinity, a1 = -Infinity, d0 = Infinity, d1 = -Infinity; for (const c of (l.cells || [])) { const [cx, cy] = c.split(",").map(Number); for (const [x, y] of [[cx * 2, cy * 2], [cx * 2 + 1, cy * 2 + 1], [cx * 2 + 1, cy * 2], [cx * 2, cy * 2 + 1]]) { a0 = Math.min(a0, x - y); a1 = Math.max(a1, x - y); d0 = Math.min(d0, x + y); d1 = Math.max(d1, x + y); } }
         const ta = (S[0] - S[1] - a0) / Math.max(1, a1 - a0), td = (S[0] + S[1] - d0) / Math.max(1, d1 - d0);

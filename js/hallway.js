@@ -175,8 +175,7 @@
         f.title = "The Hallway"; f.src = PLAY + (sw.toString() ? "?" + sw : ""); f.allow = "autoplay; fullscreen";
         f.addEventListener("load", () => { f._alive(); try { f.contentWindow.focus(); } catch (e) { /* it asks for the keyboard itself on a click */ } watchCover(f); });
         f.dataset.creep = String(creep);
-        stage.appendChild(f);
-        const turn = document.createElement("div"); turn.className = "hallway-turn"; turn.textContent = "Turn your phone sideways for more room"; stage.appendChild(turn);
+        const turn = document.createElement("div"); turn.className = "hallway-turn"; turn.textContent = "Turn your phone sideways for more room";
         /* 20 Nov 2026, the scan: the strip sat over an open Menu drawer and hid its last row. It steps out of the way while a drawer or
            window is open in the walk (the page in the frame is ours, so it's watched from here) */
         const watchCover = fr => { try {
@@ -194,6 +193,9 @@
         f._alive = () => { clearTimeout(f._late); f._late = setTimeout(trouble, STALL); };
         f._late = setTimeout(trouble, STALL); f._cap = setTimeout(trouble, CAP); f._trouble = trouble;
         f._ready = () => { clearInterval(creep); clearTimeout(f._late); clearTimeout(f._cap); fillTo(100); f.classList.add("is-ready"); setTimeout(() => load.remove(), 450); try { f.focus(); f.contentWindow.focus(); } catch (e) { /* as above */ } };
+        /* in only once all of the above is set up (30 Nov 2026, the Warren: "f._alive is not a function" on an iPhone): Safari can fire the
+           frame's first load as it goes in, before _alive and watchCover existed */
+        stage.appendChild(f); stage.appendChild(turn);
     }
 
     /* open: from the menu tab. arrived: already at /hallway, nothing to slide. */

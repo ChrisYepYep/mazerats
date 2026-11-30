@@ -40,7 +40,10 @@ const fakes = {
 const load0 = Module._load; Module._load = function (req, parent, ...r) { if (fakes[req] && parent && /hallway-lost\.js$/.test(parent.filename)) return fakes[req]; return load0.call(this, req, parent, ...r); };
 const realNow = Date.now; Date.now = () => clock;
 const fn = require(path.join(__dirname, "..", "netlify", "functions", "hallway-lost.js")), { pointsFor, spotsOf, THINGS, visitorName } = fn._for;
-const call = async (method, body, headers = {}, qs) => { const r = await fn.handler({ httpMethod: method, headers: { host: "x.test", ...headers }, queryStringParameters: qs || {}, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.statusCode, body: JSON.parse(r.body) }; };
+const call = async (method, body, headers = {}, qs) => { const r = await fn.handler({ httpMethod: method, headers: { host: "x.test", ...headers }, queryStringParameters: qs || {}, body: body === undefined ? undefined : JSON.stringify(body) }); const out = { status: r.statusCode, body: JSON.parse(r.body) };
+    /* (30 Nov 2026) a fresh search's clock starts 3 seconds on (START_WAIT_MS): the test steps past the wait, so its times count from the clock's start */
+    if (body && body.act === "start" && out.status === 200 && !out.body.resumed) clock += 3000;
+    return out; };
 /* the desk is shut for a search's first two minutes (15 Nov 2026): a find waits for it, as a player coming back would */
 const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open || []).find(r => r.k === o.k && r.t0 && (!me || r.playerId === me.id)); if (open && clock < open.t0 + 120e3) clock = open.t0 + 120e3; return call("POST", { act: "found", k: o.k, at: { level: o.spot.level, x: o.spot.x, y: o.spot.y }, ...extra }); };
 const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString()).v;      // a Visitor token's id
@@ -58,7 +61,7 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     let r = await call("GET"); assert.equal(r.status, 200); assert.deepStrictEqual(r.body.rows, []); assert.equal(r.body.week, "2026-11-09", "weeks start on Monday");
     r = await call("POST", { act: "found", k: "duck", at: { level: "g", x: 5, y: 6 } }); assert.equal(r.status, 409, "nothing found without a search open");
     /* the server picks */
-    r = await call("POST", { act: "start" }); assert.equal(r.status, 200); const o1 = r.body; assert.ok(THINGS.some(t => t.k === o1.k), "a real thing"); assert.ok(["g", "f1"].includes(o1.spot.level), "at a real spot"); assert.equal(o1.left, 900e3); assert.equal(o1.v, undefined, "a nicknamed player needs no visitor token");
+    r = await call("POST", { act: "start" }); assert.equal(r.status, 200); const o1 = r.body; assert.ok(THINGS.some(t => t.k === o1.k), "a real thing"); assert.ok(["g", "f1"].includes(o1.spot.level), "at a real spot"); assert.equal(o1.left, 903e3, "the 15 minutes, starting 3 seconds on (START_WAIT_MS)"); assert.equal(o1.v, undefined, "a nicknamed player needs no visitor token");
     r = await call("POST", { act: "found", k: o1.k, at: { level: o1.spot.level, x: o1.spot.x + 1, y: o1.spot.y } }); assert.equal(r.status, 409, "not where it was put");
     /* (15 Nov 2026) the desk is closed for the first two minutes: refused with how long to wait, and the search kept */
     clock += 60e3; r = await call("POST", { act: "found", k: o1.k, at: { level: o1.spot.level, x: o1.spot.x, y: o1.spot.y } }); assert.equal(r.status, 409); assert.equal(r.body.closed, true, "desk closed"); assert.equal(r.body.wait, 60e3, "a minute to wait"); assert.ok(store.hallway_lost_open.find(x => x.k === o1.k), "the search is still open"); clock -= 60e3;
@@ -109,7 +112,7 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     /* skip: a thing never goes where it doesn't suit */
     MAP.lostSpots[0].skip = MAP.lostSpots[3].skip = THINGS.map(t => t.k); fn._for.resetSpots(); for (let i = 0; i < 8; i++) { r = await call("POST", { act: "start" }); assert.equal(r.body.spot.level, "f1", "skipped everywhere on Ground"); await call("POST", { act: "cancel" }); } MAP.lostSpots[0].skip = MAP.lostSpots[3].skip = []; fn._for.resetSpots();
     /* after its time's up, a start is a new search */
-    r = await call("POST", { act: "start" }); const old = r.body; clock += 1000e3; r = await call("POST", { act: "start" }); assert.ok(!r.body.resumed, "an expired search isn't handed back"); assert.equal(r.body.left, 900e3); r = await call("POST", { act: "swap" }); assert.equal(r.status, 200); clock += 1000e3; r = await call("POST", { act: "swap" }); assert.equal(r.status, 409, "no swapping an expired search"); await call("POST", { act: "cancel" }); void old;
+    r = await call("POST", { act: "start" }); const old = r.body; clock += 1000e3; r = await call("POST", { act: "start" }); assert.ok(!r.body.resumed, "an expired search isn't handed back"); assert.equal(r.body.left, 903e3); r = await call("POST", { act: "swap" }); assert.equal(r.status, 200); clock += 1000e3; r = await call("POST", { act: "swap" }); assert.equal(r.status, 409, "no swapping an expired search"); await call("POST", { act: "cancel" }); void old;
     /* (15 Nov scan, server finding 1) leave mid-search, come back after the 15 minutes: the new search isn't born cancelled */
     clock += 16 * 60e3; r = await call("POST", { act: "start" }); assert.ok(!r.body.resumed, "a new search"); assert.ok(!store.hallway_lost_open.find(o => o.playerId === "p1").cancelled, "not marked cancelled");
     clock += 30e3; r = await call("POST", { act: "swap" }); assert.equal(r.status, 200, "it can be swapped"); const swapped = r.body;
