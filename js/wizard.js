@@ -15,6 +15,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const stage = document.getElementById("wiz-stage");
     if (!stage) return;
 
+    /* ?lite=paper,blend,... switches parts of the drawing off, to find what a
+       phone cannot draw (30 Nov 2026; the rules are in css/wizard.css). */
+    try {
+        const lite = new URLSearchParams(location.search).get("lite");
+        if (lite) document.documentElement.setAttribute("data-wiz-lite", lite.toLowerCase().replace(/[^a-z,]/g, "").replace(/,/g, " "));
+    } catch (e) { /* no URLSearchParams: nothing switched off */ }
+
     const tooltipEl = document.getElementById("wiz-tooltip");
     const statusEl = document.getElementById("wiz-status");
     const zoomLabel = document.getElementById("wiz-zoom-label");

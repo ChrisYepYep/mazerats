@@ -377,6 +377,31 @@
     box-shadow: inset 0 0 300px rgba(124, 84, 42, 0.20);
 }
 
+/* ON A TOUCH SCREEN THE STAINS ARE PICTURES (30 Nov 2026: the atlas would not
+   load at all on an iPhone, and took the screen recorder down with it).
+   Safari draws an SVG background's filter afresh at the size it is shown, and
+   these two are stretched over the whole 5400x4600 sheet: every zoom step of
+   the opening glide was a new fractal-noise render tens of megabytes big, and
+   iOS ends a tab that does that. The same two SVGs drawn once into PNGs
+   (assets/img/wizard/stain-*.png, the fine one at twice its size so it holds
+   up zoomed in); a computer keeps the SVGs, unchanged. */
+@media (pointer: coarse) {
+    .wiz-paper {
+        --wiz-stain-fine: url("/assets/img/wizard/stain-fine.png");
+        --wiz-stain-coarse: url("/assets/img/wizard/stain-coarse.png");
+    }
+}
+
+/* ?lite= on the atlas's address (30 Nov 2026), for finding what a phone cannot
+   draw: paper, blend, layers, prints, trails or shadow, any of them, comma
+   separated. js/wizard.js copies it onto <html>. Nothing links to it. */
+html[data-wiz-lite~="paper"] .wiz-paper { background-image: none !important; }
+html[data-wiz-lite~="shadow"] .wiz-paper { box-shadow: none !important; }
+html[data-wiz-lite~="blend"] .wiz-layer { mix-blend-mode: normal !important; }
+html[data-wiz-lite~="layers"] .wiz-layer { display: none !important; }
+html[data-wiz-lite~="prints"] .wiz-print { display: none !important; }
+html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
+
 /* An uploaded background, where a map has one. The atlas does not: a
    photograph of real parchment was tried both ways, laid over the whole
    sheet and masked back to a band around its edge, and neither survived
