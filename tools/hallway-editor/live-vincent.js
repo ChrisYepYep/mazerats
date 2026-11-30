@@ -119,6 +119,8 @@
         let mark = marks[0] || null;
         if (mark && mark.type === "stairs") { const alt = marks.find(m => m.type !== "stairs" && m.d <= mark.d * 1.3 + 3); if (alt) mark = alt; }
         if (mark && mark.type === "stairs" && mark.by && marks.some(m => m !== mark && m.type === "stairs" && m.name === mark.name && m.d <= Math.max(25, mark.d * 1.6))) mark = { ...mark, name: "the stairs by " + mark.by };
+        /* one of a kind on the whole map (the desk, the bar, the Theatredrome...), it says the floor by itself; a lift or a staircase doesn't */
+        if (mark) { const name = mark.name; mark = { ...mark, unique: floorsOf(root).reduce((n, q) => n + landmarksOf(root, q.l, q.gallery, xmas).filter(m => m.name === name).length, 0) <= 1 }; }
         const partOf = part === "the back" ? "the far side of " + floor : part === "the front" ? "the near side of " + floor : part + " of " + floor;
         const area = { floor, Floor, mark, part, partOf, partAt: (part === "the middle" ? "in " : part === "the back" || part === "the front" ? "on " : "at ") + partOf };
         /* 2. what it's right by */
@@ -199,16 +201,36 @@
     const clueWords = (f, n, pick) => clueText(f, n, pick).replace(/([?!])\./g, "$1");
     function clueText(f, n, pick) {
         pick = pick || (list => list[0]);
-        if (n === 1) { const m = f.area.mark, F = f.Floor;
-            if (!m) return pick([F + ", no doubt about it. I had a good look round up there.", "It was on " + f.floor + ", I'm certain of that."]);
-            const fv = FLAVOUR[m.flavour || m.type], fl = fv ? pick(fv) : "", tidy = list => list.map(s => s.replace(/\.\./g, ".").trim());
-            const A = f.area, P = cap(A.partOf);      // "the middle of Floor 2", "the far side of the Ground floor": the floor named once
-            if (m.d > 22) return pick([P + ", no doubt about it.", "It was " + A.partAt + ", I'm certain.", P + ". Bit of a trek, but that's where."]);
-            const end = m.short ? [F + ", no doubt about it. Down the " + m.short + " end." + fl] : [];
-            if (m.d > 12) return pick(tidy([...end, P + ", heading towards " + m.name + "." + fl, F + ", somewhere round " + m.name + "." + fl]));
-            return pick(tidy([...end, F + ", over by " + m.name + "." + fl, F + ", right by " + m.name + "." + fl, "It was on " + f.floor + ", near " + m.name + "." + fl]));
+        /* 1. only roughly where (30 Nov 2026, his: clue one gave too much away): where he was when he spotted it, by a landmark you'd
+           know, or with none near, just the floor. The part of the floor and what it's right by wait for clue 2 */
+        if (n === 1) { const m = roughMark(f);
+            if (!m) return pick(["It was on " + f.floor + ", that much I'm sure of.", "Somewhere on " + f.floor + ". I had a good wander round there.", cap(f.floor) + ", I'm certain of that. Where exactly, though..."]);
+            const N = m.name, on = m.unique ? "" : " on " + f.floor, saw = pick(["when I spotted it", "when I saw it", "when it caught my eye"]);
+            const the = w => /^(Basement)$/.test(w) ? "the " + w : w, down = /^the stairs down to (.+)$/.exec(N), up = /^the stairs up to (.+)$/.exec(N); if (down) down[1] = the(down[1]);
+            const AT = { desk: ["I was chatting to hustle at " + N + " " + saw + ".", "I'd just been over to " + N + " " + saw + "."],
+                lift: ["I was waiting for " + N + on + " " + saw + ". Took ages, as usual.", "I'd just stepped out of " + N + on + " " + saw + "."],
+                theatre: ["I was hanging about outside " + N + " " + saw + ".", "I'd just come out of a show at " + N + " " + saw + "."],
+                bar: ["I'd stopped at " + N + " for a quick one " + saw + ".", "I was propping up " + N + " " + saw + ". Only for a minute, mind."],
+                arcade: ["I was watching someone on " + N + " " + saw + ".", "I'd wandered over to " + N + " " + saw + "."],
+                entrance: ["I'd only just walked in " + saw + ".", "It was nearly the first thing I saw when I came in."],
+                statue: ["I'd stopped to admire " + N + " " + saw + ".", "I was having a look at " + N + " " + saw + "."],
+                tunnel: /Hallway/.test(N) ? ["I'd just come through the tunnel from the Hallway " + saw + "."] : ["I'd just come back through the tunnel from the Events Gallery " + saw + "."],
+                cases: ["I was having a nose at " + N + " " + saw + ".", "I'd stopped to look at the rares in " + N.replace(/^the /, "the ") + " " + saw + "."],
+                sign: ["I'd stopped to read " + N + on + " " + saw + "."],
+                stairs: down ? ["I'd just come up the stairs from " + down[1] + on.replace(" on ", " to ") + " " + saw + ".", "I was getting my breath back after the stairs up from " + down[1] + " " + saw + "."]
+                    : up ? ["I was about to take " + N + on.replace(" on ", " from ") + " " + saw + ".", "I was at the bottom of " + N + on.replace(" on ", " from ") + " " + saw + "."]
+                    : ["I was by " + N + on + " " + saw + "."] };
+            const base = pick(AT[m.type] || ["I was near " + N + on + " " + saw + "."]);
+            return m.d > 12 ? base + pick([" It was a little way off from there, mind.", " Not right next to it, mind. A little way off."]) : base;
         }
-        if (n === 2) { const q = f.near, tl = Array.isArray(q.tell) ? pick(q.tell) : q.tell, t = tl ? " " + tl : "";
+        if (n === 2) return (roughMark(f) ? "" : cap(f.area.partAt) + ". ") + nearText(f, pick);
+        if (n === 3) return doorText(f, pick);
+        return summaryText(f, pick);
+    }
+    /* the landmark clue 1 goes by: none when the nearest is a long way off (then it's the floor, and clue 2 says which part) */
+    const roughMark = f => { const m = f.area.mark; return m && m.d <= 22 ? m : null; };
+    function nearText(f, pick) {
+        { const q = f.near, tl = Array.isArray(q.tell) ? pick(q.tell) : q.tell, t = tl ? " " + tl : "";
             if (q.kind === "piece") { const w = q.rel + " " + a_(q.what);
                 if (q.rel === "under") return pick(["Tucked right under " + a_(q.what) + "." + t, "Under " + a_(q.what) + ", I'm sure of it." + t, "Have a look under " + a_(q.what) + "." + t]);
                 if (q.rel === "behind") return pick(["Behind " + a_(q.what) + ". You'll have to peer round the back." + t, "It was tucked behind " + a_(q.what) + "." + t]);
@@ -221,9 +243,13 @@
             const base = pick(["Out on the open floor, " + (q.g <= 2 ? "a step or two" : "a few steps") + " from " + a_(q.what) + ".", "Just lying out in the open, near " + a_(q.what) + "."]);
             return base + pick(unsaid(base, SEEN));
         }
-        if (n === 3) { const m = f.landmark; if (!m) return pick(["I'd have to walk you there, honestly. It's on " + f.floor + "."]);
+    }
+    function doorText(f, pick) {
+        { const m = f.landmark; if (!m) return pick(["I'd have to walk you there, honestly. It's on " + f.floor + "."]);
             const far = howFar(m.d);
             return pick([cap(far) + " " + m.name + ". I nearly tripped over it, to be honest.", "It was " + far + " " + m.name + ", give or take.", cap(far) + " " + m.name + ", if my memory serves."].map(s => m.d > 6.5 ? s.replace(" I nearly tripped over it, to be honest.", m.d > 15 ? " I'm good with distances, me." : " I counted, more or less.") : s)); }
+    }
+    function summaryText(f, pick) {
         const m = f.landmark, place = whereWords(f.near) + (m ? ", " + howFar(m.d) + " " + m.name : "");
         /* kept to a bubble's worth (about 140 letters): a long maze name gets the short one */
         const all = ["That's all I've got, I swear. " + f.Floor + ", " + place + ". Go get it!", "All I know, in one go: " + f.floor + ", " + place + ". Off you go!", "So: " + f.floor + ", " + place + ". Go get it!"], fit = all.filter(s => s.length <= 140);

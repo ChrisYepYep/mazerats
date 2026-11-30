@@ -105,7 +105,9 @@
         ar.append(ui.add, ui.all);
         ui.spotHint = el("p", "hint");
         ui.list = el("div", "lp-list lp-spots");
-        ui.recheck = btn("Work out every spot's ducks again", recheckAll, "ghost lp-quiet");
+        /* (30 Nov 2026, his: "all ducks and coins can be hidden in every spot ... ticked by default") in place of working every spot out again,
+           which unticked the ones it measured as showing badly */
+        ui.recheck = btn("Tick every duck and coin at every spot", tickAll, "ghost lp-quiet");
         sp.s.append(ar, ui.spotHint, ui.list, ui.recheck);
 
         /* the picked spot */
@@ -212,8 +214,8 @@
     function setSmall(on) { if (!sel() || smallOnly(sel()) === on) return; const big = bigKs(); edit(() => { const s = list().find(q => keyOf(q) === selKey); if (!s) return; const sk = new Set(prune(s.skip || [])); for (const k of big) { if (on) sk.add(k); else sk.delete(k); } s.skip = [...sk]; }); rows(); detail(); }
     function removeSpot(s) { const key = keyOf(s); edit(() => { const all = list(), i = all.findIndex(q => keyOf(q) === key); if (i >= 0) all.splice(i, 1); }); if (selKey === key) { selKey = null; show(); } rows(); detail(); LIVE.wake(); }
     async function remeasure() { const s = sel(); if (!s) return; const key = keyOf(s), g = await skipsAt(s); const big = smallOnly(s) ? bigKs() : []; edit(() => { const q = list().find(p => keyOf(p) === key); if (q) q.skip = [...new Set([...g.skip, ...big])]; }); showFits(key, g.f); flash("Worked out again from how much of each shows there."); }
-    async function recheckAll() { flash("Working out every spot's ducks again..."); const got = new Map(); for (const s of shown()) got.set(keyOf(s), { g: await skipsAt(s), small: smallOnly(s) });
-        edit(() => { for (const s of list()) { const q = got.get(keyOf(s)); if (q) s.skip = [...new Set([...q.g.skip, ...(q.small ? bigKs() : [])])]; } }); const q = selKey && got.get(selKey); if (q) showFits(selKey, q.g.f); else rows(); detail(); flash("Done: every spot worked out again."); }
+    function tickAll() { const n = shown().filter(s => (s.skip || []).length).length; if (!n) { flash("Every spot already takes every duck and coin."); return; }
+        edit(() => { for (const s of list()) s.skip = []; }); rowsSig = ""; stripFor = null; rows(); detail(); flash("Done: every duck and coin ticked at all " + shown().length + " spots (" + n + " had some left out). Publish to make it live."); }
     function removeSeat(i) { edit(m => { if (m.hustleSeats) { m.hustleSeats.splice(i, 1); if (!m.hustleSeats.length) delete m.hustleSeats; } }); if (forcedI !== null) forceSeat(null); seatRows(); LIVE.wake(); }
     function removeVSeat(i) { edit(m => { if (m.vincentSeats) { m.vincentSeats.splice(i, 1); if (!m.vincentSeats.length) delete m.vincentSeats; } }); if (vForced !== null) forceV(null); vSeatRows(); LIVE.wake(); }
     function setMode(m) { mode = m; if (m) arm(); else api().pickOnce(null); modeLine(); }
@@ -238,7 +240,8 @@
             else if (!reachable(l, hit.x, hit.y)) flash(STUCK);
             else { const s0 = { level: hit.level, x: hit.x, y: hit.y, skip: [] };
                 skipsAt(s0).then(({ f, skip }) => { if (shown().some(q => keyOf(q) === key)) return;      // put there meanwhile (a second click)
-                    edit(() => list().push({ ...s0, skip })); selKey = key; fitsFor = null; fits = new Map(); show(); showFits(key, f); }); } }
+                    /* every duck and coin ticked to start with (30 Nov 2026, his): the measure only shows how each fits, it leaves nothing out */
+                    edit(() => list().push({ ...s0, skip: [] })); selKey = key; fitsFor = null; fits = new Map(); show(); showFits(key, f); }); } }
     }
     document.addEventListener("keydown", e => {
         if (mode && e.key === "Escape") { setMode(null); return; }
@@ -263,8 +266,9 @@
         const end = e => { if (!drag) return; e.stopImmediatePropagation(); const d = drag; drag = null; view.style.cursor = ""; LIVE.wake(); if (!d.moved || !d.to) return; if (!d.to.ok) { flash(d.to.why); return; } if (keyOf(d.to) === d.key) return;
             const to = d.to; skipsAt({ level: to.level, x: to.x, y: to.y }).then(({ f, skip }) => {
                 let moved = null; if (shown().some(q => keyOf(q) === keyOf(to))) return;      // taken meanwhile
-                edit(() => { const s = list().find(q => keyOf(q) === d.key); if (s) { const small = smallOnly(s); s.level = to.level; s.x = to.x; s.y = to.y; s.skip = small ? [...new Set([...skip, ...bigKs()])] : skip; moved = s; } }); if (!moved) return;
-                selKey = keyOf(moved); fitsFor = null; fits = new Map(); rowsSig = ""; stripFor = null; show(); showFits(selKey, f); flash("Moved to " + place(moved) + ". Worked out again for there."); }); };
+                /* its ticks go with it (30 Nov 2026, his: everything can hide everywhere unless he unticks it) */
+                edit(() => { const s = list().find(q => keyOf(q) === d.key); if (s) { s.level = to.level; s.x = to.x; s.y = to.y; moved = s; } }); if (!moved) return;
+                selKey = keyOf(moved); fitsFor = null; fits = new Map(); rowsSig = ""; stripFor = null; show(); showFits(selKey, f); flash("Moved to " + place(moved) + "."); }); };
         view.addEventListener("pointerup", end, true); view.addEventListener("pointercancel", end, true);
     }
     LIVE.add({ still: true, over: (c, ox, oy) => {
