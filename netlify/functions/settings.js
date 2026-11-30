@@ -53,6 +53,11 @@ const DEFAULT_STATE = "enter";
    whatever the state, so it is ready the next time Maintenance is switched
    on. "soon" is what the button always said, and is the default. */
 const VALID_MAINTENANCE_NOTES = ["5", "soon", "later"];
+const MAINTENANCE_MESSAGE_MAX = 400;
+/* The popup's message (30 Nov 2026). Answered whatever the switch is on: the
+   Warren reads the same public answer to fill its box, and the pages only
+   show it while the countdown runs (js/maintenance-warn.js). */
+const maintenanceMessageOf = doc => (doc && typeof doc.maintenanceMessage === "string" ? doc.maintenanceMessage : "");
 const DEFAULT_MAINTENANCE_NOTE = "soon";
 
 const VALID_FF_STATES = ["live", "coming-soon", "maintenance", "beta"];
@@ -449,6 +454,7 @@ function settingsReply(event, doc, admin = false) {
         hallwayState: hallwayState(doc),
         hallwayXmas: hallwayXmasOf(doc),
         maintenanceNote: (doc && doc.maintenanceNote) || DEFAULT_MAINTENANCE_NOTE,
+        maintenanceMessage: maintenanceMessageOf(doc),
         // When an open archive page is moved to the landing page (30 Oct
         // 2026): see js/maintenance-warn.js. "" outside Maintenance.
         maintenanceKickAt: maintenanceKickAt(doc),
@@ -627,6 +633,17 @@ async function write(event, settings, db) {
             }
             update.hallwayState = body.hallwayState;
         }
+        /* The Maintenance popup's own words (30 Nov 2026, the owner's: a custom
+           message that pops up in the middle of the page when the countdown
+           starts; js/maintenance-warn.js). Plain text, newlines kept, up to
+           MAINTENANCE_MESSAGE_MAX; empty means no popup, only the bar. Saved
+           whatever the switch is on, so it can be written first. */
+        if (body.maintenanceMessage !== undefined) {
+            if (body.maintenanceMessage !== null && typeof body.maintenanceMessage !== "string") {
+                return json(400, { error: "maintenanceMessage must be text" });
+            }
+            update.maintenanceMessage = String(body.maintenanceMessage || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trim().slice(0, MAINTENANCE_MESSAGE_MAX);
+        }
         if (body.maintenanceNote !== undefined) {
             if (!VALID_MAINTENANCE_NOTES.includes(body.maintenanceNote)) {
                 return json(400, { error: "maintenanceNote must be one of: " + VALID_MAINTENANCE_NOTES.join(", ") });
@@ -804,6 +821,8 @@ async function write(event, settings, db) {
         hallwayState: hallwayState(doc),
         hallwayXmas: hallwayXmasOf(doc),
             maintenanceNote: (doc && doc.maintenanceNote) || DEFAULT_MAINTENANCE_NOTE,
+            // Whatever the switch is on, to the Warren that wrote it.
+            maintenanceMessage: maintenanceMessageOf(doc),
             maintenanceKickAt: maintenanceKickAt(doc),
             theme: (doc && doc.theme) || DEFAULT_THEME,
             // Answered alongside the theme, now that the Controls panel

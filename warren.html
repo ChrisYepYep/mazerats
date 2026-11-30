@@ -291,6 +291,18 @@
                                     <button type="button" class="btn-enter-mini" data-note="later" title="Maintenance, Back Later">Back later</button>
                                 </div>
                                 <p class="ctl-status" id="maintenance-note-status" style="display:none;"></p>
+                                <!-- The popup in the middle of every open page when the countdown
+                                     starts (30 Nov 2026, his). Empty: no popup, only the bar. Saved
+                                     on its own, whatever the switch is on. See setMaintenanceMessage
+                                     in js/admin.js and js/maintenance-warn.js. -->
+                                <label class="ctl-label ctl-sublabel" for="maintenance-message">Maintenance popup <span class="ctl-hint">(optional; shown when the countdown starts)</span></label>
+                                <textarea id="maintenance-message" class="ctl-input ctl-textarea" rows="3" maxlength="400"
+                                          placeholder="e.g. We're moving the archive to a new server. Back in about 20 minutes!"></textarea>
+                                <div class="ctl-row">
+                                    <span class="ctl-hint" id="maintenance-message-count">0 / 400</span>
+                                    <button type="button" class="ctl-btn" id="maintenance-message-save">Save popup</button>
+                                </div>
+                                <p class="ctl-status" id="maintenance-message-status" style="display:none;"></p>
                             </div>
 
                             <!-- THE GAMES' CONTROLS (30 Oct 2026, the owner's: "move up the game
@@ -1713,7 +1725,7 @@
          their section is first opened (2 Nov 2026, WIZARD_FILES and
          RECOLOUR_FILES there): most visits open neither. -->
     <script src="js/admin-address.js?v=3"></script>
-    <script src="js/admin.js?v=13"></script>
+    <script src="js/admin.js?v=14"></script>
     <script src="js/dead-ends.js?v=3"></script>
     <script src="js/admin-dead-ends.js?v=4"></script>
     <!-- The Guides panel's text format (the maze list and the formatting bar

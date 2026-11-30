@@ -148,6 +148,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // What Maintenance says (4 Oct 2026): see setMaintenanceNote.
     const maintenanceNoteBtns = document.querySelectorAll("#maintenance-note-toggle .btn-enter-mini");
     const maintenanceNoteStatus = document.getElementById("maintenance-note-status");
+    // The Maintenance popup's message (30 Nov 2026): see setMaintenanceMessage.
+    const maintenanceMessageEl = document.getElementById("maintenance-message");
+    const maintenanceMessageSave = document.getElementById("maintenance-message-save");
+    const maintenanceMessageCount = document.getElementById("maintenance-message-count");
+    const maintenanceMessageStatus = document.getElementById("maintenance-message-status");
     const launchAtEl = document.getElementById("launch-at");
     const launchAtInput = document.getElementById("launch-at-input");
     const launchAtSave = document.getElementById("launch-at-save");
@@ -9967,7 +9972,7 @@ document.addEventListener("DOMContentLoaded", () => {
         settingsTriedAt = Date.now();
         try {
             // One read, every switch: they all live in the same settings document.
-            const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, hallwayXmas, maintenanceNote, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache, spotlights } = await freshSiteSettings();
+            const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, hallwayXmas, maintenanceNote, maintenanceMessage, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache, spotlights } = await freshSiteSettings();
             /* The custom spotlights (29 Nov 2026; CUSTOM SPOTLIGHTS), from a
                real answer that set off after the last change made here. */
             if (!fromCache && customWrites === spotCustomWrites && !spotCustomBusy && Array.isArray(spotlights)) takeCustomSpots(spotlights);
@@ -10012,6 +10017,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 lightHallway(hallwayState);
                 lightHallwayXmas(hallwayXmas === true);
                 lightMaintenanceNote(maintenanceNote);
+                fillMaintenanceMessage(maintenanceMessage);
             }
             sayLandingMismatch();
             sayFfMismatch();
@@ -10079,6 +10085,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (launchFieldsLoaded) currentFfLaunchAt = s.ffLaunchAt || "";
             sayFfMismatch();
             lightMaintenanceNote(s.maintenanceNote);
+            fillMaintenanceMessage(s.maintenanceMessage);
         } catch (e) { /* the error already said is all there is to say */ }
     }
     const answerless = err => !err || !err.status || err.status >= 500;
@@ -10149,6 +10156,51 @@ document.addEventListener("DOMContentLoaded", () => {
             maintenanceNoteBtns.forEach(b => b.disabled = false);
         }
     }
+
+    /* THE MAINTENANCE POPUP'S MESSAGE (30 Nov 2026, the owner's: "a custom
+       message that pops up when the maintenance countdown triggers", in the
+       middle of the page; js/maintenance-warn.js shows it). Plain text, up to
+       400 characters, newlines kept; saved by its own button whatever the
+       switch is on, so it can be written before switching. Empty: no popup.
+       The box is only refilled from the settings while it holds nothing
+       unsaved, so a re-read never wipes what is being typed. */
+    let maintenanceMessageSaved = "";
+    function countMaintenanceMessage() {
+        if (maintenanceMessageCount && maintenanceMessageEl) maintenanceMessageCount.textContent = `${maintenanceMessageEl.value.length} / 400`;
+    }
+    function fillMaintenanceMessage(text) {
+        if (!maintenanceMessageEl) return;
+        const next = typeof text === "string" ? text : "";
+        if (maintenanceMessageEl.value === maintenanceMessageSaved) maintenanceMessageEl.value = next;
+        maintenanceMessageSaved = next;
+        countMaintenanceMessage();
+    }
+    async function setMaintenanceMessage() {
+        if (!maintenanceMessageEl || !maintenanceMessageSave) return;
+        const text = maintenanceMessageEl.value.trim().slice(0, 400);
+        maintenanceMessageSave.disabled = true;
+        maintenanceMessageStatus.style.display = "none";
+        switchSaves++;
+        try {
+            const s = await Api.updateSiteSettings(adminToken, { maintenanceMessage: text });
+            switchSaves++;
+            maintenanceMessageSaved = (s && typeof s.maintenanceMessage === "string") ? s.maintenanceMessage : text;
+            maintenanceMessageEl.value = maintenanceMessageSaved;
+            countMaintenanceMessage();
+            maintenanceMessageStatus.textContent = maintenanceMessageSaved
+                ? "Saved. It pops up on every open page when the Maintenance countdown starts."
+                : "Cleared. The countdown shows only the bar.";
+            maintenanceMessageStatus.style.display = "block";
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            maintenanceMessageStatus.textContent = err.message || "Couldn't save the popup message.";
+            maintenanceMessageStatus.style.display = "block";
+        } finally {
+            maintenanceMessageSave.disabled = false;
+        }
+    }
+    if (maintenanceMessageEl) maintenanceMessageEl.addEventListener("input", countMaintenanceMessage);
+    if (maintenanceMessageSave) maintenanceMessageSave.addEventListener("click", setMaintenanceMessage);
 
     /* ---- WHO IS STILL ON THE SITE (30 Oct 2026, the owner's: "this countdown
        should be visible in the warren too, displaying the amount of current

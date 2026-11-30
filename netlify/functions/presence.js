@@ -215,7 +215,12 @@ exports.handler = async (event) => {
     try {
         /* The live count's check-ins first (14 Nov 2026, the bug scan): they never need the settings, and reading them first made two
            database calls of every check-in where one will do. */
-        if (body && body.live === true) return await livePing(db, event, body);
+        /* Not the owner's own tabs (30 Nov 2026, his): "Users" is everybody
+           else. Answered as if counted; nothing is written. See _not-tracked.js. */
+        if (body && body.live === true) {
+            if (await require("./_not-tracked").isNotTracked(db, event)) return json(200, { ok: true });
+            return await livePing(db, event, body);
+        }
 
         const site = await db.collection("settings").findOne({ _id: "site" }, { projection: { landingState: 1, maintenanceAt: 1 } });
         const inMaintenance = !!site && site.landingState === "maintenance";

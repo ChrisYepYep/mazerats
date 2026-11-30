@@ -820,6 +820,8 @@ async function handlePost(event, body, db, admins) {
         await attempt.settle(null);
         // And from now on this network is one the account knows.
         await rememberNet(admins, admin, clientNet(event));
+        // The owner's network, left out of the site's tracking (30 Nov 2026; _not-tracked.js).
+        if (resolveRole(admin) === "owner") await require("./_not-tracked").rememberOwnerNetwork(db, event);
         const token = signToken(username, admin.tokenVersion);
         // Awaited, briefly — see record() in _audit.js.
         await record(event, "login", { username, role: resolveRole(admin), session: sessionOf({ headers: { "x-admin-token": token } }) });
@@ -855,6 +857,10 @@ async function handlePost(event, body, db, admins) {
            heartbeat: the gap between a session's first and last record is
            how long that person had the admin open. */
         await record(event, "session", { username, session: sessionOf(event) });
+        /* And, for the owner, this network is one left out of the site's
+           tracking from now on (30 Nov 2026; see _not-tracked.js). Every
+           Warren load verifies, so the network he is on is always known. */
+        if (resolveRole(admin) === "owner") await require("./_not-tracked").rememberOwnerNetwork(db, event);
         return json(200, { username, role: resolveRole(admin) });
     }
 

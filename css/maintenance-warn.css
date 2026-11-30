@@ -57,3 +57,53 @@
 @media (prefers-reduced-motion: reduce) {
     .mw-bar { transition: none; }
 }
+
+/* The owner's popup message (30 Nov 2026; showPopup in js/maintenance-warn.js):
+   the site's own window over the page, dimmed, under the warning bar so the
+   count stays in sight. The window frame is style.css's .modal and
+   .chrome-titlebar/.chrome-frame; the button is the site's .view-switch-btn. */
+.mw-pop {
+    position: fixed;
+    inset: 0;
+    z-index: 99990;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(8, 5, 2, 0.62);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+.mw-pop.mw-pop-open { opacity: 1; }
+.mw-pop .mw-pop-window {
+    position: relative;
+    width: min(440px, 100%);
+    max-height: calc(100vh - 32px);
+    margin: 0;
+    transform: none;
+}
+.mw-pop .chrome-frame {
+    padding: 20px 22px 18px;
+    text-align: center;
+    overflow: auto;
+}
+.mw-pop-msg {
+    margin: 0 0 14px;
+    color: var(--parchment, #f0e0c0);
+    font-size: 15px;
+    line-height: 1.5;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+.mw-pop-when {
+    margin: 0 0 16px;
+    color: var(--parchment-dim, #c9b38c);
+    font-size: 12px;
+}
+.mw-pop-time { color: #ffb84a; font-size: 14px; }
+.mw-pop-stay { display: none; margin: -8px 0 14px; color: var(--parchment-dim, #c9b38c); font-size: 12px; }
+.mw-pop.mw-admin .mw-pop-stay { display: block; }
+.mw-pop .mw-pop-ok { padding: 6px 22px; font-size: 0.6875rem; }
+@media (prefers-reduced-motion: reduce) {
+    .mw-pop { transition: none; }
+}

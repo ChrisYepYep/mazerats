@@ -42,8 +42,13 @@ function flagOf(s) {
 
 async function logStats(db, since, now, map, opts = {}) {
     const q = since ? { t0: { $gte: since.getTime() } } : {};
-    const rows = await db.collection("hallway_lost_log").find(q, { projection: { _id: 0 } }).sort({ t0: -1 }).limit(MAX_ROWS).toArray();
-    const truncated = rows.length >= MAX_ROWS;
+    const [allRows, quietIds] = await Promise.all([
+        db.collection("hallway_lost_log").find(q, { projection: { _id: 0 } }).sort({ t0: -1 }).limit(MAX_ROWS).toArray(),
+        require("./_not-tracked").notTrackedIds(db)
+    ]);
+    // Not the owner's own searches (30 Nov 2026, his; see _not-tracked.js): any logged before he was left out.
+    const rows = allRows.filter(r => !quietIds.has(String(r.playerId)));
+    const truncated = allRows.length >= MAX_ROWS;
 
     /* players: a number each for the page, never their id */
     const pnum = new Map(), players = [];

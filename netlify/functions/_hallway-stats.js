@@ -205,17 +205,22 @@ async function hallwayStats(db, eventsCollection, since, keepDays, now = Date.no
 
     /* ---- the game's records */
     const lostCol = db.collection("hallway_lost");
-    const [weekRows, seenRows, progRows, openNow, bans] = await Promise.all([
+    const [allWeekRows, allSeenRows, allProgRows, openNow, bans, quietIds] = await Promise.all([
         lostCol.find({ points: { $gt: 0 } }, { projection: { _id: 0, playerId: 1, name: 1, week: 1, points: 1, finds: 1, best: 1, at: 1 } }).limit(MAX_WEEK_ROWS).toArray(),
         db.collection("hallway_lost_seen").find({}, { projection: { _id: 0, playerId: 1, ks: 1, foldedInto: 1 } }).limit(MAX_SEEN_ROWS).toArray(),
         db.collection("hallway_progress").find({}, { projection: { _id: 0, playerId: 1, key: 1, "lost.coins": 1, "lost.points": 1, "lost.streak": 1, "lost.missed": 1, hunts: 1 } }).limit(MAX_PROGRESS_ROWS).toArray(),
         db.collection("hallway_lost_open").countDocuments({ cancelled: { $in: [0, null] }, t0: { $gt: now - (LIMIT_SECS + GRACE_SECS) * 1000 } }),
-        require("./_bans").accountBans(db).catch(() => ({ byPlayer: new Map() }))
+        require("./_bans").accountBans(db).catch(() => ({ byPlayer: new Map() })),
+        require("./_not-tracked").notTrackedIds(db)
     ]);
+    /* The owner's own players and Visitors left out of these figures (30 Nov 2026, his; see _not-tracked.js). Not out of this week's
+       board below, which is shown as the game shows it. */
+    const mine = r => quietIds.has(String(r && r.playerId));
+    const weekRows = allWeekRows.filter(r => !mine(r)), seenRows = allSeenRows.filter(r => !mine(r)), progRows = allProgRows.filter(r => !mine(r));
     const banned = id => !isVisitor(id) && bans.byPlayer && bans.byPlayer.has(String(id));
 
     // Nicknames as they are now, for every player named below.
-    const ids = [...new Set(weekRows.filter(r => !isVisitor(r.playerId)).map(r => String(r.playerId)))];
+    const ids = [...new Set(allWeekRows.filter(r => !isVisitor(r.playerId)).map(r => String(r.playerId)))];
     const nicks = new Map();
     if (ids.length) {
         for (const p of await db.collection("players").find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, nick: 1 } }).toArray()) {
@@ -225,7 +230,7 @@ async function hallwayStats(db, eventsCollection, since, keepDays, now = Date.no
     const nameOf = r => (isVisitor(r.playerId) ? r.name : nicks.get(String(r.playerId)) || r.name) || "Someone";
 
     // This week's board, as the game shows it: banned players off it, the top TOP.
-    const board = weekRows.filter(r => r.week === wk.week && !banned(r.playerId))
+    const board = allWeekRows.filter(r => r.week === wk.week && !banned(r.playerId))
         .sort((a, b) => b.points - a.points || (b.best || 0) - (a.best || 0) || String(a.at || "").localeCompare(String(b.at || "")))
         .slice(0, TOP)
         .map((r, i) => ({ rank: i + 1, name: nameOf(r), visitor: isVisitor(r.playerId), points: r.points, finds: r.finds || 0, best: r.best || 0 }));

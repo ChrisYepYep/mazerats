@@ -26,6 +26,66 @@
          note on these two lines in home.html's <head> (28 Sept 2026). -->
     <meta name="mazerats:build" content="dev">
     <script src="/js/error-report.js?v=5"></script>
+    <!-- THE MAINTENANCE GATE (30 Nov 2026, the owner's: "maintenance should
+         affect /wizard too"). The atlas used to stay open while the site was
+         in Maintenance; now, like the archive (home.html's gate, which this
+         is a short copy of), a visitor is sent to the landing page, which
+         says Maintenance, and an admin with a live session gets through.
+         Coming Soon still leaves it open, as it always has: the atlas was
+         meant to be reachable before launch.
+
+         Hidden while it decides only when this browser last heard the site
+         was shut, or has never heard: a reader last told it was open sees
+         the page at once, as before, and is moved if the answer has changed.
+         No answer at all is not taken as Maintenance here (the archive's
+         rule): the atlas stays open when the settings cannot be read, so a
+         blip never blanks it. js/maintenance-warn.js gives an open tab the
+         two-minute warning. -->
+    <script>
+    (function () {
+        var KEY = "mazerats_landing_state", last = null;
+        try { last = localStorage.getItem(KEY); } catch (e) { /* private mode */ }
+        var hide = last !== "enter" && last !== "live";
+        if (hide) document.documentElement.style.visibility = "hidden";
+        function show() { document.documentElement.style.visibility = ""; }
+        function bounce() {
+            try { if (window.MazeErrors && typeof MazeErrors.leaving === "function") MazeErrors.leaving("/"); } catch (e) { /* never worth staying */ }
+            try { sessionStorage.setItem("mazerats_bounced", String(Date.now())); } catch (e) { /* the landing page's own guard */ }
+            location.replace("/");
+        }
+        function leash(url, opts, ms) {
+            if (typeof AbortController === "undefined") return fetch(url, opts);
+            var c = new AbortController(), o = opts || {};
+            setTimeout(function () { c.abort(); }, ms);
+            o.signal = c.signal;
+            return fetch(url, o);
+        }
+        function ask(ms) {
+            return leash("/.netlify/functions/settings?fresh=" + Math.floor(Date.now() / 10000), null, ms)
+                .then(function (r) { if (!r.ok) throw new Error("settings " + r.status); return r.json(); });
+        }
+        var settings = ask(6000).catch(function () { return ask(12000); });
+        // The page's one settings request: js/api.js adopts it (see getSiteSettings).
+        try { window.__mrSettings = settings; } catch (e) { /* nothing depends on it */ }
+        // Never hidden for long, whatever happens below.
+        var failsafe = setTimeout(show, 15000);
+        settings.then(function (s) {
+            var state = s && s.landingState;
+            if (typeof state === "string" && state) { try { localStorage.setItem(KEY, state); } catch (e) { /* private mode */ } }
+            if (state !== "maintenance") { clearTimeout(failsafe); show(); return; }
+            var token = null;
+            try { token = localStorage.getItem("mazerats_admin_token"); } catch (e) { token = null; }
+            if (!token) { bounce(); return; }
+            return leash("/.netlify/functions/auth", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "x-admin-token": token },
+                body: JSON.stringify({ action: "verify" })
+            }, 8000).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+                if (v && v.username) { clearTimeout(failsafe); show(); } else bounce();
+            }, bounce);
+        }, function () { clearTimeout(failsafe); show(); });
+    })();
+    </script>
     <!-- Caveat, the map's handwriting, is declared in css/style.css with the
          site's other fonts and served from /assets/fonts/ (16 Nov 2026).
          It is the closest Google Font to the brush hand the map is lettered
@@ -89,6 +149,7 @@
          Wrapped in try/catch: localStorage throws outright in some privacy modes,
          and a colour scheme is not worth a blank page. -->
     <link rel="stylesheet" href="css/style.css?v=13">
+    <link rel="stylesheet" href="css/maintenance-warn.css?v=2">
     <link id="theme-css" rel="stylesheet" blocking="render">
     <script>
     /* THE FIRST PAINT'S PALETTE. The site's own (mazerats_theme), unless a
@@ -411,6 +472,8 @@
     <script src="js/wizard-map.js?v=3"></script>
     <script src="js/wizard.js?v=6"></script>
     <script src="js/track.js?v=2"></script>
+    <!-- The two-minute warning before Maintenance moves this page to the landing page (30 Nov 2026). -->
+    <script src="js/maintenance-warn.js?v=4"></script>
     <script src="/js/presence-live.js?v=2" defer></script>
 </body>
 </html>

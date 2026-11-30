@@ -33,6 +33,20 @@
         navigator.msDoNotTrack === "1";
     if (optedOut) return;
 
+    /* The owner's own browsers (30 Nov 2026, his: his visits are not the
+       site's figures). A browser signed in to the Warren as ChrisYepYep sends
+       nothing; the server also drops anything from a network he signs in on,
+       or from his player accounts (netlify/functions/_not-tracked.js). Read
+       off the token's own payload, which names its account; nothing is asked. */
+    try {
+        const token = localStorage.getItem("mazerats_admin_token");
+        const part = token && token.split(".")[1];
+        if (part) {
+            const claims = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+            if (claims && typeof claims.sub === "string" && /^\s*chris\s*yep\s*yep\s*$/i.test(claims.sub)) return;
+        }
+    } catch (e) { /* not readable: counted, and the server decides */ }
+
     /* A machine, not a visitor (10 Oct 2026, the bug scan): the Warren's
        Activity counts had crawlers in them. The same tests js/error-report.js
        makes in robot() — automation saying so itself, a user agent that

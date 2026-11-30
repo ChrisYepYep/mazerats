@@ -25,8 +25,10 @@
        it is shut by the same switch, and its players were neither warned
        nor moved). Not inside the homepage's game window, which is the same
        page in a frame: the homepage around it does the warning and the move. */
+    /* And the atlas (30 Nov 2026, the owner's: Maintenance shuts /wizard now
+       too; see the gate at the top of wizard.html). */
     const page = document.body.dataset.page;
-    if (page !== "home" && !(page === "fallinfurni" && window.top === window)) return;
+    if (page !== "home" && page !== "wizard" && !(page === "fallinfurni" && window.top === window)) return;
 
     const POLL_MS = 30000;
     const PING_MS = 10000;
@@ -54,6 +56,8 @@
     let deadline = 0;           // when this tab goes to the landing page; 0 = no warning
     let admin = null;           // null until asked; then true or false
     let bar = null, timeEl = null, ticker = 0, pinger = 0, poller = 0, pinged = false, gone = false;
+    // The owner's popup message (settings.maintenanceMessage), and its window: see showPopup.
+    let message = "", pop = null, popTimeEl = null;
 
     function bucketUrl() {
         return "/.netlify/functions/settings?fresh=" + Math.floor(Date.now() / 10000);
@@ -81,6 +85,7 @@
             const s = await res.json();
             if (!s || typeof s.landingState !== "string") return;
             if (sureAt >= bucketStart && (s.landingState === "maintenance") !== sureMaint) return;
+            if (typeof s.maintenanceMessage === "string") message = s.maintenanceMessage;
             heard(s.landingState, s.maintenanceKickAt);
         } catch (e) { /* the next poll asks again */ }
     }
@@ -102,6 +107,7 @@
         clearInterval(ticker); clearInterval(pinger);
         ticker = pinger = 0;
         goodbye();
+        closePopup();
         if (bar) {
             bar.classList.remove("mw-open");
             setTimeout(() => { if (!deadline && bar) { bar.remove(); bar = null; } }, 400);
@@ -136,10 +142,12 @@
 
     async function warn() {
         draw();
+        showPopup();
         if (!ticker) { ticker = setInterval(tick, 1000); tick(); }
         const isA = await isAdmin();
         if (!deadline) return;
         if (bar) bar.classList.toggle("mw-admin", isA);
+        if (pop) pop.classList.toggle("mw-admin", isA);
         if (isA || !id) return;
         if (!pinger) { pinger = setInterval(ping, PING_MS); ping(); }
     }
@@ -197,6 +205,7 @@
         const left = Math.max(0, deadline - now());
         const secs = Math.ceil(left / 1000);
         if (timeEl) timeEl.textContent = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
+        if (popTimeEl) popTimeEl.textContent = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
         if (left > 0) return;
         if (admin) {
             if (bar) bar.querySelector(".mw-text").textContent = "Visitors have been moved to the landing page.";
@@ -205,6 +214,62 @@
             return;
         }
         leave();
+    }
+
+    /* THE OWNER'S MESSAGE, IN THE MIDDLE OF THE PAGE (30 Nov 2026, his: "a
+       custom message that pops up when the maintenance countdown triggers").
+       Written in the Warren beside the Maintenance switch; empty means no
+       popup, only the bar. Drawn as the site's own window, with its own
+       countdown and an OK in the site's brown button (.view-switch-btn).
+
+       OK, the window's X, Escape or a press on the dimmed page closes it,
+       and that is all they do: the bar above goes on counting, and the page
+       still goes to the landing page when it runs out. Shown once per
+       Maintenance in a tab (sessionStorage, by the kick time), so the next
+       poll does not bring it back; switched off and on again, it shows again. */
+    function popupKey() { return "mazerats_mw_popup:" + deadline; }
+    function showPopup() {
+        if (pop || !deadline || !message || gone) return;
+        try { if (sessionStorage.getItem(popupKey())) return; } catch (e) { /* shown, and remembered for this page only */ }
+        pop = document.createElement("div");
+        pop.className = "mw-pop";
+        pop.innerHTML =
+            '<div class="modal mw-pop-window" role="dialog" aria-modal="true" aria-labelledby="mw-pop-title" aria-describedby="mw-pop-msg">' +
+                '<div class="chrome-titlebar"><h2 id="mw-pop-title">Maintenance</h2>' +
+                '<button type="button" class="chrome-close" aria-label="Close"><img src="/assets/img/modal_topclose_x.png" alt="" aria-hidden="true"></button></div>' +
+                '<div class="chrome-frame"><p class="mw-pop-msg" id="mw-pop-msg"></p>' +
+                '<p class="mw-pop-when">The site goes offline in <b class="mw-pop-time">2:00</b></p>' +
+                '<p class="mw-pop-stay">You\'re signed in, so you\'ll stay.</p>' +
+                '<button type="button" class="view-switch-btn mw-pop-ok">OK</button></div>' +
+            '</div>';
+        // Text, never markup: the message is typed in the Warren.
+        pop.querySelector(".mw-pop-msg").textContent = message;
+        popTimeEl = pop.querySelector(".mw-pop-time");
+        if (admin) pop.classList.add("mw-admin");
+        const close = () => closePopup(true);
+        pop.querySelector(".mw-pop-ok").addEventListener("click", close);
+        pop.querySelector(".chrome-close").addEventListener("click", close);
+        let downOnDim = false;
+        pop.addEventListener("pointerdown", e => { downOnDim = e.target === pop; });
+        pop.addEventListener("click", e => { if (e.target === pop && downOnDim) close(); });
+        pop.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+        document.body.appendChild(pop);
+        tick();
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (!pop) return;
+            pop.classList.add("mw-pop-open");
+            try { pop.querySelector(".mw-pop-ok").focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ }
+            try { if (window.FocusTrap) window.FocusTrap.refresh(); } catch (e) { /* the trap's own business */ }
+        }));
+    }
+    function closePopup(byHand) {
+        if (!pop) return;
+        if (byHand) { try { sessionStorage.setItem(popupKey(), "1"); } catch (e) { /* private mode */ } }
+        const was = pop;
+        pop = null;
+        popTimeEl = null;
+        was.classList.remove("mw-pop-open");
+        setTimeout(() => was.remove(), 200);
     }
 
     async function ping() {

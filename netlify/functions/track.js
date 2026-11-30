@@ -340,6 +340,11 @@ exports.handler = async (event) => {
     try {
         const db = await getDb();
         await ensureIndexes(db);
+        /* The owner's own clicks are not the site's figures (30 Nov 2026,
+           his): from a network he signs in to the Warren on, or signed in as
+           a ChrisYepYep player, the batch is dropped. The address is only
+           compared, as a keyed hash, never stored; see _not-tracked.js. */
+        if (await require("./_not-tracked").isNotTracked(db, event)) return ok;
         // Per address first, so a sender already over its own cap does not
         // also spend the global allowance everybody else shares.
         if (await overLimit(db, event)) return ok;

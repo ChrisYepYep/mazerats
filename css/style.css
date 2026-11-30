@@ -18630,6 +18630,18 @@ main:has(> .admin-tabs) > .admin-tabs { flex: 0 0 auto; }
     font-size: 0.65rem;
 }
 .ctl-input:focus { outline: none; border-color: var(--amber); }
+/* A few lines of text (30 Nov 2026: the Maintenance popup's message). */
+.ctl-textarea {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 64px;
+    margin: 2px 0 6px;
+    padding: 8px 10px;
+    line-height: 1.5;
+    resize: vertical;
+}
+.ctl-hint { color: var(--parchment-dim); font-size: 0.6rem; flex: 1 1 auto; }
 /* The date pickers' own icon and pop-up calendar follow the page's colour
    scheme, which is light by default: a black calendar glyph on this dark
    field, and a white calendar opening out of it (30 Sept 2026). */
