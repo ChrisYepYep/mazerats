@@ -3134,7 +3134,9 @@ canvas.addEventListener("pointerdown", e => {
     }
     if (e.button === 1 || e.button === 2 || spaceHeld || tool === "pan" || tool === "select") { drag = { kind: "pan", sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, right: e.button === 2 && tool !== "walk" && !spaceHeld }; canvas.style.cursor = "grabbing"; return; }
     if (tool === "edges") { const edge = edgeAt(px, py); if (edge) { snapshot(); drag = { kind: "edge", edge }; } return; }
-    if (tool === "walk") { walkPress(px, py); return; }
+    /* walking, the left button drags the view as well (30 Nov 2026, his: a trackpad or a mouse with no wheel had only Space-drag or a
+       right-drag). A press that moves a few pixels looks around; one that doesn't is the click, acted on when it's let go */
+    if (tool === "walk") { if (e.button === 0) drag = { kind: "press", sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, px, py }; return; }
     if (tool === "halfwall" || tool === "nowall" || tool === "addwall" || tool === "dadowall") { drag = { kind: "halfwall" }; halfBrush(drag, px, py); return; }
     if (tool === "swag") { drag = { kind: "swag" }; swagBrush(drag, px, py); return; }
     /* not on a drop (a step between floor heights): there's no wall there to hang it from, and it floated a whole wall up (9 Nov scan, renderer finding 2) */
@@ -3166,6 +3168,7 @@ canvas.addEventListener("pointermove", e => {
     lastMouse = [px, py]; lastClient = [e.clientX, e.clientY]; ctrlNow = e.ctrlKey || e.metaKey;
     /* raising with Ctrl: the thing stays on the tile it started on, however far the mouse goes (9 Nov 2026, his: it moved to another tile, so a lamp couldn't go very high) */
     if (ctrlNow && raisingNow()) return;
+    if (drag && drag.kind === "press" && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) { drag = { kind: "pan", sx: drag.sx, sy: drag.sy, cx: drag.cx, cy: drag.cy }; canvas.style.cursor = "grabbing"; }
     if (drag && drag.kind === "pan") { cam.x = drag.cx - (e.clientX - drag.sx) / zoom; cam.y = drag.cy - (e.clientY - drag.sy) / zoom; clampCam(); paint(); return; }
     if (carry && !drag) {
         const f = tileIn(level, px, py), X = Math.floor(f[0]), Y = Math.floor(f[1]);
@@ -3178,7 +3181,7 @@ canvas.addEventListener("pointermove", e => {
     if (drag && drag.kind === "festoon") { const w = garlandWallAt(px, py, level); if (w && !w.drop && w.axis === drag.axis && w.line === drag.line) { drag.t1 = wallTile(w); const dr = window.HallwayFestoon.draft; dr.a = Math.min(drag.t0, drag.t1); dr.b = Math.max(drag.t0, drag.t1) + 1; paint(); } return; }
     if (drag && drag.kind === "edgebrush") { edgeBrush(drag, px, py); return; }
     if (drag && drag.kind === "move") { moveSelected(drag, px, py); return; }
-    if (!drag && (tool === "select" || tool === "walk")) {
+    if ((!drag || drag.kind === "press") && (tool === "select" || tool === "walk")) {
         const u = floorUnder(px, py);
         hover = u ? { l: u[0], tile: [u[1], u[2]] } : null;
         $("st-where").textContent = u ? `${u[0].name}, tile ${u[1]}, ${u[2]}` : "";
@@ -3242,6 +3245,7 @@ function cancelDrag() {
 canvas.addEventListener("pointerup", e => {
     if (!drag) return;
     const d = drag; drag = null;
+    if (d.kind === "press") { walkPress(d.px, d.py); return; }
     if (d.kind === "pan") {
         canvas.style.cursor = tool === "pan" ? "grab" : tool === "select" ? "default" : tool === "walk" ? "pointer" : "crosshair"; followNow();
         return;

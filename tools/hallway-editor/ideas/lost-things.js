@@ -30,11 +30,13 @@ const COINS = [["CF_1_coin_bronze", "copper"], ["CF_5_coin_silver", "silver"], [
 
 function library() { const was = global.window; global.window = global.window || {}; try { delete require.cache[require.resolve(R + "js/furni-library.js")]; require(R + "js/furni-library.js"); return global.window.FurniLibrary; } finally { if (was === undefined) delete global.window; } }
 
-/* the small sprite of a class, its parts put together: { w, h, rgba, src } (src: the one file it is, when it's a single part as it stands) */
-function compose(LIB, cls, pc) {
-    const e = LIB["s_" + cls]; if (!e) throw new Error("no s_" + cls + " in furni-library.js");
-    const state = STATE[cls] || "0", st = e.s[state], dir = ["4", "2", "0", "6"].find(d => st[d]), b = st[dir], parts = [];
-    for (const p of b.p) { const f = R + "assets/furni/s_" + cls + "_" + (p.f || (state + "_" + dir)) + "_" + p.k + ".png"; if (!fs.existsSync(f)) throw new Error("missing " + f); parts.push({ p, f, im: L.loadPng(f), bl: e.bl && e.bl[p.k] }); }
+/* the small sprite of a class, its parts put together: { w, h, rgba, src } (src: the one file it is, when it's a single part as it stands).
+   large: the client's full-size sprite instead, for the Lost Property timer (30 Nov 2026, his: "use the larger real image of the duck"),
+   facing the way the small one does where it has that way */
+function compose(LIB, cls, pc, large, like) {
+    const pre = large ? "" : "s_", e = LIB[pre + cls]; if (!e) throw new Error("no " + pre + cls + " in furni-library.js");
+    const state = STATE[cls] || "0", st = e.s[state], dir = (like && st[like]) ? like : ["4", "2", "0", "6"].find(d => st[d]), b = st[dir], parts = [];
+    for (const p of b.p) { const f = R + "assets/furni/" + pre + cls + "_" + (p.f || (state + "_" + dir)) + "_" + p.k + ".png"; if (!fs.existsSync(f)) throw new Error("missing " + f); parts.push({ p, f, im: L.loadPng(f), bl: e.bl && e.bl[p.k] }); }
     const w = b.w, h = b.h, rgba = new Uint8ClampedArray(w * h * 4);
     for (const q of parts) for (let y = 0; y < q.im.h; y++) for (let x = 0; x < q.im.w; x++) {
         const X = q.p.ox + x, Y = q.p.oy + y; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
@@ -45,7 +47,13 @@ function compose(LIB, cls, pc) {
         rgba[o + 3] = Math.round(oa * 255);
     }
     const one = !pc && parts.length === 1 && !parts[0].bl && parts[0].p.ox === 0 && parts[0].p.oy === 0 && parts[0].im.w === w && parts[0].im.h === h;
-    return { w, h, rgba, src: one ? path.basename(parts[0].f) : null };
+    /* a few of the client's large sprites (the Lucky Duck) are on solid white, which the client draws see-through (its matte ink): the white
+       that reaches the edges goes, as there */
+    let matte = false;
+    if (large) { const white = i => rgba[i * 4 + 3] === 255 && rgba[i * 4] === 255 && rgba[i * 4 + 1] === 255 && rgba[i * 4 + 2] === 255, seen = new Uint8Array(w * h), todo = [];
+        for (let x = 0; x < w; x++) todo.push(x, (h - 1) * w + x); for (let y = 0; y < h; y++) todo.push(y * w, y * w + w - 1);
+        while (todo.length) { const i = todo.pop(); if (seen[i] || !white(i)) continue; seen[i] = 1; rgba[i * 4 + 3] = 0; matte = true; const x = i % w, y = (i - x) / w; if (x) todo.push(i - 1); if (x < w - 1) todo.push(i + 1); if (y) todo.push(i - w); if (y < h - 1) todo.push(i + w); } }
+    return { w, h, rgba, dir, src: one && !matte ? path.basename(parts[0].f) : null };
 }
 
 function nameOf(k) {
@@ -68,14 +76,17 @@ function list() {
         ducks.push({ k, name: nameOf("laduck*" + v.n), kind: "duck", ...(big ? { big: true } : {}), w: art.w, h: art.h, f: "s_" + k + "_lost.png", art }); }
     ducks.sort((a, b) => a.name.localeCompare(b.name));
     const coins = COINS.map(([k, coin]) => { const art = compose(LIB, k); return { k, name: nameOf(k), kind: "coin", coin, w: art.w, h: art.h, f: art.src || "s_" + k + "_lost.png", art }; });
-    return [...ducks, ...coins];
+    const all = [...ducks, ...coins];
+    for (const t of all) { const cls = t.k.startsWith("laduck_c") ? "laduck" : t.k, pc = cls === "laduck" ? (LADUCK().find(v => "laduck_c" + v.n === t.k) || {}).pc : null;
+        const big = compose(LIB, cls, pc, true, t.art.dir); t.bigArt = big; t.F = big.src || t.k + "_lost.png"; t.FW = big.w; t.FH = big.h; }
+    return all;
 }
 
 /* writes the three files; a picture already in art/ideas/lost is never written over (his art may be in there) */
 function write(dirLost, lostJson, thingsJson) {
     const all = list(); fs.mkdirSync(dirLost, { recursive: true }); let made = 0;
-    for (const t of all) { const to = path.join(dirLost, t.f); if (fs.existsSync(to)) continue; if (t.art.src) fs.copyFileSync(R + "assets/furni/" + t.art.src, to); else fs.writeFileSync(to, L.encodePng(t.art.w, t.art.h, Buffer.from(t.art.rgba))); made++; }
-    const strip = t => { const o = { k: t.k, name: t.name, kind: t.kind, f: t.f, w: t.w, h: t.h }; if (t.big) o.big = true; if (t.coin) o.coin = t.coin; return o; };
+    for (const t of all) for (const [f, art] of [[t.f, t.art], [t.F, t.bigArt]]) { const to = path.join(dirLost, f); if (fs.existsSync(to)) continue; if (art.src) fs.copyFileSync(R + "assets/furni/" + art.src, to); else fs.writeFileSync(to, L.encodePng(art.w, art.h, Buffer.from(art.rgba))); made++; }
+    const strip = t => { const o = { k: t.k, name: t.name, kind: t.kind, f: t.f, w: t.w, h: t.h, F: t.F, FW: t.FW, FH: t.FH }; if (t.big) o.big = true; if (t.coin) o.coin = t.coin; return o; };
     fs.writeFileSync(lostJson, JSON.stringify(all.map(strip)));
     fs.writeFileSync(thingsJson, JSON.stringify(all.map(t => { const o = { k: t.k, name: t.name, kind: t.kind }; if (t.coin) o.coin = t.coin; if (t.big) o.big = true; return o; })));
     return { all, made };

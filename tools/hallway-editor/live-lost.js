@@ -26,7 +26,7 @@
     const today = () => new Date().toISOString().slice(0, 10);
     const prog = () => window.HallwayProgress, ROUND = "hallway-lost-round", CARRY = "hallway-carrying", VISITOR = "hallway-visitor";
     /* the clock and the points: the board's come from the server, on its clock; these are what the page shows meanwhile, worked out the same way */
-    const LIMIT_MS = 15 * 60e3, GRACE_MS = 20e3, MIN_SECS = 20, LOSTFN = "/.netlify/functions/hallway-lost";      // GRACE_MS: the server's GRACE_SECS
+    const LIMIT_MS = 15 * 60e3, START_WAIT_MS = 3000, GRACE_MS = 20e3, MIN_SECS = 20, LOSTFN = "/.netlify/functions/hallway-lost";      // GRACE_MS: the server's GRACE_SECS
     const pointsFor = (secs, hints) => { const s = Math.max(MIN_SECS, secs); if (s * 1000 > LIMIT_MS + GRACE_MS) return 0; return Math.round((100 + 900 * Math.max(0, 1 - Math.min(s * 1000, LIMIT_MS) / LIMIT_MS)) / 10) * 10 + 150 * Math.max(0, 3 - (hints | 0)); };
     const visitor = () => { try { return localStorage.getItem(VISITOR) || undefined; } catch (e) { return undefined; } };
     /* every search goes through the server on the site, signed in or not; the editor on its own has no server, so it chooses for itself */
@@ -107,7 +107,7 @@
         if (PLAY) { const r = await lostPost({ act: swap ? "swap" : "start" }); if (!r || r.error) { if (r && r.onlyOne && round) { round.onlyOne = true; return "onlyone"; } if (r && r.noSwaps && round) { round.swapsLeft = 0; return "noswaps"; } return r && r.status === 429 ? "busy" : r && (r.error === "offline" || r.status >= 500) ? "offline" : null; } pick = fromServer(r);      // out of reach isn't "nothing missing" (15 Nov scan, live L7)
             /* a thing this page's list doesn't know (the two lists drifted apart): swapped for one it does, on the same clock (10 Nov scan, server finding 21) */
             if (!pick && r.swapsLeft > 0) { const r2 = await lostPost({ act: "swap" }); if (r2 && !r2.error) pick = fromServer(r2); } }
-        else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k, !!swap); if (!c && was && ducks().filter(t => !shelfSet().has(t.k)).length === 1 && !isCoin(was.thing)) { was.onlyOne = true; return "onlyone"; } if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now(), swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
+        else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k, !!swap); if (!c && was && ducks().filter(t => !shelfSet().has(t.k)).length === 1 && !isCoin(was.thing)) { was.onlyOne = true; return "onlyone"; } if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now() + START_WAIT_MS, swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
         if (!pick) return null; round = pick; saveRound(); tellTabs(swap ? "swap" : "start"); window.hwTrack(swap ? "hallway_lost_swap" : "hallway_lost_start"); thingImg(pick.thing.f); tick(); LIVE.wake(); return pick;
     }
     /* coming back: a search you left has ended (his: go back to hustle). What you were carrying you still have. */
@@ -221,8 +221,10 @@
         return null;
     }
     /* the open book on the counter, in the desk's own terms: t tiles along it from its start, up pixels over its floor line. Measured on the
-       drawn desk (29 Nov 2026): the book runs from 2.4 to 4.1 tiles along, 28 to 40 over the floor line; a little more is given all round */
-    const BOOK = { t0: 2.3, t1: 4.2, up0: 26, up1: 44 };
+       drawn desk (29 Nov 2026): the book runs from 2.4 to 4.1 tiles along, 28 to 40 over the floor line. 30 Nov 2026 (his: it didn't always
+       open): the box hugged the book, so a click on its edge or on the counter just in front walked you behind the desk instead. Now it
+       takes the counter round the book too, short of the bell */
+    const BOOK = { t0: 1.9, t1: 4.6, up0: 20, up1: 50 };
     function onBook(d, px, py) { const q = d.q, z = LIVE.nodeZ(d.l, d.front[0], d.front[1]) || 0, a = q.axis === "y" ? LIVE.mapPoint(q.line, d.o, z) : LIVE.mapPoint(d.o, q.line, z), b = q.axis === "y" ? LIVE.mapPoint(q.line, d.o + 5, z) : LIVE.mapPoint(d.o + 5, q.line, z);
         const t = (px - a[0]) / (b[0] - a[0]) * 5, up = a[1] + (b[1] - a[1]) * t / 5 - py; return t >= BOOK.t0 && t <= BOOK.t1 && up >= BOOK.up0 && up <= BOOK.up1; }
     /* the floor behind the counter that a click on the desk's body stands for: editor.js's stairLevels "behind the Lost Property counter",
@@ -387,11 +389,13 @@
         /* after the server's 20 seconds' grace too, as it does (scan 18 Nov evening: "Time's up" at 15:00 while it still held the search open, so
            asking hustle in that gap gave back the same search and a second miss) */
         if (t && !carrying && t.t0 && Date.now() - t.t0 > LIMIT_MS + GRACE_MS) { const name = the(t.thing), p = prog(), st = p && p.get(), lost = (st && st.lost) || {}, first = !missCounted(t.t0); if (p && first) p.save({ lost: { ...lost, day: lost.day || today(), shelf: lost.shelf || [], missed: (lost.missed || 0) + 1 } }); round = null; saveRound(); tellTabs("missed", t.t0); if (first) window.hwTrack("hallway_lost_missed"); LIVE.wake(); flash("Time's up", "Too slow: " + name + " went missing for good. Ask hustle for another."); }
-        const now = round, show = !!(now || carrying) && !document.body.classList.contains("hw-screensaver");
+        const now = round, waiting = !!now && !carrying && now.t0 > Date.now(), show = !!(now || carrying) && !waiting && !document.body.classList.contains("hw-screensaver");
+        /* a new search's clock starts 3 seconds after hustle names the thing (the server's START_WAIT_MS): the timer comes in then (30 Nov 2026, his) */
+        if (waiting) { clearTimeout(tick.wait); tick.wait = setTimeout(tick, now.t0 - Date.now() + 30); }
         if (!show) { if (hud) hud.hidden = true; return; }
         if (!hud) { hud = document.createElement("button"); hud.type = "button"; hud.className = "hw-lost-hud"; hud.setAttribute("aria-label", "Lost Property: open your record"); hud.addEventListener("pointerdown", e => e.stopPropagation()); hud.addEventListener("click", () => ledger()); stage.appendChild(hud); }
         hud.hidden = false; const thing = carrying || now.thing, key = thing.k + (carrying ? "c" : "");
-        if (key !== hudKey) { hudKey = key; hud.replaceChildren(); const i = document.createElement("img"); i.src = "art/ideas/lost/" + thing.f; i.alt = ""; const w = document.createElement("span"); w.className = "hw-lost-hud-words"; const a = document.createElement("small"), b = document.createElement("b"); w.append(a, b); hud.append(i, w); }
+        if (key !== hudKey) { hudKey = key; hud.replaceChildren(); const i = document.createElement("img"); i.src = "art/ideas/lost/" + (thing.F || thing.f); if (thing.F) { i.className = "big"; i.width = thing.FW; i.height = thing.FH; } i.alt = "";      /* the client's full-size picture, not the small one blown up (30 Nov 2026, his) */ const w = document.createElement("span"); w.className = "hw-lost-hud-words"; const a = document.createElement("small"), b = document.createElement("b"); w.append(a, b); hud.append(i, w); }
         const [small, big] = hud.querySelectorAll(".hw-lost-hud-words > *");
         /* carrying: the search's clock still runs on the server till it's handed in, so it's shown (scan 18 Nov evening: the points alone, and a
            slow walk back, or a find carried into the next visit, was handed in "Not counted" with no warning) */
@@ -418,7 +422,10 @@
         const st =(document.getElementById("stage") || document.body).getBoundingClientRect(), r = hud.getBoundingClientRect(); if (!r.width) return;
         const S = Math.max(1, Math.min(3, Math.floor(Math.min(st.width * .6, innerWidth * .92) / Math.max(r.width, 215)))), cx = (Math.max(0, st.left) + Math.min(st.right, innerWidth)) / 2, cy = (Math.max(0, st.top) + Math.min(st.bottom, innerHeight)) / 2, dx = Math.round(cx - (r.left + r.width / 2)), dy = Math.round(cy - (r.top + r.height / 2)), at = `translate(${dx}px, ${dy}px) scale(${S})`;
         hud.style.transformOrigin = "50% 50%";
-        hud.animate([{ transform: at + " scale(.85)", opacity: 0, offset: 0, easing: "ease-out" }, { transform: at, opacity: 1, offset: .15 }, { transform: at, opacity: 1, offset: .55, easing: "cubic-bezier(.6, 0, .25, 1)" }, { transform: "none", opacity: 1, offset: 1 }], { duration: 2600 });
+        /* in the middle it's a whole box, bordered and rounded all round, and takes on the corner's flush edges as it goes. It comes in,
+           holds for 2 seconds, then goes (30 Nov 2026, his) */
+        const cs = getComputedStyle(hud), edge = { borderWidth: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), borderRadius: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].join(" ") }, whole = { borderWidth: "1px", borderRadius: "8px" };
+        hud.animate([{ transform: at + " scale(.85)", opacity: 0, offset: 0, easing: "ease-out", ...whole }, { transform: at, opacity: 1, offset: .12, ...whole }, { transform: at, opacity: 1, offset: .69, easing: "cubic-bezier(.6, 0, .25, 1)", ...whole }, { transform: "none", opacity: 1, offset: 1, ...edge }], { duration: 3500 });
     }
     setInterval(() => { if (!document.hidden) tick(); }, 1000);
     /* a moment's note in the middle of the screen: the points for a find, or time running out */

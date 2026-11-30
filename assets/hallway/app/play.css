@@ -200,10 +200,11 @@ body.hw-screensaver .hw-bubble, body.hw-screensaver .hw-replies { visibility: hi
 /* the screensaver words sit low on the screen, out of the way of the view */
 .hw-ss-title { top: auto; bottom: 9%; transform: translateX(-50%); }
 /* ---- Lost Property as a game (8 Nov 2026): the clock on screen, the note for a find, and a proper window ---- */
-.hw-lost-hud { position: absolute; top: 0; right: 0; z-index: 26; display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; color: #f5ecd8; background: linear-gradient(#3b3022, #2a2116); border: 1px solid #000; border-width: 0 0 1px 1px; border-radius: 0 0 0 8px; box-shadow: inset 0 1px 0 #60462b, 0 3px 10px rgba(0, 0, 0, .5); cursor: pointer; font: 400 9px/12px 'Volter Goldfish', monospace; text-align: left; }
+.hw-lost-hud { position: absolute; top: 0; right: 0; z-index: 28; display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; color: #f5ecd8; background: linear-gradient(#3b3022, #2a2116); border: 1px solid #000; border-width: 0 0 1px 1px; border-radius: 0 0 0 8px; box-shadow: inset 0 1px 0 #60462b, 0 3px 10px rgba(0, 0, 0, .5); cursor: pointer; font: 400 9px/12px 'Volter Goldfish', monospace; text-align: left; }
 .hw-lost-hud[hidden] { display: none; }
 .hw-lost-hud:hover { background: linear-gradient(#4a3c29, #3a2f1f); }
 .hw-lost-hud img { width: auto; height: 32px; max-width: 40px; object-fit: contain; image-rendering: pixelated; }
+.hw-lost-hud img.big { width: auto; height: auto; max-width: none; max-height: 40px; }      /* the full-size picture, at its own size (30 Nov 2026) */
 .hw-lost-hud-words { display: flex; flex-direction: column; }
 .hw-lost-hud-words small { font-size: 9px; color: #c9b89a; }
 .hw-lost-hud-words b { font: 400 9px/14px 'Volter Goldfish Bold', 'Volter Goldfish', monospace; color: #f2be70; transform: scale(2); transform-origin: 0 50%; margin: 5px 0 3px; }

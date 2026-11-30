@@ -76,6 +76,7 @@ const COLLECTION = "hallway_lost";
 const LIMIT_SECS = 15 * 60;
 const GRACE_SECS = 20;          // the page's clock and this one can differ by a few seconds; sent as `grace` with `left` (scan 18 Nov evening), so the page can keep the same clock while a find is carried
 const MIN_SECS = 20;
+const START_WAIT_MS = 3000;     // a new search's clock starts 3 seconds after hustle names the thing, so it can be read first (30 Nov 2026, his)
 const HANDIN_MIN_SECS = 120;    // the desk takes nothing in a search's first two minutes (15 Nov 2026, the owner's)
 const DAY_CAP = 20;
 const TOP = 20;
@@ -424,7 +425,7 @@ async function handler(event) {
             const spot = { level: pick.spot.level, name: pick.spot.name, x: pick.spot.x, y: pick.spot.y };
             /* a fresh start clears the last search's `cancelled` (15 Nov scan, server finding 1: leave mid-search, come back after the 15
                minutes, and the new search was born cancelled, so its first find was refused); `at` is the row's date for its TTL (finding 10) */
-            const row = act === "swap" ? { k: pick.k, spot, t0: live.t0, hints: 0, swaps: (live.swaps || 0) + 1 } : { k: pick.k, spot, t0: now, hints: 0, swaps: 0, cancelled: 0, at: new Date(now) };
+            const row = act === "swap" ? { k: pick.k, spot, t0: live.t0, hints: 0, swaps: (live.swaps || 0) + 1 } : { k: pick.k, spot, t0: now + START_WAIT_MS, hints: 0, swaps: 0, cancelled: 0, at: new Date(now) };
             /* a swap only lands on the search it was asked of: two at once can't both spend the same swap */
             const f = act === "swap" ? { playerId: id, t0: live.t0, swaps: live.swaps ? live.swaps : { $in: [0, null] } } : { playerId: id };
             const r = await opens.updateOne(f, { $set: { playerId: id, ...row } }, { upsert: act === "start" });
