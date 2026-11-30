@@ -117,7 +117,8 @@ const PICTURE_FIELDS = (() => {
             ...either("relatedImages"), "oldVersions", "oldVersions.image"],
         guides: ["thumb", "sections.image"],
         dead_end_leads: ["promoted"],
-        wizard: ["image", "thumb", "labelImage", "background", "backgroundDetail", "footprint"],
+        // The map's footprint bank too (30 Nov 2026), for the day one is uploaded.
+        wizard: ["image", "thumb", "labelImage", "background", "backgroundDetail", "footprint", "footprints.src"],
         // A What's New news post's picture (whats-new.js; 4 Oct 2026).
         whats_new: ["image"],
         /* An article's (articles.js; 2 Nov 2026): its thumbnail, gallery and

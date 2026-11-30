@@ -24,13 +24,17 @@
      node tools/build-hogwarts.js --write      # commit it to the database
      node tools/build-hogwarts.js --preview    # also draw a PNG to look at
      node tools/build-hogwarts.js --write --prune   # ALSO delete anything not from the sheet
+     node tools/build-hogwarts.js --write --replace --yes   # wipe every room and trail first
 
-   Re-running is safe. Rooms are matched by their sheet id and updated, so
-   the positions are recomputed but anything written by hand in the admin —
-   a description, a picture, whether the room is hidden — is left alone. So
-   are trails drawn by hand in the editor, and pictures, which move along
-   with the room they were placed beside rather than being left behind at a
-   position that no longer means anything.
+   Re-running is NOT harmless on a map that has been worked on (30 Nov 2026,
+   the /wizard scan, correcting what this said). Rooms are matched by their
+   sheet id and updated: a description, a picture, a label picture and
+   whether the room is hidden are kept, and trails drawn by hand in the
+   editor are left alone, but everything else the sheet gives is written
+   over — a room's name, note, size, rotation, alignment and zoom band, and a
+   sheet trail's points (however it was reshaped), style and zoom band. So
+   --write onto an atlas that already has rooms refuses unless
+   --overwrite-layout is given as well, to say you mean it.
 
    --prune is the exception and it deletes: it removes every room and trail
    that did not come from the sheet. It exists for rebuilding over the
@@ -44,7 +48,11 @@ const path = require("path");
 const argv = process.argv.slice(2);
 const WRITE = argv.includes("--write");
 const PREVIEW = argv.includes("--preview");
+/* Wipes every room and trail (never the map record, the pictures or the
+   secrets, which it once did: it was deleteMany({})). Needs --yes too. */
 const REPLACE = argv.includes("--replace");
+const YES = argv.includes("--yes");
+const OVERWRITE = argv.includes("--overwrite-layout");
 // Deletes rooms and trails that did not come from the sheet — which means
 // anything added by hand in the editor. Off by default; see commit().
 const PRUNE = argv.includes("--prune");
@@ -1226,8 +1234,20 @@ async function commit() {
     const wizard = db.collection("wizard");
     await wizard.createIndex({ kind: 1, id: 1 }, { unique: true });
 
+    const existing = await wizard.countDocuments({ kind: "room" });
+    if (existing && !REPLACE && !OVERWRITE) {
+        console.log(`The atlas already has ${existing} rooms. --write would recompute their names, sizes, zoom bands and every sheet trail's shape over the editor's work.
+` +
+            "Add --overwrite-layout if that is what you want. Nothing written.");
+        process.exit(1);
+    }
+    if (REPLACE && !YES) {
+        const n = await wizard.countDocuments({ kind: { $in: ["room", "path"] } });
+        console.log(`--replace would delete all ${n} rooms and trails (pictures, secrets and the map are kept). Add --yes to do it. Nothing written.`);
+        process.exit(1);
+    }
     if (REPLACE) {
-        const gone = await wizard.deleteMany({});
+        const gone = await wizard.deleteMany({ kind: { $in: ["room", "path"] } });
         console.log(`Cleared ${gone.deletedCount} existing records.`);
     } else {
         /* Anything without a sheet id is left alone unless --prune says

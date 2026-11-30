@@ -84,7 +84,16 @@ window.WizardMap = function WizardMap(options) {
        fitted exactly, is cut in half by the frame. */
     const FIT_MARGIN = 0.94;
 
+    /* The stage's size, kept by a ResizeObserver rather than measured (30 Nov
+       2026, the /wizard scan). clampPan asks on every frame of every glide,
+       pan and twenty-second reveal walk, and each getBoundingClientRect there
+       was a layout read; the observer is told when the size actually
+       changes, which is also the one moment the map has to refit (see
+       stageResized, below). Measured while there is no observer, or before
+       its first answer. */
+    let stageBox = null;
     function stageSize() {
+        if (stageBox) return stageBox;
         const box = stage.getBoundingClientRect();
         return { w: box.width, h: box.height };
     }
@@ -121,6 +130,16 @@ window.WizardMap = function WizardMap(options) {
         panX = held.x;
         panY = held.y;
         drawnIn = stageSize();
+    }
+
+    /* Where a screen point on the map is, for a position in per cent: the
+       inverse of screenToPct, worked out from the view rather than measured,
+       so a caller checking every frame where something is (the reveal card in
+       js/wizard.js) reads no layout at all (30 Nov 2026). Relative to the
+       stage's own top-left corner. */
+    function pctToStage(xPct, yPct) {
+        const scale = fit * zoom;
+        return { x: panX + (xPct / 100) * map.width * scale, y: panY + (yPct / 100) * map.height * scale };
     }
 
     /* ---------- gliding ----------
@@ -246,8 +265,15 @@ window.WizardMap = function WizardMap(options) {
            recompute because a number they mostly do not use was reassigned
            the same value. The transform above costs nothing by comparison:
            that is one compositor property on one element. */
+        /* AND ON THE PUBLIC PAGE IT IS SET ON THE ROOMS ALONE (30 Nov 2026,
+           the /wizard scan). It still changed on every frame of every zoom,
+           pinch and reveal walk, and on the canvas that restyled all ~2,100
+           elements of the map each time: 1.4s of style work in 120 frames on
+           a throttled phone, against 0.1s. The rooms' finger pads are the
+           only thing on that page that read it (css/wizard.css); the
+           editor's handles live elsewhere in the canvas and keep it there. */
         if (scaleVar === null || Math.abs(scale - scaleVar) > 1e-6) {
-            canvas.style.setProperty("--wiz-scale", scale);
+            (options.scaleVarOn === "rooms" ? roomsEl : canvas).style.setProperty("--wiz-scale", scale);
             scaleVar = scale;
         }
         /* Bands are a function of ZOOM ALONE — how faint a thing is depends
@@ -809,19 +835,54 @@ window.WizardMap = function WizardMap(options) {
         return { src: `/.netlify/images?${q.toString()}`, asked: width };
     }
 
+    /* Whether a picture is on screen, or within a screen of it: worked out
+       from where it is on the sheet, so asking reads no layout. A picture
+       is centred on its x/y; its height is its own h, or its width at the
+       picture's own shape once that is known. */
+    function layerNearView(el, layer) {
+        const { w: sw, h: sh } = stageSize();
+        const wPct = Number(layer.w) || 0;
+        if (!(wPct > 0) || !sw) return true;
+        const ratio = el.naturalWidth ? el.naturalHeight / el.naturalWidth : 1;
+        const hPct = Number(layer.h) > 0 ? Number(layer.h) : wPct * ratio * map.width / map.height;
+        const a = pctToStage((layer.x || 0) - wPct / 2, (layer.y || 0) - hPct / 2);
+        const b = pctToStage((layer.x || 0) + wPct / 2, (layer.y || 0) + hPct / 2);
+        return b.x > -sw && a.x < 2 * sw && b.y > -sh && a.y < 2 * sh;
+    }
+    let layersWaiting = false;
+
     function sizeLayer(el) {
         const state = layerRes.get(el);
         if (!state || state.full) return;
+        /* The picture's own width, learned from a copy that came back
+           narrower than asked: the image service never enlarges, so that is
+           the original's size, and any copy at least that wide is the
+           original over again, made a PNG (30 Nov 2026, the /wizard scan:
+           two JPEG layers came back 4-5 times their own weight). From then
+           on the original itself is what is asked for. */
+        if (el.complete && el.naturalWidth && state.asked !== Infinity && el.naturalWidth < state.asked - 1) state.natural = el.naturalWidth;
         const wanted = layerWanted(state.layer);
         if (state.asked >= wanted) return;
-        const next = layerCopy(state.layer, wanted);
+        /* Not for a picture nowhere near the frame (30 Nov 2026): the larger
+           copy was fetched for every picture on the sheet, so zooming in
+           anywhere downloaded the castle's 4MB original off screen. It is
+           asked for when the view comes near it (see scheduleLayerSizes). */
+        if (!layerNearView(el, state.layer)) { layersWaiting = true; return; }
+        let next = layerCopy(state.layer, wanted);
+        if (state.natural && next.asked !== Infinity && next.asked >= state.natural) next = { src: state.layer.image, asked: Infinity };
         state.asked = next.asked;
         state.latest = next.src;
         if (next.asked === Infinity) state.full = true;
         // Nothing on screen yet (or still arriving): just point it at the new one.
         if (!el.getAttribute("src") || !el.complete) { el.src = next.src; return; }
         const aside = new Image();
-        aside.onload = () => { if (state.latest === next.src && layerRes.get(el) === state) el.src = next.src; };
+        /* Decoded before it is swapped in (30 Nov 2026), so a big picture's
+           decode does not land inside a frame of the glide that asked for it. */
+        const swap = () => { if (state.latest === next.src && layerRes.get(el) === state) el.src = next.src; };
+        aside.onload = () => {
+            if (aside.naturalWidth && next.asked !== Infinity && aside.naturalWidth < next.asked - 1) state.natural = aside.naturalWidth;
+            if (aside.decode) aside.decode().then(swap, swap); else swap();
+        };
         aside.onerror = () => {
             if (state.latest !== next.src || layerRes.get(el) !== state) return;
             state.full = true;
@@ -834,6 +895,7 @@ window.WizardMap = function WizardMap(options) {
         clearTimeout(layerResTimer);
         layerResTimer = 0;
         layersSizedFor = layerScale();
+        layersWaiting = false;
         for (const el of layerRes.keys()) sizeLayer(el);
     }
 
@@ -842,7 +904,9 @@ window.WizardMap = function WizardMap(options) {
        once it has stopped asking for a moment, so a wheel spun in fetches the
        copy for where it ends rather than one for every notch on the way. */
     function scheduleLayerSizes() {
-        if (!layerRes.size || layerScale() <= layersSizedFor * 1.001) return;
+        // Or a picture left at its small copy because it was off screen,
+        // once the view has stopped moving somewhere new.
+        if (!layerRes.size || (layerScale() <= layersSizedFor * 1.001 && !layersWaiting)) return;
         clearTimeout(layerResTimer);
         layerResTimer = setTimeout(sizeLayers, 200);
     }
@@ -936,6 +1000,7 @@ window.WizardMap = function WizardMap(options) {
                    scenery. */
                 el.alt = options.revealHidden ? (layer.name || "") : "";
                 el.loading = "lazy";
+                el.decoding = "async";
                 /* An <img> is draggable by default, and that default eats
                    the gesture. Press an image and move a pixel and the
                    browser starts dragging the PICTURE — a ghost of it
@@ -1525,7 +1590,15 @@ window.WizardMap = function WizardMap(options) {
         }
     }
 
-    function render() {
+    /* render({ layers: false }) redraws the rooms and trails and leaves the
+       pictures (30 Nov 2026, the /wizard scan): every render threw away and
+       re-made all ten layer pictures, the paper and the detail sheet, which
+       then had to be decoded again, and an unlock, which adds rooms and
+       trails only, did that each time. On an iPhone the decoded pictures are
+       most of the memory the page has. The first render, and the editor's,
+       draw everything. */
+    let layersDrawn = false;
+    function render({ layers = true } = {}) {
         banded = [];
         // Everything below is about to be rebuilt, so whatever the bands were
         // last worked out for describes elements that will not exist.
@@ -1538,7 +1611,7 @@ window.WizardMap = function WizardMap(options) {
         stage.style.setProperty("--wiz-aspect", `${map.width} / ${map.height}`);
         // The background is drawn by drawLayers now, inside the same sheet
         // as the pictures — see the note there about blending.
-        drawLayers();
+        if (layers || !layersDrawn) { drawLayers(); layersDrawn = true; }
         /* The room the keyboard was on, found again once it is redrawn (30
            Oct 2026). drawRooms replaces every name, so a render under a
            focused one (a code typed at the map while a room had focus, which
@@ -1579,14 +1652,22 @@ window.WizardMap = function WizardMap(options) {
            same pop-in js/wizard.js queues a second answer to avoid. The page
            says how long it has left (options.busyFor, in ms) and the pass
            waits for it. */
+        /* Only when the handwriting is not in yet (30 Nov 2026): the pass
+           ran on every load, a warm one included, and a whole second render
+           is not "nearly free" on a phone. And without the pictures, which
+           the font does not touch. */
+        let fontIn = false;
+        try { fontIn = !!(document.fonts && document.fonts.check && document.fonts.check("22px Caveat")); } catch (e) { fontIn = false; }
         if (!refitForFonts && document.fonts && document.fonts.ready) {
             refitForFonts = true;
-            const whenIdle = () => {
-                const left = options.busyFor ? Number(options.busyFor()) || 0 : 0;
-                if (left > 0) setTimeout(whenIdle, left);
-                else render();
-            };
-            document.fonts.ready.then(whenIdle);
+            if (!fontIn) {
+                const whenIdle = () => {
+                    const left = options.busyFor ? Number(options.busyFor()) || 0 : 0;
+                    if (left > 0) setTimeout(whenIdle, left);
+                    else render({ layers: false });
+                };
+                document.fonts.ready.then(whenIdle);
+            }
         }
     }
 
@@ -1647,6 +1728,11 @@ window.WizardMap = function WizardMap(options) {
         if (options.onPointerDown && options.onPointerDown(e) === false) return;
         if (e.target.closest(".wiz-handle")) return;
         if (!panEnabled) return;
+        /* The main button only, for a mouse (30 Nov 2026, the /wizard scan): a
+           right-drag panned the map and then opened the context menu on
+           release, and a middle press panned alongside the browser's own
+           autoscroll. */
+        if (e.pointerType === "mouse" && e.button !== 0) return;
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         /* Two fingers or MORE (30 Sept 2026). A third finger used to fall
            through to the one-finger case below and start a drag from where
@@ -1826,16 +1912,28 @@ window.WizardMap = function WizardMap(options) {
     stage.addEventListener("gesturechange", refuseGesture, { passive: false });
     stage.addEventListener("gestureend", refuseGesture, { passive: false });
 
+    /* A wheel zooms, as before; sideways scrolling pans, and a trackpad pinch
+       (ctrl+wheel, in small steps) zooms at a usable speed (30 Nov 2026, the
+       /wizard scan). Telling a trackpad scroll from a wheel by its deltas is
+       a guess that misreads some mice, so a vertical scroll stays a zoom. A
+       ctrl+wheel from a mouse is a notch of 100 or so, held to the same jump
+       as an ordinary notch. A page step (deltaMode 2) is a frame height. */
     stage.addEventListener("wheel", e => {
         e.preventDefault();
-        // deltaMode 1 is lines rather than pixels (Firefox, mostly), and a
-        // line is worth roughly sixteen pixels of the same gesture.
-        const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-        zoomBy(Math.exp(-delta / 400), e.clientX, e.clientY);
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (stageSize().h || 600) : 1;
+        const dy = e.deltaY * unit, dx = e.deltaX * unit;
+        if (e.ctrlKey) { zoomBy(Math.exp(-Math.max(-60, Math.min(60, dy)) / 100), e.clientX, e.clientY); return; }
+        if (Math.abs(dx) > Math.abs(dy)) { glideTo(wantZoom, wantPanX - dx, wantPanY); return; }
+        zoomBy(Math.exp(-dy / 400), e.clientX, e.clientY);
     }, { passive: false });
 
+    /* Not on the map's own controls (30 Nov 2026): a quick double press of
+       - or + was two presses AND a 1.8x zoom towards the button's corner.
+       And the editor may claim a double click (on a trail, a picture or a
+       bend) by returning false, as it claims a press. */
     stage.addEventListener("dblclick", e => {
-        if (e.target.closest(".wiz-room")) return;
+        if (e.target.closest(".wiz-room, .wiz-controls, .wiz-search, .wiz-reveal, .wiz-whisper, .wiz-tooltip, .wiz-status, .wiz-handle")) return;
+        if (options.onDoubleClick && options.onDoubleClick(e) === false) return;
         zoomBy(1.8, e.clientX, e.clientY);
     });
 
@@ -1866,7 +1964,16 @@ window.WizardMap = function WizardMap(options) {
        keyboard lands on outside the frame is flown to instead, the way a
        search result is. Asked again after the scroll is undone, since the
        browser may scroll before focusin is heard. */
-    function showFocusedRoom() {
+    /* Only for the keyboard (30 Nov 2026, the /wizard scan). Chrome, Edge and
+       Firefox focus a button on the mouse press, so pressing on a room near
+       the frame's edge started the map gliding under the cursor before the
+       release, and the click landed on whatever had moved there: the sheet
+       never opened. A focus that follows a press within half a second is
+       the press's, and the room is left where it is. */
+    let lastPress = -1e9;
+    stage.addEventListener("pointerdown", () => { lastPress = performance.now(); }, true);
+    function showFocusedRoom(e) {
+        if (e && e.type === "focusin" && performance.now() - lastPress < 600) return;
         const el = document.activeElement && document.activeElement.closest
             ? document.activeElement.closest(".wiz-room") : null;
         if (!el || !roomsEl.contains(el)) return;
@@ -1886,27 +1993,57 @@ window.WizardMap = function WizardMap(options) {
     });
     stage.addEventListener("focusin", showFocusedRoom);
 
+    /* A resize keeps the middle the reader was looking at, not the pan.
+
+       ONE ROUTINE, two ways in (30 Nov 2026, the /wizard scan): the window
+       resizing, and the stage changing size on its own, which it does on a
+       phone when the header above it settles (fitStageToScreen in
+       js/wizard.js) and which only a render used to notice.
+
+       THE MIDDLE IS TAKEN AT THE FIRST EVENT OF A BURST, from where the view
+       is heading (a glide or a reveal walk may be running) and the stage
+       size it was last drawn in: the frames that run during the debounce
+       re-clamp against the new size and would otherwise move the middle by
+       half the change. Applied once the burst has settled. */
     let resizeTimer = null;
-    window.addEventListener("resize", () => {
+    let resizeMid = null;
+    function stageResized() {
+        if (!resizeMid && drawnIn) {
+            const scale = fit * wantZoom;
+            if (scale > 0) {
+                resizeMid = {
+                    x: ((drawnIn.w / 2 - wantPanX) / scale) / map.width * 100,
+                    y: ((drawnIn.h / 2 - wantPanY) / scale) / map.height * 100
+                };
+            }
+        }
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
-            // The map keeps its middle across a resize rather than its pan,
-            // which after a rotate or a window drag is what somebody was
-            // actually looking at.
-            /* The middle as it was drawn: the stage's size from then, since the
-               pan is still the one placed for it. Measured now, the new width
-               put the middle half the change in width off, and the map kept
-               its left edge instead (30 Nov 2026, the scan). */
-            const { w, h } = drawnIn || stageSize();
-            const scale = fit * zoom;
-            const midX = ((w / 2 - panX) / scale) / map.width * 100;
-            const midY = ((h / 2 - panY) / scale) / map.height * 100;
+            const mid = resizeMid;
+            resizeMid = null;
             fit = computeFit();
             // Not smooth: a resize has already moved everything, and easing
             // into place afterwards reads as the map wobbling.
-            flyTo(midX, midY, null, { smooth: false });
+            if (mid && Number.isFinite(mid.x) && Number.isFinite(mid.y)) flyTo(mid.x, mid.y, null, { smooth: false });
+            else applyTransform();
         }, 120);
-    });
+    }
+    if (typeof ResizeObserver === "function") {
+        new ResizeObserver(entries => {
+            const box = entries[entries.length - 1].contentRect;
+            // contentRect leaves out the border; the stage has none, but the
+            // box the pan is placed in is the border box, so measure that once.
+            const b = stage.getBoundingClientRect();
+            const next = { w: b.width, h: b.height };
+            // Against the size last drawn in when this is the first answer:
+            // the stage can settle between the first render and it.
+            const was = stageBox || drawnIn;
+            stageBox = next;
+            if (box && was && (Math.abs(was.w - next.w) > 0.5 || Math.abs(was.h - next.h) > 0.5)) stageResized();
+        }).observe(stage);
+    } else {
+        window.addEventListener("resize", stageResized);
+    }
 
     roomsEl.addEventListener("click", e => {
         const el = e.target.closest(".wiz-room");
@@ -1987,6 +2124,8 @@ window.WizardMap = function WizardMap(options) {
         zoomBy,
         flyTo,
         screenToPct,
+        pctToStage,
+        stageSize,
         fullName,
         roomName,
         /* Re-lays one trail's footprints in place, without touching the rest

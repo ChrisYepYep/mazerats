@@ -1003,7 +1003,9 @@
                                         </div>
 
                                         <div class="admin-wiz-group admin-wiz-group-save">
-                                            <span class="admin-wiz-dirty" id="wiz-admin-dirty" hidden></span>
+                                            <span class="admin-wiz-dirty" id="wiz-admin-dirty" role="status" aria-live="polite" hidden></span>
+                                            <button type="button" class="admin-action-pill" id="wiz-admin-undo" disabled title="Take back the last move (Ctrl+Z)">Undo</button>
+                                            <button type="button" class="admin-action-pill" id="wiz-admin-discard" disabled title="Put everything back where it was last saved">Discard unsaved</button>
                                             <button type="button" class="admin-action-pill admin-pill-solid" id="wiz-admin-save-positions" disabled title="Write every move you have made back to the map">Save positions</button>
                                         </div>
                                     </div>
@@ -1050,7 +1052,7 @@
                                         </div>
                                     </div>
 
-                                    <p class="admin-wiz-status" id="wiz-admin-status" hidden></p>
+                                    <p class="admin-wiz-status" id="wiz-admin-status" role="status" aria-live="polite" hidden></p>
 
                                     <div class="admin-wiz-inspector" id="wiz-admin-inspector" hidden></div>
                                 </div>
@@ -1152,7 +1154,8 @@
                                         <p class="admin-hint">A GIF has no compression between frames, so its size is roughly width &times; height &times; frames. 480px for five seconds at 12 a second is around 2MB; Discord takes 10MB. The estimate below is worked out before anything is made.</p>
                                         <div class="admin-wiz-band-row">
                                             <button type="button" class="admin-action-pill admin-pill-solid" id="wiz-gif-make" disabled>Make the GIF</button>
-                                            <span class="admin-hint" id="wiz-gif-status">Set a start and an end first.</span>
+                                            <button type="button" class="admin-action-pill" id="wiz-gif-cancel" style="display: none;">Stop</button>
+                                            <span class="admin-hint" id="wiz-gif-status" role="status" aria-live="polite">Set a start and an end first.</span>
                                         </div>
                                         <div id="wiz-gif-result" hidden>
                                             <img id="wiz-gif-preview" alt="The GIF just made" class="admin-wiz-gif-preview">

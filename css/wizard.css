@@ -167,8 +167,14 @@
     flex-shrink: 0;
     max-width: min(30vw, 100%);
     height: auto;
-    image-rendering: pixelated;
+    /* crisp-edges first, as the fallback, and pixelated last, so it is the
+       one that wins where both are known (30 Nov 2026: WebKit took the later
+       crisp-edges). */
     image-rendering: crisp-edges;
+    image-rendering: pixelated;
+    /* Not a link, and its foot hangs over the map: presses there go through
+       to the map under it rather than starting nothing (30 Nov 2026). */
+    pointer-events: none;
 
     /* Tucked up under the top bar and hanging over the map.
 
@@ -274,6 +280,17 @@
     max-height: calc(100dvh - 200px);
     min-height: 360px;
     margin: 0 16px 16px;
+    /* ITS WIDTH SAID, not left to the engine (30 Nov 2026, the /wizard scan).
+       Once max-height clamps, Safari carries the aspect ratio back into the
+       width and drew a map-shaped frame against the left margin, 704 of 1248
+       pixels wide, where Chrome keeps the full width. Full width in both,
+       the map letterboxed inside, as Chrome always drew it. */
+    width: calc(100% - 32px);
+    box-sizing: border-box;
+    /* Its own stacking context, so the hover card, the reveal card and the
+       zoom buttons are stacked inside the frame and not against the search
+       results and the touch secret sheet in the header above it. */
+    isolation: isolate;
     overflow: hidden;
     border: 2px solid var(--chrome-border);
     border-radius: 10px;
@@ -384,8 +401,22 @@
    the opening glide was a new fractal-noise render tens of megabytes big, and
    iOS ends a tab that does that. The same two SVGs drawn once into PNGs
    (assets/img/wizard/stain-*.png, the fine one at twice its size so it holds
-   up zoomed in); a computer keeps the SVGs, unchanged. */
-@media (pointer: coarse) {
+   up zoomed in); a computer keeps the SVGs, unchanged.
+
+   ANY TOUCH SCREEN, AND EVERY iPAD (30 Nov 2026, the /wizard scan). The test
+   was (pointer: coarse), which asks about the MAIN pointer: an iPad with a
+   trackpad or a mouse attached reports a fine one, and was back on the SVGs.
+   any-pointer asks whether there is a finger at all, and
+   -webkit-touch-callout is a property only iOS and iPadOS Safari know, so an
+   iPad is caught whatever is plugged into it. (The small grain tile stays an
+   SVG: as a picture it was 600KB of noise for 4% of a frame.) */
+@media (any-pointer: coarse) {
+    .wiz-paper {
+        --wiz-stain-fine: url("/assets/img/wizard/stain-fine.png");
+        --wiz-stain-coarse: url("/assets/img/wizard/stain-coarse.png");
+    }
+}
+@supports (-webkit-touch-callout: none) {
     .wiz-paper {
         --wiz-stain-fine: url("/assets/img/wizard/stain-fine.png");
         --wiz-stain-coarse: url("/assets/img/wizard/stain-coarse.png");
@@ -400,13 +431,21 @@
    handed-over element inside the scaled 5400x4600 canvas takes the canvas with
    it, drawn at its full unscaled size: near a gigabyte on a 3x iPhone. With no
    fades the canvas stays painted straight to the screen at the size it is
-   shown. They show and hide at once instead; a computer keeps its fades. */
-@media (pointer: coarse) {
-    .wiz-canvas .wiz-layer,
-    .wiz-canvas .wiz-trail,
-    .wiz-canvas .wiz-room,
-    .wiz-canvas .wiz-bg-detail { transition: none; }
-}
+   shown. They show and hide at once instead.
+
+   NOW ON EVERY DEVICE (30 Nov 2026, the /wizard scan). Keyed on the pointer,
+   it missed an iPad with a trackpad, which reports a fine one, and a computer
+   was paying the same way: 80 to 100 composited layers mid-glide, the canvas
+   among them at 5400x4600, against 4 without the fades. Nothing much is
+   lost: a glide or a pinch crosses a band a frame at a time, and applyBands
+   (js/wizard-map.js) ramps the opacity across the edge as it goes, so the
+   fade is still there; only a jump (a link landing, a resize) now cuts. The
+   rule stays strong enough to beat every transition declared on these
+   below. */
+.wiz-canvas .wiz-layer,
+.wiz-canvas .wiz-trail,
+.wiz-canvas .wiz-room,
+.wiz-canvas .wiz-bg-detail { transition: none !important; }
 
 /* ?lite= on the atlas's address (30 Nov 2026), for finding what a phone cannot
    draw: paper, blend, layers, prints, trails or shadow, any of them, comma
@@ -441,7 +480,8 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
    moving. */
 .wiz-bg-detail {
     opacity: 0;
-    transition: opacity 0.45s ease;
+    /* No fade (30 Nov 2026): nothing inside the canvas transitions; see the
+       note above .wiz-canvas .wiz-layer, and tools/test-wizard-layers.js. */
 }
 
 .wiz-bg-detail.is-in { opacity: 1; }
@@ -503,12 +543,13 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
     position: absolute;
     transform: translate(-50%, -50%);
     pointer-events: none;
-    transition: opacity 0.25s ease;
+    /* No fade (30 Nov 2026): see .wiz-canvas .wiz-layer above. */
     /* Said here as well as by draggable=false in js/wizard-map.js, because
        Safari honours this one and not always the attribute. Without it a
        press on a picture becomes a native image drag, which swallows the
        click and double-click behind it. */
     -webkit-user-drag: none;
+    -webkit-user-select: none;
     user-select: none;
 }
 
@@ -521,7 +562,7 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
     position: absolute;
     inset: 0;
     pointer-events: none;
-    transition: opacity 0.25s ease;
+    /* No fade (30 Nov 2026): see .wiz-canvas .wiz-layer above. */
 }
 
 .wiz-print {
@@ -627,16 +668,23 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
     width: max-content;
     cursor: var(--cursor-pointer);
     transform: translate(-50%, -50%) rotate(var(--room-turn, 0deg)) scale(var(--room-scale, 1));
-    transition: opacity 0.25s ease, background-color 0.15s ease, filter 0.15s ease;
+    /* No fade (30 Nov 2026): see .wiz-canvas .wiz-layer above. */
 }
 
-.wiz-room:hover,
+/* :hover only where a pointer can hover (30 Nov 2026): on iOS it sticks to the
+   last thing tapped, so a room kept its glow after its sheet was closed. */
 .wiz-room:focus-visible {
     background: var(--wiz-glow);
-    /* A glow alone is how hovering looks too; the ring is what says "the
-       keyboard is here", as it does across the rest of the site. */
     outline: 2px solid #e9c88c;
     outline-offset: 2px;
+}
+@media (hover: hover) {
+    .wiz-room:hover {
+        background: var(--wiz-glow);
+        outline: 2px solid #e9c88c;
+        outline-offset: 2px;
+    }
+    .wiz-room:hover .wiz-room-ink { filter: drop-shadow(0 0 6px rgba(233, 200, 140, 0.9)); }
 }
 
 /* A room nobody has walked yet — the ?? marks on the drawing. Dimmed and
@@ -696,25 +744,15 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
     white-space: nowrap;
 }
 
-.wiz-room:hover .wiz-room-ink,
 .wiz-room:focus-visible .wiz-room-ink {
     filter: drop-shadow(0 0 6px rgba(233, 200, 140, 0.9));
 }
 
-/* Landed on from search: a pulse rather than a permanent mark, because it
-   answers "which of these is the one I asked for" and then stops mattering. */
-@keyframes wiz-found {
-    0%, 100% { background-color: transparent; }
-    30% { background-color: var(--wiz-glow); }
-}
-
-.wiz-room.is-found {
-    animation: wiz-found 0.55s ease 3;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .wiz-room.is-found { animation: none; background-color: var(--wiz-glow); }
-}
+/* Landed on from search: a mark for a moment (js/wizard.js takes it off
+   after 1.6s), because it answers "which of these is the one I asked for"
+   and then stops mattering. Held, not pulsed (30 Nov 2026): nothing inside
+   the canvas is animated by the stylesheet, see the passage note below. */
+.wiz-room.is-found { background-color: var(--wiz-glow); }
 
 /* ---------- hover card ---------- */
 
@@ -844,7 +882,13 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
     color: var(--parchment);
     font-family: inherit;
     font-size: 13px;
+    /* A search field since 30 Nov 2026 (the keyboard's Search key, no
+       autocorrect); drawn as the plain box it was, not Safari's pill. */
+    -webkit-appearance: none;
+    appearance: none;
 }
+
+.wiz-search input::-webkit-search-decoration { -webkit-appearance: none; }
 
 .wiz-search input::placeholder { color: var(--parchment-dim); }
 
@@ -873,6 +917,8 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
 }
 
 .wiz-result:hover { background: var(--chrome-highlight); }
+/* Inside, because the list clips (30 Nov 2026). */
+.wiz-result:focus-visible { outline-offset: -2px; }
 .wiz-result-note { color: var(--parchment-dim); font-size: 11px; }
 .wiz-result-empty { margin: 0; padding: 8px 10px; color: var(--parchment-dim); font-size: 12px; }
 
@@ -935,6 +981,7 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
        is something to read here — and `help` is the one cursor that says
        exactly that without promising an action. */
     cursor: help;
+    -webkit-user-select: none;
     user-select: none;
 }
 
@@ -1097,7 +1144,9 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
     background: rgba(18, 12, 7, 0.92);
     text-align: center;
     pointer-events: none;
-    animation: wiz-reveal-in 0.5s ease both;
+    /* backwards, not both (30 Nov 2026): a fill that holds the last frame
+       outranks .is-going's opacity, so the card never faded out, it vanished. */
+    animation: wiz-reveal-in 0.5s ease backwards;
 }
 
 .wiz-reveal[hidden] { display: none; }
@@ -1166,64 +1215,21 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
 
 .wiz-whisper[hidden] { display: none; }
 
-/* A passage arriving, one footprint at a time.
+/* A passage arriving, one footprint at a time: the footprints land in the
+   order they were walked and the room's name arrives last.
 
-   The rooms and trails a secret brings are drawn by the same code as
-   everything else; this is only the first few seconds of them being there.
-   Rather than fading the lot in at once, the footprints land in the order
-   they were walked and the room's name arrives last — somebody is going
-   somewhere, and you find out where when they get there.
-
-   OPACITY ONLY, in both animations, and that is not a stylistic choice.
-   Every footprint carries an inline transform — its position on the sheet
-   and the angle of the stride — and every room name carries its own scale
-   and rotation. An animation touching transform would throw all of that
-   away for as long as it ran, scattering the prints to the top-left corner
-   of the map.
-
-   The delays are set per element by markFound in js/wizard.js, which spaces
-   them to fill a fixed span however many prints there are: a short passage
-   is walked slowly, a long one does not take all afternoon. Both classes are
-   taken off once they have played — animation fill-mode holds the final
-   opacity, which would otherwise sit on top of the zoom bands' own. */
-@keyframes wiz-step-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-}
-
-/* Shorter than the gap between prints, near enough — see WALK_STEP in
-   js/wizard.js. A print that is still fading when the next two have landed
-   turns a walk into a wipe, which is exactly what it looked like when the
-   fade was 360ms and the prints were 71ms apart. Just over one print is in
-   motion at a time now, which reads as a footfall rather than a strobe. */
-.wiz-print.is-stepping {
-    animation: wiz-step-in 240ms ease-out both;
-    animation-delay: var(--step-delay, 0ms);
-}
-
-/* A ruled trail inking itself in, for the passages that are drawn as a pen
-   stroke rather than walked. Slower than a footprint because it stands for
-   several of them — markFound gives it a slot of its own and passes the
-   length of that slot down as --ink-time. */
-.wiz-arc.is-inking {
-    animation: wiz-step-in var(--ink-time, 1200ms) ease-in-out both;
-    animation-delay: var(--step-delay, 0ms);
-}
-
-/* Slower than a footprint, because it is the arrival rather than one more
-   pace — and long enough to read as the map settling rather than blinking. */
-.wiz-room.is-arriving {
-    animation: wiz-step-in 900ms ease-out both;
-    animation-delay: var(--step-delay, 0ms);
-}
+   NOT ANIMATED HERE ANY MORE (30 Nov 2026, the /wizard scan). These were CSS
+   opacity animations with a delay each, and an animating element inside the
+   scaled canvas is handed to the graphics chip with the whole 5400x4600
+   canvas behind it: the iPhone crash again, on every reveal. stepIn in
+   js/wizard.js holds each piece at 0 and brings it up inline instead. NO
+   animation or transition may be set on anything inside .wiz-canvas;
+   tools/test-wizard-layers.js fails if one is. */
 
 /* Somebody who would rather the map did not perform. The flight itself is
    handled in js/wizard.js, which cuts straight to the destination. */
 @media (prefers-reduced-motion: reduce) {
     .wiz-reveal { animation: none; }
-    .wiz-print.is-stepping,
-    .wiz-arc.is-inking,
-    .wiz-room.is-arriving { animation: none; }
 }
 
 /* ---------- the room sheet ----------
@@ -1305,8 +1311,11 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
 
 .wiz-modal-desc.is-empty { color: var(--parchment-dim); font-style: italic; }
 
-.wiz-modal-exits h4 {
+.wiz-modal-exits h3 {
     margin: 0 0 8px;
+    font-family: inherit;
+    font-weight: 700;
+    line-height: 1.3;
     color: var(--parchment-dim);
     font-size: 10px;
     text-transform: uppercase;
@@ -1382,6 +1391,12 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
     color: var(--parchment-dim);
     font-family: inherit;
     font-size: 12px;
+}
+/* 16px on a touch screen (30 Nov 2026): iOS zooms the page into any field
+   under that when it is tapped, readonly ones too, and on this page a zoomed
+   page is one you cannot pinch back from over the map. */
+@media (pointer: coarse) {
+    .wiz-modal-share input { font-size: 16px; }
 }
 
 /* ===========================================================
@@ -1563,7 +1578,7 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
 
 /* The button inside a draggable row needs its own cursor back, and must not
    start a drag of its own when it is pressed. */
-.admin-wiz-hold-drop { cursor: pointer; }
+.admin-wiz-hold-drop { cursor: var(--cursor-pointer); }
 
 /* Fixed width so the names line up down the list rather than starting at a
    different place depending on whether it is a room or a trail. */
@@ -1611,7 +1626,7 @@ html[data-wiz-lite~="trails"] .wiz-trails { display: none !important; }
     color: var(--parchment-dim);
     font-size: 16px;
     line-height: 1;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
 }
 
 .admin-wiz-hold-drop:hover {
@@ -2330,18 +2345,16 @@ body.is-albus .admin-panel[data-panel="wizard"] .admin-wiz-inline-form [data-cle
 
 @media (max-width: 720px) {
     .wiz-stage { margin: 0 8px 8px; }
-    .wiz-head { padding: 0 12px; gap: 6px 12px; }
+    .wiz-stage:not(.admin-wiz-stage) { width: calc(100% - 16px); }
     /* Top rather than centre, so the title sits against the crest's own top
        edge instead of floating in the middle of it once the tools below have
        made the row taller than either. */
-    .wiz-head { align-items: flex-start; }
-    /* Less overhang on a phone, where the crest is smaller and 24px would
-       be most of its bottom banner. */
-    .wiz-crest { margin-top: -4px; margin-bottom: -14px; }
-    /* The crest keeps its own size here too — see .wiz-crest. Only the rail
-       tightens, because on a phone the title beside it has already dropped to
-       two lines and there is much less room to give away. */
-    .wiz-crest { max-width: 22vw; }
+    .wiz-head { padding: 0 12px; gap: 6px 12px; align-items: flex-start; }
+    /* Less overhang on a phone, where the crest is smaller and the desktop's
+       52px would be most of its bottom banner. The crest keeps its own size
+       here too (see .wiz-crest); only the rail tightens, because on a phone
+       the title beside it has already dropped to two lines. */
+    .wiz-crest { margin-top: -4px; margin-bottom: -14px; max-width: 22vw; }
     /* Allowed to shrink, so the title stays BESIDE the crest rather than
        wrapping under it. Without this the headings block keeps its full
        intrinsic width — the h1 is 250px of "The Sorcerer's Atlas" — and on a
@@ -2474,3 +2487,64 @@ body.is-albus .admin-panel[data-panel="wizard"] .admin-wiz-inline-form [data-cle
     .admin-wiz-toolbar button,
     .admin-wiz-hold-tools button { min-height: 38px; min-width: 38px; }
 }
+
+/* ---------- short AND narrow (30 Nov 2026, the /wizard scan) ----------
+
+   The narrow block above comes after the short one and restated the crest's
+   width and the title's size, so a window both under 720 wide and under 620
+   tall (a landscape phone, a laptop at 200%) got a 125-141px crest, a
+   two-row header, and zoom buttons below the bottom of the screen, which on
+   this page cannot be scrolled to (a swipe pans the map). Last, so it wins:
+   a small crest, a small title, no blurb, and the tools beside the title
+   rather than on a row of their own. Landscape only: a portrait phone under
+   620 tall (an SE) has the width for neither, and its own layout fits. */
+@media (max-width: 720px) and (max-height: 620px) and (orientation: landscape) {
+    .wiz-crest { max-width: min(22vw, 84px); margin-bottom: -10px; }
+    .wiz-head h1 { font-size: clamp(18px, 3.4vw, 22px); white-space: nowrap; }
+    .wiz-blurb { display: none; }
+    .wiz-headings { flex: 0 0 auto; }
+    /* The search and the tally stacked beside the title, each a slim row. */
+    .wiz-tools { flex: 1 1 0; min-width: 0; flex-direction: column; align-items: stretch; gap: 4px; margin-left: 0; }
+    .wiz-search, .wiz-secrets { flex: 0 0 auto; width: 100%; }
+    .wiz-secret-tally { padding: 4px 10px; }
+}
+
+/* ---------- light mode under Frost (30 Nov 2026, the /wizard scan) ----------
+
+   The bulb under Frost turns the window surfaces pale and --parchment-dim
+   with them, and this sheet is not built by tools/themes.js, so every line
+   here set in --parchment-dim (the room sheet's description and labels, the
+   link, the door names, the search notes, the clues) was pale ice on pale
+   blue, 1.2 to 1.9:1. The deep navy the light sheet gives paragraphs, on the
+   Atlas's own surfaces only. */
+html[data-light] :is(.wiz-modal-body, .wiz-modal-share, .wiz-results, .wiz-secret-sheet, .wiz-search, .wiz-head, .wiz-secrets) {
+    --parchment-dim: #1e2f49;
+}
+
+/* The sheet's title bar keeps the base padding (30 Nov 2026): style.css
+   reserves 84px each end for the maze window's pair of buttons, which this
+   sheet does not have, and on a phone a room's name was cut to a dozen
+   letters. */
+#wiz-modal .chrome-titlebar { --titlebar-pad: 28px; }
+
+/* Reduced motion: the fades go too, not only the animations (30 Nov 2026).
+   1ms rather than none, so anything waiting on transitionend still hears it. */
+@media (prefers-reduced-motion: reduce) {
+    /* (Nothing inside the map fades any more; see .wiz-canvas .wiz-layer.) */
+    .wiz-stage,
+    .wiz-reveal.is-going { transition-duration: 1ms !important; }
+}
+
+/* Printing (30 Nov 2026): it printed the dark page, the search, the zoom
+   buttons and the footer round a screen-sized crop of the map. The map as
+   it is framed, on white, and nothing else. */
+@media print {
+    .site-header, .site-footer, .wiz-tools, .wiz-controls, .wiz-tooltip, .wiz-reveal, .wiz-whisper, #nl-badge-frame { display: none !important; }
+    body { background: #fff !important; }
+    .wiz-stage { box-shadow: none; border-color: #999; height: 180mm; max-height: none; opacity: 1; break-inside: avoid; }
+}
+
+/* Vice (30 Nov 2026): its chrome border is near-black on a near-black page,
+   so the map's frame and the results list had no edge at all. Its own pink,
+   dimmed. */
+html[data-theme="vice"] :is(.wiz-stage, .wiz-results, .wiz-search input) { border-color: rgba(167, 78, 123, 0.55); }

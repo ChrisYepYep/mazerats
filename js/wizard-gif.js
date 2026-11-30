@@ -104,7 +104,27 @@ window.WizardGif = (function () {
             cache.delete(url);
         }
         recordingUrls = [];
+        /* And every picture that has finished loading is let go as well
+           (30 Nov 2026, the /wizard scan): the cache kept every src it was
+           ever asked for for the life of the Warren tab - each resized
+           /.netlify/images copy of a picture, the pictures since replaced -
+           so it only ever grew. One still loading is kept, because something
+           is waiting on it. The next recording fetches from the browser's own
+           cache, which is quick. */
+        for (const [src, entry] of cache) {
+            if (entry.settled) cache.delete(src);
+        }
     }
+
+    /* ONE RECORDING AT A TIME (30 Nov 2026, the /wizard scan). The cache,
+       the blob URLs and the kept paper above are shared by the whole module,
+       and a second record() started while one was running had the first
+       one's endRecording() empty them under it - the second then ran
+       uncached at about a second a frame. The panel no longer lets a second
+       one start, and this is the backstop for anything else that calls
+       record(). `cancelled` is set by stop(), and looked at between frames. */
+    let recordingNow = false;
+    let cancelled = false;
 
     function infoFor(el) {
         if (styleCache) {
@@ -160,15 +180,35 @@ window.WizardGif = (function () {
     const cache = new Map();
 
     function load(src) {
-        if (cache.has(src)) return cache.get(src);
-        const p = new Promise((resolve, reject) => {
+        if (cache.has(src)) return cache.get(src).promise;
+        const entry = { settled: false, promise: null };
+        entry.promise = new Promise((resolve, reject) => {
             const img = new Image();
-            img.onload = () => resolve(img);
-            img.onerror = () => reject(new Error("could not load " + src.slice(0, 60)));
+            img.onload = () => { entry.settled = true; resolve(img); };
+            /* A failure is not remembered (30 Nov 2026, the /wizard scan): it
+               was kept as a rejected promise, so one network blip left that
+               picture out of every GIF made until the page was reloaded. */
+            img.onerror = () => {
+                if (cache.get(src) === entry) cache.delete(src);
+                reject(new Error("could not load " + src.slice(0, 60)));
+            };
             img.src = src;
         });
-        cache.set(src, p);
-        return p;
+        cache.set(src, entry);
+        return entry.promise;
+    }
+
+    /* The lengths in a CSS shadow, in order, as numbers (30 Nov 2026, the
+       /wizard scan). The computed value puts the colour FIRST -
+       "rgba(124, 84, 42, 0.2) 0px 0px 300px 0px inset" - so the first number
+       in it is a colour channel or the x-offset, never the blur. The blur is
+       the third length; the colour is the rgb()/rgba() wherever it sits. */
+    function shadowParts(value) {
+        const text = String(value || "");
+        if (!text || text === "none") return null;
+        const colour = /rgba?\([^)]*\)/.exec(text);
+        const lengths = (text.replace(/rgba?\([^)]*\)/g, " ").match(/-?\d+(?:\.\d+)?px/g) || []).map(parseFloat);
+        return { colour: colour ? colour[0] : null, blur: lengths.length >= 3 ? lengths[2] : null };
     }
 
     const urlIn = value => {
@@ -182,9 +222,37 @@ window.WizardGif = (function () {
        the lit gradient underneath, the two stains, and the grain on top.
        Read from the page's own custom properties rather than copied, so the
        GIF cannot end up on last month's parchment. */
+    /* The paper's textures as the sheet itself sees them (30 Nov 2026, the
+       /wizard scan). The stylesheet swaps the two stains for PNGs on a touch
+       screen, and it does that on .wiz-paper, not on :root - so reading the
+       root gave the GIF the SVG stains on every device, and the paper in it
+       was not the one on the screen. The sheet's own computed style inherits
+       the root's values and sees any override; the root is only the fallback
+       for a page with no sheet. A url("/assets/img/wizard/stain-*.png") is
+       drawn the same way as the data: URI form - it is same-origin, so it
+       taints nothing. */
+    function paperTextures(paperEl) {
+        const read = el => {
+            const style = getComputedStyle(el);
+            return {
+                grain: style.getPropertyValue("--wiz-grain").trim(),
+                fine: style.getPropertyValue("--wiz-stain-fine").trim(),
+                coarse: style.getPropertyValue("--wiz-stain-coarse").trim()
+            };
+        };
+        const own = paperEl ? read(paperEl) : null;
+        const root = read(document.documentElement);
+        return {
+            grain: (own && own.grain) || root.grain,
+            fine: (own && own.fine) || root.fine,
+            coarse: (own && own.coarse) || root.coarse
+        };
+    }
+
     async function drawPaper(ctx, w, h, paperEl) {
         const root = getComputedStyle(document.documentElement);
         const tone = name => root.getPropertyValue(name).trim();
+        const textures = paperTextures(paperEl);
 
         // radial-gradient(ellipse at 50% 42%, lit 0%, paper 38%, deep 100%)
         ctx.save();
@@ -201,16 +269,23 @@ window.WizardGif = (function () {
 
         // The stains, each laid once across the whole sheet, and the grain
         // tiled at the size the stylesheet tiles it.
-        for (const name of ["--wiz-stain-coarse", "--wiz-stain-fine"]) {
-            const src = urlIn(root.getPropertyValue(name));
+        for (const value of [textures.coarse, textures.fine]) {
+            const src = urlIn(value);
             if (!src) continue;
             try { ctx.drawImage(await load(src), 0, 0, w, h); } catch (e) { /* a stain is not worth failing over */ }
         }
-        const grainSrc = urlIn(root.getPropertyValue("--wiz-grain"));
+        const grainSrc = urlIn(textures.grain);
         if (grainSrc) {
             try {
                 const grain = await load(grainSrc);
                 const tile = ctx.createPattern(grain, "repeat");
+                /* At 260 map pixels a tile, as the stylesheet's
+                   background-size has it (30 Nov 2026, the /wizard scan): the
+                   pattern was tiling at the SVG's own 220. */
+                const across = grain.naturalWidth || grain.width;
+                if (tile && across && tile.setTransform && window.DOMMatrix) {
+                    tile.setTransform(new DOMMatrix().scale(260 / across));
+                }
                 ctx.save();
                 ctx.fillStyle = tile;
                 ctx.fillRect(0, 0, w, h);
@@ -221,17 +296,32 @@ window.WizardGif = (function () {
         /* The vignette where the sheet meets the table. An inset box-shadow
            has no canvas equivalent, so it is four edge gradients — which is
            what an inset shadow on a rectangle looks like anyway. */
-        const shade = paperEl ? getComputedStyle(paperEl).boxShadow : "";
-        const depth = /(\d+)px/.exec(shade || "");
-        const reachIn = Math.min(w, h) * 0.12 * (depth ? Math.min(2, parseInt(depth[1], 10) / 300) : 1);
+        /* (30 Nov 2026, the /wizard scan.) This read the FIRST number in the
+           computed shadow, which is "0" - the computed value starts with the
+           colour and then the x-offset - so the vignette was zero wide and
+           no GIF ever had one. The blur is now the third length. And it is
+           drawn whatever the page's shadow says, at the page's look of today
+           (300px, rgba(124, 84, 42, 0.20)) when the sheet has none or it
+           cannot be read: the shadow may be taken off the page's sheet for
+           speed, and the GIF should still look like the map. */
+        const shade = shadowParts(paperEl ? getComputedStyle(paperEl).boxShadow : "");
+        const blur = shade && shade.blur > 0 ? shade.blur : 300;
+        const edgeColour = (shade && shade.colour) || "rgba(124, 84, 42, 0.20)";
+        const reachIn = Math.min(w, h) * 0.12 * Math.min(2, blur / 300);
+        const clear = edgeColour.replace(/rgba?\(([^,]+),([^,]+),([^,)]+)(?:,[^)]*)?\)/, "rgba($1,$2,$3, 0)");
         const edges = [
             [0, 0, reachIn, 0], [w, 0, w - reachIn, 0],
             [0, 0, 0, reachIn], [0, h, 0, h - reachIn]
         ];
         for (const [x0, y0, x1, y1] of edges) {
             const g = ctx.createLinearGradient(x0, y0, x1, y1);
-            g.addColorStop(0, "rgba(124, 84, 42, 0.20)");
-            g.addColorStop(1, "rgba(124, 84, 42, 0)");
+            try {
+                g.addColorStop(0, edgeColour);
+                g.addColorStop(1, clear);
+            } catch (e) {
+                g.addColorStop(0, "rgba(124, 84, 42, 0.20)");
+                g.addColorStop(1, "rgba(124, 84, 42, 0)");
+            }
             ctx.fillStyle = g;
             ctx.fillRect(0, 0, w, h);
         }
@@ -319,7 +409,11 @@ window.WizardGif = (function () {
         }
         const band = attached.bandOpacityAt ? attached.bandOpacityAt(record, atZoom) : 1;
         const own = record.opacity == null ? 1 : Number(record.opacity);
-        return band * own;
+        /* An unwalked room is dimmed on the public map (applyBands in
+           js/wizard-map.js), so it is here too (30 Nov 2026, the /wizard
+           scan). */
+        const walked = el.dataset.kind === "room" && record.status === "unwalked" ? 0.7 : 1;
+        return band * own * walked;
     }
 
     // The zoom the map would be at with this much of it across the stage —
@@ -348,16 +442,25 @@ window.WizardGif = (function () {
         /* Kept per sheet SIZE as well as per width (1 Oct 2026): saving new
            map dimensions in the same sitting left the old sheet's paper
            here, stretched to the new shape on every frame after. */
+        /* And per texture (30 Nov 2026, the /wizard scan): the stains are
+           PNGs on a touch screen and SVGs elsewhere, and a tablet turned into
+           a laptop changes which, so the paper kept from before the switch
+           is not this paper any more. */
+        const paperEl = canvasEl.querySelector(".wiz-paper");
+        const t = paperTextures(paperEl);
+        const look = [t.grain, t.fine, t.coarse].join("\n");
         if (paperKeep && paperKeep.width === Math.round(width)
-            && paperKeep.mapW === mapW && paperKeep.mapH === mapH) return paperKeep;
+            && paperKeep.mapW === mapW && paperKeep.mapH === mapH
+            && paperKeep.look === look) return paperKeep;
         const sheet = document.createElement("canvas");
         sheet.width = Math.round(width);
         sheet.height = Math.round(mapH * (width / mapW));
         const ctx = sheet.getContext("2d");
         ctx.scale(width / mapW, width / mapW);
-        await drawPaper(ctx, mapW, mapH, canvasEl.querySelector(".wiz-paper"));
+        await drawPaper(ctx, mapW, mapH, paperEl);
         sheet.mapW = mapW;
         sheet.mapH = mapH;
+        sheet.look = look;
         paperKeep = sheet;
         return sheet;
     }
@@ -430,8 +533,15 @@ window.WizardGif = (function () {
         ctx.drawImage(await paperStill(canvasEl, opts.paperWidth || 1600), 0, 0, mapW, mapH);
         if (onProgress) onProgress(0.15);
 
-        // An uploaded background, if this map has one, sits on the paper.
+        /* An uploaded background, if this map has one, sits on the paper.
+           The close-up sheet (img.wiz-bg-detail) is drawn only in frames at
+           or past the zoom it comes in at (30 Nov 2026, the /wizard scan): it
+           matched img.wiz-bg as well, so it was drawn at full strength in
+           every frame, over the small sheet, whatever the zoom. */
+        const mapRecord = attached && attached.getMap ? attached.getMap() : null;
+        const detailAt = Number(mapRecord && mapRecord.backgroundDetailZoom) || 2.5;
         for (const bg of canvasEl.querySelectorAll("img.wiz-bg")) {
+            if (bg.classList.contains("wiz-bg-detail") && !(atZoom != null && atZoom >= detailAt)) continue;
             try { ctx.drawImage(await load(bg.currentSrc || bg.src), 0, 0, mapW, mapH); } catch (e) {}
         }
 
@@ -506,18 +616,32 @@ window.WizardGif = (function () {
                     // The stroke colours live in the stylesheet, which an SVG
                     // drawn as an image cannot reach — so they are copied on
                     // to each shape before it leaves the page.
+                    /* Read with the editor's own marks taken off the trail
+                       (30 Nov 2026, the /wizard scan): a selected trail's
+                       arrowheads are amber and a picked one's are stronger,
+                       and that went into the shared GIF. The classes come
+                       off and go back on inside this one synchronous stretch,
+                       so the page never paints without them and a selection
+                       made while the GIF is being drawn is not disturbed. */
+                    const marks = ["is-selected", "is-picked", "is-trail-from", "is-unlocked"]
+                        .filter(c => trail.classList.contains(c));
+                    marks.forEach(c => trail.classList.remove(c));
                     const from = [...svg.querySelectorAll("path, line, polyline, circle")];
-                    [...clone.querySelectorAll("path, line, polyline, circle")].forEach((node, i) => {
-                        const live = from[i];
-                        if (!live) return;
-                        const cs = getComputedStyle(live);
-                        node.setAttribute("stroke", cs.stroke);
-                        node.setAttribute("fill", cs.fill);
-                        node.setAttribute("stroke-width", cs.strokeWidth);
-                        node.setAttribute("stroke-linecap", cs.strokeLinecap);
-                        node.setAttribute("opacity", cs.opacity);
-                        node.removeAttribute("class");
-                    });
+                    try {
+                        [...clone.querySelectorAll("path, line, polyline, circle")].forEach((node, i) => {
+                            const live = from[i];
+                            if (!live) return;
+                            const cs = getComputedStyle(live);
+                            node.setAttribute("stroke", cs.stroke);
+                            node.setAttribute("fill", cs.fill);
+                            node.setAttribute("stroke-width", cs.strokeWidth);
+                            node.setAttribute("stroke-linecap", cs.strokeLinecap);
+                            node.setAttribute("opacity", cs.opacity);
+                            node.removeAttribute("class");
+                        });
+                    } finally {
+                        marks.forEach(c => trail.classList.add(c));
+                    }
                     const markup = new XMLSerializer().serializeToString(clone);
                     const url = URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" }));
                     const img = await load(url);
@@ -554,11 +678,12 @@ window.WizardGif = (function () {
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             if (name.textShadow && name.textShadow !== "none") {
-                const halo = /rgba?\([^)]+\)/.exec(name.textShadow);
-                const blur = /(\d+(?:\.\d+)?)px/g.exec(name.textShadow);
-                if (halo) {
-                    ctx.shadowColor = halo[0];
-                    ctx.shadowBlur = blur ? parseFloat(blur[1]) : 4;
+                // The blur is the third length, not the first (30 Nov 2026,
+                // the /wizard scan: that was the x-offset).
+                const halo = shadowParts(name.textShadow);
+                if (halo && halo.colour) {
+                    ctx.shadowColor = halo.colour;
+                    ctx.shadowBlur = halo.blur != null ? halo.blur : 4;
                 }
             }
             /* Without the sheet's "(1)", "(2)" (1 Oct 2026). The editor letters
@@ -566,6 +691,28 @@ window.WizardGif = (function () {
                — and this read the editor's own text, so a shared GIF said
                "Grand Staircase (2)" where the public map says "Grand
                Staircase". Same rule as roomName in js/wizard-map.js. */
+            /* A room lettered with a cut-out from the drawing (labelImage)
+               is drawn with the cut-out, as the public map shows it (30 Nov
+               2026, the /wizard scan) - not with the typeset name, which on
+               the page is only the hidden accessible name behind it. Only a
+               same-origin one: anything else would taint the frame and lose
+               the whole GIF. The typeset name stays the fallback. */
+            const ink = room.querySelector("img.wiz-room-ink");
+            let inkSrc = null;
+            if (ink && ink.complete && ink.naturalWidth) {
+                try {
+                    const u = new URL(ink.currentSrc || ink.src, location.href);
+                    if (u.origin === location.origin || u.protocol === "data:") inkSrc = u.href;
+                } catch (e) { inkSrc = null; }
+            }
+            if (inkSrc) {
+                try {
+                    ctx.drawImage(await load(inkSrc), ink.offsetLeft, ink.offsetTop, ink.offsetWidth, ink.offsetHeight);
+                    ctx.shadowBlur = 0;
+                    ctx.restore();
+                    continue;
+                } catch (e) { /* fall through to the lettering */ }
+            }
             const lines = room.textContent.trim().replace(/\s*\(\d+\)\s*$/, "")
                 .split("\n").map(s => s.trim()).filter(Boolean);
             const top = name.h / 2 - ((lines.length - 1) * name.lineHeight) / 2;
@@ -606,7 +753,22 @@ window.WizardGif = (function () {
        a crash. */
     async function record(opts) {
         const { stage, canvas, from, to, width, height, frames, fps, onProgress } = opts;
+        if (recordingNow) throw new Error("a GIF is already being made");
+        recordingNow = true;
+        cancelled = false;
+        // Everything from here is inside the try, so the flag is always let go.
+        try {
+            return await recordOnce(stage, canvas, from, to, width, height, frames, fps, onProgress);
+        } finally {
+            recordingNow = false;
+        }
+    }
 
+    // Stops a recording at the next frame; record() then rejects with
+    // err.cancelled set.
+    function stop() { if (recordingNow) cancelled = true; }
+
+    async function recordOnce(stage, canvas, from, to, width, height, frames, fps, onProgress) {
         const shots = [];
         for (let i = 0; i < frames; i++) {
             shots.push(shotAt(from, to, frames === 1 ? 1 : i / (frames - 1)));
@@ -616,8 +778,21 @@ window.WizardGif = (function () {
            on top of it is drawn per frame, and that is not an optimisation
            lost — it is the point. A name set to appear at 3x has to appear
            when the animation passes 3x, and a single still cropped a hundred
-           ways can only ever show one answer to that question. */
-        await paperStill(canvas, 1600);
+           ways can only ever show one answer to that question.
+
+           AT THE SIZE THE CLOSEST FRAME NEEDS (30 Nov 2026, the /wizard
+           scan). It was always 1600px wide, so at the close end of a zoom
+           (8x on a 5400px sheet) the paper was enlarged about 2.4 times and
+           the grain went soft. Now it is as wide as the narrowest shot asks
+           for, never under 1600, never past the sheet's own width, and never
+           past sixteen million pixels in all - the most an iPhone will give
+           one canvas. */
+        const { w: mapW, h: mapH } = mapSize(canvas);
+        const narrowest = Math.min(from.w, to.w);
+        const areaCap = Math.sqrt(16e6 * mapW / Math.max(1, mapH));
+        const paperWidth = Math.round(Math.max(1600, Math.min(mapW, areaCap,
+            narrowest > 0 ? width * mapW / narrowest : 1600)));
+        await paperStill(canvas, paperWidth);
 
         /* Nothing on the map moves while a GIF is being made, so every
            element is measured once and the answers kept for the whole run.
@@ -652,8 +827,15 @@ window.WizardGif = (function () {
             const gif = window.GifEncode.begin(width, height, { delay: Math.round(100 / fps) });
             const ctx = out.getContext("2d", { willReadFrequently: true });
             const draw = async i => {
+                // Stopped from the panel: thrown between frames, so the
+                // finally below still lets everything go.
+                if (cancelled) {
+                    const err = new Error("stopped");
+                    err.cancelled = true;
+                    throw err;
+                }
                 const shot = shots[i];
-                await renderStill(stage, canvas, { shot, width, height, atZoom: zoomForShot(stage, shot), target: out });
+                await renderStill(stage, canvas, { shot, width, height, atZoom: zoomForShot(stage, shot), target: out, paperWidth });
                 return ctx.getImageData(0, 0, width, height);
             };
 
@@ -740,12 +922,48 @@ window.WizardGif = (function () {
             return { seconds, fps, frames, note };
         }
 
-        const frameCount = () => plan().frames;
         const outWidth = () => Math.round(bounded("wiz-gif-width", 480));
+        /* The GIF is the stage's shape, held to at most half as tall again
+           as it is wide (30 Nov 2026, the /wizard scan): Expand on a tall
+           window made 900x1600 GIFs. And 0 when the stage has no size at all
+           - the panel collapsed or hidden when Make was pressed - which the
+           callers refuse with a message rather than an IndexSizeError. */
         const outHeight = () => {
             const box = stage.getBoundingClientRect();
-            return Math.round(outWidth() * (box.height / box.width));
+            if (!box.width || !box.height) return 0;
+            return Math.max(1, Math.round(outWidth() * Math.min(1.5, box.height / box.width)));
         };
+
+        /* How long the GIF really runs (30 Nov 2026, the /wizard scan). A
+           GIF's frame delay is whole hundredths of a second, so 12fps is
+           8cs a frame - really 12.5fps - and "5 seconds" played as 4.8. */
+        const realSeconds = p => (p.frames * Math.max(1, Math.round(100 / p.fps))) / 100;
+
+        /* While a GIF is being made nothing that would start another, or
+           change the one being made, can be pressed (30 Nov 2026, the /wizard
+           scan): estimate() used to switch Make back on at every keystroke
+           in the boxes, and a second press started a second recording that
+           the first then emptied the caches under. */
+        let recording = false;
+        const cancel = $("wiz-gif-cancel");
+        const runControls = ["wiz-gif-set-start", "wiz-gif-set-end", "wiz-gif-width", "wiz-gif-seconds", "wiz-gif-fps"]
+            .map($).filter(Boolean);
+        function setRecording(on) {
+            recording = on;
+            runControls.forEach(el => { el.disabled = on; });
+            make.disabled = on || !from || !to;
+            // style.display, not `hidden`: .admin-action-pill's own display
+            // wins over the hidden attribute.
+            if (cancel) { cancel.style.display = on ? "" : "none"; cancel.disabled = false; }
+        }
+        if (cancel) {
+            cancel.addEventListener("click", () => {
+                if (!recording) return;
+                cancel.disabled = true;
+                status.textContent = "Stopping…";
+                stop();
+            });
+        }
 
         /* Said in the units the person is thinking in — how much of the map
            is in shot — rather than in the pixels it happens to be stored as.
@@ -770,10 +988,13 @@ window.WizardGif = (function () {
                pixels. It is an estimate and says so — a run that spends
                longer on the close, busy end of the map will beat it, and one
                held on empty parchment will come in under. */
+            if (recording) return;
             const p = plan();
             const bytes = outWidth() * outHeight() * p.frames * 0.16;
             const mb = bytes / 1048576;
-            status.textContent = `${p.frames} frames, about ${mb < 1 ? Math.round(bytes / 1024) + "KB" : mb.toFixed(1) + "MB"}.${p.note}`;
+            const secs = realSeconds(p);
+            const runs = Math.abs(secs - p.seconds) >= 0.05 ? ` It will run ${secs.toFixed(1)}s.` : "";
+            status.textContent = `${p.frames} frames, about ${mb < 1 ? Math.round(bytes / 1024) + "KB" : mb.toFixed(1) + "MB"}.${p.note}${runs}`;
             make.disabled = false;
         }
 
@@ -803,16 +1024,22 @@ window.WizardGif = (function () {
         });
 
         make.addEventListener("click", async () => {
-            if (!from || !to) return;
-            make.disabled = true;
+            if (!from || !to || recording) return;
+            const width = outWidth();
+            const height = outHeight();
+            if (!width || !height) {
+                status.textContent = "The map has no size just now — open the atlas panel so the map shows, then try again.";
+                return;
+            }
+            const p = plan();
+            setRecording(true);
             result.hidden = true;
             try {
-                const p = plan();
                 const blob = await record({
                     stage, canvas, from, to,
-                    width: outWidth(), height: outHeight(),
+                    width, height,
                     frames: p.frames, fps: p.fps,
-                    onProgress: (at, label) => { status.textContent = `${label}… ${Math.round(at * 100)}%`; }
+                    onProgress: (at, label) => { if (!cancelled) status.textContent = `${label}… ${Math.round(at * 100)}%`; }
                 });
                 if (madeUrl) URL.revokeObjectURL(madeUrl);
                 madeUrl = URL.createObjectURL(blob);
@@ -821,11 +1048,13 @@ window.WizardGif = (function () {
                 const kb = blob.size / 1024;
                 sizeOut.textContent = kb > 1024 ? (kb / 1024).toFixed(1) + "MB" : Math.round(kb) + "KB";
                 result.hidden = false;
-                status.textContent = `${frameCount()} frames, made.${plan().note}`;
+                status.textContent = `${p.frames} frames, ${realSeconds(p).toFixed(1)}s, made.${p.note}`;
             } catch (err) {
-                status.textContent = "Couldn't make it — " + (err.message || "try again.");
+                status.textContent = err && err.cancelled
+                    ? "Stopped. Nothing was made."
+                    : "Couldn't make it — " + ((err && err.message) || "try again.");
             }
-            make.disabled = false;
+            setRecording(false);
         });
     }
 
@@ -835,5 +1064,5 @@ window.WizardGif = (function () {
         mount();
     }
 
-    return { currentShot, renderStill, record, mapSize, mount, attach };
+    return { currentShot, renderStill, record, stop, mapSize, mount, attach };
 })();

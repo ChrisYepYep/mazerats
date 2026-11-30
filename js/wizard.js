@@ -45,12 +45,19 @@ document.addEventListener("DOMContentLoaded", () => {
             .replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
+    /* Declared here, before the map that asks for them (30 Nov 2026, the
+       /wizard scan). They were `let`s 1800 lines further down, and a typeof
+       guard does not protect a `let` that has not been reached yet: any
+       future call from the map during its own construction would have thrown
+       and stopped the page loading. */
+    let buffer = "";
+    let revealUntil = 0;
+
     const view = WizardMap({
         stage,
         // A code part-typed over the map: its hyphen is not a zoom-out (see
-        // the whisper below). `buffer` is declared further down and asked
-        // only on a keypress, long after it exists.
-        typing: () => typeof buffer === "string" && buffer.length > 0,
+        // the whisper below).
+        typing: () => buffer.length > 0,
         /* How long the reveal on screen has left to walk, so the engine's
            one late re-render (when the handwriting font arrives) waits for
            it rather than cutting it short (26 Oct 2026). `revealUntil` is
@@ -58,6 +65,8 @@ document.addEventListener("DOMContentLoaded", () => {
            loaded, long after it exists. */
         busyFor: () => Math.max(0, revealUntil - Date.now()),
         canvas: document.getElementById("wiz-canvas"),
+        // The zoom's scale written where it is read: see applyTransform.
+        scaleVarOn: "rooms",
         /* The sheet's "(1)", "(2)", "(3)" stay in the editor and never reach
            a reader — see roomName in js/wizard-map.js for why the number is
            bookkeeping rather than part of the room. Everything on this page
@@ -84,10 +93,17 @@ document.addEventListener("DOMContentLoaded", () => {
             const lo = map.minZoom || 1, hi = map.maxZoom || 6;
             // A hair of tolerance: zoom is a float and lands on the limit by
             // multiplication, not by assignment.
-            if (zoomInBtn) zoomInBtn.disabled = z >= hi - 0.001;
-            if (zoomOutBtn) zoomOutBtn.disabled = z <= lo + 0.001;
+            /* A button about to be switched off while it has focus hands
+               focus to the other one first (30 Nov 2026): a disabled
+               button drops focus to <body>, and the next Tab started again
+               from the site bar. */
+            const inOff = z >= hi - 0.001, outOff = z <= lo + 0.001;
+            if (zoomInBtn && inOff && document.activeElement === zoomInBtn && zoomOutBtn) zoomOutBtn.focus({ preventScroll: true });
+            if (zoomOutBtn && outOff && document.activeElement === zoomOutBtn && zoomInBtn) zoomInBtn.focus({ preventScroll: true });
+            if (zoomInBtn) zoomInBtn.disabled = inOff;
+            if (zoomOutBtn) zoomOutBtn.disabled = outOff;
         },
-        onRoomClick: id => openRoom(id),
+        onRoomClick: (id, el) => openRoom(id, { opener: el }),
         onRoomHover: (id, el) => {
             if (!id) return hideTooltip();
             const room = view.getRooms().find(r => r.id === id);
@@ -97,6 +113,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const roomById = id => view.getRooms().find(r => r.id === id);
 
+    /* A zoom the room can be seen at (30 Nov 2026, the /wizard scan). Search,
+       "Leads to" and a room link flew to fixed zooms of 2.5, 2.2 and 2.6, and
+       34 rooms only appear from zoom 3: the map landed on blank parchment
+       with the room faded out, and focus fell off it. The same rule as
+       revealZoomFloor: inside the room's own band, with a margin. */
+    function zoomToShow(room, atLeast) {
+        const map = view.getMap() || {};
+        let z = Math.max(atLeast, room.fromZoom != null && Number.isFinite(Number(room.fromZoom)) ? Number(room.fromZoom) * 1.15 : 0);
+        if (room.toZoom != null && Number.isFinite(Number(room.toZoom))) z = Math.min(z, Number(room.toZoom) * 0.9);
+        return Math.min(map.maxZoom || 6, z);
+    }
+
+    /* The page's own query (?lite=, for testing on a phone) kept on every
+       address this page writes (30 Nov 2026): it was dropped on the first
+       room opened, so a refresh lost the switch. */
+    const keepQuery = () => location.search || "";
+
+    // A guess at the map from a press on the backdrop - see the sheet's close.
+    let pressOnBackdrop = false;
     /* ---------- readable addresses ----------
 
        A room's own id is its number on the connection spreadsheet — r001,
@@ -123,8 +158,11 @@ document.addEventListener("DOMContentLoaded", () => {
     let idToSlug = new Map();
 
     function slugify(name) {
+        // Accents folded first (30 Nov 2026), so "Café" is "cafe", not "caf".
+        // No room has one yet, so no address already shared changes.
         return String(name || "")
             .toLowerCase()
+            .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
             .replace(/['’]/g, "")
             .replace(/[^a-z0-9]+/g, "-")
             .replace(/^-+|-+$/g, "");
@@ -170,7 +208,13 @@ document.addEventListener("DOMContentLoaded", () => {
     // ---------- hovering ----------
 
     function showTooltip(room, el) {
-        const thumb = room.thumb || room.image;
+        /* A room's full picture, when it has no thumb, as a copy 720 wide
+           (30 Nov 2026, the /wizard scan): the card is 230 across, and
+           hovering a room fetched and decoded its whole 1,450-wide photograph
+           for it. 720 covers the card on a 3x screen. */
+        const sized = src => (typeof src === "string" && src.charAt(0) === "/" && src.charAt(1) !== "/" && !src.startsWith("/.netlify/images"))
+            ? `/.netlify/images?${new URLSearchParams({ url: src, w: "720", fm: "png" })}` : src;
+        const thumb = room.thumb || sized(room.image);
         tooltipEl.innerHTML = `
             ${thumb ? `<img class="wiz-tip-thumb" src="${escapeHtml(thumb)}" alt="">` : ""}
             <p class="wiz-tip-name">${escapeHtml(view.roomName(room))}</p>
@@ -241,7 +285,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Who opened the sheet, and what it shows — see returnFocusFromSheet.
     let sheetOpener = null, sheetFromMap = false, sheetRoomId = null;
 
-    function openRoom(id, { push = true } = {}) {
+    function openRoom(id, { push = true, opener = null } = {}) {
         const room = roomById(id);
         // Hidden is hidden, whoever asks - see roomIdFromPath.
         if (!room || room.hidden) return;
@@ -256,7 +300,10 @@ document.addEventListener("DOMContentLoaded", () => {
            been opened. Remembered on the first open only — walking on
            through "Leads to" is still the same visit. See closeRoom. */
         if (!alreadyOpen) {
-            const active = document.activeElement;
+            // The room clicked, when the click said which: Safari does not
+            // focus a clicked button, so activeElement was <body> there and
+            // focus went back to the map, not the room (30 Nov 2026).
+            const active = opener || document.activeElement;
             sheetOpener = active && active !== document.body ? active : null;
             sheetFromMap = !!(sheetOpener && sheetOpener.closest && sheetOpener.closest(".wiz-room"));
         }
@@ -276,6 +323,11 @@ document.addEventListener("DOMContentLoaded", () => {
         modalImg.hidden = !picture;
         modalNoImg.hidden = !!picture || bare;
         if (picture) {
+            /* Cleared first (30 Nov 2026): walking on through "Leads to" left
+               the last room's picture under the new room's name until the new
+               one decoded, which on a phone is seconds. A picture that fails
+               is put away for the "no picture" line (onerror, below). */
+            if (modalImg.getAttribute("src") !== picture) modalImg.removeAttribute("src");
             modalImg.src = picture;
             modalImg.alt = `${view.roomName(room)}, the room as it was`;
         } else {
@@ -334,7 +386,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (target && !target.hidden && !exits.some(e => e.id === target.id)) exits.push(target);
         }
         modalExits.innerHTML = exits.length || unnamed
-            ? `<h4>Leads to</h4><div class="wiz-exit-row">${exits
+            ? `<h3>Leads to</h3><div class="wiz-exit-row">${exits
                 .map(e => `<button type="button" class="wiz-exit${e.secret ? " is-secret" : ""}" data-go="${escapeHtml(e.id)}"${e.via ? ` title="${escapeHtml(e.via)}"` : ""}>${escapeHtml(view.roomName(e))}${e.via ? `<span class="wiz-exit-via">${escapeHtml(e.via)}</span>` : ""}</button>`)
                 .join("")}${unnamed ? `<span class="wiz-exit-unknown">${unnamed} trail${unnamed > 1 ? "s" : ""} nobody has followed yet</span>` : ""}</div>`
             : "";
@@ -372,7 +424,7 @@ document.addEventListener("DOMContentLoaded", () => {
            behind. A replace keeps whatever the entry already was: pushed if
            the page pushed it, not if it was the landing. */
         if (push) {
-            const url = `/wizard/${addressFor(room.id)}`;
+            const url = `/wizard/${addressFor(room.id)}${keepQuery()}`;
             const pushed = alreadyOpen ? !!(history.state && history.state.pushed) : true;
             const entry = { room: room.id, pushed };
             if (alreadyOpen) history.replaceState(entry, "", url);
@@ -411,19 +463,32 @@ document.addEventListener("DOMContentLoaded", () => {
         returnFocusFromSheet();
         if (!pop) return;
         if (history.state && history.state.pushed) history.back();
-        else history.replaceState({}, "", "/wizard");
+        else history.replaceState({}, "", "/wizard" + keepQuery());
     }
 
     modalClose.addEventListener("click", () => closeRoom());
-    modal.addEventListener("click", e => { if (e.target === modal) closeRoom(); });
+    /* Only a press that STARTED on the backdrop closes it (30 Nov 2026):
+       selecting text in the sheet and letting go past its edge is a click on
+       the backdrop too, and shut the sheet on the reader. */
+    modal.addEventListener("pointerdown", e => { pressOnBackdrop = e.target === modal; });
+    modal.addEventListener("click", e => { if (e.target === modal && pressOnBackdrop) closeRoom(); pressOnBackdrop = false; });
+    modalImg.addEventListener("error", () => {
+        if (!modalImg.getAttribute("src")) return;
+        modalImg.hidden = true;
+        modalImg.removeAttribute("src");
+        if (modalNoImg) modalNoImg.hidden = false;
+    });
     modalExits.addEventListener("click", e => {
         const btn = e.target.closest("[data-go]");
         if (!btn) return;
         const target = roomById(btn.dataset.go);
         if (!target) return;
+        // The reader is steering now: a passage's camera walk stops (it set
+        // the view every frame and undid this on the next one).
+        stopFollowing();
         // Move the map underneath before swapping the sheet, so closing it
         // leaves you looking at the room you just walked to.
-        view.flyTo(target.x, target.y, Math.max(view.getZoom(), 2.2));
+        view.flyTo(target.x, target.y, zoomToShow(target, Math.max(view.getZoom(), 2.2)));
         openRoom(target.id);
     });
 
@@ -434,8 +499,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
     window.addEventListener("popstate", () => {
         const id = roomIdFromPath();
-        if (id) openRoom(id, { push: false });
-        else closeRoom({ pop: false });
+        if (id) {
+            // Flown to, as a link lands (30 Nov 2026): Forward onto a room
+            // opened its sheet over wherever the map happened to be.
+            const r = roomById(id);
+            stopFollowing();
+            if (r && Number.isFinite(r.x) && Number.isFinite(r.y)) view.flyTo(r.x, r.y, zoomToShow(r, Math.max(view.getZoom(), 2.2)));
+            openRoom(id, { push: false });
+        } else closeRoom({ pop: false });
     });
 
     document.addEventListener("keydown", e => {
@@ -459,6 +530,9 @@ document.addEventListener("DOMContentLoaded", () => {
         // both open the Library, and neither form can be broken by renaming
         // the other.
         const lower = raw.toLowerCase();
+        // Typed with spaces or capitals ("/wizard/Grand Staircase"), read as
+        // the slug it spells (30 Nov 2026).
+        const spelled = slugify(raw);
         /* Last, the long form — name and id — for a room whose own address
            is now the short one: a link copied while its name was shared
            (see buildSlugs) still opens it. Matched whole, never as a bare
@@ -471,7 +545,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const legacy = /^(.+)-r\d{3,}$/.exec(lower);
         const id = slugToId.get(lower) || (roomById(raw) ? raw : null)
             || ((view.getRooms().find(r => `${slugify(r.name) || r.id}-${r.id}` === lower) || {}).id || null)
-            || (legacy && slugToId.get(legacy[1])) || null;
+            || (legacy && slugToId.get(legacy[1])) || (spelled && slugToId.get(spelled)) || null;
         /* NOT A HIDDEN ONE. Rooms a secret is holding back never reach this
            page at all (see heldBack in netlify/functions/wizard.js), but a
            room an admin simply marked hidden does - with `hidden: true` on it
@@ -493,15 +567,28 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!resultsEl) return;
         resultsEl.hidden = true;
         resultsEl.innerHTML = "";
+        if (searchInput) searchInput.setAttribute("aria-expanded", "false");
+    }
+
+    // The search's spoken count, through the zoom's own polite status line.
+    let resultsSayTimer = 0;
+    function sayResults(text) {
+        const out = document.getElementById("wiz-zoom-said");
+        if (!out) return;
+        clearTimeout(resultsSayTimer);
+        resultsSayTimer = setTimeout(() => { out.textContent = text; }, 600);
     }
 
     if (searchInput) {
         searchInput.addEventListener("input", () => {
             const query = searchInput.value.trim().toLowerCase();
             if (query.length < 2) return hideResults();
+            /* Matched on the name as shown (30 Nov 2026): the raw name has
+               the sheet's "(2)" on it, and a room with none matched the word
+               "undefined". */
             const hits = view.getRooms()
                 .filter(r => !r.hidden)
-                .filter(r => `${r.name} ${r.note || ""} ${r.floor || ""}`.toLowerCase().includes(query))
+                .filter(r => `${view.roomName(r)} ${r.note || ""} ${r.floor || ""}`.toLowerCase().includes(query))
                 .slice(0, 8);
             resultsEl.innerHTML = hits.length
                 ? hits.map(r => `<button type="button" class="wiz-result" data-go="${escapeHtml(r.id)}">
@@ -510,6 +597,26 @@ document.addEventListener("DOMContentLoaded", () => {
                     </button>`).join("")
                 : `<p class="wiz-result-empty">Nothing on the map by that name.</p>`;
             resultsEl.hidden = false;
+            searchInput.setAttribute("aria-expanded", "true");
+            // Said once it settles, for a screen reader (30 Nov 2026).
+            sayResults(hits.length ? `${hits.length} room${hits.length === 1 ? "" : "s"} found` : "Nothing on the map by that name");
+        });
+        /* Enter opens the first result, the down arrow walks into the list
+           and up and down move through it (30 Nov 2026, the /wizard scan). */
+        searchInput.setAttribute("aria-controls", "wiz-results");
+        searchInput.setAttribute("aria-expanded", "false");
+        searchInput.addEventListener("keydown", e => {
+            if (resultsEl.hidden) return;
+            const first = resultsEl.querySelector(".wiz-result");
+            if (e.key === "Enter" && first) { e.preventDefault(); first.click(); }
+            else if (e.key === "ArrowDown" && first) { e.preventDefault(); first.focus(); }
+        });
+        resultsEl.addEventListener("keydown", e => {
+            const items = [...resultsEl.querySelectorAll(".wiz-result")];
+            const at = items.indexOf(document.activeElement);
+            if (at < 0) return;
+            if (e.key === "ArrowDown" && at < items.length - 1) { e.preventDefault(); items[at + 1].focus(); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); (at > 0 ? items[at - 1] : searchInput).focus(); }
         });
         resultsEl.addEventListener("click", e => {
             const btn = e.target.closest("[data-go]");
@@ -518,7 +625,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!room) return;
             hideResults();
             searchInput.value = "";
-            view.flyTo(room.x, room.y, Math.max(view.getZoom(), 2.5));
+            stopFollowing();
+            view.flyTo(room.x, room.y, zoomToShow(room, Math.max(view.getZoom(), 2.5)));
             const el = view.elementFor("room", room.id);
             if (el) {
                 el.classList.add("is-found");
@@ -575,7 +683,9 @@ document.addEventListener("DOMContentLoaded", () => {
        ResizeObserver on the header simply notices. It watches the two blocks
        above the stage and nothing below it, so setting the height it
        computes cannot feed back into what it is watching. */
-    const STAGE_FLOOR = 220;
+    // 160 (30 Nov 2026): at 220 a landscape phone's frame still ran past a
+    // 320-343px screen, taking the zoom buttons with it.
+    const STAGE_FLOOR = 160;
 
     function fitStageToScreen() {
         const top = stage.getBoundingClientRect().top + window.scrollY;
@@ -588,8 +698,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     fitStageToScreen();
+    // resize alone (30 Nov 2026): on iOS orientationchange fires before the
+    // height has changed, so it measured the old one and resize redid it.
     window.addEventListener("resize", fitStageToScreen);
-    window.addEventListener("orientationchange", fitStageToScreen);
     if (window.ResizeObserver) {
         const watch = new ResizeObserver(fitStageToScreen);
         document.querySelectorAll(".wiz-head, .site-header").forEach(el => watch.observe(el));
@@ -652,8 +763,9 @@ document.addEventListener("DOMContentLoaded", () => {
             zoomSaid.textContent = `Zoom ${Math.round(z * 100)}%`;
         }, 450);
     }
-    zoomInBtn.addEventListener("click", () => { view.zoomBy(1.5); sayZoomSoon(); });
-    zoomOutBtn.addEventListener("click", () => { view.zoomBy(1 / 1.5); sayZoomSoon(); });
+    // Each stops a passage's camera walk first, which would undo them.
+    zoomInBtn.addEventListener("click", () => { stopFollowing(); view.zoomBy(1.5); sayZoomSoon(); });
+    zoomOutBtn.addEventListener("click", () => { stopFollowing(); view.zoomBy(1 / 1.5); sayZoomSoon(); });
 
     /* Back to where the map opens, not out to its full extent.
 
@@ -669,6 +781,7 @@ document.addEventListener("DOMContentLoaded", () => {
        somebody made rather than an arithmetic result. fitContent is the
        fallback for a map with no start view configured. */
     document.getElementById("wiz-zoom-reset").addEventListener("click", () => {
+        stopFollowing();
         const map = view.getMap();
         if (map && map.startZoom) {
             // The same re-expressed zoom the map opened at, so "back to the
@@ -855,6 +968,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const secretInput = document.getElementById("wiz-secret-input");
 
     const coarse = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    /* The tally's role is set when it is drawn, so a device that changes
+       pointer (a tablet's keyboard cover attached) redraws it (30 Nov 2026).
+       addListener for Safari before 14. */
+    try {
+        const mq = window.matchMedia("(pointer: coarse)");
+        const redo = () => drawSecretCount();
+        if (mq.addEventListener) mq.addEventListener("change", redo); else if (mq.addListener) mq.addListener(redo);
+    } catch (e) { /* no matchMedia: the role stays as drawn */ }
 
     function setSheet(open) {
         if (!secretSheet || !secretsEl) return;
@@ -1243,17 +1364,25 @@ document.addEventListener("DOMContentLoaded", () => {
        The margin means a name half off the edge does not count as being
        there — by the time it is clipped to a few pixels the reader has
        plainly moved on. */
-    function revealInView() {
-        const box = stage.getBoundingClientRect();
-        const margin = 28;
+    /* Worked out from the view, not measured (30 Nov 2026, the /wizard scan):
+       this runs on every frame the card is up, straight after the map has
+       written its transform, and each getBoundingClientRect here forced a
+       layout, three or more a frame. Each room is taken at its own point,
+       less the margin, which is what "its name is in the frame" amounts to. */
+    function revealPoints() {
+        const out = [];
         for (const id of watching.ids) {
-            const el = view.elementFor("room", id);
-            if (!el) continue;
-            const r = el.getBoundingClientRect();
-            if (r.right > box.left + margin && r.left < box.right - margin
-                && r.bottom > box.top + margin && r.top < box.bottom - margin) return true;
+            const room = roomById(id);
+            if (!room || !Number.isFinite(room.x) || !Number.isFinite(room.y)) continue;
+            out.push(view.pctToStage(room.x, room.y));
         }
-        return false;
+        return out;
+    }
+
+    function revealInView() {
+        const { w, h } = view.stageSize();
+        const margin = 28;
+        return revealPoints().some(p => p.x > margin && p.x < w - margin && p.y > margin && p.y < h - margin);
     }
 
     /* How far off centre the passage is sitting, as a fraction of the frame.
@@ -1271,20 +1400,12 @@ document.addEventListener("DOMContentLoaded", () => {
        instead meant the flight's next frame read as "they have moved away"
        and the card dismissed itself instantly, every time. */
     function revealOffCentre() {
-        const box = stage.getBoundingClientRect();
-        let sx = 0, sy = 0, n = 0;
-        for (const id of watching.ids) {
-            const el = view.elementFor("room", id);
-            if (!el) continue;
-            const r = el.getBoundingClientRect();
-            sx += r.left + r.width / 2;
-            sy += r.top + r.height / 2;
-            n++;
-        }
-        if (!n) return null;
-        const dx = sx / n - (box.left + box.width / 2);
-        const dy = sy / n - (box.top + box.height / 2);
-        return Math.hypot(dx, dy) / Math.max(1, Math.min(box.width, box.height));
+        const { w, h } = view.stageSize();
+        const pts = revealPoints();
+        if (!pts.length) return null;
+        const dx = pts.reduce((t, p) => t + p.x, 0) / pts.length - w / 2;
+        const dy = pts.reduce((t, p) => t + p.y, 0) / pts.length - h / 2;
+        return Math.hypot(dx, dy) / Math.max(1, Math.min(w, h));
     }
 
     /* How far the view has to move before the card is dismissed.
@@ -1516,6 +1637,56 @@ document.addEventListener("DOMContentLoaded", () => {
         }, Math.max(0, Math.round(ms)));
     }
 
+    /* THE WALK IS STEPPED FROM HERE, NOT ANIMATED BY THE STYLESHEET (30 Nov
+       2026, the /wizard scan: the one crash path the morning's iPhone fix did
+       not cover). The footprints, pen strokes and names came in by a CSS
+       opacity animation each, with a delay, and every one of them counted as
+       animating from the moment its class went on: an animating element
+       inside the scaled 5400x4600 canvas is handed to the graphics chip and
+       takes the canvas with it, at its full size, while the camera rescales
+       it every frame for twenty seconds. That is the same near-gigabyte the
+       fades were, on every device.
+
+       So each piece is held at opacity 0 and brought up by this one loop,
+       written inline in a few steps: a plain style change is painted, never
+       handed over. A footprint simply lands (its 240ms fade was barely
+       visible between two strides); a pen stroke and a name come up in
+       steps over their own time. Everything it touched is given back
+       exactly as it was when it is done. */
+    function stepIn(steps) {
+        if (!steps.length) return;
+        for (const s of steps) for (const el of s.els) el.style.opacity = "0";
+        const start = performance.now();
+        const LEVELS = 6;
+        const shown = new Map();      // element -> the level last written
+        const tick = now => {
+            const t = now - start;
+            let pending = false;
+            for (const s of steps) {
+                if (s.done) continue;
+                if (t < s.at) { pending = true; continue; }
+                const k = s.dur <= 260 ? 1 : Math.min(1, (t - s.at) / s.dur);
+                const level = Math.ceil(k * LEVELS) / LEVELS;
+                for (const el of s.els) {
+                    if (shown.get(el) === level) continue;
+                    shown.set(el, level);
+                    if (level >= 1) el.style.removeProperty("opacity");
+                    else el.style.opacity = String(level);
+                }
+                if (k >= 1) s.done = true;
+                else pending = true;
+            }
+            if (pending) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        /* A tab put in the background stops the frames; whatever has not
+           landed by the end lands then, so nothing is left at 0 for good. */
+        const end = steps.reduce((m, s) => Math.max(m, s.at + s.dur), 0) + 1500;
+        setTimeout(() => {
+            for (const s of steps) if (!s.done) { s.done = true; for (const el of s.els) el.style.removeProperty("opacity"); }
+        }, end);
+    }
+
     function markFound(found) {
         if (calmly()) return { nameAt: 0, walk: [] };
 
@@ -1580,7 +1751,7 @@ document.addEventListener("DOMContentLoaded", () => {
         for (const entry of order) {
             if (entry.kind === "room") {
                 const el = view.elementFor("room", entry.id);
-                if (el) beats.push({ els: [el], cls: "is-arriving", span: NAME_BEATS, name: true, roomId: entry.id });
+                if (el) beats.push({ els: [el], span: NAME_BEATS, name: true, roomId: entry.id });
                 continue;
             }
             const group = view.elementFor("path", entry.id);
@@ -1588,12 +1759,12 @@ document.addEventListener("DOMContentLoaded", () => {
             const prints = [...group.querySelectorAll(".wiz-print")];
             if (prints.length) {
                 for (let i = 0; i < prints.length; i += perBeat) {
-                    beats.push({ els: prints.slice(i, i + perBeat), cls: "is-stepping", span: 1 });
+                    beats.push({ els: prints.slice(i, i + perBeat), span: 1 });
                 }
                 continue;
             }
             const arc = group.querySelector(".wiz-arc");
-            if (arc) beats.push({ els: [arc], cls: "is-inking", span: ARC_BEATS });
+            if (arc) beats.push({ els: [arc], span: ARC_BEATS });
         }
 
         // The pace. Exactly the pace — the length follows from it.
@@ -1617,20 +1788,17 @@ document.addEventListener("DOMContentLoaded", () => {
             return room && room.x != null ? { x: room.x, y: room.y } : null;
         };
 
-        const touched = [];
-        const names = [];
+        const steps = [];             // { els, at, dur }: what the stepper below brings in, and when
         const walk = [];              // { at, x, y, landing } per beat that has a place
         let at = WALK_LEAD;
         let lastNameAt = WALK_LEAD;
         for (const beat of beats) {
-            for (const el of beat.els) {
-                el.style.setProperty("--step-delay", `${Math.round(at)}ms`);
-                if (beat.span > 1 && !beat.name) {
-                    el.style.setProperty("--ink-time", `${Math.round(beat.span * gap)}ms`);
-                }
-                el.classList.add(beat.cls);
-                (beat.name ? names : touched).push(el);
-            }
+            /* A room's NAME is faded, not the room: the room's own opacity is
+               its zoom band's (applyBands), and a second writer on the same
+               property would leave whichever wrote last. Its children carry
+               the step instead, which multiplies with the band. */
+            const els = beat.name ? beat.els.flatMap(el => [...el.children]) : beat.els;
+            steps.push({ els, at, dur: beat.name ? 900 : beat.span > 1 ? beat.span * gap : 240 });
             /* The camera's route is built from EVERY footprint, not one point
                per beat — the two prints of a stride get their own moments
                within the beat, spread across it.
@@ -1663,17 +1831,7 @@ document.addEventListener("DOMContentLoaded", () => {
            never gives away a room the reader has not been shown yet. */
         const nameAt = Math.max(lastNameAt, WALK_LEAD) + WALK_SETTLE;
 
-        /* Cleared once it has played. animation-fill-mode holds the final
-           opacity, and a held opacity of 1 sits on top of whatever the zoom
-           bands want the thing to be — so leaving these on would quietly
-           make a revealed room immune to fading out at low zoom. */
-        setTimeout(() => {
-            for (const el of touched.concat(names)) {
-                el.classList.remove("is-stepping", "is-inking", "is-arriving");
-                el.style.removeProperty("--step-delay");
-                el.style.removeProperty("--ink-time");
-            }
-        }, nameAt + 1400);
+        stepIn(steps);
 
         return { nameAt, walk };
     }
@@ -1715,7 +1873,6 @@ document.addEventListener("DOMContentLoaded", () => {
        is the thing the reader has just earned, and finishing it instantly
        would be the same pop-in by another route. `asking` stays set through
        the wait, so a guess typed meanwhile queues behind it as usual. */
-    let revealUntil = 0;
     const revealSettled = () => {
         const left = revealUntil - Date.now();
         return left > 0 ? new Promise(resolve => setTimeout(resolve, left)) : null;
@@ -1776,6 +1933,9 @@ document.addEventListener("DOMContentLoaded", () => {
             return { ok: false, found: [], failed: true };
         }
         answer = answer || {};
+        // An entry with no secret on it is nothing the page can use, and
+        // bringsAnything below would throw on it outside the try (30 Nov 2026).
+        if (Array.isArray(answer.found)) answer.found = answer.found.filter(f => f && f.secret && f.secret.id);
         // Behind a reveal still playing — see revealUntil. Only for an answer
         // that will change the map: every answer now repeats what is open.
         const settling = (answer.found || []).some(bringsAnything) && revealSettled();
@@ -1810,7 +1970,7 @@ document.addEventListener("DOMContentLoaded", () => {
                    reason: a revealed room is a room somebody can now search for
                    and link to, and its address is derived from its name. */
                 buildSlugs();
-                view.render();
+                view.render({ layers: false });
                 if (!quiet && fresh.length) {
                     const first = fresh[0];
                     /* The order matters. markFound hides the new prints and
@@ -1880,7 +2040,6 @@ document.addEventListener("DOMContentLoaded", () => {
     // Accents folded as the server folds them, so "máxima" counts as six.
     const codeKey = value => String(value == null ? "" : value).toLowerCase()
         .normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "");
-    let buffer = "";
     let bufferTimer = 0;
     let forgetTimer = 0;
     let whisperTimer = 0;
@@ -2081,13 +2240,16 @@ document.addEventListener("DOMContentLoaded", () => {
            /wizard, and the whisper says so, held long enough to read. */
         const strayPath = !room && /^\/wizard\/.+/.test(location.pathname);
         if (strayPath) {
-            history.replaceState({}, "", "/wizard");
+            history.replaceState({}, "", "/wizard" + keepQuery());
             sayAloud("There's no room by that name on the map.");
         }
-        if (room) {
-            view.flyTo(room.x, room.y, 2.6, { smooth: false });
-            openRoom(room.id, { push: false });
-        } else if (map.startZoom) {
+        /* At a zoom the room is drawn at, and never smaller than the opening
+           view's own phone-sized one (30 Nov 2026). A room with no position
+           falls through to the opening view rather than leaving the map at 1x. */
+        const placed = room && Number.isFinite(room.x) && Number.isFinite(room.y);
+        if (placed) view.flyTo(room.x, room.y, Math.max(map.startZoom ? openingZoom(map) : 0, zoomToShow(room, 2.6)), { smooth: false });
+        if (room) openRoom(room.id, { push: false });
+        if (!placed && map.startZoom) {
             view.flyTo(map.startX == null ? 50 : map.startX,
                 map.startY == null ? 50 : map.startY, openingZoom(map), { smooth: false });
         }

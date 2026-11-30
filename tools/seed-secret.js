@@ -22,9 +22,9 @@
      node tools/seed-secret.js             # say what it would do, write nothing
      node tools/seed-secret.js --write     # actually write it
 
-   Re-running is safe: the secret is matched by its id and updated, so the
-   code and the room list are reset to what is below and nothing is
-   duplicated. To take it off again, delete it from the admin's Secret
+   Re-running is safe: a secret already there is left alone (30 Nov 2026;
+   it used to reset the code, hint and switch over the admin's edits), so
+   nothing is duplicated or undone. To take it off again, delete it from the admin's Secret
    passages panel — which puts its rooms straight back on the public map,
    because that is all a secret ever does.
 
@@ -99,12 +99,21 @@ const SECRET = {
         process.exit(0);
     }
 
-    await wizard.updateOne(
-        { kind: "reveal", id: SECRET.id },
-        { $set: { ...SECRET, kind: "reveal", updatedAt: new Date().toISOString() },
-            $setOnInsert: { createdAt: new Date().toISOString() } },
-        { upsert: true }
-    );
+    /* Insert only (30 Nov 2026, the /wizard scan). It used $set, so running it
+       again after the puzzle went live switched it off and put back the
+       original code, hint and message over the admin's edits. A secret that
+       is already there is left exactly as it is. It gets a random public id
+       too, as one made in the editor does (see publicSecretId). */
+    const exists = await wizard.findOne({ kind: "reveal", id: SECRET.id }, { projection: { _id: 1 } });
+    if (exists) {
+        console.log("\n  Already on the atlas; left alone. Edit it in the admin.\n");
+        process.exit(0);
+    }
+    await wizard.insertOne({
+        ...SECRET, kind: "reveal",
+        publicId: "s" + require("crypto").randomBytes(8).toString("hex"),
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    });
     console.log("\n  Written, switched off.");
     console.log("  Turn it on in the admin: Atlas → Secret passages → Edit → On → Save.\n");
     process.exit(0);

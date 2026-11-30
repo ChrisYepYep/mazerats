@@ -107,6 +107,19 @@ window.AdminWizard = (function () {
         "grayscale", "sepia", "brightness", "contrast", "saturate", "blur", "ink",
         "fromZoom", "toZoom"];
 
+    /* ZOOM BANDS THAT CAN BE SEEN (30 Nov 2026, the /wizard scan). A band
+       is held to the map's own zoom range, and one that ends before it
+       starts - "appears from 4, hidden past 3" - is refused: bandOpacity in
+       js/wizard-map.js gives such a record 0 at every zoom, so it vanished
+       from /wizard and lived on only as a ghost in here. */
+    function bandValue(n) {
+        const map = view ? view.getMap() || {} : {};
+        const lo = Number(map.minZoom) || 1, hi = Number(map.maxZoom) || 6;
+        return Math.round(Math.max(lo, Math.min(hi, n)) * 100) / 100;
+    }
+    const bandInverted = b => b.fromZoom != null && b.toZoom != null && Number(b.fromZoom) >= Number(b.toZoom);
+    const BAND_INVERTED = "That band would end before it starts: “Hidden past” has to be a closer zoom than “Appears from”.";
+
     // The fields one pending record would send, as they stand right now.
     function carriedOf(record) {
         const out = {};
@@ -117,6 +130,10 @@ window.AdminWizard = (function () {
     }
 
     async function load() {
+        // Held while something is being dragged; see runDeferredLoad.
+        if (drag || marquee) {
+            return new Promise(resolve => { (deferredLoad || (deferredLoad = [])).push(resolve); });
+        }
         let fresh;
         try {
             fresh = await ctx.api.getWizardMapFresh(ctx.token());
@@ -184,6 +201,11 @@ window.AdminWizard = (function () {
        nothing; marking the loose ones tells you exactly what you have opened
        up and not yet put back. */
     const isLocked = record => !record || record.locked !== false;
+    // What the trail tools say when a lock stops them (30 Nov 2026, the
+    // /wizard scan), in the words the double-clicked bend already used.
+    const sayTrailLocked = () => say(locked
+        ? "The map is locked. Unlock it to change trails."
+        : "That trail is locked. Double-click it on the map to unlock it.", "");
     // The zoom the inspector was last drawn at, and its pending redraw (onView).
     let inspectorZoom = NaN;
     let inspectorFrame = 0;
@@ -226,7 +248,133 @@ window.AdminWizard = (function () {
         const n = pending.size;
         els.dirty.hidden = n === 0;
         els.dirty.textContent = n === 1 ? "1 unsaved change" : `${n} unsaved changes`;
-        els.savePositions.disabled = n === 0;
+        // Not while a bulk save is out (30 Nov 2026, the /wizard scan): a
+        // move made during one re-enabled the button, and a second bulk save
+        // went out alongside the first.
+        els.savePositions.disabled = n === 0 || positionsInFlight;
+        if (els.undoBtn) els.undoBtn.disabled = !undoStack.length;
+        if (els.discardBtn) els.discardBtn.disabled = n === 0 || positionsInFlight;
+    }
+
+    /* ---------- undo (30 Nov 2026, the /wizard scan) ----------
+
+       There was none, and the in-page reloads carry the unsaved pile across
+       on purpose (see load), so the only way to throw away a bad drag of
+       twenty rooms was F5 and the leave-page prompt.
+
+       Small on purpose. Each gesture - one drag, one arrow press (a burst of
+       them counts once), a band button, a line-up, a bend added or taken
+       out - notes the CARRIED fields of everything it may touch before it
+       touches them, including the trails hanging off a room, which follow
+       it. Undo puts those fields back. Only the fields that wait for Save
+       positions: what saves on the spot (names, hidden, locks, the ends of
+       a trail) is already on the server and is not this stack's to take
+       back. */
+    const undoStack = [];
+    const UNDO_LIMIT = 60;
+    // Bumped by every successful save: a step taken back after its record
+    // was saved has to go back on the unsaved pile, not off it.
+    let saveCount = 0;
+    let positionsInFlight = false;
+
+    function snapOf(kind, id) {
+        const record = find(kind, id);
+        if (!record) return null;
+        return { kind, id, before: JSON.stringify(carriedOf(record)), wasPending: pending.has(`${kind}:${id}`) };
+    }
+
+    // `what` is a list of { kind, id }. `tag` lets a burst of arrow presses
+    // count as one step.
+    function noteUndo(what, tag) {
+        const now = performance.now();
+        const top = undoStack[undoStack.length - 1];
+        const ids = (what || []).map(p => `${p.kind}:${p.id}`).sort().join(",");
+        if (tag && top && top.tag === tag && top.ids === ids && now - top.at < 1200) {
+            top.at = now;
+            return;
+        }
+        const seen = new Set();
+        const snaps = [];
+        const add = (kind, id) => {
+            const key = `${kind}:${id}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            const snap = snapOf(kind, id);
+            if (snap) snaps.push(snap);
+        };
+        for (const p of what || []) {
+            add(p.kind, p.id);
+            if (p.kind === "room") {
+                for (const path of data.paths || []) {
+                    if (path.from === p.id || path.to === p.id) add("path", path.id);
+                }
+            }
+        }
+        if (!snaps.length) return;
+        undoStack.push({ snaps, tag: tag || null, ids, at: now, saves: saveCount });
+        if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+        updateDirty();
+    }
+
+    // A noted step that turned out to change nothing (a press that never
+    // passed the drag slop) is taken off again.
+    function dropLastUndoIfUnchanged() {
+        const top = undoStack[undoStack.length - 1];
+        if (!top) return;
+        const same = top.snaps.every(s => {
+            const record = find(s.kind, s.id);
+            return !record || JSON.stringify(carriedOf(record)) === s.before;
+        });
+        if (same) { undoStack.pop(); updateDirty(); }
+    }
+
+    /* Forgets one record's earlier steps. For a change saved on the spot
+       that the noted shapes no longer fit - a trail reversed, or given a new
+       end - where putting old points back would draw it the wrong way round
+       or off its room. */
+    function forgetUndo(kind, id) {
+        for (let i = undoStack.length - 1; i >= 0; i--) {
+            undoStack[i].snaps = undoStack[i].snaps.filter(s => !(s.kind === kind && s.id === id));
+            if (!undoStack[i].snaps.length) undoStack.splice(i, 1);
+        }
+        updateDirty();
+    }
+
+    function undo() {
+        if (drag || marquee) return;
+        const step = undoStack.pop();
+        if (!step) return say("Nothing to undo.", "");
+        for (const s of step.snaps) {
+            const record = find(s.kind, s.id);
+            if (!record) continue;
+            for (const key of CARRIED) delete record[key];
+            Object.assign(record, JSON.parse(s.before));
+            const key = `${s.kind}:${s.id}`;
+            // Back to exactly what the server has: off the pile. Otherwise
+            // (it was unsaved before, or saved since) it is a change to send.
+            if (!s.wasPending && step.saves === saveCount) pending.delete(key);
+            else pending.set(key, { kind: s.kind, id: s.id, record });
+        }
+        view.setData(data);
+        view.render();
+        restoreSelection();
+        drawHandles();
+        renderInspector();
+        updateDirty();
+        say("Undone.", "");
+    }
+
+    /* Everything unsaved, thrown away: the pile emptied and the map fetched
+       again as the server has it. Asked first, since it cannot itself be
+       undone. */
+    async function discardUnsaved() {
+        if (!pending.size || positionsInFlight || drag || marquee) return;
+        const n = pending.size;
+        if (!await askFirst(`Put ${n === 1 ? "the one unsaved change" : `all ${n} unsaved changes`} back as they were last saved? This cannot be undone.`, { danger: true })) return;
+        pending.clear();
+        undoStack.length = 0;
+        updateDirty();
+        if (await load()) say("Unsaved changes thrown away.", "");
     }
 
     /* Everything the last pass moved, in one request. Dragging a dozen names
@@ -247,19 +395,29 @@ window.AdminWizard = (function () {
             sent.set(key, JSON.stringify(fields));
             return { kind, id: record.id, ...JSON.parse(JSON.stringify(fields)) };
         });
+        if (positionsInFlight) return;
+        positionsInFlight = true;
         els.savePositions.disabled = true;
         try {
-            await ctx.api.saveWizardPositions(ctx.token(), items);
+            const answer = await ctx.api.saveWizardPositions(ctx.token(), items);
+            positionsInFlight = false;
+            saveCount++;
             for (const [key, snapshot] of sent) {
                 const entry = pending.get(key);
                 if (entry && JSON.stringify(carriedOf(entry.record)) === snapshot) pending.delete(key);
             }
             updateDirty();
-            say(`Saved ${items.length === 1 ? "one change" : items.length + " changes"}.`, "good");
+            /* Ones deleted meanwhile (another tab) are not "saved" (30 Nov
+               2026): the server names them now, and they are said apart. */
+            const gone = (answer && Array.isArray(answer.missing)) ? answer.missing.length : 0;
+            const saved = items.length - gone;
+            if (gone) say(`Saved ${saved === 1 ? "one change" : saved + " changes"}; ${gone === 1 ? "one thing was" : gone + " things were"} deleted elsewhere meanwhile and couldn't be saved.`, "bad");
+            else say(`Saved ${items.length === 1 ? "one change" : items.length + " changes"}.`, "good");
         } catch (err) {
+            positionsInFlight = false;
+            updateDirty();
             if (err.status === 401) return ctx.lockOut();
             say("Couldn't save — " + (err.message || "try again."), "bad");
-            els.savePositions.disabled = false;
         }
     }
 
@@ -272,7 +430,29 @@ window.AdminWizard = (function () {
        picture, which deletes an upload on a failure and must only do that
        when the server certainly did not keep it. See the imageFile branch
        of onInspectorInput. */
-    async function saveOneAnswer(kind, record) {
+    /* ONE SAVE AT A TIME PER RECORD (30 Nov 2026, the /wizard scan). Each
+       save sends the whole record, and two quick changes - two selects, a
+       reorder then an add - were two PUTs in flight at once: if the first
+       landed last, the server kept the older state while the screen showed
+       the newer. Chained per "kind:id", each goes out only when the one
+       before has answered, and reads the record as it is THEN - so the last
+       edit is always the last write. Secrets chain the same way (saveSecret). */
+    const saving = new Map();
+
+    function inTurn(key, task) {
+        const before = saving.get(key) || Promise.resolve();
+        const run = before.then(task, task);
+        const tail = run.catch(() => {});
+        saving.set(key, tail);
+        tail.then(() => { if (saving.get(key) === tail) saving.delete(key); });
+        return run;
+    }
+
+    function saveOneAnswer(kind, record) {
+        return inTurn(`${kind}:${record.id}`, () => saveOneNow(kind, record));
+    }
+
+    async function saveOneNow(kind, record) {
         /* Where it was when the save went out (5 Oct 2026, the bug scan): a
            move made while this was in flight is not in it, so it stays on
            the unsaved pile, as savePositions already does with its own. */
@@ -284,6 +464,7 @@ window.AdminWizard = (function () {
         const sent = where(record);
         try {
             await ctx.api.updateWizardItem(ctx.token(), kind, record);
+            saveCount++;
             if (where(record) === sent) pending.delete(`${kind}:${record.id}`);
             updateDirty();
             return { ok: true };
@@ -420,7 +601,17 @@ window.AdminWizard = (function () {
         restoreSelection();
         drawHandles();
         renderInspector();
-        renderRoomList();
+        markRoomRows();
+    }
+
+    /* The selected room's row lit in the list, without rebuilding the list
+       (30 Nov 2026, the /wizard scan): every click on the map rebuilt all
+       eighty-odd rows and their listeners just to move one highlight. */
+    function markRoomRows() {
+        if (!els.roomList) return;
+        els.roomList.querySelectorAll(".admin-wiz-row[data-room]").forEach(row => {
+            row.classList.toggle("is-selected", !!selected && selected.kind === "room" && selected.id === row.dataset.room);
+        });
     }
 
     /* Re-applies the selection ring after a render has thrown away the
@@ -643,6 +834,15 @@ window.AdminWizard = (function () {
     /* Where everything picked started, so a group drag can be worked out
        from the original positions on every move rather than accumulating
        small steps — which drifts, and drifts differently for each member. */
+    // What a drag may change, as { kind, id }s, for its undo step.
+    function dragSubjects(d) {
+        if (!d) return [];
+        if (d.kind === "handle") return [{ kind: "path", id: d.path.id }];
+        if (d.kind === "group") return d.members.map(m => ({ kind: m.kind, id: m.record.id }));
+        const kind = d.kind === "resize" ? "layer" : d.kind === "trail" ? "path" : d.kind;
+        return d.record ? [{ kind, id: d.record.id }] : [];
+    }
+
     function groupOrigins() {
         return picked.map(p => {
             const record = find(p.kind, p.id);
@@ -698,7 +898,15 @@ window.AdminWizard = (function () {
         if (!dragMoved && dragStart
             && (Math.abs(e.clientX - dragStart.x) > DRAG_SLOP || Math.abs(e.clientY - dragStart.y) > DRAG_SLOP)) {
             dragMoved = true;
+            // The step Undo takes back: noted once, as the drag really starts.
+            noteUndo(dragSubjects(drag));
         }
+        /* Nothing moves until the pointer is past the slop (30 Nov 2026, the
+           /wizard scan). The slop only decided whether the click after it
+           was swallowed; every move inside it still shifted the thing a
+           hair and put it on the unsaved pile, so a shaky click to select
+           an unlocked room moved it. */
+        if (!dragMoved) return;
         const at = view.screenToPct(e.clientX, e.clientY);
         const dx = at.x - drag.from.x;
         const dy = at.y - drag.from.y;
@@ -796,7 +1004,13 @@ window.AdminWizard = (function () {
        stays put — and it keeps the curve the shape somebody drew.
 
        The far end is left alone on purpose: it belongs to a room that has
-       not moved, and dragging it would detach the trail from that one. */
+       not moved, and dragging it would detach the trail from that one.
+
+       A LOCKED TRAIL FOLLOWS TOO, on purpose (noted 30 Nov 2026, the
+       /wizard scan). Its lock is against the trail being dragged or
+       reshaped by itself; a trail left behind by a room somebody chose to
+       move would no longer touch that room, which no lock is meant to
+       protect. */
     function followRoom(room, skip) {
         for (const path of data.paths) {
             if (!Array.isArray(path.points) || path.points.length < 2) continue;
@@ -854,6 +1068,7 @@ window.AdminWizard = (function () {
                 selectMany(hits);
             }
             if (hits.length) say(`${hits.length} picked. Drag any one of them to move them together.`, "");
+            runDeferredLoad();
             return;
         }
         if (!drag) return;
@@ -862,8 +1077,28 @@ window.AdminWizard = (function () {
         // Handed to the click that is about to arrive; see swallowNextClick.
         if (dragMoved) swallowNextClick = true;
         dragMoved = false;
+        // The marks on every other element, once, now the drag is over (see
+        // redrawTrail).
+        restoreSelection();
         drawHandles();
         renderInspector();
+        runDeferredLoad();
+    }
+
+    /* A RELOAD THAT LANDS MID-DRAG WAITS FOR THE DRAG (30 Nov 2026, the
+       /wizard scan). load() swaps every record for a fresh object, and a
+       room save, a secret added or a sign-in finishing while something was
+       being dragged left the drag moving the old objects - it looked right,
+       and what got saved was the fresh record that had not moved. So a
+       load() asked for during a drag or a rubber band is held until the
+       pointer comes up, and whoever asked for it is answered then. */
+    let deferredLoad = null;
+
+    function runDeferredLoad() {
+        if (!deferredLoad || drag || marquee) return;
+        const waiting = deferredLoad;
+        deferredLoad = null;
+        load().then(r => waiting.forEach(done => done(r)), () => waiting.forEach(done => done(undefined)));
     }
 
     /* Redraws one trail in place rather than re-rendering the whole map —
@@ -873,11 +1108,26 @@ window.AdminWizard = (function () {
        js/wizard-map.js): how a trail is drawn is exactly the thing the
        editor must not have its own opinion about, or a trail shaped here
        would come out differently on the page. All this adds is moving the
-       handles to match. */
+       handles to match.
+
+       During a drag only THIS trail's marks are put back (30 Nov 2026, the
+       /wizard scan): restoreSelection walks the whole canvas and all ~180
+       records, and a group drag ran it for every attached trail on every
+       pointermove. onPointerUp runs the full one once at the end. */
     function redrawTrail(path) {
         view.redrawTrail(path);
         syncHandles(path);
-        restoreSelection();
+        if (drag) markOne("path", path.id);
+        else restoreSelection();
+    }
+
+    // The editor's marks on one element, as restoreSelection would set them.
+    function markOne(kind, id) {
+        const el = view.elementFor(kind, id);
+        if (!el) return;
+        el.classList.toggle("is-unlocked", !isLocked(find(kind, id)));
+        el.classList.toggle("is-picked", isPicked(kind, id));
+        el.classList.toggle("is-selected", !!selected && selected.kind === kind && selected.id === id);
     }
 
     // Position, size and every look setting, straight through the engine so
@@ -938,6 +1188,11 @@ window.AdminWizard = (function () {
             // only way to place it.
             if (index === 0 || index === path.points.length - 1) dot.classList.add("is-end");
             dot.title = index === 0 ? "Start" : index === path.points.length - 1 ? "End" : "Bend — double-click to remove";
+            // Named for a screen reader, not only by its tooltip (30 Nov 2026,
+            // the /wizard scan).
+            dot.setAttribute("aria-label", index === 0 ? "Start of the trail"
+                : index === path.points.length - 1 ? "End of the trail"
+                : `Bend ${index} of ${path.points.length - 2}`);
             els.handles.appendChild(dot);
         });
     }
@@ -1125,6 +1380,12 @@ window.AdminWizard = (function () {
         if (startEl) startEl.classList.remove("is-trail-from");
         trailFrom = null;
         if (!from || !to) return;
+        // One trail between any two rooms, either way round (30 Nov 2026,
+        // the /wizard scan): a second click-pair drew a second trail over
+        // the first.
+        if (data.paths.some(p => (p.from === from.id && p.to === to.id) || (p.from === to.id && p.to === from.id))) {
+            return say("Those two are already joined.", "");
+        }
 
         /* A new trail is a line between the two rooms with one bend in the
            middle. The bend is not decoration: a two-point trail is straight
@@ -1155,8 +1416,11 @@ window.AdminWizard = (function () {
     let lastBend = null;
 
     function addBendAt(clientX, clientY) {
+        /* Not for a view-only account (30 Nov 2026, the /wizard scan): it
+           got bends, and "unsaved changes" the server would refuse. */
+        if (!ctx.canWrite() || !selected) return;
         const path = find("path", selected.id);
-        if (!path) return;
+        if (!path || !Array.isArray(path.points) || path.points.length < 2) return;
         lastBend = {
             pathId: path.id,
             points: path.points.map(p => p.slice()),
@@ -1170,6 +1434,7 @@ window.AdminWizard = (function () {
             const d = pointToSegment(at, path.points[i - 1], path.points[i]);
             if (d < best) { best = d; bestAt = i; }
         }
+        noteUndo([{ kind: "path", id: path.id }]);
         path.points.splice(bestAt, 0, [round(at.x), round(at.y)]);
         redrawTrail(path);
         markMoved("path", path.id);
@@ -1251,11 +1516,17 @@ window.AdminWizard = (function () {
             pending.delete(`path:${path.id}`);
             updateDirty();
         }
+        // And its undo step with it: there is nothing left to take back.
+        dropLastUndoIfUnchanged();
         return path;
     }
 
     function onMapDoubleClick(e) {
         if (!ctx.canWrite()) return;
+        // A double-click on the padlock itself is two presses of it, which
+        // its own click handler has dealt with; it is not a double-click on
+        // the map behind it (30 Nov 2026, the /wizard scan).
+        if (e.target.closest(".admin-wiz-lockpop")) return;
 
         const unbent = undoClickBend(e);
         if (unbent) {
@@ -1280,6 +1551,7 @@ window.AdminWizard = (function () {
             if (index === 0 || index === path.points.length - 1) {
                 return say("That is an end of the trail — it follows its room. Repoint it below instead.", "");
             }
+            noteUndo([{ kind: "path", id: path.id }]);
             path.points.splice(index, 1);
             redrawTrail(path);
             markMoved("path", path.id);
@@ -1381,7 +1653,9 @@ window.AdminWizard = (function () {
         const record = find(selected.kind, selected.id);
         if (!record) { els.inspector.hidden = true; return; }
 
-        const zoom = view.getZoom();
+        // Where a glide is going, which is what the band buttons now store
+        // (30 Nov 2026, the /wizard scan).
+        const zoom = view.getTargetZoom ? view.getTargetZoom() : view.getZoom();
         const kindName = selected.kind === "path" ? "Trail" : selected.kind === "layer" ? "Picture" : "Room";
         const title = selected.kind === "room" ? view.fullName(record)
             : selected.kind === "layer" ? (record.name || "Untitled picture")
@@ -1517,8 +1791,8 @@ window.AdminWizard = (function () {
                    leads along it; the room it points at does not lead back, and will not list it as a way out.</p>`
                 : "")
             + field(`Bend${(record.points || []).length > 3 ? " — replaces the bends you have placed" : ""}`,
-                `<input type="range" data-set="bend" min="-18" max="18" step="0.5" value="${bendOf(record)}">
-                 <output class="admin-wiz-range-out">${bendOf(record)}</output>`)
+                `<input type="range" data-set="bend" id="wiz-admin-bend" aria-describedby="wiz-admin-bend-out" min="-18" max="18" step="0.5" value="${bendOf(record)}">
+                 <output class="admin-wiz-range-out" id="wiz-admin-bend-out" for="wiz-admin-bend">${bendOf(record)}</output>`)
             /* How near this trail may come to a room's name, in per cent of
                the sheet's width. Blank means "whatever the map says" — the
                setting under Map settings — so the ordinary case is one
@@ -1735,6 +2009,11 @@ window.AdminWizard = (function () {
            inspector, because re-rendering would replace the slider being
            dragged and the drag would stop dead. */
         if (field === "bend") {
+            /* The locks cover the slider too (30 Nov 2026, the /wizard
+               scan), as they already did a double-clicked bend: it reshaped
+               a locked trail on a locked map. Put back by redrawing the
+               inspector, which reads the trail as it still is. */
+            if (locked || isLocked(record)) { renderInspector(); return sayTrailLocked(); }
             setBend(record, Number(e.target.value));
             redrawTrail(record);
             const out = e.target.parentElement.querySelector(".admin-wiz-range-out");
@@ -1755,23 +2034,57 @@ window.AdminWizard = (function () {
         }
 
         if (field === "from" || field === "to") {
+            /* (30 Nov 2026, the /wizard scan.) Locked trails keep their
+               ends, as they keep their bends; a trail cannot run from a room
+               to itself (pickForTrail already refused that, the selects did
+               not, and both ends then sat on one point); and a refused save
+               puts the end and its point back, as toggleHidden does - the
+               change used to stay on screen and vanish on the next reload. */
+            if (locked || isLocked(record)) { renderInspector(); return sayTrailLocked(); }
+            const other = field === "from" ? record.to : record.from;
+            if (e.target.value && e.target.value === other) {
+                renderInspector();
+                return say("A trail can't run from a room to itself.", "bad");
+            }
+            const wasEnd = record[field];
+            const wasPoints = Array.isArray(record.points) ? record.points.map(p => p.slice()) : record.points;
             record[field] = e.target.value;
             const room = find("room", e.target.value);
             if (room && Array.isArray(record.points) && record.points.length >= 2) {
                 record.points[field === "from" ? 0 : record.points.length - 1] = [room.x, room.y];
                 redrawTrail(record);
             }
-            await saveOne(selected.kind, record);
+            if (!(await saveOne("path", record))) {
+                record[field] = wasEnd;
+                record.points = wasPoints;
+                if (Array.isArray(record.points)) redrawTrail(record);
+            } else {
+                forgetUndo("path", record.id);
+            }
             renderInspector();
             return;
         }
 
         if (immediate.includes(field)) {
             const kind = selected.kind;
+            // Put back if the save fails (30 Nov 2026, the /wizard scan): see
+            // the note on from/to just above.
+            const had = Object.prototype.hasOwnProperty.call(record, field);
+            const was = record[field];
             record[field] = field === "secret" ? e.target.value === "1" : e.target.value;
             if (field === "style" || field === "secret") redrawTrail(record);
             if (field === "blend") view.redrawLayer(record);
-            await saveOne(kind, record);
+            if (!(await saveOne(kind, record))) {
+                if (had) record[field] = was; else delete record[field];
+                if (field === "style" || field === "secret") redrawTrail(record);
+                if (field === "blend") view.redrawLayer(record);
+                // A text box is put back where it stands (focus may have moved
+                // on to the next one, which a redraw would throw away); a
+                // select is redrawn with the rest of the inspector.
+                if (e.target.tagName === "INPUT") e.target.value = was == null ? "" : was;
+                else if (selected && selected.id === record.id) renderInspector();
+                return;
+            }
             if (field === "name" || field === "status") { view.render(); restoreSelection(); renderRoomList(); }
             /* A text field is left alone rather than re-rendered: its change
                event fires as focus moves on — to the next field, say — and
@@ -1797,6 +2110,25 @@ window.AdminWizard = (function () {
             if (raw === "" || !Number.isFinite(n)) { e.target.value = record[field]; return; }
             record[field] = Math.max(0, Math.min(100, n));
             e.target.value = record[field];
+        } else if (field === "fromZoom" || field === "toZoom") {
+            /* A zoom band typed in is held to the map's own zoom range, and
+               one that would end before it starts is refused (30 Nov 2026,
+               the /wizard scan): "appears from 4, hidden past 3" is a record
+               that is never on the public map at all, and min="1" only
+               limits the arrows - typing -2 kept -2. */
+            /* Judged on every keystroke, since number boxes act on "input",
+               so an inverted band is simply not taken (the box is left as
+               typed - "1" is on the way to "10") rather than put back. */
+            if (raw === "") record[field] = null;
+            else {
+                const n = Number(raw);
+                if (!Number.isFinite(n)) return;
+                const fixed = bandValue(n);
+                if (bandInverted({ fromZoom: record.fromZoom, toZoom: record.toZoom, [field]: fixed })) {
+                    return say(BAND_INVERTED, "bad");
+                }
+                record[field] = fixed;
+            }
         } else {
             record[field] = raw === "" ? null : Number(raw);
         }
@@ -1868,6 +2200,8 @@ window.AdminWizard = (function () {
             if (rooms.some(x => isLocked(x.record))) { say("Something picked is locked. Unlock it first, or leave it out of the group.", ""); return true; }
         }
 
+        if (/^(align|spread)-[xy]$/.test(name)) noteUndo(rooms.map(x => x.p));
+
         if (name === "align-x" || name === "align-y") {
             const axis = name === "align-x" ? "x" : "y";
             // To the average, not to the first picked: aligning to whichever
@@ -1899,6 +2233,12 @@ window.AdminWizard = (function () {
     function onInspectorClick(e) {
         const band = e.target.closest("[data-band]");
         const act = e.target.closest("[data-act]");
+        /* A view-only account can look - "centre" flies the map there - but
+           nothing else here (30 Nov 2026, the /wizard scan): its buttons
+           added bends and band changes the server would only refuse, and
+           piled them up as unsaved changes. The same rule onInspectorInput
+           keeps for the fields. */
+        if (!ctx.canWrite() && !(act && /^(centre|edit|multi-none)$/.test(act.dataset.act))) return;
 
         if (act && act.dataset.act.startsWith("multi-")) { onMultiAction(act.dataset.act); return; }
         if (act && picked.length > 1 && /^(align|spread)-/.test(act.dataset.act)) {
@@ -1911,10 +2251,21 @@ window.AdminWizard = (function () {
         if (!record) return;
 
         if (band) {
-            const zoom = Math.round(view.getZoom() * 10) / 10;
-            if (band.dataset.band === "from") record.fromZoom = zoom;
-            else if (band.dataset.band === "to") record.toZoom = zoom;
-            else { record.fromZoom = null; record.toZoom = null; }
+            /* The zoom being landed on, not the one a glide is passing
+               through (30 Nov 2026, the /wizard scan): pressed just after a
+               wheel turn or +, getZoom() is somewhere in between. Held to the
+               map's range, and a band that would end before it starts is
+               refused - see bandValue. */
+            const target = view.getTargetZoom ? view.getTargetZoom() : view.getZoom();
+            const zoom = bandValue(Math.round(target * 10) / 10);
+            const next = { fromZoom: record.fromZoom, toZoom: record.toZoom };
+            if (band.dataset.band === "from") next.fromZoom = zoom;
+            else if (band.dataset.band === "to") next.toZoom = zoom;
+            else { next.fromZoom = null; next.toZoom = null; }
+            if (bandInverted(next)) return say(BAND_INVERTED, "bad");
+            noteUndo([{ kind: selected.kind, id: selected.id }]);
+            record.fromZoom = next.fromZoom;
+            record.toZoom = next.toZoom;
             view.applyBands();
             markMoved(selected.kind, selected.id);
             renderInspector();
@@ -1927,6 +2278,17 @@ window.AdminWizard = (function () {
            likely to be wanted. The map's own click does the same job with
            aim; this is for when the trail runs behind a room name and there
            is nowhere on it to click. */
+        /* The trail tools keep the locks (30 Nov 2026, the /wizard scan):
+           double-click bend removal and typed positions already did, and
+           these four reshaped a locked trail on a locked map. And each needs
+           a trail of at least two points, or they threw (points[-1]). */
+        if (/^(add-bend|reverse|straighten|reattach)$/.test(act.dataset.act)) {
+            if (locked || isLocked(record)) return sayTrailLocked();
+            if (!Array.isArray(record.points) || record.points.length < 2) return say("That trail has no shape to change.", "");
+            // Reverse saves on the spot, so it is not Undo's to take back.
+            if (act.dataset.act !== "reverse") noteUndo([{ kind: "path", id: record.id }]);
+        }
+
         if (act.dataset.act === "add-bend") {
             const pts = record.points || [];
             if (pts.length < 2) return;
@@ -1971,7 +2333,18 @@ window.AdminWizard = (function () {
             record.to = from;
             record.points = record.points.slice().reverse();
             redrawTrail(record);
-            saveOne("path", record).then(() => renderInspector());
+            // Turned back round if the save fails (30 Nov 2026, the /wizard
+            // scan), rather than left reversed on screen only.
+            saveOne("path", record).then(ok => {
+                if (ok) forgetUndo("path", record.id);
+                if (!ok) {
+                    record.to = record.from;
+                    record.from = from;
+                    record.points = record.points.slice().reverse();
+                    redrawTrail(record);
+                }
+                renderInspector();
+            });
             return;
         }
         if (act.dataset.act === "straighten") {
@@ -2060,14 +2433,18 @@ window.AdminWizard = (function () {
     }
 
     async function deleteSelected() {
-        const record = find(selected.kind, selected.id);
-        if (!record) return;
-        const what = selected.kind === "room" ? `the room "${view.fullName(record)}"`
-            : selected.kind === "path" ? `the trail ${trailTitle(record)}`
-                : `the picture "${record.name || "untitled"}"`;
-        const extra = selected.kind === "room" ? " Every trail that runs to it goes too." : "";
-        if (!await askFirst(`Delete ${esc(what)}?${extra} This cannot be undone.`, { danger: true })) return;
+        if (!selected) return;
+        /* Read before the question, not after it (30 Nov 2026, the /wizard
+           scan): a reload landing while the dialog was up could clear
+           `selected`, and reading it afterwards threw. */
         const kind = selected.kind, id = selected.id;
+        const record = find(kind, id);
+        if (!record) return;
+        const what = kind === "room" ? `the room "${view.fullName(record)}"`
+            : kind === "path" ? `the trail ${trailTitle(record)}`
+                : `the picture "${record.name || "untitled"}"`;
+        const extra = kind === "room" ? " Every trail that runs to it goes too." : "";
+        if (!await askFirst(`Delete ${esc(what)}?${extra} This cannot be undone.`, { danger: true })) return;
         try {
             await ctx.api.deleteWizardItem(ctx.token(), kind, id);
         } catch (err) {
@@ -2135,13 +2512,34 @@ window.AdminWizard = (function () {
        In map per cent, not pixels, so a nudge is the same nudge whatever
        zoom you are at — which is what you want when you are lining two
        names up with each other, and not what you get from a pixel step. */
+    /* WHERE THE KEYS ARE MEANT FOR THE MAP (30 Nov 2026, the /wizard scan).
+       This listened to every arrow pressed anywhere on the Warren page while
+       something was selected, so an arrow pressed on a room list button, a
+       GIF control or any link nudged the selected room - and its
+       preventDefault stopped the page scrolling, which is how people get
+       down to the room list. Now only with the focus on the map itself, or
+       on nothing at all (the body). */
+    function keysAreForMap() {
+        const active = document.activeElement;
+        return !active || active === document.body || active === document.documentElement
+            || (els.stage && els.stage.contains(active));
+    }
+
     function onKeyDown(e) {
         if (!selected || !ctx.canWrite()) return;
-        if (e.target.closest("input, textarea, select")) return;
+        if (e.target.closest && e.target.closest("input, textarea, select")) return;
+        if (!keysAreForMap()) return;
         const step = e.shiftKey ? 1 : 0.15;
         const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
         if (moves[e.key]) {
             e.preventDefault();
+            /* The map's own arrow keys pan it, on the stage, and this runs on
+               the capture phase ahead of them (see init). Each branch below
+               that actually moves something stops the key going on, so one
+               press is a nudge OR a pan, never both; a nudge refused by a
+               lock lets it through, and the map pans as it would anyway.
+               (30 Nov 2026, the /wizard scan.) */
+            const claim = () => e.stopPropagation();
             // Locked means locked for the keyboard too, or the safety catch
             // has a hole in it exactly the width of an arrow key.
             if (locked) return say("The map is locked. Unlock it to move things.", "");
@@ -2156,10 +2554,13 @@ window.AdminWizard = (function () {
 
             // Everything picked, together, by the same step.
             if (picked.length > 1) {
+                claim();
+                noteUndo(picked, "nudge");
                 for (const p of picked) {
                     const rec = find(p.kind, p.id);
                     if (!rec) continue;
                     if (p.kind === "path") {
+                        if (!Array.isArray(rec.points)) continue;
                         rec.points = rec.points.map(([x, y]) =>
                             [round(clamp(x + moves[e.key][0])), round(clamp(y + moves[e.key][1]))]);
                         redrawTrail(rec);
@@ -2184,6 +2585,9 @@ window.AdminWizard = (function () {
 
             const record = find(selected.kind, selected.id);
             if (!record) return;
+            if (selected.kind === "path" && !Array.isArray(record.points)) return;
+            claim();
+            noteUndo([selected], "nudge");
             if (selected.kind === "path") {
                 record.points = record.points.map(([x, y]) =>
                     [round(clamp(x + moves[e.key][0])), round(clamp(y + moves[e.key][1]))]);
@@ -2352,6 +2756,7 @@ window.AdminWizard = (function () {
         for (const room of rooms) {
             const row = document.createElement("div");
             row.className = "chrome-list-row admin-row admin-wiz-row";
+            row.dataset.room = room.id;
             if (selected && selected.kind === "room" && selected.id === room.id) row.classList.add("is-selected");
             const done = [room.image ? "picture" : "", room.description ? "description" : ""].filter(Boolean);
             row.innerHTML = `
@@ -2361,8 +2766,8 @@ window.AdminWizard = (function () {
                         <p class="row-creator">${esc(room.floor || "No area set")}${done.length ? " · " + esc(done.join(" and ")) : " · nothing recorded"}</p>
                     </div>
                     <div class="admin-row-actions">
-                        <button type="button" class="btn admin-wiz-find-btn">Find</button>
-                        <button type="button" class="btn admin-edit-btn">${openRoomId === room.id ? "Close" : "Edit"}</button>
+                        <button type="button" class="btn admin-wiz-find-btn" aria-label="Find ${esc(room.name)} on the map">Find</button>
+                        <button type="button" class="btn admin-edit-btn" aria-label="${openRoomId === room.id ? "Close" : "Edit"} ${esc(room.name)}">${openRoomId === room.id ? "Close" : "Edit"}</button>
                     </div>
                 </div>
                 <div class="admin-wiz-row-form"></div>
@@ -2552,7 +2957,8 @@ window.AdminWizard = (function () {
                 <span class="admin-wiz-hold-tag">${r.kind === "room" ? "Room" : "Trail"}</span>
                 <span class="admin-wiz-hold-name">${esc(r.label)}</span>
                 <button type="button" class="admin-wiz-hold-drop" data-drop="${r.kind}:${esc(r.id)}"
-                        title="Take it out of this secret" aria-label="Remove ${esc(r.label)}">&times;</button>
+                        title="Take it out of this secret (Alt+Up / Alt+Down moves it)" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                        aria-label="Remove ${esc(r.label)}, step ${i + 1} of ${rows.length}. Alt with the up or down arrow moves it">&times;</button>
             </div>
         `).join("");
     }
@@ -2706,6 +3112,25 @@ window.AdminWizard = (function () {
         paintLanding();
         paintFocus();
 
+        /* A SAVE THAT FAILS PUTS THE SECRET BACK (30 Nov 2026, the /wizard
+           scan). Every change below wrote the secret first and saved second,
+           and a refused save left the change on screen and in `data` - where
+           the next load() quietly replaced it with the server's copy. Each
+           change now takes a copy first (`before`) and saves through
+           saveOrPutBack, which restores the copy and repaints on a failure,
+           as toggleHidden does for a room. */
+        const copyOfSecret = () => JSON.parse(JSON.stringify(secret));
+        async function saveOrPutBack(before) {
+            if (await saveSecret(secret)) return true;
+            for (const key of Object.keys(secret)) {
+                if (!Object.prototype.hasOwnProperty.call(before, key)) delete secret[key];
+            }
+            Object.assign(secret, before);
+            paintHolds();
+            paintFocus();
+            return false;
+        }
+
         /* ---------- dragging the order about ----------
 
            The list IS the running order — top to bottom is the order things
@@ -2767,6 +3192,7 @@ window.AdminWizard = (function () {
             if (!list || !list.contains(e.target)) return;
             e.preventDefault();
 
+            const before = copyOfSecret();
             const order = secretSequence(secret).filter(entry => entry !== dragEntry);
             const row = e.target.closest(".admin-wiz-hold-row");
             if (!row) {
@@ -2782,7 +3208,36 @@ window.AdminWizard = (function () {
             setSecretSequence(secret, order);
             dragEntry = null;
             paintHolds();
-            if (await saveSecret(secret)) say("Reordered.", "good");
+            if (await saveOrPutBack(before)) say("Reordered.", "good");
+        });
+
+        /* The running order by keyboard (30 Nov 2026, the /wizard scan): it
+           could only be changed by dragging with a mouse. Alt with the up or
+           down arrow, on a row's remove button - the one thing in a row that
+           takes focus - moves that step one place, and the focus goes with
+           it. */
+        form.addEventListener("keydown", async e => {
+            if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+            const btn = e.target.closest && e.target.closest(".admin-wiz-hold-drop");
+            const row = btn && btn.closest(".admin-wiz-hold-row");
+            if (!row) return;
+            e.preventDefault();
+            const order = secretSequence(secret);
+            const at = order.indexOf(row.dataset.entry);
+            const to = at + (e.key === "ArrowUp" ? -1 : 1);
+            if (at < 0 || to < 0 || to >= order.length) return;
+            const before = copyOfSecret();
+            const [moving] = order.splice(at, 1);
+            order.splice(to, 0, moving);
+            setSecretSequence(secret, order);
+            paintHolds();
+            const again = [...form.querySelectorAll(".admin-wiz-hold-row")].find(r => r.dataset.entry === moving);
+            const focusIt = () => {
+                const b = again && again.querySelector(".admin-wiz-hold-drop");
+                if (b && b.isConnected) b.focus();
+            };
+            focusIt();
+            if (await saveOrPutBack(before)) say(`Moved to step ${to + 1}.`, "good");
         });
 
         form.addEventListener("change", async e => {
@@ -2791,8 +3246,9 @@ window.AdminWizard = (function () {
             // picker below it saves on an empty value too.
             const landing = e.target.closest('[name="landing"]');
             if (landing) {
+                const before = copyOfSecret();
                 secret.landing = landing.value || null;
-                if (await saveSecret(secret)) {
+                if (await saveOrPutBack(before)) {
                     say(secret.landing ? "It will come to rest there." : "It will rest on the last room.", "good");
                 }
                 return;
@@ -2806,8 +3262,9 @@ window.AdminWizard = (function () {
             const camera = e.target.closest('[name="followZoom"], [name="stepMs"]');
             if (camera) {
                 const raw = camera.value.trim();
+                const before = copyOfSecret();
                 secret[camera.name] = raw === "" ? null : Number(raw);
-                if (await saveSecret(secret)) {
+                if (await saveOrPutBack(before)) {
                     // Saved, so no longer typing a reload has to carry.
                     camera.defaultValue = camera.value;
                     say("Saved.", "good");
@@ -2820,9 +3277,10 @@ window.AdminWizard = (function () {
             if (!pick || !pick.value) return;
             // Onto the end of the running order, which is where a new step
             // belongs until somebody says otherwise.
+            const before = copyOfSecret();
             setSecretSequence(secret, secretSequence(secret).concat([pick.value]));
             paintHolds();
-            if (await saveSecret(secret)) say("Added.", "good");
+            if (await saveOrPutBack(before)) say("Added.", "good");
         });
 
         form.addEventListener("click", async e => {
@@ -2831,10 +3289,11 @@ window.AdminWizard = (function () {
                to it and match nothing. */
             const drop = e.target.closest("[data-drop]");
             if (drop) {
+                const before = copyOfSecret();
                 setSecretSequence(secret,
                     secretSequence(secret).filter(entry => entry !== drop.dataset.drop));
                 paintHolds();
-                if (await saveSecret(secret)) say("Removed.", "");
+                if (await saveOrPutBack(before)) say("Removed.", "");
                 return;
             }
 
@@ -2856,13 +3315,14 @@ window.AdminWizard = (function () {
                 if (!rooms.length && !paths.length) {
                     return say("Pictures can't be held back — pick rooms or trails.", "bad");
                 }
+                const copy = copyOfSecret();
                 const order = secretSequence(secret);
                 const before = order.length;
                 const wanted = paths.map(id => `path:${id}`).concat(rooms.map(id => `room:${id}`));
                 setSecretSequence(secret, [...new Set(order.concat(wanted))]);
                 const added = secretSequence(secret).length - before;
                 paintHolds();
-                if (await saveSecret(secret)) {
+                if (await saveOrPutBack(copy)) {
                     say(added ? `Added ${added}.` : "Already held.", added ? "good" : "");
                 }
                 return;
@@ -2870,9 +3330,10 @@ window.AdminWizard = (function () {
             if (act === "clear") {
                 // The page's own box, not confirm() (30 Sept 2026).
                 if (!await askFirst("Take everything out of this secret?", { danger: true })) return;
+                const before = copyOfSecret();
                 setSecretSequence(secret, []);
                 paintHolds();
-                if (await saveSecret(secret)) say("Cleared.", "");
+                if (await saveOrPutBack(before)) say("Cleared.", "");
                 return;
             }
             if (act === "here") {
@@ -2884,19 +3345,21 @@ window.AdminWizard = (function () {
                     els.stage.getBoundingClientRect().left + els.stage.clientWidth / 2,
                     els.stage.getBoundingClientRect().top + els.stage.clientHeight / 2
                 );
+                const before = copyOfSecret();
                 secret.focusX = Math.round(at.x * 10) / 10;
                 secret.focusY = Math.round(at.y * 10) / 10;
                 secret.focusZoom = Math.round(view.getZoom() * 100) / 100;
                 paintFocus();
-                if (await saveSecret(secret)) say("Saved.", "good");
+                if (await saveOrPutBack(before)) say("Saved.", "good");
                 return;
             }
             if (act === "auto") {
+                const before = copyOfSecret();
                 secret.focusX = null;
                 secret.focusY = null;
                 secret.focusZoom = null;
                 paintFocus();
-                if (await saveSecret(secret)) say("Automatic.", "");
+                if (await saveOrPutBack(before)) say("Automatic.", "");
                 return;
             }
             if (act === "delete") {
@@ -2969,8 +3432,12 @@ window.AdminWizard = (function () {
             };
             if (next.code && !codeKey(next.code)) return say("The code needs at least one letter a–z or digit.", "bad");
             if (!next.code) return say("It needs a code.", "bad");
+            // The server's own rule since 30 Nov 2026: said here first, with
+            // the same words, rather than after a round trip.
+            if (codeKey(next.code).length < 3) return say("A code needs at least three plain letters or numbers.", "bad");
+            const before = copyOfSecret();
             Object.assign(secret, next);
-            if (await saveSecret(secret)) {
+            if (await saveOrPutBack(before)) {
                 say("Saved.", "good");
                 // The heading, not the whole list: rebuilding it here would
                 // throw away the form that was just submitted from, along
@@ -2999,15 +3466,19 @@ window.AdminWizard = (function () {
        time: every removal threw away the form you were working in, along
        with anything typed into it and where you had scrolled to. The caller
        now repaints the part that changed. */
-    async function saveSecret(secret) {
-        try {
-            await ctx.api.updateWizardItem(ctx.token(), "reveal", secret);
-        } catch (err) {
-            if (err.status === 401) { ctx.lockOut(); return false; }
-            say("Couldn't save — " + (err.message || "try again."), "bad");
-            return false;
-        }
-        return true;
+    // In turn with any other save of the same secret (see inTurn): two quick
+    // changes were two PUTs in flight at once (30 Nov 2026, the /wizard scan).
+    function saveSecret(secret) {
+        return inTurn(`reveal:${secret.id}`, async () => {
+            try {
+                await ctx.api.updateWizardItem(ctx.token(), "reveal", secret);
+            } catch (err) {
+                if (err.status === 401) { ctx.lockOut(); return false; }
+                say("Couldn't save — " + (err.message || "try again."), "bad");
+                return false;
+            }
+            return true;
+        });
     }
 
     /* The row summary at the top of a secret — "holds 3 rooms and 2 trails".
@@ -3170,8 +3641,7 @@ window.AdminWizard = (function () {
             }
             const numOrNull = v => (v === "" || v == null ? null : Number(v));
             const existing = find("room", id) || {};
-            const changes = {
-                name,
+            const everything = {
                 note: (fd.get("note") || "").toString().trim(),
                 fullName: (fd.get("fullName") || "").toString().trim(),
                 floor: (fd.get("floor") || "").toString().trim(),
@@ -3181,23 +3651,77 @@ window.AdminWizard = (function () {
                 rotation: Number(fd.get("rotation")) || 0,
                 fromZoom: numOrNull(fd.get("fromZoom")),
                 toZoom: numOrNull(fd.get("toZoom")),
-                hidden: fd.get("hidden") === "on",
-                ...images
+                hidden: fd.get("hidden") === "on"
             };
+            /* ONLY WHAT WAS CHANGED IN THIS FORM, plus the name (30 Nov 2026,
+               the /wizard scan). The form is built once and kept open, and
+               every field in it was sent - so a room hidden with the
+               inspector's Hide while its form was open went back on the
+               public map when the form was saved, and the inspector's
+               status, floor, size, turn and zoom band were put back the same
+               way. A field still holding what the form was built with says
+               nothing about what the room should be now; the record as it
+               stands (`existing`) speaks for it instead. */
+            const typed = new Set(typedChanges(form).fields.map(f => f.name));
+            const changes = { name };
+            for (const key of Object.keys(everything)) {
+                if (typed.has(key)) changes[key] = everything[key];
+            }
+            for (const key of ["image", "thumb"]) {
+                const wrap = form.querySelector(`[data-image-field="${key}"]`);
+                const file = fd.get(key + "File");
+                if ((file && file.size) || (wrap && wrap.dataset.changed)) changes[key] = images[key];
+            }
+            /* A zoom band that ends before it starts is refused here too, and
+               a typed one is held to the map's range (see bandValue). */
+            for (const key of ["fromZoom", "toZoom"]) {
+                if (key in changes && changes[key] != null) {
+                    if (!Number.isFinite(changes[key])) delete changes[key];
+                    else changes[key] = bandValue(changes[key]);
+                }
+            }
+            const band = {
+                fromZoom: "fromZoom" in changes ? changes.fromZoom : existing.fromZoom,
+                toZoom: "toZoom" in changes ? changes.toZoom : existing.toZoom
+            };
+            if (bandInverted(band)) {
+                fresh.forEach(dropUpload);
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Save";
+                errorEl.textContent = BAND_INVERTED;
+                errorEl.style.display = "block";
+                return;
+            }
+            const outgoing = { ...existing, id, ...changes };
+            const sentCarried = JSON.stringify(carriedOf(outgoing));
             sent = true;
-            await ctx.api.updateWizardItem(ctx.token(), "room", { ...existing, id, ...changes });
+            await ctx.api.updateWizardItem(ctx.token(), "room", outgoing);
+            saveCount++;
             /* Written onto the loaded record as well. load() below carries
                unsaved moves across the reload from the record the pile
                points at — and size, rotation and the zoom band are among
                them — so without this a room that was both dragged and
                edited here had its new size put straight back to the old. */
             if (find("room", id)) Object.assign(existing, changes);
+            /* And off the unsaved pile if what it holds went out with this
+               save (30 Nov 2026, the /wizard scan): the whole record is sent,
+               pending moves included, but the room stayed on the pile and
+               the badge counted a change already saved. Only when nothing
+               has moved it since the request left. */
+            const live = find("room", id);
+            if (live && JSON.stringify(carriedOf(live)) === sentCarried) {
+                pending.delete(`room:${id}`);
+                updateDirty();
+            }
             openRoomId = null;
             await load();
             /* The pictures this save replaced or removed, out of storage
                (30 Sept 2026) — they used to stay for good. After the reload,
                so dropUpload judges "still drawn" by the map as saved. */
-            before.filter(url => url !== changes.image && url !== changes.thumb).forEach(dropUpload);
+            // Only a picture this form actually changed (30 Nov 2026): one
+            // left alone is not in `changes` at all.
+            before.filter(url => ("image" in changes || "thumb" in changes)
+                && url !== outgoing.image && url !== outgoing.thumb).forEach(dropUpload);
             say("Saved.", "good");
         } catch (err) {
             /* A picture uploaded for a save that certainly did not happen
@@ -3451,6 +3975,8 @@ window.AdminWizard = (function () {
             status: $("wiz-admin-status"),
             dirty: $("wiz-admin-dirty"),
             savePositions: $("wiz-admin-save-positions"),
+            undoBtn: $("wiz-admin-undo"),
+            discardBtn: $("wiz-admin-discard"),
             zoomLabel: $("wiz-admin-zoom"),
             inspector: $("wiz-admin-inspector"),
             expandBtn: $("wiz-admin-expand"),
@@ -3501,6 +4027,19 @@ window.AdminWizard = (function () {
             // The invisible band along each trail that makes it clickable at
             // any zoom — see drawHitLine in js/wizard-map.js.
             trailHitLines: true,
+            /* The map's double-click zoom stands down wherever the editor's
+               own double-click acts (30 Nov 2026, the /wizard scan): on a
+               trail or a picture it offers the padlock, on a dot it takes a
+               bend out, and the 1.8x zoom that came with it also fired
+               onView, which put the padlock away again at once. Rooms, the
+               dots and the map's controls are left alone by the engine
+               itself. A view-only account's double-click does nothing in the
+               editor, so the map zooms for it as usual. */
+            onDoubleClick: e => {
+                if (!ctx || !ctx.canWrite()) return true;
+                return !(e.target.closest && e.target.closest(
+                    ".wiz-trail, .wiz-layer, .wiz-handle, .wiz-handle-line, .wiz-grip, .admin-wiz-lockpop"));
+            },
             onView: z => {
                 els.zoomLabel.textContent = `${Math.round(z * 100)}%`;
                 // The padlock is placed in stage pixels beside one thing, so
@@ -3544,17 +4083,40 @@ window.AdminWizard = (function () {
         window.addEventListener("pointercancel", onPointerUp);
         els.stage.addEventListener("click", onMapClick);
         els.stage.addEventListener("dblclick", onMapDoubleClick);
+        /* On the CAPTURE phase (30 Nov 2026, the /wizard scan), so a nudge
+           can stop the same arrow key reaching the map's own handler on the
+           stage, which pans - see onKeyDown. */
         document.addEventListener("keydown", e => {
             // Nothing reaches the map while it is being asked about.
             if (dialogOpen) return;
             if (els.editor.hidden || $("wiz-admin-stage") == null) return;
             const panel = document.querySelector('.admin-panel[data-panel="wizard"]');
             if (!panel || panel.hidden) return;
-            if (e.key === "Escape" && els.editor.classList.contains("is-expanded")) {
-                return toggleExpanded(false);
+            const inField = !!(e.target.closest && e.target.closest("input, textarea, select"));
+            if (e.key === "Escape") {
+                // The padlock first: Escape puts it away, as a click does.
+                if (lockPopFor) { hideLockPop(); return; }
+                /* Not while typing in a field or with a list open (30 Nov
+                   2026, the /wizard scan): Escape there belongs to the field,
+                   and it collapsed the expanded editor under it. */
+                if (!inField && els.editor.classList.contains("is-expanded")) {
+                    return toggleExpanded(false);
+                }
+            }
+            /* Ctrl+Z (Cmd+Z) takes back the last move - outside a field,
+               where it is the field's own undo, and only with the focus on
+               the map or nowhere (see keysAreForMap). */
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "z" || e.key === "Z")) {
+                if (inField || !keysAreForMap() || !ctx.canWrite()) return;
+                e.preventDefault();
+                e.stopPropagation();
+                undo();
+                return;
             }
             onKeyDown(e);
-        });
+        }, true);
+        if (els.undoBtn) els.undoBtn.addEventListener("click", () => { if (ctx.canWrite()) undo(); });
+        if (els.discardBtn) els.discardBtn.addEventListener("click", () => { if (ctx.canWrite()) discardUnsaved(); });
 
         els.modes.addEventListener("click", e => {
             const btn = e.target.closest("[data-mode]");
@@ -3638,6 +4200,11 @@ window.AdminWizard = (function () {
         els.roomList.innerHTML = "";
         if (els.secretList) els.secretList.innerHTML = "";
         els.mapForm.innerHTML = "";
+        // Nor the last account's undo steps, nor its expanded editor, which
+        // kept the page's scrolling switched off behind the sign-in (30 Nov
+        // 2026, the /wizard scan).
+        undoStack.length = 0;
+        if (els.editor && els.editor.classList.contains("is-expanded")) toggleExpanded(false);
         updateDirty();
     }
 

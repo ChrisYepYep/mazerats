@@ -49,6 +49,7 @@ const stubs = {
         canWrite: async () => true,
         refuseWrite: async () => ({ statusCode: 403 }),
         isAuthUnavailable: () => false,
+        liveSessionRole: async e => ((e.headers || {}).authorization === "token" ? ((e.headers || {})["x-role"] || "owner") : null),
         UNAUTHORIZED: { statusCode: 401 },
         AUTH_UNAVAILABLE: { statusCode: 503 }
     },
@@ -206,7 +207,7 @@ function check(label, got, want) {
     DOCS.push({ kind: "reveal", id: "wing", name: "Wing", code: "wingardium-leviosa", rooms: [], paths: [], enabled: true });
     const typed = [];
     for (const [i, guess] of ["wingardium leviosa", "wingardiumleviosa", "xx Wingardium-Leviosa"].entries()) {
-        typed.push((await post({ action: "unlock", code: guess }, { "client-ip": "8.8.8." + i })).body.ok);
+        typed.push((await post({ action: "unlock", code: guess }, { "x-nf-client-connection-ip": "8.8.8." + i })).body.ok);
     }
     check("a hyphenated code opens with a space, with nothing, or as stored", typed, [true, true, true]);
     DOCS.splice(DOCS.findIndex(d => d.id === "wing"), 1);
@@ -228,10 +229,10 @@ function check(label, got, want) {
         { kind: "path", id: "t-cross", from: "r062", to: "r200", points: [[40, 60], [20, 20]] },
         { kind: "reveal", id: "other", name: "Another", code: "aparecium", rooms: ["r200"], paths: [], enabled: true }
     );
-    const cross = await post({ action: "unlock", code: "dissendium" }, { "client-ip": "5.5.5.5" });
+    const cross = await post({ action: "unlock", code: "dissendium" }, { "x-nf-client-connection-ip": "5.5.5.5" });
     check("a trail into a STILL-locked room is withheld",
         cross.body.found[0].paths.some(p => p.id === T("t-cross")), false);
-    const both = await post({ action: "unlock", codes: ["dissendium", "aparecium"] }, { "client-ip": "6.6.6.6" });
+    const both = await post({ action: "unlock", codes: ["dissendium", "aparecium"] }, { "x-nf-client-connection-ip": "6.6.6.6" });
     check("...and arrives once both secrets are open",
         both.body.found.some(f => f.paths.some(p => p.id === T("t-cross"))), true);
 
@@ -247,7 +248,7 @@ function check(label, got, want) {
     const keptOrder = witch.sequence, keptLanding = witch.landing;
     witch.sequence = [...keptOrder, "room:r200"];
     witch.landing = "r200";
-    const leak = await post({ action: "unlock", code: "dissendium" }, { "client-ip": "7.7.7.7" });
+    const leak = await post({ action: "unlock", code: "dissendium" }, { "x-nf-client-connection-ip": "7.7.7.7" });
     witch.sequence = keptOrder;
     witch.landing = keptLanding;
     check("an opened secret leaks no room of a locked one (exits, trails, order, landing)",
@@ -258,7 +259,7 @@ function check(label, got, want) {
         leak.body.found[0].rooms.find(r => r.id === R("r062")).exits, [{ to: R("r039") }]);
     check("...and a named trail to a locked room is left out",
         leak.body.found[0].paths.some(p => p.id === T("t-named-cross")), false);
-    const leakBoth = await post({ action: "unlock", codes: ["dissendium", "aparecium"] }, { "client-ip": "7.7.7.8" });
+    const leakBoth = await post({ action: "unlock", codes: ["dissendium", "aparecium"] }, { "x-nf-client-connection-ip": "7.7.7.8" });
     check("...until that secret is opened as well",
         leakBoth.body.found.find(f => f.paths.some(p => p.id === T("t-named-cross"))) !== undefined, true);
     check("...still without a real id in it", realIdIn(leakBoth.body), []);
@@ -269,19 +270,62 @@ function check(label, got, want) {
         { kind: "path", id: "t-shared-link", from: "r039", to: "r063", points: [[10, 10], [44, 64]] },
         { kind: "reveal", id: "shared", name: "Shared", code: "lumos", rooms: ["r063"], paths: [], enabled: true }
     );
-    const shared = await post({ action: "unlock", code: "dissendium" }, { "client-ip": "7.7.7.9" });
+    const shared = await post({ action: "unlock", code: "dissendium" }, { "x-nf-client-connection-ip": "7.7.7.9" });
     check("a room shared by two secrets keeps its linking trail",
         shared.body.found[0].paths.some(p => p.id === T("t-shared-link")), true);
 
     console.log("\n--- the rate limit ---");
     let hit429 = 0;
     for (let i = 0; i < 20; i++) {
-        const r = await post({ action: "unlock", code: "guess" + i }, { "client-ip": "1.2.3.4" });
+        const r = await post({ action: "unlock", code: "guess" + i }, { "x-nf-client-connection-ip": "1.2.3.4" });
         if (r.status === 429) hit429++;
     }
     check("guessing fast is cut off", hit429 > 0, true);
-    const other = await post({ action: "unlock", code: "dissendium" }, { "client-ip": "9.9.9.9" });
+    const other = await post({ action: "unlock", code: "dissendium" }, { "x-nf-client-connection-ip": "9.9.9.9" });
     check("the limit is per address", other.body.ok, true);
+    const foreign = await post({ action: "unlock", code: "dissendium" }, { "x-nf-client-connection-ip": "9.9.9.10", "sec-fetch-site": "cross-site" });
+    check("a guess sent from another site is refused", foreign.status, 403);
+
+    /* 30 Nov 2026, the /wizard scan: hidden rooms, the public allowlist, and
+       what a save may store. */
+    console.log("\n--- hidden, the allowlist, and saves ---");
+    const before = DOCS.slice();
+    DOCS.push(
+        { kind: "room", id: "r300", name: "Kept back", x: 5, y: 5, hidden: true },
+        { kind: "path", id: "t-hidden-end", from: "r039", to: "r300", points: [[1, 1], [5, 5]], kind2: "Teleporter", linkType: "door" },
+        { kind: "layer", id: "l1", name: "davinci_upload_name", image: "assets/img/wizard/crest.png", x: 0, y: 0, w: 10 }
+    );
+    const pub2 = await get();
+    const text = JSON.stringify(pub2);
+    check("a hidden room is not in the public GET", text.includes("Kept back"), false);
+    check("nor a trail to it", pub2.paths.some(p => p.id === T("t-hidden-end")), false);
+    check("no stray fields go public (kind2, linkType, kind, layer name)",
+        /"kind2"|"linkType"|"kind"|davinci_upload_name/.test(text), false);
+    check("the layer still has its picture", pub2.layers.some(l => l.image === "assets/img/wizard/crest.png"), true);
+    DOCS.length = 0; DOCS.push(...before);
+
+    // What a save stores: the fake insertOne keeps nothing, so read pick's
+    // answer back off the 201.
+    const auth = { authorization: "token", "x-nf-client-connection-ip": "4.4.4.4" };
+    const create = async body => { const r = await post(body, auth); return { status: r.status, body: r.body }; };
+    const trail = await create({ kind: "path", from: null, to: null, points: [[null, true], ["10", "20"]] });
+    check("number-ish points are refused", trail.body.points, undefined);
+    const trail2 = await create({ kind: "path", from: null, to: null, points: [["10", 20, 99]] });
+    check("numeric strings become numbers, extra values dropped", trail2.body.points, [[10, 20]]);
+    const room = await create({ kind: "room", name: "x".repeat(900), hidden: 1, image: "https://evil.example/x.png", thumb: "/.netlify/functions/image?key=wizard/a/b.png", exits: "r039" });
+    check("names are capped", room.body.name.length, 300);
+    check("hidden is stored as exactly true or false (1 is not true)", room.body.hidden, false);
+    check("a picture from another host is not stored", room.body.image, undefined);
+    check("a picture from this site is", room.body.thumb, "/.netlify/functions/image?key=wizard/a/b.png");
+    check("exits as a string become a list", room.body.exits, []);
+    const short = await create({ kind: "reveal", name: "S", code: "ab" });
+    check("a two-letter code is refused", short.status, 400);
+    const quiet = await create({ kind: "reveal", name: "Q", code: "lumos" });
+    check("a new secret is off unless asked", quiet.body.enabled, false);
+    const viewer = await get({ authorization: "token", "x-role": "viewer" }, { fresh: "1" });
+    check("a view-only account is not sent the codes", viewer.reveals.every(r => !r.code), true);
+    const owner = await get({ authorization: "token" }, { fresh: "1" });
+    check("the owner is", owner.reveals.some(r => r.code === "dissendium"), true);
 
     console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
     process.exit(failures ? 1 : 0);

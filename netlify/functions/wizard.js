@@ -34,10 +34,10 @@
    at all. See WRITE_SCOPES in _auth.js. */
 const crypto = require("crypto");
 const { getDb } = require("./_db");
-const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
+const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE, liveSessionRole } = require("./_auth");
 const { cachedJson } = require("./_cache");
 const { SECURITY_HEADERS } = require("./_headers");
-const { subscriberOf } = require("./_net");
+const { clientNet } = require("./_net");
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -61,6 +61,13 @@ const MAP_ID = "map";
    fresh allowance, and the cost of being exact about it is a database round
    trip on every guess. Slowing the attack down by two orders of magnitude is
    the goal, not making it impossible. */
+/* AND IN THE DATABASE TOO (30 Nov 2026, the /wizard scan). In memory alone,
+   a script sending its guesses in parallel was answered by many instances at
+   once, each with a fresh twelve: about seven hundred a minute rather than
+   twelve. Misses are now also counted in rate_limits (the site limiter's
+   collection, whose TTL index on `at` clears them), one round trip per wrong
+   guess and nothing for a right one. The memory count stays as the first
+   check, so a caught flood costs no database at all. */
 const UNLOCK_WINDOW_MS = 60 * 1000;
 const UNLOCK_MAX = 12;
 const unlockHits = new Map();               // address -> timestamps
@@ -81,9 +88,35 @@ const unlockHits = new Map();               // address -> timestamps
    database read; `unlockCharge` spends. */
 function unlockSpent(address) {
     const now = Date.now();
-    const seen = (unlockHits.get(address) || []).filter(t => now - t < UNLOCK_WINDOW_MS);
-    unlockHits.set(address, seen);
-    return seen.length;
+    // Read only: an address that has only ever sent right codes is not
+    // remembered (the map grew by one entry per visitor otherwise).
+    return (unlockHits.get(address) || []).filter(t => now - t < UNLOCK_WINDOW_MS).length;
+}
+
+/* The shared count of this network's misses in the current minute, bumped by
+   `add` (0 reads). Null when the database cannot say, and the memory count
+   stands alone, as before. Keyed by an HMAC of the network, as the site
+   limiter keys its counters, so the record names nobody. */
+async function sharedMisses(db, address, add) {
+    try {
+        const minute = Math.floor(Date.now() / UNLOCK_WINDOW_MS) * UNLOCK_WINDOW_MS;
+        const net = crypto.createHmac("sha256", secretKey()).update("wizard-unlock|" + address).digest("base64").slice(0, 20);
+        const col = db.collection("rate_limits");
+        const _id = `unlock:${net}:${minute}`;
+        if (!add) {
+            const row = await col.findOne({ _id }, { projection: { n: 1 } });
+            return row ? row.n || 0 : 0;
+        }
+        const res = await col.findOneAndUpdate(
+            { _id },
+            { $inc: { n: add }, $setOnInsert: { at: new Date(minute) } },
+            { upsert: true, returnDocument: "after", projection: { n: 1 } }
+        );
+        const row = res && res.value !== undefined ? res.value : res;
+        return row ? row.n || 0 : add;
+    } catch (e) {
+        return null;
+    }
 }
 
 function unlockCharge(address, n) {
@@ -189,9 +222,20 @@ function opens(buffer, code) {
    without the key. No migration, and nothing an admin has to re-save. The
    key is the session secret the tokens are already signed with; the prefix
    keeps these hashes from being useful as anything else signed with it. */
+/* The key every public id is hashed with. The session secret on the site; the
+   fixed fallback only off it (the tests, a local run), because with a key
+   anybody can read every r001-r100 hash reverses in an instant. On a deployed
+   function a missing secret throws, and the request fails as a 500 rather
+   than publishing reversible ids (30 Nov 2026, the /wizard scan). */
+function secretKey() {
+    if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+    if (process.env.AWS_LAMBDA_FUNCTION_NAME) throw new Error("wizard: SESSION_SECRET is not set");
+    return "mazerats-wizard";
+}
+
 function publicSecretId(reveal) {
     if (typeof reveal.publicId === "string" && reveal.publicId) return reveal.publicId;
-    return "s" + crypto.createHmac("sha256", process.env.SESSION_SECRET || "mazerats-wizard")
+    return "s" + crypto.createHmac("sha256", secretKey())
         .update("wizard-reveal:" + String(reveal.id))
         .digest("hex").slice(0, 16);
 }
@@ -219,7 +263,7 @@ const PUBLIC_PREFIX = { room: "r", path: "t", layer: "l" };
 
 function publicRecordId(kind, id) {
     if (id === null || id === undefined || id === "") return id;
-    return PUBLIC_PREFIX[kind] + crypto.createHmac("sha256", process.env.SESSION_SECRET || "mazerats-wizard")
+    return PUBLIC_PREFIX[kind] + crypto.createHmac("sha256", secretKey())
         .update(`wizard-${kind}:${String(id)}`)
         .digest("hex").slice(0, 12);
 }
@@ -253,11 +297,25 @@ function publicSequenceEntry(entry) {
    and `locked` and the two timestamps are bookkeeping. The page reads none
    of them (js/wizard.js, js/wizard-map.js); the editor's ?fresh=1 copy
    still has all four. */
-const EDITOR_ONLY = ["notes", "locked", "createdAt", "updatedAt"];
+/* AN ALLOWLIST NOW, not a denylist (30 Nov 2026, the /wizard scan). Only the
+   four fields above came off, so anything else a record carried went out:
+   79 trails were sending a `kind2` nothing has ever read, every record its
+   `kind`, every trail the sheet's `linkType`, and the layers their editor
+   names (one an upload's raw filename). A record is now sent as the fields
+   its kind may store (FIELDS, below) and its own ids, less the editor's:
+   `notes`, `locked`, `linkType` and a layer's `name`. `hidden` too: the GET
+   never sends a hidden thing, and the unlock sets it false itself. */
+const EDITOR_ONLY = new Set(["notes", "locked", "linkType", "hidden"]);
+const ID_FIELDS = { room: ["id"], path: ["id", "from", "to"], layer: ["id"], map: [], reveal: [] };
 
 function forVisitor(record) {
-    const out = { ...record };
-    for (const field of EDITOR_ONLY) delete out[field];
+    const kind = record.kind;
+    const out = {};
+    for (const field of (ID_FIELDS[kind] || []).concat(FIELDS[kind] || [])) {
+        if (EDITOR_ONLY.has(field) || record[field] === undefined) continue;
+        if (kind === "layer" && field === "name") continue;
+        out[field] = record[field];
+    }
     return out;
 }
 
@@ -331,11 +389,20 @@ function readBand(body) {
     // Not a number reads as no limit (26 Oct 2026): it was stored as NaN,
     // or as the string itself through the bulk save.
     const num = v => {
-        if (v === null || v === undefined || v === "") return null;
+        if (v === null || v === undefined) return null;
+        // A number or a number written as text; true/false/[] read as 1/0/0.
+        if (typeof v !== "number" && (typeof v !== "string" || v.trim() === "")) return null;
         const n = Number(v);
         return Number.isFinite(n) ? n : null;
     };
     return { fromZoom: num(body.fromZoom), toZoom: num(body.toZoom) };
+}
+
+// Positive ends, and the start before the end when both are set.
+function goodBand(from, to) {
+    if (from != null && !(from > 0)) return false;
+    if (to != null && !(to > 0)) return false;
+    return from == null || to == null || from < to;
 }
 
 /* The fields that are numbers, kept as numbers (26 Oct 2026). They were
@@ -355,7 +422,8 @@ function tidyNumbers(fields) {
     for (const field of Object.keys(fields)) {
         if (!NUMERIC.has(field)) continue;
         const value = fields[field];
-        if (value === null || value === "") { fields[field] = null; continue; }
+        // Whitespace is empty too: Number(" ") is 0 (30 Nov 2026).
+        if (value === null || (typeof value === "string" && value.trim() === "")) { fields[field] = null; continue; }
         const n = Number(value);
         if (Number.isFinite(n) && typeof value !== "boolean" && typeof value !== "object") fields[field] = n;
         else delete fields[field];
@@ -465,10 +533,90 @@ const FIELDS = {
 
 /* A trail's points: a list of [x, y] pairs, or nothing stored (1 Oct 2026).
    See the bulk save, and pick() below, which both drop anything else. */
+/* Real numbers, not number-ish (30 Nov 2026, the /wizard scan): Number(null)
+   is 0 and Number("10") is 10, so [[null, true], ["10", "20"]] passed and was
+   stored as sent, and the page does arithmetic and toFixed on them. A numeric
+   string is still taken, converted; see cleanPoints, which is what is stored. */
+const pointNumber = v => (typeof v === "number" || (typeof v === "string" && v.trim() !== "")) && Number.isFinite(Number(v));
+
 function validPoints(points) {
     return Array.isArray(points) && points.length <= 2000
-        && points.every(p => Array.isArray(p) && p.length >= 2
-            && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])));
+        && points.every(p => Array.isArray(p) && p.length >= 2 && pointNumber(p[0]) && pointNumber(p[1]));
+}
+
+// Each point as exactly [x, y], numbers.
+const cleanPoints = points => points.map(p => [Number(p[0]), Number(p[1])]);
+
+/* The rest of what a save may carry, held to shapes the page can draw
+   (30 Nov 2026, the /wizard scan).
+
+   FLAGS are true or false. `hidden: 1` was dropped by the public GET (which
+   reads it by truthiness) and missed by the unlock (which asks for exactly
+   true), so a trail to such a room came back into blank parchment.
+   `enabled` keeps its own rule (absent or anything but false is on). */
+const FLAGS = ["hidden", "locked", "flipX", "flipY", "secret"];
+function tidyFlags(fields) {
+    for (const f of FLAGS) if (fields[f] !== undefined && fields[f] !== null) fields[f] = fields[f] === true;
+    return fields;
+}
+
+/* TEXT has a length. Anything was stored up to the 6 MB body, and went to
+   every visitor on every load. A description may be long; the rest are
+   names and lines. */
+const TEXT_MAX = { description: 10000, intro: 4000, message: 2000, notes: 4000 };
+function tidyText(fields) {
+    for (const f of TEXT_FIELDS) {
+        if (typeof fields[f] === "string") fields[f] = fields[f].slice(0, TEXT_MAX[f] || 300);
+    }
+    // A blend mode and an alignment are a word from a short list, and exits a
+    // list of ids (a string went out raw and the page walked it a letter at a time).
+    if (fields.blend !== undefined && fields.blend !== null && !BLENDS.has(fields.blend)) delete fields.blend;
+    if (fields.align !== undefined && fields.align !== null && !ALIGNS.has(fields.align)) delete fields.align;
+    if (fields.style !== undefined && fields.style !== null && typeof fields.style !== "string") delete fields.style;
+    if (typeof fields.style === "string") fields.style = fields.style.slice(0, 40);
+    for (const f of ["floor", "status", "exit"]) {
+        if (fields[f] === undefined || fields[f] === null) continue;
+        if (typeof fields[f] !== "string") delete fields[f];
+        else fields[f] = fields[f].slice(0, 120);
+    }
+    if (fields.exits !== undefined && fields.exits !== null) {
+        fields.exits = Array.isArray(fields.exits)
+            ? fields.exits.filter(e => typeof e === "string" || (e && typeof e === "object" && typeof e.to === "string"))
+                .slice(0, 50).map(e => (typeof e === "string" ? e.slice(0, 200) : { to: e.to.slice(0, 200), ...(typeof e.label === "string" ? { label: e.label.slice(0, 120) } : {}) }))
+            : [];
+    }
+    return fields;
+}
+const BLENDS = new Set(["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+    "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"]);
+const ALIGNS = new Set(["left", "center", "right"]);
+
+/* PICTURES come from this site: an upload (the image function, a key under
+   wizard/) or a file in assets/img/. Any string was stored and drawn to
+   every visitor as an <img> or url("..."), so an atlas account could point
+   the public page at a host that logs who loads it, or break out of the
+   url("...") it sits in. Empty clears. */
+const PICTURE_FIELDS = ["image", "thumb", "labelImage", "background", "backgroundDetail", "footprint"];
+const goodPicture = v => typeof v === "string" && v.length <= 400 && !/["'()\\\s<>]/.test(v)
+    && (/^\/\.netlify\/functions\/image\?key=wizard\/[\w./-]+$/.test(v) || /^\/?assets\/img\/[\w./-]+\.(png|jpe?g|webp|gif|svg)$/i.test(v));
+function tidyPictures(fields) {
+    for (const f of PICTURE_FIELDS) {
+        if (fields[f] === undefined || fields[f] === null || fields[f] === "") continue;
+        if (!goodPicture(fields[f])) delete fields[f];
+    }
+    if (fields.footprints !== undefined) {
+        fields.footprints = Array.isArray(fields.footprints)
+            ? fields.footprints.filter(fp => fp && typeof fp === "object" && goodPicture(fp.src)).slice(0, 64).map(fp => ({
+                src: fp.src,
+                side: fp.side === "right" ? "right" : "left",
+                width: Number(fp.width) || 0,
+                height: Number(fp.height) || 0,
+                scale: Number.isFinite(Number(fp.scale)) ? Number(fp.scale) : 1
+            }))
+            : [];
+    }
+    if (fields.texture !== undefined && fields.texture !== null && typeof fields.texture !== "string" && typeof fields.texture !== "boolean") delete fields.texture;
+    return fields;
 }
 
 /* The words a visitor reads (18 Nov 2026, the bug scan): text, a number
@@ -487,12 +635,22 @@ function pick(kind, body) {
         }
         out[field] = body[field];
     }
-    if (out.points !== undefined && !validPoints(out.points)) delete out.points;
+    if (out.points !== undefined) {
+        if (validPoints(out.points)) out.points = cleanPoints(out.points);
+        else delete out.points;
+    }
+    tidyText(out);
+    tidyFlags(out);
+    tidyPictures(out);
     tidyNumbers(out);
     const band = readBand(body);
     if (FIELDS[kind].includes("fromZoom")) {
         out.fromZoom = band.fromZoom;
         out.toZoom = band.toZoom;
+        /* A band that ends where it starts, or before, draws the thing at no
+           zoom at all: it vanished from the public map (30 Nov 2026, the
+           /wizard scan). Left out of the write, so what was stored stands. */
+        if (!goodBand(out.fromZoom, out.toZoom)) { delete out.fromZoom; delete out.toZoom; }
     }
     /* A secret's own tidying. The code is stored in the form it will be
        compared in, so unlocking is a string equality and there is one
@@ -523,9 +681,12 @@ function pick(kind, body) {
         if (out.enabled !== undefined) out.enabled = out.enabled !== false;
         for (const num of ["focusX", "focusY", "focusZoom", "followZoom", "stepMs"]) {
             if (out[num] === undefined) continue;
-            out[num] = out[num] === null || out[num] === "" ? null : Number(out[num]);
-            if (Number.isNaN(out[num])) out[num] = null;
+            const v = out[num];
+            out[num] = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : null;
+            // Infinity too (1e309), which was stored and sent as null.
+            if (!Number.isFinite(out[num])) out[num] = null;
         }
+        if (out.focusZoom != null) out.focusZoom = Math.max(0.5, Math.min(12, out.focusZoom));
         /* Held inside what the map can actually do. A follow zoom past the
            map's own limit would simply be clamped on the way in and read back
            as a number that does not match what happens; a step of five
@@ -566,7 +727,7 @@ exports.handler = async (event) => {
        bare 502, which the atlas page cannot read. The reason goes to the
        log, not into the reply. */
     try {
-        return await route(event, wizard);
+        return await route(event, wizard, db);
     } catch (e) {
         /* The tagged "could not look the account up" error has to get out of
            here as the 503 it is. This catch sits INSIDE the outer wrapper at
@@ -579,7 +740,7 @@ exports.handler = async (event) => {
     }
 };
 
-async function route(event, wizard) {
+async function route(event, wizard, db) {
     if (event.httpMethod === "GET") {
         /* ?fresh=1 refused before the atlas is read, not after (2 Oct 2026):
            it is never cached, so an anonymous request for it was a whole-
@@ -603,9 +764,13 @@ async function route(event, wizard) {
            written. Handled before the public payload is built so there is no
            chance of the filtered version being served to it by accident. */
         if ((event.queryStringParameters || {}).fresh === "1") {
-            // A live account, not only a signed token: this copy carries
-            // every secret's code. See hasAccount in _auth.js.
-            if (!(await hasAccount(event))) return UNAUTHORIZED;
+            /* A view-only account reads everything but the codes (30 Nov
+               2026, the /wizard scan): a code is the one thing on the site
+               that is a spoiler rather than data, and a viewer can't save a
+               secret anyway. (Its live account was checked at the top.) */
+            let viewer = false;
+            try { viewer = (await liveSessionRole(event)) === "viewer"; } catch (e) { viewer = true; }
+            if (viewer) for (const r of reveals) r.code = "";
             return cachedJson(event, {
                 map: { ...MAP_DEFAULTS, ...(all.find(d => d.kind === "map") || {}) },
                 layers: of("layer").sort((a, b) => (a.z || 0) - (b.z || 0)),
@@ -669,8 +834,10 @@ async function route(event, wizard) {
                the name — "The One-Eyed Witch Passage" answers most of the
                riddle on its own — and obviously not the code. Nor the stored
                id, which is the name slugified; see publicSecretId. */
+            // Not one with no code yet: it can never be found, and counted
+            // in the reader's "x of N" it could never be finished.
             secrets: reveals
-                .filter(r => r.enabled !== false)
+                .filter(r => r.enabled !== false && codeKey(r.code))
                 .sort((a, b) => (a.order || 0) - (b.order || 0))
                 .map(r => ({ id: publicSecretId(r), hint: r.hint || "" }))
         };
@@ -730,25 +897,44 @@ async function route(event, wizard) {
         /* Keyed on the subscriber, not the exact address (28 Sept 2026), as
            room-figure.js does: on IPv6 one visitor holds a whole /64, and a
            fresh address per request walked straight past twelve wrong codes
-           a minute. See subscriberOf in _net.js. */
-        const raw = event.headers["x-nf-client-connection-ip"] || event.headers["client-ip"];
-        const address = raw ? subscriberOf(raw) : "unknown";
-        const tooMany = () => json(429, { error: "Too many tries just now. Wait a minute and think again." });
+           a minute. clientNet in _net.js, as the site limiter uses (30 Nov
+           2026): with no address Netlify gave there is nothing to count by,
+           and a shared "unknown" bucket only let strangers lock each other out. */
+        const address = clientNet(event);
+        const tooMany = () => ({
+            statusCode: 429,
+            headers: { ...SECURITY_HEADERS, "Cache-Control": "no-store", "Retry-After": "60" },
+            body: JSON.stringify({ error: "Too many tries just now. Wait a minute and think again." })
+        });
+        /* Only from this site's own pages (30 Nov 2026, the /wizard scan). A
+           guess needs no token, and a plain-text POST needs no preflight, so
+           any other site could have its visitors' browsers guess for it,
+           each on their own allowance. Browsers say where a request came
+           from; one that says another site is refused. */
+        if (String(event.headers["sec-fetch-site"] || "") === "cross-site") return json(403, { error: "Not from here" });
         // Already out of allowance: refused before it costs a database read.
-        if (unlockSpent(address) >= UNLOCK_MAX) return tooMany();
+        if (address && unlockSpent(address) >= UNLOCK_MAX) return tooMany();
         if (!codes.length) {
             // Not a guess, but still a request; charged one, as it always was.
-            unlockCharge(address, 1);
+            if (address) unlockCharge(address, 1);
             return json(200, { ok: false, found: [] });
         }
 
-        /* Every enabled secret, then matched here by opens() rather than by an
-           exact $in in the query: "ends with" is not something an index can
-           answer, and there are a handful of secrets, not thousands. */
-        const enabledReveals = (await wizard.find(
-            { kind: "reveal", enabled: { $ne: false } },
+        /* ONE READ (30 Nov 2026, the /wizard scan): the secrets, rooms and
+           trails together, then everything below in memory. It was five
+           queries one after another, the slowest public call on the page on
+           a cold connection, for a collection of a couple of hundred small
+           records the GET reads whole anyway.
+
+           Every enabled secret is matched here by opens() rather than by an
+           exact $in: "ends with" is not something an index can answer, and
+           there are a handful of secrets, not thousands. */
+        const records = await wizard.find(
+            { kind: { $in: ["reveal", "room", "path"] } },
             { projection: { _id: 0 } }
-        ).toArray()).filter(r => typeof r.code === "string");
+        ).toArray();
+        const allEnabled = records.filter(r => r.kind === "reveal" && r.enabled !== false);
+        const enabledReveals = allEnabled.filter(r => typeof r.code === "string");
         const reveals = enabledReveals.filter(r => codes.some(buffer => opens(buffer, r.code)));
 
         /* THE MISSES are what is charged — see unlockCharge. And if they are
@@ -756,30 +942,25 @@ async function route(event, wizard) {
            not: otherwise one request of forty codes would test forty words
            against an allowance of twelve, and hand back whichever hit. All
            of them are charged, so a batch that tries it is locked out for the
-           window like anybody else who guessed too much. */
+           window like anybody else who guessed too much. Counted in memory
+           and in the database (see sharedMisses); the larger count rules. */
         const misses = codes.filter(buffer => !enabledReveals.some(r => opens(buffer, r.code))).length;
-        if (misses) {
+        if (misses && address) {
             const before = unlockSpent(address);
             unlockCharge(address, misses);
-            if (before + misses > UNLOCK_MAX) return tooMany();
+            const shared = await sharedMisses(db, address, misses);
+            if (Math.max(before + misses, shared || 0) > UNLOCK_MAX) return tooMany();
         }
 
-        /* What was behind them. Fetched by id rather than trusted from the
-           reveal records, so a room that has since been deleted simply is not
-           in the answer instead of arriving as a hole the map has to cope
-           with. One query for all of them, then dealt back out. */
-        const roomIds = [...new Set(reveals.flatMap(r => r.rooms || []))];
-        const pathIds = [...new Set(reveals.flatMap(r => r.paths || []))];
-        const [rooms, paths] = await Promise.all([
-            roomIds.length
-                ? wizard.find({ kind: "room", id: { $in: roomIds } }, { projection: { _id: 0 } }).toArray()
-                : [],
-            pathIds.length
-                ? wizard.find({ kind: "path", id: { $in: pathIds } }, { projection: { _id: 0 } }).toArray()
-                : []
-        ]);
-        const roomById = new Map(rooms.map(r => [r.id, r]));
-        const pathById = new Map(paths.map(p => [p.id, p]));
+        /* What was behind them, from the records as they stand, so a room
+           that has since been deleted simply is not in the answer instead of
+           arriving as a hole the map has to cope with. */
+        const roomIds = new Set(reveals.flatMap(r => r.rooms || []));
+        const pathIds = new Set(reveals.flatMap(r => r.paths || []));
+        const allRooms = records.filter(r => r.kind === "room");
+        const allPaths = records.filter(r => r.kind === "path");
+        const roomById = new Map(allRooms.filter(r => roomIds.has(r.id)).map(r => [r.id, r]));
+        const pathById = new Map(allPaths.filter(p => pathIds.has(p.id)).map(p => [p.id, p]));
 
         /* The trails that LINK what was just revealed to the rest of the map,
            which have to come back with it.
@@ -799,33 +980,24 @@ async function route(event, wizard) {
            look after themselves, which is also the only version of this that
            stays correct when somebody adds a new door to a secret room later
            and does not think to add it to the secret. */
-        const revealedRoomIds = [...new Set(reveals.flatMap(r => r.rooms || []))];
+        const revealedRoomIds = [...roomIds];
 
-        /* Everything OTHER enabled secrets are still holding. A linking trail
-           whose far end is behind a different, unopened secret must stay
-           behind: returning it would draw a trail to a room that is not on
-           the map, which is the exact tell this is all avoiding. */
+        /* Everything OTHER enabled secrets are still holding, with or without
+           a code. A linking trail whose far end is behind a different,
+           unopened secret must stay behind: returning it would draw a trail
+           to a room that is not on the map, which is the exact tell this is
+           all avoiding. */
         const matched = new Set(reveals.map(r => r.id));
-        const others = await wizard.find(
-            { kind: "reveal", enabled: { $ne: false }, id: { $nin: [...matched] } },
-            { projection: { _id: 0, rooms: 1, paths: 1, enabled: 1 } }
-        ).toArray();
-        const stillHeld = heldBack(others);
+        const stillHeld = heldBack(allEnabled.filter(r => !matched.has(r.id)));
 
         /* And every room merely marked hidden that this answer does not
            reveal. The public GET subtracts those now too, so a linking trail
            to one would be footprints to a room the page does not have — and
            the page cannot catch it, because trailHidden in js/wizard-map.js
-           only drops a trail whose room it can find and see is hidden. */
+           only drops a trail whose room it can find and see is hidden. Read
+           by truthiness, as the GET reads it. */
         const revealedSet = new Set(revealedRoomIds);
-        // Needed for a secret that names only trails, too: their ends are
-        // checked against it below.
-        const hiddenRooms = (revealedRoomIds.length || pathIds.length)
-            ? new Set((await wizard.find(
-                { kind: "room", hidden: true },
-                { projection: { _id: 0, id: 1 } }
-            ).toArray()).map(r => r.id).filter(id => !revealedSet.has(id)))
-            : new Set();
+        const hiddenRooms = new Set(allRooms.filter(r => r.hidden && !revealedSet.has(r.id)).map(r => r.id));
         /* Minus what this answer reveals (30 Sept 2026). stillHeld is built
            from the OTHER secrets, so a room shared by two of them was "still
            held" even with one of the two opened here, and every trail joining
@@ -842,13 +1014,8 @@ async function route(event, wizard) {
            gets out, and only when a reveal names it in its own `paths`
            (those come through pathById, not through here), which is the
            admin saying in so many words that this trail is part of it. */
-        const linking = revealedRoomIds.length
-            ? (await wizard.find({
-                kind: "path",
-                $or: [{ from: { $in: revealedRoomIds } }, { to: { $in: revealedRoomIds } }]
-            }, { projection: { _id: 0 } }).toArray()).filter(p =>
-                !p.hidden && !stillHeld.paths.has(p.id) && !offMap(p.from) && !offMap(p.to))
-            : [];
+        const linking = allPaths.filter(p => (revealedSet.has(p.from) || revealedSet.has(p.to)) &&
+            !p.hidden && !stillHeld.paths.has(p.id) && !offMap(p.from) && !offMap(p.to));
 
         // Which reveal each linking trail belongs to — the one that owns a
         // room at either end of it.
@@ -985,8 +1152,10 @@ async function route(event, wizard) {
                as a filter it is a Mongo operator — "any id but the empty
                one" — so it moved whichever record the database found first.
                Same check as the single PUT below. */
-            if (!item || typeof item.id !== "string" || !item.id || !KINDS.includes(item.kind)) {
-                return json(400, { error: "Every record in a bulk save needs an id and a kind" });
+            // The map and the secrets have nothing a bulk save may move
+            // (30 Nov 2026): an item for one only bumped its clock.
+            if (!item || typeof item.id !== "string" || !item.id || !["layer", "room", "path"].includes(item.kind)) {
+                return json(400, { error: "Every record in a bulk save needs an id and a kind (picture, room or trail)" });
             }
             const $set = { updatedAt: new Date().toISOString() };
             for (const field of MOVABLE) {
@@ -998,18 +1167,41 @@ async function route(event, wizard) {
                2026). Anything else stored here — a flat [1, 2], a string —
                threw inside sampleCurve on the public page, which draws every
                trail in one pass, so one bad record blanked the whole map. */
-            if ($set.points !== undefined && !validPoints($set.points)) delete $set.points;
+            if ($set.points !== undefined) {
+                if (validPoints($set.points)) $set.points = cleanPoints($set.points);
+                else delete $set.points;
+            }
+            tidyFlags($set);
+            if ($set.blend !== undefined || $set.align !== undefined) tidyText($set);
             // Numbers as numbers, and a zoom band read as pick() reads one
             // (26 Oct 2026): see tidyNumbers.
             tidyNumbers($set);
             if ($set.fromZoom !== undefined) $set.fromZoom = readBand($set).fromZoom;
             if ($set.toZoom !== undefined) $set.toZoom = readBand($set).toZoom;
+            // Only a band sent whole can be checked here; an inverted one is
+            // left out, as pick() leaves it.
+            if ($set.fromZoom !== undefined && $set.toZoom !== undefined && !goodBand($set.fromZoom, $set.toZoom)) {
+                delete $set.fromZoom;
+                delete $set.toZoom;
+            }
             writes.push({
                 updateOne: { filter: { id: item.id, kind: item.kind }, update: { $set } }
             });
         }
         const result = await wizard.bulkWrite(writes, { ordered: false });
-        return json(200, { updated: result.modifiedCount });
+        /* And which ids matched nothing (30 Nov 2026): a record deleted in
+           another tab was counted as saved, and the editor said so. Only
+           asked when the counts say some are missing. */
+        let missing = [];
+        if ((result.matchedCount ?? writes.length) < writes.length) {
+            const found = await wizard.find(
+                { $or: items.map(i => ({ id: i.id, kind: i.kind })) },
+                { projection: { _id: 0, id: 1, kind: 1 } }
+            ).toArray();
+            const there = new Set(found.map(d => d.kind + ":" + d.id));
+            missing = items.filter(i => !there.has(i.kind + ":" + i.id)).map(i => ({ id: i.id, kind: i.kind }));
+        }
+        return json(200, { updated: result.modifiedCount, missing });
     }
 
     const kind = body.kind || (event.queryStringParameters || {}).kind;
@@ -1021,12 +1213,16 @@ async function route(event, wizard) {
        punctuation — and so does this, for a save that didn't come from it.
        Only when the code is actually changing: a legacy secret stored with
        such a code still has to take its reorders and camera saves. */
-    if (kind === "reveal" && body.code !== undefined && !codeKey(body.code)) {
+    /* And three letters at the least (30 Nov 2026, the /wizard scan): a
+       buffer opens a code when it ENDS WITH it, so a two-letter code opened
+       for every guess that happened to end in those letters, and the map's
+       keyboard never sends fewer than three anyway. */
+    if (kind === "reveal" && body.code !== undefined && codeKey(body.code).length < 3) {
         const stored = event.httpMethod === "PUT" && typeof body.id === "string" && body.id
             ? await wizard.findOne({ id: body.id, kind: "reveal" }, { projection: { _id: 0, code: 1 } })
             : null;
-        if (!stored || String(stored.code || "") !== String(body.code)) {
-            return json(400, { error: "A code needs at least one plain letter or number (a-z, 0-9)." });
+        if (!stored || String(stored.code || "") !== normaliseCode(body.code)) {
+            return json(400, { error: "A code needs at least three plain letters or numbers (a-z, 0-9)." });
         }
     }
 
@@ -1057,8 +1253,12 @@ async function route(event, wizard) {
            with what it is called. Not in FIELDS, so no save can overwrite
            it. See publicSecretId. */
         const extra = kind === "reveal" ? { publicId: "s" + crypto.randomBytes(8).toString("hex") } : {};
+        /* A new secret is off unless the save says otherwise (30 Nov 2026):
+           absent read as on, so one created without `enabled` pulled its rooms
+           off the public map at once, behind a code nobody had been told. */
+        const off = kind === "reveal" && body.enabled === undefined ? { enabled: false } : {};
         for (let attempt = 0; ; attempt++) {
-            const doc = { createdAt, ...pick(kind, body), ...extra, kind, id };
+            const doc = { createdAt, ...off, ...pick(kind, body), ...extra, kind, id };
             try {
                 await wizard.insertOne(doc);
                 const { _id, ...clean } = doc;
@@ -1126,35 +1326,28 @@ async function route(event, wizard) {
            nothing — but it makes the editor's count of what a secret reveals
            a lie, and that count is how an admin checks they have selected the
            right things. */
+        /* And out of every running order, landing and hand-written exit that
+           named it (30 Nov 2026): only the two membership lists were tidied,
+           so a deleted room stayed in a secret's `sequence` and `landing` and
+           in other rooms' `exits`. */
         if (kind === "room") {
-            await wizard.updateMany({ kind: "reveal" }, { $pull: { rooms: id } });
-            if (orphans.length) {
-                await wizard.updateMany({ kind: "reveal" },
-                    { $pull: { paths: { $in: orphans } } });
-            }
+            const gonePaths = orphans.map(p => "path:" + p);
+            await Promise.all([
+                wizard.updateMany({ kind: "reveal" }, {
+                    $pull: { rooms: id, paths: { $in: orphans }, sequence: { $in: ["room:" + id, ...gonePaths] } }
+                }),
+                wizard.updateMany({ kind: "reveal", landing: id }, { $set: { landing: null } }),
+                wizard.updateMany({ kind: "room", exits: id }, { $pull: { exits: id } }),
+                wizard.updateMany({ kind: "room", "exits.to": id }, { $pull: { exits: { to: id } } })
+            ]);
         } else if (kind === "path") {
-            await wizard.updateMany({ kind: "reveal" }, { $pull: { paths: id } });
+            await wizard.updateMany({ kind: "reveal" }, { $pull: { paths: id, sequence: "path:" + id } });
         }
         return json(200, { deleted: id });
     }
 
     return json(405, { error: "Method not allowed" });
 }
-
-/* The account checks above (hasAccount, canWrite and the rest) throw when
-   the database cannot say who is asking, rather than answering "nobody" —
-   answering nobody signed admins out over a blip (see _auth.js). Caught
-   here, so that moment is a readable "try again" instead of the platform's
-   own error page and stack trace. Anything else still fails as it did. */
-const handleRequest = exports.handler;
-exports.handler = async (event) => {
-    try {
-        return await handleRequest(event);
-    } catch (e) {
-        if (isAuthUnavailable(e)) return AUTH_UNAVAILABLE;
-        throw e;
-    }
-};
 
 /* Failures reported to /warren's Errors tab (28 Sept 2026): see
    withErrorReporting in _errors.js. Last, so it wraps the handler as finally

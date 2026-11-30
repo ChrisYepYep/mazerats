@@ -54,8 +54,13 @@ function makeWorld() {
                     return { left: p.x, top: p.y, width: 0, height: 0 };
                 }
             }),
-            getZoom: () => world.zoom
+            getZoom: () => world.zoom,
+            // Since 30 Nov 2026 the page works positions out rather than
+            // measuring them: a room's place IS its screen point here.
+            pctToStage: (x, y) => ({ x, y }),
+            stageSize: () => ({ w: STAGE.width, h: STAGE.height })
         },
+        roomById: id => world.rooms[id] && { id, x: world.rooms[id].x, y: world.rooms[id].y },
         revealInView: () => world.inView,
         dismissReveal: () => { world.dismissed = true; },
         clearTimeout: () => {},
@@ -65,6 +70,7 @@ function makeWorld() {
 
     const build = new Function("scope", `
         with (scope) {
+            ${grab("revealPoints")}
             ${grab("revealOffCentre")}
             ${grab("checkRevealAway")}
             return { checkRevealAway, revealOffCentre };
