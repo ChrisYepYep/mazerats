@@ -3,26 +3,26 @@
    node tools/test-hallway-lost.js */
 const Module = require("module"), path = require("path"), assert = require("assert");
 process.env.SESSION_SECRET = "test-secret-only";
-const store = { settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [] }, players = { p1: { nick: "Ratty" }, p2: { nick: "Zed" }, p3: { nick: "" } };
+const store = { settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [], hallway_lost_log: [] }, players = { p1: { nick: "Ratty" }, p2: { nick: "Zed" }, p3: { nick: "" } };
 let me = { id: "p1" }, refuse = null, clock = Date.UTC(2026, 10, 9, 12, 0, 0), banned = new Set(), net = "netA";
 /* floor everywhere from 0,0 to 19,19 (cells are 2x2); on Ground a table at 12,12..12,13 with a chair on every side and a wall of floor's end above it,
    as G 96,-8 was (9 Nov scan): its spot can never be dealt */
 const CELLS = []; for (let x = 0; x < 10; x++) for (let y = 0; y < 10; y++) CELLS.push(x + "," + y);
 const BOXED = [{ k: "table", x: 12, y: 12, len: 2, rot: 1 }, { k: "chair", x: 11, y: 12 }, { k: "chair", x: 11, y: 13 }, { k: "chair", x: 13, y: 12 }, { k: "chair", x: 13, y: 13 }, { k: "chair", x: 11, y: 11 }, { k: "chair", x: 12, y: 11 }, { k: "chair", x: 13, y: 11 }];
 const MAP = { levels: [{ id: "g", name: "Ground", k: 0, cells: CELLS, props: [{ k: "chair", x: 5, y: 6 }, ...BOXED] }, { id: "f1", name: "Floor 1", k: 1, cells: CELLS }, { id: "b", name: "Basement", k: -1, cells: CELLS }], lostSpots: [{ level: "g", x: 5, y: 6, skip: [] }, { level: "f1", x: 9, y: 2, skip: [] }, { level: "b", x: 1, y: 1 }, { level: "g", x: 12, y: 12, skip: [] }] };
-const matches = (d, q) => Object.entries(q).every(([k, v]) => v && typeof v === "object" && "$gt" in v ? d[k] > v.$gt : v && typeof v === "object" && "$in" in v ? v.$in.includes(d[k] === undefined ? null : d[k]) : d[k] === v);
+const matches = (d, q) => Object.entries(q).every(([k, v]) => v && typeof v === "object" && "$exists" in v ? (d[k] !== undefined) === v.$exists : v && typeof v === "object" && "$gt" in v ? d[k] > v.$gt : v && typeof v === "object" && "$in" in v ? v.$in.includes(d[k] === undefined ? null : d[k]) : d[k] === v);
 let inserts = 0;
 const clone = x => x == null ? x : JSON.parse(JSON.stringify(x));
 /* dotted paths ("lost.points") as Mongo has them, $unset, and $addToSet with $each (29 Nov launch scan) */
 const at = (d, k) => { const p = k.split("."), last = p.pop(); let o = d; for (const q of p) { if (!o[q] || typeof o[q] !== "object") o[q] = {}; o = o[q]; } return [o, last]; };
-const upd = (d, u) => { for (const [k, v] of Object.entries(u.$set || {})) { const [o, l] = at(d, k); o[l] = v; } for (const k of Object.keys(u.$unset || {})) { const [o, l] = at(d, k); delete o[l]; } for (const [k, v] of Object.entries(u.$inc || {})) { const [o, l] = at(d, k); o[l] = (o[l] || 0) + v; } for (const [k, v] of Object.entries(u.$max || {})) { const [o, l] = at(d, k); o[l] = Math.max(o[l] || 0, v); } for (const [k, v] of Object.entries(u.$addToSet || {})) { d[k] = d[k] || []; for (const x of v && v.$each ? v.$each : [v]) if (!d[k].includes(x)) d[k].push(x); } };
+const upd = (d, u) => { for (const [k, v] of Object.entries(u.$set || {})) { const [o, l] = at(d, k); o[l] = v; } for (const k of Object.keys(u.$unset || {})) { const [o, l] = at(d, k); delete o[l]; } for (const [k, v] of Object.entries(u.$inc || {})) { const [o, l] = at(d, k); o[l] = (o[l] || 0) + v; } for (const [k, v] of Object.entries(u.$max || {})) { const [o, l] = at(d, k); o[l] = Math.max(o[l] || 0, v); } for (const [k, v] of Object.entries(u.$push || {})) { d[k] = d[k] || []; d[k].push(...(v && v.$each ? v.$each : [v])); if (v && v.$slice) d[k] = d[k].slice(0, v.$slice); } for (const [k, v] of Object.entries(u.$addToSet || {})) { d[k] = d[k] || []; for (const x of v && v.$each ? v.$each : [v]) if (!d[k].includes(x)) d[k].push(x); } };
 const coll = name => ({
     find(q) { let rows = store[name].filter(d => matches(d, q)); const api = { sort(s) { const [[k, dir]] = Object.entries(s); rows = rows.sort((a, b) => (a[k] - b[k]) * dir); return api; }, limit(n) { rows = rows.slice(0, n); return api; }, toArray: async () => clone(rows) }; return api; },
     async findOne(q) { return clone(store[name].find(d => matches(d, q))); },
     async countDocuments(q) { return store[name].filter(d => matches(d, q)).length; },
     async findOneAndDelete(q) { const i = store[name].findIndex(d => matches(d, q)); if (i < 0) return null; const [d] = store[name].splice(i, 1); return d; },
     async findOneAndUpdate(f, u, o = {}) { let d = store[name].find(x => matches(x, f)); if (!d) { if (!o.upsert) return null; d = { ...f }; for (const [k, v] of Object.entries(u.$setOnInsert || {})) d[k] = v; store[name].push(d); } upd(d, u); return clone(d); },
-    async updateOne(f, u, o = {}) { let d = store[name].find(x => matches(x, f)); if (!d) { if (!o.upsert) return { matchedCount: 0 }; d = { ...f }; store[name].push(d); } upd(d, u); return { matchedCount: 1 }; },
+    async updateOne(f, u, o = {}) { let d = store[name].find(x => matches(x, f)); if (!d) { if (!o.upsert) return { matchedCount: 0 }; d = { ...f }; for (const [k, v] of Object.entries(u.$setOnInsert || {})) d[k] = clone(v); store[name].push(d); } upd(d, u); return { matchedCount: 1 }; },
     async insertOne(d) { inserts++; if (name === "hallway_lost_visitors" && store[name].some(x => x.n === d.n)) { const e = new Error("dup"); e.code = 11000; throw e; } store[name].push(clone(d)); },
     async deleteOne(q) { const i = store[name].findIndex(d => matches(d, q)); if (i >= 0) store[name].splice(i, 1); },
     async createIndex() {}, collectionName: name
@@ -237,5 +237,18 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
       assert.equal(along(pts, t0, t0 + 84 * 5 + 1).frame, 1, "frame 5 of the legs is the second picture"); q = along(pts, t0, t0 + MS_PER_TILE * 9); assert.ok(q.done && !q.walking && q.x === 2 && q.y === 3 && q.dir === 4, "arrived, standing");
       const sat = [...pts.slice(0, 2), { l: L, x: 2, y: 0, z: 3, seat: { dir: 6 } }]; q = along(sat, t0, t0 + 5e3); assert.ok(q.done && q.seat && q.dir === 6, "sat, facing the way the seat does");
       assert.ok(along(pts, t0, t0 - 5e3).x === 0, "before it starts: at the start"); }
+    /* the search log (30 Nov 2026, _hallway-search-log.js): a row a search, its legs, clues, leaving, and how it ended */
+    { const L = store.hallway_lost_log, { statusOf } = require(path.join(__dirname, "..", "netlify", "functions", "_hallway-search-log.js"));
+      assert.ok(L.length >= 20, "searches logged: " + L.length);
+      assert.ok(L.every(r => r.playerId && r.t0 && r.legs && r.legs.length >= 1 && r.legs.length === (r.swaps || 0) + 1 && r.k === r.legs[r.legs.length - 1].k), "each row's legs match its swaps, and its thing is the last leg's");
+      const h = L.find(r => r.outcome === "handed"); assert.ok(h && h.secs > 0 && h.points > 0 && h.endAt, "a hand-in, timed and scored");
+      assert.equal(h.points, pointsFor(h.secs, h.clueAt.length), "its points are the clues and time it logged");
+      assert.ok(L.some(r => r.clueAt.length), "clues logged with their time"); assert.ok(L.some(r => r.swaps > 0), "swaps logged");
+      assert.ok(L.some(r => r.cancels > 0), "leaving logged"); assert.ok(L.some(r => r.resumes > 0), "coming back logged");
+      assert.ok(L.some(r => r.carriedFrom && r.carriedFrom.startsWith("visitor:") && !r.visitor), "a guest's search moved to their account");
+      assert.ok(L.some(r => r.visitor && r.playerId.startsWith("visitor:")), "Visitors logged");
+      assert.ok(L.some(r => r.outcome === "capped"), "past the day's cap, logged as such");
+      const T = 1e9; assert.equal(statusOf({ t0: T }, T + 1000), "live"); assert.equal(statusOf({ t0: T }, T + 921e3), "missed");
+      assert.equal(statusOf({ t0: T, lastCancel: T + 5e3 }, T + 921e3), "left"); assert.equal(statusOf({ t0: T, lastCancel: T + 5e3, lastResume: T + 9e3 }, T + 921e3), "missed"); assert.equal(statusOf({ t0: T, outcome: "handed" }, T + 2e6), "handed"); }
     Date.now = realNow; console.log("hallway-lost: all good (" + THINGS.length + " things, first find " + first + ")");
 })().catch(e => { console.error(e); process.exit(1); });

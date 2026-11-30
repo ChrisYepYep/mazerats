@@ -1,5 +1,5 @@
-/* The Warren's Activity › Hallway figures (netlify/functions/_hallway-stats.js, through
-   admin-activity.js) against an in-memory database seeded like a few weeks of play: signed-in
+/* The Warren's Hallway section (netlify/functions/_hallway-stats.js and _hallway-log-stats.js, through
+   admin-hallway.js; Activity's Hallway tab until 30 Nov 2026) against an in-memory database seeded like a few weeks of play: signed-in
    players and Visitors, finds, misses, visits left mid-search, clues, swaps, coins, the key.
    Nothing here reaches the real database (local dev points at production Mongo).
    node tools/test-hallway-stats.js */
@@ -23,7 +23,7 @@ const test = (val, c) => {
 };
 const matches = (d, q) => Object.entries(q || {}).every(([k, v]) => test(get(d, k), v));
 const sortBy = (rows, s) => { const e = Object.entries(s || {}); return rows.sort((a, b) => { for (const [f, dir] of e) { const c = cmp(get(a, f), get(b, f)); if (c) return dir < 0 ? -c : c; } return 0; }); };
-const project = (d, p) => { if (!p) return d; const o = {}; for (const [k, v] of Object.entries(p)) if (v && k !== "_id") { const x = get(d, k); if (x !== undefined) { const parts = k.split("."); let t = o; parts.slice(0, -1).forEach(q => { t = t[q] = t[q] || {}; }); t[parts[parts.length - 1]] = x; } } return o; };
+const project = (d, p) => { if (!p || Object.values(p).every(v => !v)) return d; const o = {}; for (const [k, v] of Object.entries(p)) if (v && k !== "_id") { const x = get(d, k); if (x !== undefined) { const parts = k.split("."); let t = o; parts.slice(0, -1).forEach(q => { t = t[q] = t[q] || {}; }); t[parts[parts.length - 1]] = x; } } return o; };
 let reads = 0;
 const coll = name => ({
     find(q, opt = {}) {
@@ -47,13 +47,19 @@ const fakes = {
         UNAUTHORIZED: { statusCode: 401, headers: {}, body: "{}" }, AUTH_UNAVAILABLE: { statusCode: 503, headers: {}, body: "{}" },
         forbidden: m => ({ statusCode: 403, headers: {}, body: JSON.stringify({ error: m }) })
     },
-    "./_errors": { withErrorReporting: (n, f) => f }
+    "./_errors": { withErrorReporting: (n, f) => f },
+    /* the Hallway section (30 Nov 2026): a small published map, and which of its spots can be dealt */
+    "./_hallway-map": { publishedMap: async () => TEST_MAP },
+    "./hallway-lost": { _for: { spotsOf: m => (m.lostSpots || []).filter(q => !q.boxedIn) } }
 };
+const TEST_MAP = { levels: [{ id: "G", name: "Ground", k: 0, cells: ["0,0", "1,0", "0,1", "1,1", "5,5"] }, { id: "F1", name: "Floor 1", k: 1, cells: ["0,0"] }, { id: "B", name: "Basement", k: -1, cells: ["0,0"] }],
+    lostSpots: [{ level: "G", x: 1, y: 1 }, { level: "G", x: 2, y: 2 }, { level: "G", x: 3, y: 1 }, { level: "F1", x: 0, y: 0 }, { level: "G", x: 10, y: 10, boxedIn: true }, { level: "B", x: 0, y: 0 }] };
 const load0 = Module._load;
 Module._load = function (req, parent, ...r) { if (fakes[req] && parent && /netlify[\\/]functions/.test(parent.filename)) return fakes[req]; return load0.call(this, req, parent, ...r); };
 const FN = path.join(__dirname, "..", "netlify", "functions");
 const HS = require(path.join(FN, "_hallway-stats.js"));
-const activity = require(path.join(FN, "admin-activity.js"));
+const section = require(path.join(FN, "admin-hallway.js"));
+const LS = require(path.join(FN, "_hallway-log-stats.js"));
 
 /* ---- the seed: a fixed "now", Sunday 29 Nov 2026 18:00 UTC; the week began Mon 23 Nov */
 const NOW = Date.UTC(2026, 10, 29, 18, 0, 0);
@@ -216,18 +222,56 @@ store.hallway_lost_open = [
     Object.assign(store, saved);
     console.log("empty database: ok");
 
-    // through the handler: owner only, and the answer carries it
-    const call = async (tok, range) => { const x = await activity.handler({ httpMethod: "GET", headers: { "x-admin-token": tok }, queryStringParameters: { range } }); return { status: x.statusCode, body: JSON.parse(x.body) }; };
-    store.admin_activity = [];
+    /* the search log (30 Nov 2026, _hallway-log-stats.js): spots, things, players, each search, the flags */
+    { const T0 = NOW - 2 * DAY, leg = (k, x, y, lv = "G") => ({ k, spot: { level: lv, x, y }, at: T0 });
+      const row = (pid, name, i, legs, extra) => ({ playerId: pid, name, visitor: pid.startsWith("visitor:"), t0: T0 + i * 3600e3, at: new Date(T0), legs, k: legs[legs.length - 1].k, spot: legs[legs.length - 1].spot, clueAt: [], swaps: legs.length - 1, resumes: 0, cancels: 0, ...extra });
+      store.hallway_lost_log = [
+          row("p1", "Ratty", 0, [leg("duck", 1, 1)], { outcome: "handed", secs: 240, points: 1300, clueAt: [] }),
+          row("p1", "Ratty", 1, [leg("duck_devil", 2, 2), leg("duck", 1, 1)], { outcome: "handed", secs: 400, points: 900, clueAt: [60, 200] }),
+          row("p2", "Zed", 2, [leg("duck", 2, 2)], {}),
+          row("p2", "Zed", 3, [leg("duck", 2, 2)], { lastCancel: T0 + 3 * 3600e3 + 9e3 }),
+          row("p2", "Zed", 4, [leg("duck", 2, 2)], { lastCancel: T0 + 4 * 3600e3 + 9e3, lastResume: T0 + 4 * 3600e3 + 99e3 }),
+          row("visitor:v9", "Visitor 009", 5, [leg("duckmissing", 0, 0, "F1")], { outcome: "late", secs: 950, points: 0 }),
+          { ...row("p1", "Ratty", 0, [leg("duck", 3, 1)], {}), t0: NOW - 60e3 }
+      ];
+      const r = await LS.logStats(db, new Date(NOW - 7 * DAY), NOW, TEST_MAP, { dealable: TEST_MAP.lostSpots.filter(q => !q.boxedIn) });
+      const sp = (x, y, lv = "G") => r.spots.find(q => q.level === lv && q.x === x && q.y === y);
+      assert.deepStrictEqual([r.totals.searches, r.totals.handed, r.totals.late, r.totals.missed, r.totals.left, r.totals.live], [7, 2, 1, 2, 1, 1]);
+      assert.strictEqual(r.totals.findRate, 50, "3 found of 6 ended"); assert.strictEqual(r.totals.medianSecs, 400);
+      assert.strictEqual(sp(2, 2).dealt, 4); assert.strictEqual(sp(2, 2).swappedAway, 1); assert.strictEqual(sp(2, 2).ended, 3); assert.strictEqual(sp(2, 2).found, 0);
+      assert.strictEqual(sp(2, 2).flag.k, "never", "sent there three times, never found");
+      assert.strictEqual(sp(1, 1).found, 2); assert.strictEqual(sp(1, 1).findRate, 100); assert.ok(!sp(1, 1).flag);
+      assert.strictEqual(sp(10, 10).unreachable, true); assert.strictEqual(sp(10, 10).flag.k, "unreachable");
+      assert.ok(!r.spots.some(q => q.level === "B"), "the Basement's spots never count");
+      assert.strictEqual(sp(3, 1).dealt, 1, "the live one counts as dealt"); assert.strictEqual(sp(3, 1).ended, 0);
+      assert.strictEqual(r.live.length, 1); assert.strictEqual(r.live[0].name, "Ratty");
+      assert.strictEqual(r.totals.spotsOnMap, 5); assert.strictEqual(r.totals.spotsDealt, 4);
+      const ratty = r.players.find(p => p.name === "Ratty"), zed = r.players.find(p => p.name === "Zed");
+      assert.deepStrictEqual([ratty.searches, ratty.handed, ratty.live, ratty.clues, ratty.swaps, ratty.points, ratty.findRate], [3, 2, 1, 2, 1, 2200, 100]);
+      assert.deepStrictEqual([zed.missed, zed.left, zed.findRate], [2, 1, 0]);
+      assert.strictEqual(r.players.find(p => p.visitor).name, "Visitor 009");
+      assert.ok(!r.players.some(p => "id" in p || "playerId" in p) && !r.searches.some(q => "playerId" in q), "players by number, never their id");
+      const swapped = r.searches.find(q => q.swappedFrom.length); assert.strictEqual(swapped.swappedFrom[0].k, "duck_devil"); assert.strictEqual(swapped.spot.name, "Ground");
+      assert.strictEqual(r.items.find(t => t.k === "duck").dealt, 6); assert.strictEqual(r.items.find(t => t.k === "duck_devil").swappedAway, 1);
+      assert.strictEqual(r.clueTimes[1], 1); assert.strictEqual(r.clueTimes[3], 1);
+      assert.strictEqual(r.levels.filter(l => l.k >= 0).length, 2);
+      console.log("search log: ok"); }
+
+    // through the handler: owner only, both halves in the answer
+    const call = async (tok, range) => { const x = await section.handler({ httpMethod: "GET", headers: { "x-admin-token": tok }, queryStringParameters: { range } }); return { status: x.statusCode, body: JSON.parse(x.body) }; };
     const ok = await call("good", "30d");
-    assert.strictEqual(ok.status, 200); assert.ok(ok.body.hallway && ok.body.hallway.lost, "hallway in the answer");
+    assert.strictEqual(ok.status, 200); assert.ok(ok.body.overview && ok.body.overview.lost, "the overview in the answer"); assert.ok(ok.body.log && ok.body.log.spots.length, "the log in the answer");
     assert.strictEqual((await call("bad", "7d")).status, 401);
     ROLE = "admin"; assert.strictEqual((await call("good", "7d")).status, 403); ROLE = "owner";
-    // a read that fails is the Hallway's note only
-    const realColl = db.collection; db.collection = n => { if (n === "hallway_lost") throw new Error("down"); return realColl(n); };
+    // a read that fails is that half's note only
+    const realColl = db.collection;
+    db.collection = n => { if (n === "hallway_lost") throw new Error("down"); return realColl(n); };
     const down = await call("good", "7d");
+    db.collection = n => { if (n === "hallway_lost_log") throw new Error("down"); return realColl(n); };
+    const down2 = await call("good", "7d");
     db.collection = realColl;
-    assert.strictEqual(down.status, 200); assert.ok(down.body.hallway.error); assert.ok(down.body.visitors);
-    console.log("admin-activity: ok");
+    assert.strictEqual(down.status, 200); assert.ok(down.body.overview.error); assert.ok(down.body.log && !down.body.log.error);
+    assert.ok(down2.body.log.error); assert.ok(down2.body.overview.lost);
+    console.log("admin-hallway: ok");
     console.log("ALL OK");
 })().catch(e => { console.error("FAILED", e); process.exit(1); });

@@ -296,7 +296,7 @@
         const placeMenu = menu => {
             const r = bar.getBoundingClientRect();
             if (phone.matches) { menu.classList.add("is-up"); menu.style.left = "8px"; menu.style.width = (innerWidth - 16) + "px"; menu.style.top = "auto"; menu.style.bottom = (innerHeight - r.top - 2) + "px"; menu.style.maxHeight = Math.max(120, r.top - 16) + "px"; }      // up from the bar
-            else { menu.classList.remove("is-up"); menu.style.bottom = ""; menu.style.left = (r.left + 12) + "px"; menu.style.top = (r.bottom - 16) + "px"; menu.style.width = (r.width - 24) + "px"; menu.style.maxHeight = Math.max(120, innerHeight - r.bottom - 10) + "px"; }
+            else { menu.classList.remove("is-up"); menu.style.bottom = ""; menu.style.left = (r.left + 12) + "px"; menu.style.top = (r.bottom - 44) + "px"; menu.style.width = (r.width - 24) + "px"; menu.style.maxHeight = Math.max(120, innerHeight - r.bottom + 18) + "px"; }      // 44px up under the card (30 Nov 2026, his)
         };
         addEventListener("resize", () => { for (const m of menus) if (m.classList.contains("is-open")) placeMenu(m); });
         const shutMenus = () => { for (const m of menus) { if (m.hidden) continue; m.classList.remove("is-open"); m.btn.setAttribute("aria-expanded", "false"); clearTimeout(m.shutting); m.shutting = setTimeout(() => { if (!m.classList.contains("is-open")) m.hidden = true; }, 220); } };

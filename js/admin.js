@@ -1323,9 +1323,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const actPaneEls = {
         overview: document.getElementById("act-overview"),
         features: document.getElementById("act-features"),
-        games: document.getElementById("act-games"),
-        // The Hallway, Lost Property first (30 Nov 2026; renderHallway below).
-        hallway: document.getElementById("act-hallway")
+        games: document.getElementById("act-games")
+        // The Hallway has its own section since 30 Nov 2026 (THE HALLWAY, below).
     };
     const actFailedEl = document.getElementById("activity-failed");
     const ACT_TAB_KEY = "mazerats_admin_activity_tab";
@@ -1717,12 +1716,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 const t = art.get(el.dataset.hwK);
                 if (!t || el.firstChild) return;
                 const img = document.createElement("img");
-                img.src = HW_ART + "lost/" + encodeURIComponent(t.f);
+                /* the client's full-size picture where there is one (30 Nov 2026), else the small one at twice its size */
+                img.src = HW_ART + "lost/" + encodeURIComponent(t.F || t.f);
                 img.alt = "";
                 img.decoding = "async";
                 /* Not lazy: fifty sprites of a few hundred bytes, and in the Warren's own scrolling
                    pane a lazy one on a phone never asked for itself. */
-                if (t.w && t.h) { img.width = t.w * 2; img.height = t.h * 2; }
+                if (t.F && t.FW && t.FH) { img.width = t.FW; img.height = t.FH; } else if (t.w && t.h) { img.width = t.w * 2; img.height = t.h * 2; }
                 el.appendChild(img);
             });
         });
@@ -1767,14 +1767,16 @@ document.addEventListener("DOMContentLoaded", () => {
             '<span class="admin-visitor-count">' + actNum(r.n) + (of ? ' <span class="act-share">' + actPct(r.n, of) + '%</span>' : "") + '</span></div>').join("");
     }
 
-    function renderHallway(h) {
-        const el = actPaneEls.hallway;
+    /* the Hallway section's Overview (it was Activity's Hallway tab until 30 Nov 2026): the search log's headline, then all this */
+    function renderHallwayOverview(h, searchLog) {
+        const el = hwPaneEls.overview;
         if (!el) return;
         el.innerHTML = "";
-        if (!h) return;
-        if (h.error) { el.innerHTML = '<p class="admin-empty">' + escapeHtml(h.error) + '</p>'; return; }
+        const head = hwLogHead(searchLog);
+        if (!h) { el.innerHTML = head; return; }
+        if (h.error) { el.innerHTML = head + '<p class="admin-empty">' + escapeHtml(h.error) + '</p>'; return; }
         const L = h.lost, T = L.totals, D = h.ducks, W = h.who, HW = h.hallway;
-        const range = escapeHtml(activityRangeLabel);
+        const range = escapeHtml(hallwayRangeLabel);
         const log = '<p class="admin-hint act-note">From the visitor log: a sample, as on the other tabs.</p>';
         const records = words => '<p class="admin-hint act-note">' + escapeHtml(words) + '</p>';
         const weekWords = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -1791,7 +1793,7 @@ document.addEventListener("DOMContentLoaded", () => {
             '<td class="ff-num">' + actPct(s.handed, s.searches) + '%</td></tr>');
         const outcomeTotal = T.outcomes.handed + T.outcomes.missed + T.outcomes.left;
 
-        let html = '<h3 class="admin-subheading">Lost Property</h3>' +
+        let html = head + '<h3 class="admin-subheading admin-subheading-spaced">Lost Property, from the visitor log and the board</h3>' +
             (quiet ? '<p class="admin-hint hw-quiet">Nobody has searched for anything in this range yet. The figures fill in as people play; the board and the ducks below count every week since it opened.</p>' : "") +
             '<div class="act-tiles">' +
                 actTile("Searches started", actNum(T.started), range) +
@@ -1916,6 +1918,334 @@ document.addEventListener("DOMContentLoaded", () => {
         hwFillPics(el);
     }
 
+    /* ---------- THE HALLWAY (30 Nov 2026, the owner's: "give the Hallway its own section in the Warren", with every player's hiding
+       spots tracked, "plus anything more that you can think of", "intuitive, clear, and clean") ----------
+
+       One read (netlify/functions/admin-hallway.js), five views:
+         Overview         the figures Activity's Hallway tab had (renderHallwayOverview), with the search log's headline on top
+         Hiding spots     a map of each floor with every spot drawn where it is (shape and colour say how it's going, size how often it's
+                          dealt), the spots that want a look, and every spot in a table
+         Searches         the ones on the clock now, then each search: who, what, where, the swaps, when each clue came, how it ended
+         Players          each player's searches in one row; "Their searches" filters the Searches view to them
+         Ducks and coins  each thing: how often sent for, found, missed, swapped away from
+       Owner-only, as Activity is (canReadActivity): it names players and says where each was sent. */
+    const hallwayNavBtn = document.getElementById("hallway-nav-btn");
+    const hallwayRangeEl = document.getElementById("hallway-range");
+    const hallwayRefreshBtn = document.getElementById("hallway-refresh-btn");
+    const hwPaneEls = { overview: document.getElementById("hw-overview"), spots: document.getElementById("hw-spots"), searches: document.getElementById("hw-searches"), players: document.getElementById("hw-players"), items: document.getElementById("hw-items") };
+    const HW_TAB_KEY = "mazerats_admin_hallway_tab";
+    let hallwayRangeLabel = "", hwSeq = 0, hwData = null;
+    const hwState = { floor: null, spot: null, spotSort: "look", spotFloor: "", searchPlayer: "", searchStatus: "", searchSpot: "", itemSort: "dealt" };
+
+    function showHwTab(name) {
+        document.querySelectorAll("[data-hw-tab]").forEach(b => { const on = b.dataset.hwTab === name; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
+        document.querySelectorAll("[data-hw-pane]").forEach(p => { p.hidden = p.dataset.hwPane !== name; });
+        try { localStorage.setItem(HW_TAB_KEY, name); } catch (e) { /* this visit only */ }
+        if (name === "spots" && hwData && hwData.log && !hwData.log.error) hwDrawMap();      // drawn to the pane's width, which it only has when showing
+    }
+    document.querySelectorAll("[data-hw-tab]").forEach(b => b.addEventListener("click", () => showHwTab(b.dataset.hwTab)));
+    (function () { let saved = null; try { saved = localStorage.getItem(HW_TAB_KEY); } catch (e) { /* none */ } if (saved && document.querySelector(`[data-hw-tab="${saved}"]`)) showHwTab(saved); })();
+
+    function clearHallway() { hwSeq++; hwData = null; Object.values(hwPaneEls).forEach(el => { if (el) el.innerHTML = ""; }); }
+    async function loadHallway() {
+        if (!canReadActivity()) return;
+        const mine = ++hwSeq, used = adminToken;
+        Object.values(hwPaneEls).forEach(el => { if (el) el.innerHTML = '<p class="admin-empty">Loading…</p>'; });
+        try {
+            const data = await Api.getAdminHallway(used, hallwayRangeEl && hallwayRangeEl.value);
+            if (mine !== hwSeq || !canReadActivity()) return;
+            hwData = data; hallwayRangeLabel = RANGE_WORDS[data.range] || "";
+            renderHallwayAll();
+        } catch (err) {
+            if (mine !== hwSeq) return;
+            if (err.status === 401) { lockOutFor(used); return; }
+            const why = escapeHtml(err.message || "Couldn't load the Hallway's figures.");
+            Object.values(hwPaneEls).forEach(el => { if (el) el.innerHTML = '<p class="admin-empty">' + why + '</p>'; });
+        }
+    }
+    if (hallwayRefreshBtn) hallwayRefreshBtn.addEventListener("click", loadHallway);
+    if (hallwayRangeEl) hallwayRangeEl.addEventListener("change", loadHallway);
+
+    function renderHallwayAll() {
+        const d = hwData; if (!d) return;
+        renderHallwayOverview(d.overview, d.log);
+        const L = d.log;
+        if (!L || L.error) { ["spots", "searches", "players", "items"].forEach(k => { hwPaneEls[k].innerHTML = '<p class="admin-empty">' + escapeHtml((L && L.error) || "No search log yet.") + '</p>'; }); return; }
+        renderHwSpots(); renderHwSearches(); renderHwPlayers(); renderHwItems();
+        const tab = document.querySelector("[data-hw-tab].active"); if (tab && tab.dataset.hwTab === "spots") hwDrawMap();
+    }
+
+    /* ---- shared bits */
+    const hwSpotKey = s => (s.level == null ? s.name : s.level) + "|" + s.x + "|" + s.y;
+    const hwSpotName = s => escapeHtml((s.name || "?") + " " + s.x + ", " + s.y);
+    const hwThingName = k => { const t = hwArt && hwArt.get(k); return t && t.name ? t.name : k; };
+    const HW_STATUS = {
+        handed: ["Handed in", "is-good"], late: ["Handed in late", "is-mid"], capped: ["Past the day's cap", "is-mid"],
+        missed: ["Ran out of time", "is-bad"], left: ["Left the Hallway", "is-quiet"], live: ["On the clock", "is-live"]
+    };
+    const hwStatus = st => { const s = HW_STATUS[st] || [st, ""]; return '<span class="hw-chip ' + s[1] + '">' + escapeHtml(s[0]) + '</span>'; };
+    const hwRate = (n) => (n === null || n === undefined ? "—" : n + "%");
+    const hwClock = secs => Math.floor(secs / 60) + ":" + String(Math.round(secs % 60)).padStart(2, "0");
+    const hwGo = tab => { const b = document.querySelector('[data-hw-tab="' + tab + '"]'); if (b) b.click(); };
+    /* how a spot is going, as the map draws it: a shape AND a colour, so it never rests on colour alone */
+    function hwSpotStatus(s) {
+        if (s.unreachable) return "unreachable";
+        if (!s.dealt) return "none";
+        if (s.flag && (s.flag.k === "never" || s.flag.k === "hard")) return "bad";
+        if (s.findRate === null) return "pending";
+        if (s.findRate < 60 || s.flag) return "mid";
+        return "good";
+    }
+    const HW_SPOT_WORDS = { good: "Found most times", mid: "Found some of the time, or slow", bad: "Mostly or never found", pending: "Dealt, nothing finished yet", none: "Not dealt in this range", unreachable: "Can't be reached" };
+
+    /* ---- Overview: the search log's headline, then what Activity's Hallway tab had */
+    function hwHourBars(list, unit, label) {
+        if (!list || !list.some(n => n)) return '<p class="admin-empty">Nothing yet.</p>';
+        const max = Math.max(...list) || 1;
+        return '<div class="act-cols" role="img" aria-label="' + escapeHtml(label) + '">' + list.map((n, i) => '<i class="act-col" style="height:' + Math.max(n ? 3 : 0, Math.round((n / max) * 100)) + '%" title="' + escapeHtml(unit(i) + ": " + actNum(n)) + '"></i>').join("") + '</div>';
+    }
+    function hwLogHead(L) {
+        if (!L || L.error) return '<p class="admin-empty">' + escapeHtml((L && L.error) || "") + '</p>';
+        const T = L.totals, range = escapeHtml(hallwayRangeLabel);
+        const look = T.spotsFlagged ? '<button type="button" class="hw-linkish" data-hw-go="spots">' + actPlural(T.spotsFlagged, "spot wants", "spots want") + ' a look →</button>' : "every spot looks fine";
+        return '<h3 class="admin-subheading">Lost Property, from the game\'s own log</h3>' +
+            (T.searches ? "" : '<p class="admin-hint hw-quiet">No searches logged in this range. The log began on 30 Nov 2026: every search from then on, signed in or not, is here.</p>') +
+            '<div class="act-tiles">' +
+                actTile("Searches", actNum(T.searches), range) +
+                actTile("Found", T.ended ? hwRate(T.findRate) : "—", T.ended ? actNum(T.found) + " of " + actPlural(T.ended, "finished search", "finished searches") : "none finished yet") +
+                actTile("Typical find", T.medianSecs ? actWait(T.medianSecs) : "—", "median, the clock to the desk") +
+                actTile("Clues a search", T.ended ? String(T.avgClues) : "—", "on average, of 3") +
+                actTile("Players", actNum(T.players + T.visitors), actNum(T.players) + " signed in, " + actNum(T.visitors) + " Visitors") +
+                actTile("On the clock now", actNum(L.live.length), L.live.length ? '<button type="button" class="hw-linkish" data-hw-go="searches">see them →</button>' : "nobody searching") +
+                actTile("Hiding spots", actNum(T.spotsDealt) + " / " + actNum(T.spotsOnMap), "dealt in this range, of those on the map; " + look, "", T.spotsFlagged > 0) +
+            '</div>' +
+            '<div class="act-grid">' +
+                actCard("How searches ended", actBars([
+                    { label: "Handed in", n: T.handed }, { label: "Handed in late (no points)", n: T.late }, { label: "Past the day's cap", n: T.capped },
+                    { label: "Ran out of time", n: T.missed }, { label: "Left the Hallway mid-search", n: T.left }, { label: "Still on the clock", n: T.live }
+                ].filter(r => r.n), "No searches yet.", T.searches) + '<p class="admin-hint act-note">"Left" is a search whose page closed and never came back before its 15 minutes were up. ' + actPlural(T.resumes, "search was", "searches were") + ' picked up again after leaving; ' + actPlural(T.carried, "moved", "moved") + ' to an account when a Visitor signed in mid-search.</p>') +
+                actCard("When searches start (UTC)", hwHourBars(L.byHour, h => String(h).padStart(2, "0") + ":00", "Searches started by hour of the day") + '<div class="act-axis"><span>00:00</span><span>12:00</span><span>23:00</span></div>') +
+                actCard("When Vincent's clues are asked", hwHourBars(L.clueTimes, m => "Minute " + (m + 1) + (m === 14 ? " or later" : ""), "Clues by minute of the search") + '<div class="act-axis"><span>1st minute</span><span>8th</span><span>15th</span></div><p class="admin-hint act-note">Each clue by how far into its search it came.</p>') +
+            '</div>';
+    }
+
+    /* ---- Hiding spots */
+    function renderHwSpots() {
+        const el = hwPaneEls.spots, L = hwData.log, spots = L.spots;
+        const floors = L.levels.filter(l => l.k >= 0).map(l => ({ ...l, n: spots.filter(s => String(s.level) === l.id).length })).filter(l => l.n || !l.gallery);
+        if (!hwState.floor || !floors.some(f => f.id === hwState.floor)) { const busiest = floors.slice().sort((a, b) => b.n - a.n)[0]; hwState.floor = busiest ? busiest.id : null; }
+        const flagged = spots.filter(s => s.flag);
+        const T = L.totals;
+        const lookCards = flagged.length ? '<div class="hw-look">' + flagged.slice(0, 12).map(s => '<div class="hw-look-card is-' + hwSpotStatus(s) + '">' +
+            '<span class="hw-look-head">' + hwMarkerSvg(hwSpotStatus(s)) + '<b>' + hwSpotName(s) + '</b><span class="hw-chip ' + (s.flag.k === "unreachable" || s.flag.k === "never" || s.flag.k === "hard" ? "is-bad" : "is-mid") + '">' + escapeHtml(s.flag.label) + '</span></span>' +
+            '<span class="hw-look-why">' + escapeHtml(s.flag.why) + '</span>' +
+            '<span class="hw-look-acts"><button type="button" class="hw-linkish" data-hw-spot="' + escapeHtml(hwSpotKey(s)) + '">Show on the map</button>' + (s.dealt ? ' · <button type="button" class="hw-linkish" data-hw-spot-searches="' + escapeHtml(hwSpotKey(s)) + '">Its searches</button>' : "") + '</span></div>').join("") + '</div>' +
+            (flagged.length > 12 ? '<p class="admin-hint act-note">And ' + (flagged.length - 12) + ' more, at the top of the table below.</p>' : "")
+            : '<p class="admin-hint hw-quiet">Nothing wants a look: no spot has been sent to three times without a find, none is mostly missed or often swapped away from, and every spot can be reached.</p>';
+        el.innerHTML =
+            '<div class="act-tiles">' +
+                actTile("On the map", actNum(T.spotsOnMap), "hiding spots, as published") +
+                actTile("Dealt", actNum(T.spotsDealt), hallwayRangeLabel) +
+                actTile("Never dealt", actNum(spots.filter(s => s.onMap && !s.dealt).length), "in this range") +
+                actTile("Want a look", actNum(flagged.length), "see below", "", flagged.length > 0) +
+            '</div>' +
+            '<h3 class="admin-subheading admin-subheading-spaced">Want a look</h3>' + lookCards +
+            '<h3 class="admin-subheading admin-subheading-spaced">The map</h3>' +
+            (L.mapNote ? '<p class="admin-hint">' + escapeHtml(L.mapNote) + '</p>' : "") +
+            '<div class="hw-floors" role="group" aria-label="Floor">' + floors.map(f => '<button type="button" class="btn-enter-mini' + (f.id === hwState.floor ? " active" : "") + '" data-hw-floor="' + escapeHtml(f.id) + '" aria-pressed="' + (f.id === hwState.floor) + '">' + escapeHtml(f.name) + ' <span class="hw-floor-n">' + f.n + '</span></button>').join("") + '</div>' +
+            '<div class="hw-map-wrap"><canvas class="hw-map" id="hw-map" role="img" aria-label="Hiding spots on this floor"></canvas><div class="hw-map-tip" id="hw-map-tip" hidden></div></div>' +
+            '<div class="hw-legend hw-map-legend">' + ["good", "mid", "bad", "pending", "none", "unreachable"].map(k => '<span>' + hwMarkerSvg(k) + escapeHtml(HW_SPOT_WORDS[k]) + '</span>').join("") + '<span class="hw-legend-size">Bigger: dealt more often</span></div>' +
+            '<div id="hw-spot-detail"></div>' +
+            '<h3 class="admin-subheading admin-subheading-spaced">Every spot</h3>' +
+            '<div class="hw-filters"><label>Floor <select data-hw-set="spotFloor"><option value="">Every floor</option>' + floors.map(f => '<option value="' + escapeHtml(f.id) + '"' + (hwState.spotFloor === f.id ? " selected" : "") + '>' + escapeHtml(f.name) + '</option>').join("") + '</select></label>' +
+                '<label>Order <select data-hw-set="spotSort">' + [["look", "Wants a look first"], ["dealt", "Dealt most"], ["rate", "Found least"], ["slow", "Slowest to find"], ["place", "Floor and place"]].map(([v, t]) => '<option value="' + v + '"' + (hwState.spotSort === v ? " selected" : "") + '>' + t + '</option>').join("") + '</select></label></div>' +
+            '<div id="hw-spot-table"></div>';
+        hwSpotTable(); hwSpotDetail(); hwFillPics(el);
+    }
+    function hwSpotTable() {
+        const box = document.getElementById("hw-spot-table"); if (!box) return;
+        let list = hwData.log.spots.filter(s => !hwState.spotFloor || String(s.level) === hwState.spotFloor);
+        const by = { look: (a, b) => (b.flag ? 1 : 0) - (a.flag ? 1 : 0) || b.dealt - a.dealt, dealt: (a, b) => b.dealt - a.dealt, rate: (a, b) => (a.findRate === null ? 999 : a.findRate) - (b.findRate === null ? 999 : b.findRate) || b.ended - a.ended,
+            slow: (a, b) => b.medianSecs - a.medianSecs, place: (a, b) => String(a.name).localeCompare(String(b.name)) || a.x - b.x || a.y - b.y }[hwState.spotSort];
+        list = list.slice().sort(by);
+        const rows = list.map(s => '<tr data-hw-row="' + escapeHtml(hwSpotKey(s)) + '"' + (hwState.spot === hwSpotKey(s) ? ' class="is-picked"' : "") + '>' +
+            '<td class="hw-name"><button type="button" class="hw-linkish" data-hw-spot="' + escapeHtml(hwSpotKey(s)) + '">' + hwMarkerSvg(hwSpotStatus(s)) + hwSpotName(s) + '</button>' + (s.flag ? ' <span class="hw-chip ' + (["never", "hard", "unreachable"].includes(s.flag.k) ? "is-bad" : "is-mid") + '" title="' + escapeHtml(s.flag.why) + '">' + escapeHtml(s.flag.label) + '</span>' : "") + (s.onMap ? "" : ' <span class="hw-chip is-quiet" title="Not on the published map any more">removed</span>') + '</td>' +
+            '<td class="ff-num">' + actNum(s.dealt) + '</td><td class="ff-num">' + actNum(s.found) + '</td><td class="ff-num">' + actNum(s.missed) + '</td><td class="ff-num">' + actNum(s.left) + '</td><td class="ff-num">' + actNum(s.swappedAway) + '</td>' +
+            '<td class="ff-num">' + hwRate(s.findRate) + '</td><td class="ff-num">' + (s.medianSecs ? actWait(s.medianSecs) : "—") + '</td><td class="ff-num">' + (s.ended ? s.avgClues : "—") + '</td>' +
+            '<td class="ff-num">' + (s.last ? escapeHtml(formatWhen(s.last)) : "—") + '</td></tr>');
+        box.innerHTML = hwTable([["Spot"], ["Dealt", 1], ["Found", 1], ["Missed", 1], ["Left", 1], ["Swapped away", 1], ["Find rate", 1], ["Typical find", 1], ["Clues", 1], ["Last dealt", 1]], rows, "No spots on this floor.") +
+            '<p class="admin-hint act-note">Dealt: each time a search was sent there, swaps included. Found, missed and left count the searches that ended there; swapped away, the times someone asked for a different one instead. Find rate is of those that ended.</p>';
+    }
+    function hwSpotDetail() {
+        const box = document.getElementById("hw-spot-detail"); if (!box) return;
+        const s = hwState.spot && hwData.log.spots.find(q => hwSpotKey(q) === hwState.spot);
+        if (!s) { box.innerHTML = '<p class="admin-hint act-note">Hover a spot for its figures; press one for more.</p>'; return; }
+        box.innerHTML = '<div class="hw-spot-card"><div class="hw-spot-card-head">' + hwMarkerSvg(hwSpotStatus(s)) + '<b>' + hwSpotName(s) + '</b>' + (s.flag ? ' <span class="hw-chip ' + (["never", "hard", "unreachable"].includes(s.flag.k) ? "is-bad" : "is-mid") + '">' + escapeHtml(s.flag.label) + '</span>' : "") +
+            '<button type="button" class="hw-x" data-hw-spot="" aria-label="Close">×</button></div>' +
+            (s.flag ? '<p class="admin-hint">' + escapeHtml(s.flag.why) + '</p>' : "") +
+            '<div class="hw-spot-figs"><span><b>' + actNum(s.dealt) + '</b> dealt</span><span><b>' + actNum(s.found) + '</b> found</span><span><b>' + actNum(s.missed) + '</b> missed</span><span><b>' + actNum(s.left) + '</b> left</span><span><b>' + actNum(s.swappedAway) + '</b> swapped away</span><span><b>' + hwRate(s.findRate) + '</b> find rate</span><span><b>' + (s.medianSecs ? actWait(s.medianSecs) : "—") + '</b> typical find</span></div>' +
+            (s.items.length ? '<p class="hw-spot-items"><span class="admin-hint">Sent for here:</span> ' + s.items.map(i => '<span class="hw-item-pill" title="' + escapeHtml(hwThingName(i.k) + ": " + actPlural(i.n, "time", "times")) + '">' + hwPic(i.k) + actNum(i.n) + '</span>').join("") + '</p>' : "") +
+            (s.dealt ? '<button type="button" class="admin-action-pill" data-hw-spot-searches="' + escapeHtml(hwSpotKey(s)) + '">Its searches →</button>' : "") + '</div>';
+        hwFillPics(box);
+    }
+
+    /* the markers, for the map's legend and rows: the same shapes the canvas draws */
+    const HW_MARK = { good: "#7ee081", mid: "#ffb347", bad: "#ff6a5f", pending: "#b4b0a6", none: "#8a877f", unreachable: "#ff6a5f" };
+    function hwMarkerSvg(k) {
+        const c = HW_MARK[k] || "#8a877f", sh = {
+            good: '<circle cx="6" cy="6" r="4.5" fill="' + c + '"/>', mid: '<path d="M6 1 L11 6 L6 11 L1 6 Z" fill="' + c + '"/>', bad: '<path d="M6 1 L11 10.5 L1 10.5 Z" fill="' + c + '"/>',
+            pending: '<circle cx="6" cy="6" r="3" fill="' + c + '"/>', none: '<circle cx="6" cy="6" r="4" fill="none" stroke="' + c + '" stroke-width="1.5"/>', unreachable: '<path d="M2 2 L10 10 M10 2 L2 10" stroke="' + c + '" stroke-width="2" stroke-linecap="round"/>'
+        }[k] || "";
+        return '<svg class="hw-mark" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">' + sh + '</svg>';
+    }
+    let hwMapGeo = null;
+    function hwDrawMap() {
+        const cv = document.getElementById("hw-map"); if (!cv || !hwData || !hwData.log) return;
+        const L = hwData.log, lvl = L.levels.find(l => l.id === hwState.floor); const wrap = cv.parentNode;
+        if (!lvl || !wrap.clientWidth) { hwMapGeo = null; return; }
+        /* the game's own view: x runs down-right, y down-left, a tile twice as wide as it's tall */
+        const P = (x, y) => [x - y, (x + y) / 2];
+        const cells = lvl.cells.map(c => c.split(",").map(Number)).filter(c => c.length === 2 && isFinite(c[0]) && isFinite(c[1]));
+        const spots = L.spots.filter(s => String(s.level) === lvl.id);
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        const grow = (x, y) => { const p = P(x, y); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); };
+        for (const [cx, cy] of cells) { grow(cx * 2, cy * 2); grow(cx * 2 + 2, cy * 2); grow(cx * 2, cy * 2 + 2); grow(cx * 2 + 2, cy * 2 + 2); }
+        for (const s of spots) grow(s.x + .5, s.y + .5);
+        if (!isFinite(x0)) { hwMapGeo = null; return; }
+        const W = Math.min(1100, wrap.clientWidth), pad = 14, k = Math.min((W - pad * 2) / Math.max(1, x1 - x0), (560 - pad * 2) / Math.max(1, y1 - y0)), H = Math.round((y1 - y0) * k + pad * 2);
+        const dpr = window.devicePixelRatio || 1; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + "px"; cv.style.height = H + "px";
+        const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+        const S = (x, y) => { const p = P(x, y); return [pad + (p[0] - x0) * k, pad + (p[1] - y0) * k]; };
+        /* the floor: each 2 by 2 cell a diamond, filled, with the faintest edge so the shape of the rooms reads */
+        g.fillStyle = "#2a2f37"; g.strokeStyle = "#363b44"; g.lineWidth = 1;
+        g.beginPath(); for (const [cx, cy] of cells) { const a = S(cx * 2, cy * 2), b = S(cx * 2 + 2, cy * 2), c = S(cx * 2 + 2, cy * 2 + 2), d = S(cx * 2, cy * 2 + 2); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(c[0], c[1]); g.lineTo(d[0], d[1]); g.closePath(); } g.fill();
+        /* the spots, smallest last-drawn first so a busy one never hides a quiet one: a ring of the floor's colour round each (2px) */
+        const maxDealt = Math.max(1, ...spots.map(s => s.dealt));
+        const marks = spots.map(s => { const st = hwSpotStatus(s), p = S(s.x + .5, s.y + .5), r = st === "none" || st === "unreachable" ? 4.5 : 4.5 + 5 * Math.sqrt(s.dealt / maxDealt); return { s, st, x: p[0], y: p[1], r }; })
+            .sort((a, b) => b.r - a.r);
+        for (const m of marks) {
+            const c = HW_MARK[m.st], picked = hwState.spot === hwSpotKey(m.s); g.lineWidth = 2;
+            g.beginPath();
+            if (m.st === "mid") { g.moveTo(m.x, m.y - m.r); g.lineTo(m.x + m.r, m.y); g.lineTo(m.x, m.y + m.r); g.lineTo(m.x - m.r, m.y); g.closePath(); }
+            else if (m.st === "bad") { g.moveTo(m.x, m.y - m.r); g.lineTo(m.x + m.r * .95, m.y + m.r * .75); g.lineTo(m.x - m.r * .95, m.y + m.r * .75); g.closePath(); }
+            else if (m.st === "unreachable") { const q = m.r * .8; g.moveTo(m.x - q, m.y - q); g.lineTo(m.x + q, m.y + q); g.moveTo(m.x + q, m.y - q); g.lineTo(m.x - q, m.y + q); }
+            else g.arc(m.x, m.y, m.st === "pending" ? Math.min(m.r, 3.5) : m.r, 0, Math.PI * 2);
+            if (m.st === "none") { g.strokeStyle = c; g.lineWidth = 1.5; g.stroke(); }
+            else if (m.st === "unreachable") { g.strokeStyle = "#15171b"; g.lineWidth = 4.5; g.lineCap = "round"; g.stroke(); g.strokeStyle = c; g.lineWidth = 2; g.stroke(); }
+            else { g.strokeStyle = "#15171b"; g.stroke(); g.fillStyle = c; g.fill(); }
+            if (picked) { g.beginPath(); g.arc(m.x, m.y, m.r + 5, 0, Math.PI * 2); g.strokeStyle = "#f2cc4e"; g.lineWidth = 2; g.stroke(); }
+        }
+        hwMapGeo = { marks, W, H };
+        cv.setAttribute("aria-label", lvl.name + ": " + actPlural(spots.length, "hiding spot", "hiding spots") + ", " + spots.filter(s => s.flag).length + " wanting a look. The table below lists them all.");
+    }
+    function hwMarkAt(e) {
+        const cv = document.getElementById("hw-map"); if (!cv || !hwMapGeo) return null;
+        const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, bd = 1e9;
+        for (const m of hwMapGeo.marks) { const d = Math.hypot(m.x - x, m.y - y); if (d <= m.r + 6 && d < bd) { bd = d; best = m; } }
+        return best;
+    }
+    document.addEventListener("mousemove", e => {
+        if (!e.target || e.target.id !== "hw-map") { const t = document.getElementById("hw-map-tip"); if (t && !t.hidden) t.hidden = true; return; }
+        const m = hwMarkAt(e), tip = document.getElementById("hw-map-tip"); e.target.style.cursor = m ? "pointer" : "";
+        if (!m) { tip.hidden = true; return; }
+        const s = m.s;
+        tip.innerHTML = '<b>' + hwSpotName(s) + '</b><span>' + escapeHtml(HW_SPOT_WORDS[m.st]) + '</span>' +
+            (s.dealt ? '<span>Dealt ' + actNum(s.dealt) + ' · found ' + actNum(s.found) + ' · missed ' + actNum(s.missed) + (s.left ? ' · left ' + actNum(s.left) : "") + (s.findRate !== null ? ' · ' + s.findRate + '%' : "") + '</span>' + (s.medianSecs ? '<span>Typical find ' + actWait(s.medianSecs) + '</span>' : "") : "") +
+            (s.flag ? '<span class="hw-tip-flag">' + escapeHtml(s.flag.label) + '</span>' : "");
+        tip.hidden = false;
+        const wr = e.target.parentNode.getBoundingClientRect(), tx = Math.min(wr.width - tip.offsetWidth - 4, Math.max(4, m.x + 14)), ty = m.y - tip.offsetHeight - 10 < 0 ? m.y + 14 : m.y - tip.offsetHeight - 10;
+        tip.style.left = tx + "px"; tip.style.top = ty + "px";
+    });
+    window.addEventListener("resize", () => { if (hwPaneEls.spots && !hwPaneEls.spots.hidden && hwData) hwDrawMap(); });
+
+    /* ---- Searches */
+    function renderHwSearches() {
+        const el = hwPaneEls.searches, L = hwData.log;
+        const people = L.players.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        const live = L.live.map(r => '<div class="hw-live-card">' + hwPic(r.k) + '<span><b>' + hwWho(r.name, r.visitor) + '</b><span class="admin-hint">' + escapeHtml(hwThingName(r.k)) + ' at ' + hwSpotName(r.spot) + '</span><span class="admin-hint">' + (r.mins >= 15 ? "in its last seconds" : actPlural(r.mins, "minute", "minutes") + " in") + (r.clueAt.length ? ", " + actPlural(r.clueAt.length, "clue", "clues") : "") + (r.swappedFrom.length ? ", swapped " + r.swappedFrom.length + "×" : "") + '</span></span></div>').join("");
+        el.innerHTML = '<h3 class="admin-subheading">On the clock now</h3>' +
+            (live ? '<div class="hw-live">' + live + '</div>' : '<p class="admin-hint hw-quiet">Nobody is searching right now.</p>') +
+            '<h3 class="admin-subheading admin-subheading-spaced">Every search</h3>' +
+            '<div class="hw-filters"><label>Player <select data-hw-set="searchPlayer"><option value="">Everyone</option>' + people.map(p => '<option value="' + p.n + '"' + (String(hwState.searchPlayer) === String(p.n) ? " selected" : "") + '>' + escapeHtml(p.name) + (p.visitor && !/^Visitor\b/.test(p.name) ? " (Visitor)" : "") + '</option>').join("") + '</select></label>' +
+                '<label>Ended <select data-hw-set="searchStatus"><option value="">Any way</option>' + Object.entries(HW_STATUS).map(([k, v]) => '<option value="' + k + '"' + (hwState.searchStatus === k ? " selected" : "") + '>' + v[0] + '</option>').join("") + '</select></label>' +
+                (hwState.searchSpot ? '<span class="hw-filter-pill">At ' + hwSpotName(hwData.log.spots.find(s => hwSpotKey(s) === hwState.searchSpot) || { name: "a spot", x: "", y: "" }) + ' <button type="button" class="hw-x" data-hw-clear="searchSpot" aria-label="Show every spot">×</button></span>' : "") +
+            '</div><div id="hw-search-list"></div>';
+        hwSearchList(); hwFillPics(el);
+    }
+    function hwSearchList() {
+        const box = document.getElementById("hw-search-list"); if (!box) return;
+        const L = hwData.log, f = hwState;
+        const list = L.searches.filter(r => (!f.searchPlayer || String(r.p) === String(f.searchPlayer)) && (!f.searchStatus || r.status === f.searchStatus) &&
+            (!f.searchSpot || hwSpotKey(r.spot) === f.searchSpot || r.swappedFrom.some(g => hwSpotKey(g.spot) === f.searchSpot)));
+        const rows = list.map(r => '<tr><td class="ff-num">' + escapeHtml(formatWhen(r.t0)) + '</td>' +
+            '<td class="hw-name"><button type="button" class="hw-linkish" data-hw-player="' + r.p + '">' + hwWho(r.name, r.visitor) + '</button>' + (r.carried ? ' <span class="hw-chip is-quiet" title="Started as a Visitor, then signed in">signed in mid-way</span>' : "") + '</td>' +
+            '<td class="hw-name"><span class="hw-thing">' + hwPic(r.k) + escapeHtml(hwThingName(r.k)) + '</span></td>' +
+            '<td class="hw-name"><button type="button" class="hw-linkish" data-hw-spot="' + escapeHtml(hwSpotKey(r.spot)) + '">' + hwSpotName(r.spot) + '</button>' +
+                (r.swappedFrom.length ? '<span class="hw-swapped">after ' + r.swappedFrom.map(g => escapeHtml(hwThingName(g.k)) + " at " + hwSpotName(g.spot)).join(", then ") + '</span>' : "") + '</td>' +
+            '<td class="ff-num" title="' + escapeHtml(r.clueAt.length ? "At " + r.clueAt.map(hwClock).join(", ") + " into the search" : "No clues") + '">' + r.clueAt.length + (r.clueAt.length ? '<span class="hw-sub">' + r.clueAt.map(hwClock).join(" ") + '</span>' : "") + '</td>' +
+            '<td>' + hwStatus(r.status) + (r.resumes ? '<span class="hw-sub">came back ' + r.resumes + '×</span>' : "") + '</td>' +
+            '<td class="ff-num">' + (r.secs ? hwClock(r.secs) : r.status === "live" ? actNum(r.mins) + " min in" : "—") + '</td>' +
+            '<td class="ff-num">' + (r.points ? actNum(r.points) : "—") + '</td></tr>');
+        box.innerHTML = hwTable([["Started", 1], ["Player"], ["Sent for"], ["Where"], ["Clues", 1], ["How it ended"], ["Time", 1], ["Points", 1]], rows, "No searches match.") +
+            '<p class="admin-hint act-note">Newest first' + (L.searches.length >= 400 ? ", the newest 400 of the range" : "") + '. Under each clue count, when it came (minutes:seconds in); a search sent elsewhere by a swap lists where it was first. Times are UTC.</p>';
+        hwFillPics(box);
+    }
+
+    /* ---- Players */
+    function renderHwPlayers() {
+        const el = hwPaneEls.players, L = hwData.log;
+        const rows = L.players.map(p => '<tr><td class="hw-name"><button type="button" class="hw-linkish" data-hw-player="' + p.n + '">' + hwWho(p.name, p.visitor) + '</button></td>' +
+            '<td class="ff-num">' + actNum(p.searches) + '</td><td class="ff-num">' + actNum(p.handed + p.late + p.capped) + '</td><td class="ff-num">' + actNum(p.missed) + '</td><td class="ff-num">' + actNum(p.left) + '</td>' +
+            '<td class="ff-num">' + hwRate(p.findRate) + '</td><td class="ff-num">' + (p.searches ? (Math.round((p.clues / p.searches) * 10) / 10) : "—") + '</td><td class="ff-num">' + actNum(p.swaps) + '</td>' +
+            '<td class="ff-num">' + (p.medianSecs ? actWait(p.medianSecs) : "—") + '</td><td class="ff-num">' + actNum(p.points) + '</td><td class="ff-num">' + actNum(p.spots) + '</td>' +
+            '<td class="ff-num">' + escapeHtml(formatWhen(p.last)) + '</td></tr>');
+        const T = hwData.log.totals;
+        el.innerHTML = '<div class="act-tiles">' + actTile("Players", actNum(T.players + T.visitors), hallwayRangeLabel) + actTile("Signed in", actNum(T.players), "with a nickname") + actTile("Visitors", actNum(T.visitors), "played signed out") +
+            actTile("Searches each", (T.players + T.visitors) ? String(Math.round((T.searches / (T.players + T.visitors)) * 10) / 10) : "—", "on average") + '</div>' +
+            hwTable([["Player"], ["Searches", 1], ["Found", 1], ["Missed", 1], ["Left", 1], ["Find rate", 1], ["Clues each", 1], ["Swaps", 1], ["Typical find", 1], ["Points", 1], ["Spots", 1], ["Last played", 1]], rows, "Nobody has searched in this range.") +
+            '<p class="admin-hint act-note">Press a name for their searches: every spot they were sent to, what for, and how each went. Spots: how many different hiding spots they were sent to. Names as the game gives them.</p>';
+    }
+
+    /* ---- Ducks and coins */
+    function renderHwItems() {
+        const el = hwPaneEls.items, list = hwData.log.items.slice();
+        const by = { dealt: (a, b) => b.dealt - a.dealt, rate: (a, b) => (a.findRate === null ? 999 : a.findRate) - (b.findRate === null ? 999 : b.findRate), slow: (a, b) => b.medianSecs - a.medianSecs, name: (a, b) => a.name.localeCompare(b.name) }[hwState.itemSort];
+        const rows = list.sort(by).map(t => '<tr><td class="hw-name"><span class="hw-thing">' + hwPic(t.k) + escapeHtml(t.name) + '</span>' + (t.kind === "coin" ? ' <span class="hw-chip is-quiet">coin</span>' : "") + '</td>' +
+            '<td class="ff-num">' + actNum(t.dealt) + '</td><td class="ff-num">' + actNum(t.found) + '</td><td class="ff-num">' + actNum(t.missed) + '</td><td class="ff-num">' + actNum(t.swappedAway) + '</td>' +
+            '<td class="ff-num">' + hwRate(t.findRate) + '</td><td class="ff-num">' + (t.medianSecs ? actWait(t.medianSecs) : "—") + '</td></tr>');
+        el.innerHTML = '<div class="hw-filters"><label>Order <select data-hw-set="itemSort">' + [["dealt", "Sent for most"], ["rate", "Found least"], ["slow", "Slowest to find"], ["name", "A to Z"]].map(([v, t]) => '<option value="' + v + '"' + (hwState.itemSort === v ? " selected" : "") + '>' + t + '</option>').join("") + '</select></label></div>' +
+            hwTable([["Thing"], ["Sent for", 1], ["Found", 1], ["Missed", 1], ["Swapped away", 1], ["Find rate", 1], ["Typical find", 1]], rows, "Nothing yet.") +
+            '<p class="admin-hint act-note">From the search log, ' + escapeHtml(hallwayRangeLabel) + '. Who has found each duck, ever, is on the Overview.</p>';
+        hwFillPics(el);
+    }
+
+    /* ---- what the views' buttons and boxes do */
+    document.addEventListener("click", e => {
+        const t = e.target.closest("[data-hw-go],[data-hw-floor],[data-hw-spot],[data-hw-spot-searches],[data-hw-player],[data-hw-clear]");
+        if (!t || !hwData) return;
+        if (t.dataset.hwGo) { hwGo(t.dataset.hwGo); return; }
+        if (t.dataset.hwFloor) { hwState.floor = t.dataset.hwFloor; renderHwSpots(); hwDrawMap(); return; }
+        if (t.dataset.hwSpotSearches !== undefined) { hwState.searchSpot = t.dataset.hwSpotSearches; hwState.searchPlayer = ""; hwState.searchStatus = ""; renderHwSearches(); hwGo("searches"); return; }
+        if (t.dataset.hwPlayer !== undefined) { hwState.searchPlayer = t.dataset.hwPlayer; hwState.searchSpot = ""; hwState.searchStatus = ""; renderHwSearches(); hwGo("searches"); return; }
+        if (t.dataset.hwClear) { hwState[t.dataset.hwClear] = ""; renderHwSearches(); return; }
+        if (t.dataset.hwSpot !== undefined) {
+            const key = t.dataset.hwSpot, s = key && hwData.log.spots.find(q => hwSpotKey(q) === key);
+            hwState.spot = s ? key : null;
+            if (s && String(s.level) !== hwState.floor) { hwState.floor = String(s.level); renderHwSpots(); } else { hwSpotTable(); hwSpotDetail(); }
+            hwGo("spots"); hwDrawMap();
+            const d = document.getElementById("hw-spot-detail"); if (s && d) d.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+    });
+    document.addEventListener("click", e => {
+        if (!e.target || e.target.id !== "hw-map") return;
+        const m = hwMarkAt(e); hwState.spot = m ? hwSpotKey(m.s) : null; hwSpotTable(); hwSpotDetail(); hwDrawMap();
+    });
+    document.addEventListener("change", e => {
+        const k = e.target && e.target.dataset && e.target.dataset.hwSet; if (!k || !hwData) return;
+        hwState[k] = e.target.value;
+        if (k === "spotFloor" || k === "spotSort") hwSpotTable(); else if (k === "itemSort") renderHwItems(); else hwSearchList();
+    });
+
     // The Games tab's way to the Pura Panic page.
     document.addEventListener("click", e => {
         const b = e.target.closest("[data-act-goto]");
@@ -1947,7 +2277,6 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderActivity(data) {
         activityRangeLabel = RANGE_WORDS[data.range] || "";
         renderVisitors(data.visitors);
-        renderHallway(data.hallway);
         renderFailed(data.failedLogins);
         const c = data.counts || {};
         activitySummaryEl.innerHTML = "" +
@@ -2011,6 +2340,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function clearActivity() {
         activitySeq++;
         [activitySummaryEl, activitySessionsEl, activityEventsEl, actFailedEl, ...Object.values(actPaneEls)].forEach(el => { if (el) el.innerHTML = ""; });
+        clearHallway();      // the Hallway section names players too (30 Nov 2026)
     }
     async function loadActivity() {
         if (!canReadActivity()) return;
@@ -2712,6 +3042,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // in the rule.
         document.body.classList.toggle("is-albus", currentUserRole === "wizard");
         if (activityNavBtn) activityNavBtn.hidden = !canReadActivity();
+        if (hallwayNavBtn) hallwayNavBtn.hidden = !canReadActivity();      // owner-only, as Activity (30 Nov 2026)
         /* And what an owner's read left in it goes (10 Oct 2026, the bug
            scan). An account demoted while its session had run out signs
            back in as itself — not a switch, so resetAccountPanels never ran
@@ -2919,6 +3250,7 @@ document.addEventListener("DOMContentLoaded", () => {
         whatsnew: () => openFilesPanel("whatsnew"),
         notifications: () => openFilesPanel("notifications"),
         activity: () => loadActivity(),
+        hallwaydata: () => loadHallway(),
         admins: () => loadAdmins(),
         daily: () => loadDaily(),
         // Each message row's Ban/Unban asks the ban list, and so does a

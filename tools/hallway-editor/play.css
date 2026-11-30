@@ -61,11 +61,13 @@ html, body { background: #000; overflow: hidden; }
 /* A drop-down from one of them */
 /* The Menu and Playlist drawers (9 Nov 2026, his): out from under the oak card's foot, styled as the archive's own Menu tab (a parchment card,
    Volter rows parted by fine rules, small caps headings) with the Hallway's brass: a brass rail along the foot and a rivet at each corner */
-.play-menu { position: fixed; z-index: 29; display: flex; flex-direction: column; box-sizing: border-box; padding: 18px 8px 12px; overflow-y: auto;
-    background: linear-gradient(180deg, #b99c70 0, #c9ad84 14px, #ccb088 60%, #bfa274 100%); border: 1px solid #000; border-top: 0; border-radius: 0 0 4px 4px;
-    box-shadow: inset 0 12px 10px -8px rgba(0, 0, 0, .55), inset 0 -3px 0 #d9a84e, inset 0 -4px 0 #6a420e, 0 10px 22px rgba(0, 0, 0, .55);
-    transform: translateY(-14px); opacity: 0; clip-path: inset(14px 0 0 0); transition: transform .2s ease-out, opacity .2s ease-out, clip-path .2s ease-out; }
-.play-menu.is-open { transform: none; opacity: 1; clip-path: inset(0 0 -40px 0); }
+/* (30 Nov 2026, his) its top goes all the way up under the oak card (play.js placeMenu: 44px up), so the card's notched corners show
+   parchment, not the map; the shade below the card's foot is drawn where the foot is. It slides out from under the card and back, no fade */
+.play-menu { position: fixed; z-index: 29; display: flex; flex-direction: column; box-sizing: border-box; padding: 46px 8px 12px; overflow-y: auto;
+    background: linear-gradient(180deg, rgba(0, 0, 0, .5) 44px, rgba(0, 0, 0, 0) 54px), linear-gradient(180deg, #b99c70 28px, #c9ad84 42px, #ccb088 60%, #bfa274 100%); border: 1px solid #000; border-top: 0; border-radius: 0 0 4px 4px;
+    box-shadow: inset 0 -3px 0 #d9a84e, inset 0 -4px 0 #6a420e, 0 10px 22px rgba(0, 0, 0, .55);
+    transform: translateY(-100%); clip-path: inset(100% 0 -40px 0); transition: transform .22s ease-out, clip-path .22s ease-out; }
+.play-menu.is-open { transform: none; clip-path: inset(0 0 -40px 0); }
 .play-menu::before, .play-menu::after { content: ""; position: absolute; bottom: 7px; width: 5px; height: 5px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff1c4, #c48a32 55%, #5a3406); box-shadow: 0 1px 0 rgba(0, 0, 0, .5); }
 .play-menu::before { left: 6px; } .play-menu::after { right: 6px; }
 .play-menu[hidden] { display: none; }
@@ -319,7 +321,7 @@ body.hw-screensaver #playCheats { opacity: 0; pointer-events: none; transition: 
     #playBar .play-camtoggle { display: inline-flex; }
     #playBar .mr-btn { width: 100%; height: 42px; min-height: 42px; padding: 0 4px; font-size: 9px; justify-content: center; align-items: center; border-radius: 4px; }
     #playBar .play-group > .mr-btn { border-radius: 4px; }
-    .play-menu.is-up { border-top: 1px solid #000; border-bottom: 0; border-radius: 4px 4px 0 0; padding: 12px 8px 18px; transform: translateY(14px); clip-path: inset(0 0 14px 0);
+    .play-menu.is-up { border-top: 1px solid #000; border-bottom: 0; border-radius: 4px 4px 0 0; padding: 12px 8px 18px; transform: translateY(100%); clip-path: inset(-40px 0 100% 0); background: linear-gradient(180deg, #b99c70 0, #c9ad84 14px, #ccb088 60%, #bfa274 100%);
         box-shadow: inset 0 -12px 10px -8px rgba(0, 0, 0, .55), inset 0 3px 0 #d9a84e, inset 0 4px 0 #6a420e, 0 -10px 22px rgba(0, 0, 0, .55); }
     .play-menu.is-up.is-open { transform: none; clip-path: inset(-40px 0 0 0); }
     .play-menu.is-up::before, .play-menu.is-up::after { bottom: auto; top: 7px; }

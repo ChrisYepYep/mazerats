@@ -137,6 +137,8 @@ const PLACES = [
     { label: "hallway_lost", collection: "hallway_lost", filter: id => ({ playerId: id }) },
     { label: "hallway_lost_open", collection: "hallway_lost_open", filter: id => ({ playerId: id }) },
     { label: "hallway_lost_seen", collection: "hallway_lost_seen", filter: id => ({ playerId: id }) },
+    // Lost Property's search log (30 Nov 2026; _hallway-search-log.js): where they were sent, and how each search went.
+    { label: "hallway_lost_log", collection: "hallway_lost_log", filter: id => ({ playerId: id }) },
     // guess-scores.js: a scored day each, with name and avatar — the board.
     { label: "guess_scores", collection: "guess_scores", filter: id => ({ playerId: id }) },
     // daily-scores.js: Odd One Out (and the retired Ratrospect and One Wall

@@ -1616,8 +1616,8 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
 #wr-app .wr-ui .hw-legend span { display: inline-flex; align-items: center; gap: 5px; }
 #wr-app .wr-ui .hw-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 /* The Hallway's own sprites, twice their size and kept crisp. */
-#wr-app .wr-ui .hw-pic { display: inline-flex; align-items: flex-end; justify-content: center; flex: 0 0 auto; width: 30px; height: 36px; }
-#wr-app .wr-ui .hw-pic img { image-rendering: pixelated; max-width: 30px; max-height: 36px; width: auto; height: auto; }
+#wr-app .wr-ui .hw-pic { display: inline-flex; align-items: flex-end; justify-content: center; flex: 0 0 auto; width: 36px; height: 36px; }      /* the full-size pictures at their own size (30 Nov 2026): the widest is 35 */
+#wr-app .wr-ui .hw-pic img { image-rendering: pixelated; max-width: 36px; max-height: 36px; width: auto; height: auto; }
 #wr-app .wr-ui .hw-pic-row .admin-visitor-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
 #wr-app .wr-ui .hw-pic-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Every duck: a tile each, the count under its picture; none yet, faded. */
@@ -1637,6 +1637,55 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
     #wr-app .wr-ui .hw-ducks { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
     #wr-app .wr-ui .hw-table .hw-name { white-space: normal; }
 }
+/* The Hallway section (30 Nov 2026; js/admin.js THE HALLWAY): the search log's views. Status chips say it in words as well as colour */
+#wr-app .wr-ui .hw-chip.is-good { border-color: var(--wr-green); color: var(--wr-green); }
+#wr-app .wr-ui .hw-chip.is-mid { border-color: var(--wr-amber); color: var(--wr-amber); }
+#wr-app .wr-ui .hw-chip.is-live { border-color: var(--wr-blue); color: var(--wr-blue); }
+#wr-app .wr-ui .hw-chip.is-quiet { color: var(--wr-dim); }
+#wr-app .wr-ui td > .hw-chip:first-child { margin-left: 0; }
+#wr-app .wr-ui .hw-linkish { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--wr-line-2); text-underline-offset: 3px; }
+#wr-app .wr-ui .hw-linkish:hover { color: var(--wr-gold); text-decoration-color: currentColor; }
+#wr-app .wr-ui .hw-linkish:focus-visible { outline: 2px solid var(--wr-gold); outline-offset: 2px; border-radius: 2px; }
+#wr-app .wr-ui .act-tile .hw-linkish { font-size: inherit; }
+#wr-app .wr-ui .hw-mark { flex: 0 0 auto; vertical-align: -1px; margin-right: 6px; }
+#wr-app .wr-ui .hw-look { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+#wr-app .wr-ui .hw-look-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--wr-line); border-left: 3px solid var(--wr-amber); border-radius: 6px; background: var(--wr-panel-2); font-size: 0.78rem; }
+#wr-app .wr-ui .hw-look-card:is(.is-bad, .is-unreachable) { border-left-color: var(--wr-red); }
+#wr-app .wr-ui .hw-look-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; color: var(--wr-text); }
+#wr-app .wr-ui .hw-look-why { color: var(--wr-text-2); line-height: 1.4; }
+#wr-app .wr-ui .hw-look-acts { font-size: 0.72rem; color: var(--wr-dim); }
+#wr-app .wr-ui .hw-floors { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+#wr-app .wr-ui .hw-floor-n { margin-left: 4px; color: var(--wr-dim); font-variant-numeric: tabular-nums; }
+#wr-app .wr-ui .hw-floors .active .hw-floor-n { color: inherit; opacity: 0.75; }
+#wr-app .wr-ui .hw-map-wrap { position: relative; padding: 6px; border: 1px solid var(--wr-line); border-radius: 8px; background: var(--wr-panel); overflow: hidden; }
+#wr-app .wr-ui .hw-map { display: block; margin: 0 auto; max-width: 100%; }
+#wr-app .wr-ui .hw-map-tip { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; max-width: 260px; padding: 7px 10px; border: 1px solid var(--wr-line-2); border-radius: 6px; background: var(--wr-raised); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); font-size: 0.72rem; color: var(--wr-text-2); pointer-events: none; }
+#wr-app .wr-ui .hw-map-tip b { color: var(--wr-text); font-size: 0.78rem; }
+#wr-app .wr-ui .hw-tip-flag { color: var(--wr-amber); font-weight: 600; }
+#wr-app .wr-ui .hw-map-legend { margin: 8px 0 0; }
+#wr-app .wr-ui .hw-map-legend .hw-mark { margin-right: 0; }
+#wr-app .wr-ui .hw-legend-size { color: var(--wr-dim); }
+#wr-app .wr-ui .hw-spot-card { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--wr-line-2); border-radius: 8px; background: var(--wr-panel-2); }
+#wr-app .wr-ui .hw-spot-card-head { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; font-size: 0.9rem; color: var(--wr-text); }
+#wr-app .wr-ui .hw-spot-figs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 10px; font-size: 0.75rem; color: var(--wr-text-2); }
+#wr-app .wr-ui .hw-spot-figs b { color: var(--wr-text); font-variant-numeric: tabular-nums; }
+#wr-app .wr-ui .hw-spot-items { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+#wr-app .wr-ui .hw-item-pill { display: inline-flex; align-items: center; gap: 2px; padding: 2px 8px 2px 2px; border: 1px solid var(--wr-line); border-radius: 12px; font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--wr-text-2); }
+#wr-app .wr-ui .hw-x { margin-left: auto; padding: 0 6px; border: 0; background: none; color: var(--wr-dim); font-size: 1.1rem; line-height: 1; cursor: pointer; }
+#wr-app .wr-ui .hw-x:hover { color: var(--wr-text); }
+#wr-app .wr-ui .hw-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 10px; font-size: 0.75rem; color: var(--wr-text-2); }
+#wr-app .wr-ui .hw-filters label { display: inline-flex; align-items: center; gap: 6px; }
+#wr-app .wr-ui .hw-filters select { max-width: 220px; }
+#wr-app .wr-ui .hw-filter-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid var(--wr-gold-2); border-radius: 12px; color: var(--wr-text); }
+#wr-app .wr-ui .hw-filter-pill .hw-x { margin-left: 0; }
+#wr-app .wr-ui .hw-live { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+#wr-app .wr-ui .hw-live-card { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--wr-line); border-left: 3px solid var(--wr-blue); border-radius: 6px; background: var(--wr-panel-2); font-size: 0.78rem; }
+#wr-app .wr-ui .hw-live-card > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+#wr-app .wr-ui .hw-live-card b { color: var(--wr-text); }
+#wr-app .wr-ui .hw-thing { display: inline-flex; align-items: center; gap: 6px; }
+#wr-app .wr-ui .hw-swapped { display: block; margin-top: 2px; font-size: 0.66rem; color: var(--wr-dim); white-space: normal; }
+#wr-app .wr-ui .hw-sub { display: block; font-size: 0.64rem; color: var(--wr-dim); white-space: nowrap; }
+#wr-app .wr-ui .hw-table tr.is-picked td { background: color-mix(in srgb, var(--wr-gold) 10%, transparent); }
 /* Thumb-sized on phones (scan 18 Nov evening): the filter tabs, the switches
    and the buttons were 24 to 30px tall and the checkboxes 13px, hard to hit
    with a thumb. At least 38px and 20px on a touch screen up to a landscape

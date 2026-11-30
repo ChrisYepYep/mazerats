@@ -897,6 +897,12 @@ const Api = {
         return this._write("/.netlify/functions/admin-activity" + q, "GET", token);
     },
 
+    // The Hallway section of the Warren (netlify/functions/admin-hallway.js): owner-only, as the activity log.
+    getAdminHallway(token, range) {
+        const q = range ? "?range=" + encodeURIComponent(range) : "";
+        return this._write("/.netlify/functions/admin-hallway" + q, "GET", token);
+    },
+
     // Pura Panic's figures for the Warren (netlify/functions/pura-stats.js).
     getPuraStats(token, range) {
         const q = range ? "?range=" + encodeURIComponent(range) : "";

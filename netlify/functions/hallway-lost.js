@@ -73,6 +73,8 @@ const { publishedMap, standableOn, pickUpFrom, _reset: resetMap } = require("./_
 const THINGS = require("./_hallway-lost-things.json");
 
 const COLLECTION = "hallway_lost";
+/* every search, as it goes, for the Warren's Hallway section (30 Nov 2026; _hallway-search-log.js) */
+const LOG = require("./_hallway-search-log");
 const LIMIT_SECS = 15 * 60;
 const GRACE_SECS = 20;          // the page's clock and this one can differ by a few seconds; sent as `grace` with `left` (scan 18 Nov evening), so the page can keep the same clock while a find is carried
 const MIN_SECS = 20;
@@ -249,7 +251,7 @@ async function foldVisitor(db, pid, tok) {
    was filed under the Visitor and the desk looked under the account, so it was "Not counted". On any ask from a signed-in player with no
    search running of their own, the search still running under the Visitor this browser sends (its own signed token) moves to the account,
    on its own clock, clues and swaps. Taken off the Visitor in one step (findOneAndDelete), so it can only ever move once. */
-async function carrySearch(opens, pid, tok, now) {
+async function carrySearch(db, opens, pid, pname, tok, now) {
     const had = readVisitor(tok); if (!had) return;
     const live = now - (LIMIT_SECS + GRACE_SECS) * 1000;
     const mine = await opens.findOne({ playerId: pid }, { projection: { _id: 0, t0: 1 } });
@@ -258,6 +260,7 @@ async function carrySearch(opens, pid, tok, now) {
     const v = gone && (gone.value !== undefined ? gone.value : gone); if (!v || !v.k || !v.spot) return;
     const row = { k: v.k, spot: v.spot, t0: v.t0, hints: v.hints || 0, swaps: v.swaps || 0, cancelled: v.cancelled || 0, at: v.at || new Date(v.t0) };
     await opens.updateOne({ playerId: pid }, { $set: { playerId: pid, ...row } }, { upsert: true });
+    await LOG.logMove(db, "visitor:" + had.v, pid, pname, v.t0);
 }
 
 /* A SIGNED-IN PLAYER'S RECORD, ADDED TO HERE (29 Nov 2026 launch scan, his approval). Their Lost Property record (hallway_progress
@@ -392,7 +395,7 @@ async function handler(event) {
         await ensureUniqueIndex(seenCol, ["playerId"]);
     } catch (e) { console.error("hallway-lost: unique index unavailable", e); return json(503, { error: "Couldn't save just now" }); }
     /* signed in mid-search: the Visitor's search comes with them (carrySearch, 30 Nov 2026) */
-    if (who.player) await carrySearch(opens, id, body.v, now).catch(e => console.error("hallway-lost: guest's search", e));
+    if (who.player) await carrySearch(db, opens, id, who.name, body.v, now).catch(e => console.error("hallway-lost: guest's search", e));
     /* (15 Nov scan, server finding 10) rows nobody tidied: an open search goes OPEN_TTL_DAYS after its start, and what a player has found
        VISITOR_IDLE_DAYS after their last find, as a Visitor's number does. Once per warm instance. */
     if (!tidyIndexes) {
@@ -415,7 +418,7 @@ async function handler(event) {
             if (act === "swap" && (!live || live.cancelled)) return json(409, { error: "No search open" });
             /* a search given up is taken up again on its own clock, the same thing at the same spot (10 Nov scan, server finding 4: start,
                cancel, start re-rolled the thing, the spot and the clock as often as anyone liked) */
-            if (act === "start" && live && live.k && live.spot) { if (live.cancelled) await opens.updateOne({ playerId: id, t0: live.t0 }, { $set: { cancelled: 0 } }); return answer(live, { resumed: true }); }
+            if (act === "start" && live && live.k && live.spot) { if (live.cancelled) await opens.updateOne({ playerId: id, t0: live.t0 }, { $set: { cancelled: 0 } }); await LOG.logResume(db, id, live.t0, now); return answer(live, { resumed: true }); }
             if (act === "swap" && (live.swaps || 0) >= MAX_SWAPS) return json(409, { error: "No more swaps for this one", noSwaps: true, swapsLeft: 0 });
             const pick = choose(await liveSpots(), seen, was && was.k, act === "swap", act === "swap" && live ? live.spot : null);
             /* (29 Nov launch scan) a swap with nothing else to give (the last duck still out, or a coin with one spot to put it) isn't the
@@ -430,6 +433,7 @@ async function handler(event) {
             const f = act === "swap" ? { playerId: id, t0: live.t0, swaps: live.swaps ? live.swaps : { $in: [0, null] } } : { playerId: id };
             const r = await opens.updateOne(f, { $set: { playerId: id, ...row } }, { upsert: act === "start" });
             if (act === "swap" && !r.matchedCount) return json(409, { error: "No more swaps for this one", noSwaps: true, swapsLeft: 0 });
+            if (act === "swap") await LOG.logSwap(db, id, live.t0, row.k, row.spot, now); else await LOG.logStart(db, who, row, now);
             return answer(row);
         }
         if (act === "hint") {
@@ -438,10 +442,12 @@ async function handler(event) {
             const r = await opens.findOneAndUpdate({ playerId: id, cancelled: { $in: [0, null] }, t0: { $gt: now - (LIMIT_SECS + GRACE_SECS) * 1000 } }, { $inc: { hints: 1 } }, { returnDocument: "after" });
             const o = r && r.value !== undefined ? r.value : r;
             if (!o) return json(409, { error: "No search open" });
+            await LOG.logClue(db, id, o.t0, now);
             return json(200, { hints: o.hints });
         }
         if (act === "cancel") {
             await opens.updateOne({ playerId: id }, { $set: { cancelled: now } });
+            await LOG.logCancel(db, id, now);
             return json(200, { ok: true });
         }
         /* found: only the search that's open, at the spot it was put, and only once */
@@ -462,15 +468,16 @@ async function handler(event) {
         /* how many ducks are still out, now this one's in: at 0 the page has hustle thank them, and coins come next (29 Nov 2026) */
         const seenNow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1 } }), left = ducksLeft(new Set((seenNow && seenNow.ks) || [k]));
         const secs = Math.round((now - o.t0) / 1000), points = pointsFor(secs, o.hints);
-        if (!points) { if (who.player) await recordAdd(db, id, k, 0); return json(200, { points: 0, secs, late: true, week: wk.week, ducksLeft: left }); }
+        if (!points) { if (who.player) await recordAdd(db, id, k, 0); await LOG.logEnd(db, id, o.t0, "late", secs, 0, now); return json(200, { points: 0, secs, late: true, week: wk.week, ducksLeft: left }); }
         const today = new Date(now).toISOString().slice(0, 10), was = await col.findOne({ playerId: id, week: wk.week }, { projection: { _id: 0, day: 1, dayFinds: 1 } });
         const dayFinds = was && was.day === today ? (was.dayFinds || 0) : 0;
-        if (dayFinds >= DAY_CAP) { if (who.player) await recordAdd(db, id, k, 0); return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left }); }
+        if (dayFinds >= DAY_CAP) { if (who.player) await recordAdd(db, id, k, 0); await LOG.logEnd(db, id, o.t0, "capped", secs, 0, now); return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left }); }
         if (who.player) await recordAdd(db, id, k, points);
         await col.updateOne({ playerId: id, week: wk.week }, {
             $inc: { points, finds: 1 }, $max: { best: points },
             $set: { name: who.name, day: today, dayFinds: dayFinds + 1, at: new Date(now).toISOString() }
         }, { upsert: true });
+        await LOG.logEnd(db, id, o.t0, "handed", secs, points, now);
         return json(200, { points, secs, hints: o.hints, week: wk.week, ducksLeft: left });
     } catch (e) {
         console.error("hallway-lost: write failed", e);
