@@ -1553,6 +1553,9 @@ function paint() {
    paint() only runs when something asks, so anything animated registers here: { active(), under(ctx, ox, oy, now), over(ctx, ox, oy, now) }, either draw optional.
    under: after the tiles and doors, before the map's edge and the avatar. over: on top of everything. While any is active the map repaints each frame; a hidden tab doesn't run them. */
 const liveLayers = new Set(), liveClicks = new Set(); let liveFrame = 0;
+/* what Enter uses (1 Dec 2026, the owner's: walking by keyboard): f(l, x, y, fx, fy, dir) for the walker on x,y facing fx,fy, true when it
+   used something there; and `probing` while Enter asks the click handlers about the tile in front, when no walk may start (see useAhead) */
+const liveUses = new Set(), liveTaken = new Set(); let probing = false;      // liveTaken: f(l, x, y), true where someone sits
 const liveOn = () => { for (const l of liveLayers) if (!l.still && (!l.active || l.active())) return true; return false; };
 /* paint() wakes them too, so a layer that's only active while its thing is on screen (the theatre's chase, the tree's glow) starts as soon as
    the camera brings it into view; here paint() may have asked for the next frame already */
@@ -1619,10 +1622,11 @@ window.HallwayLive = {
     realNight: () => realNight(), enterRoom(target, axis) { if (!walker || roomSession) return false; const me = walker; me.busy = true; me.pts = []; me.walking = false; roomSession = RoomView.enter($("stage"), { room: target.room, facts: target.facts, edge: axis === "x" ? "y" : "x", zoom: () => zoom, wheel: d => setZoom(zoom + (d < 0 ? 1 : -1)), onLeave: () => { roomSession.close(); roomSession = null; me.busy = false; paint(); } }); return true; },
     editorApi: () => ({ lostSpotReachable: (l, x, y) => lostSpotReachable(l, x, y), lostSeatsBeside: (l, x, y) => lostSeatsBeside(l, x, y), snapshot, changed, setTool, paint, flash: t => flash(t), setFloor: l => setFloor(l), toPx: (cx, cy) => toPx(cx, cy), tileAt(cx, cy) { const [px, py] = toPx(cx, cy), u = floorUnder(px, py); return u ? { level: u[0].stair ? u[0].stair.low.id : u[0].id, x: u[1], y: u[2] } : null; }, get tool() { return tool; }, pickOnce(f) { pickNext = f || null; if (f) flash("Click the spot on the map. Esc cancels."); }, get level() { return level; } }),
     onClick(f) { liveClicks.add(f); return () => liveClicks.delete(f); }, cheats: () => cheats,
+    onUse(f) { liveUses.add(f); return () => liveUses.delete(f); }, onTaken(f) { liveTaken.add(f); return () => liveTaken.delete(f); },
     /* f(walker) after every step of a walk, as it's taken (30 Nov 2026, live-arrows.js): emptying walker.pts and clearing walking stops it there */
     onStep(f) { stepHooks.add(f); return () => stepHooks.delete(f); },
-    sitOn(l, x, y, then) { if (!walker || walker.busy) return false; const u = seatOnTile(l, x, y); return u ? !!sitOn(u, then) : false; },
-    walkTo(l, x, y, then) { if (!walker || walker.busy) return false; const s = walkerStart(), path = graphFrom(s.l, s.x, s.y, [l, x, y]); if (!path) return false; followRoute(path, s.here, then || null); return true; },
+    sitOn(l, x, y, then) { if (!walker || walker.busy) return false; const u = seatOnTile(l, x, y); if (u && probing && !(walker.seat && walker.seat.l === l && walker.seat.x === x && walker.seat.y === y)) return false; return u ? !!sitOn(u, then) : false; },
+    walkTo(l, x, y, then) { if (!walker || walker.busy) return false; const s = walkerStart(), path = graphFrom(s.l, s.x, s.y, [l, x, y]); if (!path || (probing && path.length > 1)) return false; followRoute(path, s.here, then || null); return true; },
     get graphLevels() { return stairLevels().list; },
     /* a walk's tiles from one place to another, for someone the page walks (Vincent, live-vincent.js, 29 Nov 2026): [{ l, x, y, z }], or null
        with no way there. Nobody is moved. changedAt goes up with every edit, so a route worked out once can be kept until then */
@@ -3157,6 +3161,7 @@ canvas.addEventListener("pointerdown", e => {
         if (hit) { select(hit); drag = beginMove(hit, px, py); canvas.style.cursor = "move"; return; }
         select(null);
     }
+    if (spaceHeld) spaceTap = false;      // Space held to drag the view isn't a tap that uses what's in front (1 Dec 2026)
     if (e.button === 1 || e.button === 2 || spaceHeld || tool === "pan" || tool === "select") { drag = { kind: "pan", sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, right: e.button === 2 && tool !== "walk" && !spaceHeld }; canvas.style.cursor = "grabbing"; return; }
     if (tool === "edges") { const edge = edgeAt(px, py); if (edge) { snapshot(); drag = { kind: "edge", edge }; } return; }
     /* walking, the left button drags the view as well (30 Nov 2026, his: a trackpad or a mouse with no wheel had only Space-drag or a
@@ -4289,6 +4294,60 @@ function walkTo(px, py) {
     }
     followRoute(path, s.here, null);
 }
+/* WALKING BY KEYBOARD (1 Dec 2026, the owner's; bug scan hallway-play #5). With the map focused, an arrow key steps the Habbo one tile the
+   way the arrow points on screen (up is up the screen, a diagonal on the grid, as Habbo's own map has it), by the same walk a click makes:
+   walls, floors, steps, doors and furniture stop it where they'd stop a click. A seat there is sat on. Nowhere to go: the Habbo turns that
+   way and stays. Held down, the next step is asked for as each one ends, so it walks on. Enter (or a tap of Space) uses what's directly in
+   front, as a click on it would: talk to someone, open a door, call a lift, the desk's book, pick something up. Shift+arrows pan the view,
+   as the arrows alone used to. */
+function stepByKey(ax, ay) {
+    if (!walker || walker.busy) return;
+    const s = walkerStart(), l = s.l, z = walker.z || 0, o = P(s.x + .5, s.y + .5, z);
+    /* the eight neighbours by how near they lie to the arrow on screen: the one straight that way, then the two either side of it, so a
+       press along a corridor that runs across the screen slides along it rather than stopping at its wall */
+    const order = DIRS.map((d, i) => { const p = P(s.x + d.dx + .5, s.y + d.dy + .5, z), vx = p[0] - o[0], vy = p[1] - o[1]; return { i, c: (vx * ax + vy * ay) / (Math.hypot(vx, vy) || 1) }; }).filter(q => q.c > .3).sort((a, b) => b.c - a.c);
+    if (!order.length) return;
+    const best = order[0].i, bx = s.x + DIRS[best].dx, by = s.y + DIRS[best].dy;
+    /* someone sitting there (hustle, Vincent): turn to them, so Enter talks, rather than sit in their lap or slide past */
+    for (const f of liveTaken) { let t = false; try { t = f(l, bx, by); } catch (err) { console.error(err); } if (t) { if (!walker.walking && !walker.seat) { walker.dir = best; paint(); } return; } }
+    { const seat = seatOnTile(l, bx, by); if (seat) { sitOn(seat); return; } }
+    /* blocked straight ahead and not yet facing that way: the first press only turns you to it (so a door or the desk can be faced, then
+       used with Enter); pressed again, or held, you slide along */
+    const facing = walker.dir === best;
+    for (const { i } of order) {
+        if (i !== best && !facing && !walker.walking && !walker.seat) { walker.dir = best; paint(); return; }
+        const nx = s.x + DIRS[i].dx, ny = s.y + DIRS[i].dy;
+        /* the tile there on this floor, else whatever's drawn there (steps up or down, the floor below a drop): a step or two away at most */
+        let path = graphFrom(l, s.x, s.y, [l, nx, ny]);
+        if (!path || path.length > 3) { const p = P(nx + .5, ny + .5, z), u = floorUnder(p[0], p[1]); path = u ? graphFrom(l, s.x, s.y, u) : null; if (path && path.length > 3) path = null; }
+        if (path) { followRoute(path, s.here, null); return; }
+    }
+    if (!walker.walking && !walker.seat) { walker.dir = best; paint(); }
+}
+function useAhead() {
+    if (!walker || walker.busy || walker.walking) return;
+    const s = walkerStart(), l = s.l, dir = walker.seat ? walker.seat.dir : walker.dir, d = DIRS[dir] || DIRS[4], fx = s.x + d.dx, fy = s.y + d.dy;
+    for (const f of liveUses) { try { if (f(l, s.x, s.y, fx, fy, dir)) return; } catch (err) { console.error(err); } }
+    /* a lift you're stood by, facing it: in through its open doors, or call it */
+    for (const q of (map.lifts || [])) {
+        if (q.level !== l.id) continue; const lp = liftPt(q, 1, 0), c = liftPt(q, 0, -1);
+        if (Math.max(Math.abs(lp[0] - s.x), Math.abs(lp[1] - s.y)) > 1 || Math.hypot(fx - c[0], fy - c[1]) >= Math.hypot(s.x - c[0], s.y - c[1])) continue;
+        if (liftOpen(q)) { const S = stairLevels().list.find(L => L.stair && L.stair.lift === q), path = S && graphFrom(s.l, s.x, s.y, [S, ...c]); if (path) { setDoors(q, true, 20000 + path.length * MS_PER_TILE); followRoute(path, s.here, null); return; } }
+        useLift(q); return;
+    }
+    /* a door you're stood in front of, facing it */
+    for (const dd of (l.doors || [])) { if (!doorFront(dd).some(t => t[0] === s.x && t[1] === s.y) || (dd.axis === "x" ? d.dy !== -1 : d.dx !== -1)) continue; if (dd.kind === "book") bookDoor(l, dd); else useDoor(l, dd); return; }
+    { const seat = seatOnTile(l, fx, fy); if (seat) { sitOn(seat); return; } }
+    { const p = l.stair ? null : (l.props || []).find(q => q.k === "water" && Parts.tiles(q).some(t => t[0] === fx && t[1] === fy)); if (p) { getDrink({ l, p, x: fx, y: fy }); return; } }
+    /* the rest is the page's own (someone to talk to, something to pick up, a cabinet to play): its click handlers are asked about points up
+       the tile in front, nearest the floor first, with no walk allowed to start, so only what's in reach answers */
+    const zf = nodeZ(l, fx, fy) ?? walker.z ?? 0, b = P(fx + .5, fy + .5, zf);
+    probing = true;
+    try { for (let up = 2; up <= 66; up += 8) for (const ox of [0, -8, 8, -14, 14]) for (const f of liveClicks) { try { if (f(b[0] + ox, b[1] - up)) return; } catch (err) { console.error(err); } } }
+    finally { probing = false; }
+}
+const mapFocused = () => { const a = document.activeElement; return (!a || a === document.body || a === canvas) && !document.querySelector(".hw-sheet, #playPicker, .play-menu.is-open"); };
+let spaceTap = false;
 /* typed cheats from play.js: speed multiplies the walk, travel jumps to the clicked tile */
 const cheats = { speed: 1, travel: false };
 /* told each step of the walk (HallwayLive.onStep, 30 Nov 2026) */
@@ -5216,6 +5275,13 @@ function buildUI() {
         }
         if (e.target.matches && e.target.matches("input, select, textarea, [contenteditable]")) return;
         if (e.code === "Space" && e.target.closest && e.target.closest("button")) return;       // it presses the button
+        /* the walking page, the map focused: arrows step, Enter uses what's in front (stepByKey, 1 Dec 2026, the owner's); Shift+arrows pan */
+        if (window.HALLWAY_PLAY && tool === "walk" && walker && !roomSession && keysBox.hidden && !e.ctrlKey && !e.metaKey && !e.altKey && mapFocused()) {
+            const arrow = !e.shiftKey && { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+            if (arrow) { e.preventDefault(); if (!(e.repeat && walker.pts && walker.pts.length > 1)) stepByKey(arrow[0], arrow[1]); return; }
+            if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) useAhead(); return; }
+            if (e.code === "Space" && !e.repeat) spaceTap = true;
+        }
         /* The walking page: looking around, zoom and the music. The rest are the editor's. */
         if (window.HALLWAY_PLAY && (e.ctrlKey || e.metaKey || e.altKey || !(e.code === "Space" || e.key === "+" || e.key === "=" || e.key === "-" || e.key.toLowerCase() === "m" || e.key.startsWith("Arrow")))) return;
         if (!keysBox.hidden) { if (e.key === "Escape") closeKeys(); return; }
@@ -5260,7 +5326,7 @@ function buildUI() {
         const k = { ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60] }[e.key];
         if (k) { e.preventDefault(); cam.x += k[0]; cam.y += k[1]; clampCam(); paint(); followNow(); }
     });
-    document.addEventListener("keyup", e => { if (e.key === "Shift" && shiftAlone) { shiftAlone = false; if (placingNow()) turnHeld(); } if (e.code === "Space") spaceHeld = false; if (e.key.toLowerCase() === "x") setCut(null); if (e.key.toLowerCase() === "b" && backHeld) { backHeld = false; paint(); } });
+    document.addEventListener("keyup", e => { if (e.key === "Shift" && shiftAlone) { shiftAlone = false; if (placingNow()) turnHeld(); } if (e.code === "Space") { spaceHeld = false; if (spaceTap && window.HALLWAY_PLAY && tool === "walk" && !roomSession && mapFocused()) useAhead(); spaceTap = false; } if (e.key.toLowerCase() === "x") setCut(null); if (e.key.toLowerCase() === "b" && backHeld) { backHeld = false; paint(); } });
     window.addEventListener("blur", () => { setCut(null); backHeld = false; spaceHeld = false; });
     window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
     new ResizeObserver(resize).observe($("stage"));

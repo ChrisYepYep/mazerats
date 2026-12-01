@@ -110,7 +110,10 @@ function playerFrom(event) {
                when the players row cannot be read. */
             nickAsked: typeof claims.nickAsked === "boolean" ? claims.nickAsked : null,
             // null for a session minted before session versions existed.
-            sv: isSv(claims.sv) ? claims.sv : null
+            sv: isSv(claims.sv) ? claims.sv : null,
+            /* When this session was signed, in seconds (jsonwebtoken adds it). Lost Property carries a guest's search onto the
+               account only if it began before this (1 Dec 2026, the owner's: hallway-lost.js carrySearch). null if absent. */
+            iat: typeof claims.iat === "number" && Number.isFinite(claims.iat) ? claims.iat : null
         };
     } catch (e) {
         return null;

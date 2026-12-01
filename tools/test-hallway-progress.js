@@ -115,9 +115,22 @@ const call = async (method, body, headers = {}) => { const r = await handler({ h
     r = await call("POST", { lost: { day: "2026-11-09", streak: 2, shelf: [] } }); assert.equal(r.body.lost.streak, 4, "brought back never goes down");
     r = await call("POST", { lost: { day: "2099-01-01", streak: 9, shelf: [] } }); assert.notEqual(r.body.lost.day, "2099-01-01", "a date in the future is refused");
     /* (29 Nov 2026) Lost Property's coins, by kind, only go up; hustle's all-ducks thanks, once heard, stays heard; nothing else is kept as a coin */
-    r = await call("POST", { lost: { day: "2026-11-09", streak: 5, shelf: [], coins: { CF_1_coin_bronze: 3, CF_10_coin_gold: 1, sushi: 4, CF_5_coin_silver: -2 }, told: true } }); assert.deepStrictEqual(r.body.lost.coins, { CF_1_coin_bronze: 3, CF_10_coin_gold: 1 }); assert.equal(r.body.lost.told, true);
-    r = await call("POST", { lost: { day: "2026-11-09", streak: 5, shelf: [], coins: { CF_1_coin_bronze: 1, CF_5_coin_silver: 2 }, told: false } }); assert.deepStrictEqual(r.body.lost.coins, { CF_1_coin_bronze: 3, CF_5_coin_silver: 2, CF_10_coin_gold: 1 }, "each kind's count only goes up"); assert.equal(r.body.lost.told, true, "told stays told");
+    me = { id: "p5" }; r = await call("POST", { lost: { day: "2026-11-09", streak: 5, shelf: [], coins: { CF_1_coin_bronze: 3, CF_10_coin_gold: 1, sushi: 4, CF_5_coin_silver: -2 }, told: true } }); assert.deepStrictEqual(r.body.lost.coins, { CF_1_coin_bronze: 3, CF_10_coin_gold: 1 }); assert.equal(r.body.lost.told, true);
+    r = await call("POST", { lost: { day: "2026-11-09", streak: 5, shelf: [], coins: { CF_1_coin_bronze: 1, CF_5_coin_silver: 2 }, told: false } }); assert.deepStrictEqual(r.body.lost.coins, { CF_1_coin_bronze: 3, CF_10_coin_gold: 1 }, "after the first merge the page's coins aren't taken (1 Dec 2026)"); assert.equal(r.body.lost.told, true, "told stays told");
     r = await call("POST", { scraps: ["q"] }); assert.equal(r.body.lost.coins.CF_1_coin_bronze, 3, "a save without lost keeps the coins");
+    /* (1 Dec 2026, the owner's; bug scan hallway-server #6) the page's totals are taken only on an account's first Lost Property save, so a
+       forged save can't post 999,999,999; "ran out of time" goes up one a save at most */
+    { const big = 999999999, forged = { day: "2026-11-09", streak: 99999, shelf: [], points: big - 1, best: big - 1, missed: big - 1, coins: { CF_10_coin_gold: big - 1 } };
+      me = { id: "p6" }; r = await call("POST", { lost: { day: "2026-11-09", streak: 2, shelf: ["duck"], points: 700, best: 400, missed: 1, coins: { CF_1_coin_bronze: 1 } } });
+      assert.equal(r.body.lost.points, 700, "the first merge takes a guest's browser totals"); assert.equal(r.body.lost.streak, 2); assert.equal(r.body.lost.best, 400); assert.equal(r.body.lost.missed, 1); assert.deepStrictEqual(r.body.lost.coins, { CF_1_coin_bronze: 1 });
+      r = await call("POST", { lost: forged }); assert.equal(r.body.lost.points, 700, "a forged save later: points kept"); assert.equal(r.body.lost.streak, 2, "handed in kept"); assert.equal(r.body.lost.best, 400); assert.deepStrictEqual(r.body.lost.coins, { CF_1_coin_bronze: 1 }, "coins kept");
+      assert.equal(r.body.lost.missed, 2, "missed up by one, not to 999,999,998"); assert.equal(r.body.lost.day, "2026-11-09", "the day still kept");
+      r = await call("POST", { lost: { ...forged, shelf: ["coin"] } }); assert.equal(r.body.lost.missed, 3); assert.deepStrictEqual(r.body.lost.shelf, ["duck", "coin"], "the shelf still adds");
+      /* a row the desk made first (recordAdd: no day): the guest's browser totals still come in, the larger winning */
+      docs.set("p7", { playerId: "p7", rev: 1, lost: { streak: 1, points: 300, best: 300 } }); me = { id: "p7" };
+      r = await call("POST", { lost: { day: "2026-11-09", streak: 3, shelf: [], points: 900, best: 250, missed: 0 } }); assert.equal(r.body.lost.points, 900, "guest totals over a desk-made row"); assert.equal(r.body.lost.best, 300, "the larger best"); assert.equal(r.body.lost.streak, 3);
+      r = await call("POST", { lost: forged }); assert.equal(r.body.lost.points, 900, "and not again"); assert.equal(r.body.lost.streak, 3);
+      me = { id: "p2" }; }
     /* (10 Nov scan, server finding 7) closed: no writes */
     { siteState = "coming-soon"; require("../netlify/functions/_hallway-open")._reset(); const r2 = await call("POST", { scraps: ["zz"] }); assert.equal(r2.status, 403, "closed: refused"); siteState = "live"; require("../netlify/functions/_hallway-open")._reset(); }
     Date.now = realNow; console.log("hallway-progress: all good", "(index ensured " + indexed + " times)");

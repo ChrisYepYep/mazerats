@@ -194,7 +194,7 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
       players.g3 = { nick: "Midway" }; players.g4 = { nick: "Second" }; const openOf = id => store.hallway_lost_open.find(x => x.playerId === id);
       me = null; net = "netM"; r = await call("POST", { act: "start" }); const mv = r.body.v, ms = r.body, mvid = "visitor:" + readV(mv); clock += 20e3; r = await call("POST", { act: "hint", v: mv }); assert.equal(r.body.hints, 1);
       const mt0 = openOf(mvid).t0; clock += 120e3;
-      me = { id: "g3" }; r = await call("POST", { act: "found", k: ms.k, at: ms.spot, v: mv }); assert.equal(r.status, 200, "handed in on the account, not 'Not counted'"); assert.ok(r.body.points > 0, "and it scores");
+      me = { id: "g3", iat: Math.floor(clock / 1000) }; r = await call("POST", { act: "found", k: ms.k, at: ms.spot, v: mv }); assert.equal(r.status, 200, "handed in on the account, not 'Not counted'"); assert.ok(r.body.points > 0, "and it scores");
       assert.equal(r.body.hints, 1, "its clue came with it"); assert.equal(r.body.secs, Math.round((clock - mt0) / 1000), "on its own clock"); assert.equal(openOf(mvid), undefined, "gone from the guest");
       assert.ok(seenOf("g3").ks.includes(ms.k), "on the account's found list"); assert.equal(prog("g3").lost.streak, 1, "and in the account's record");
       r = await call("POST", { act: "found", k: ms.k, at: ms.spot, v: mv }); assert.equal(r.status, 409, "only once");
@@ -204,7 +204,21 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
       await call("POST", { act: "cancel" }); clock += 1000e3;
       r = await call("POST", { act: "hint", v: mv.slice(0, -2) + "xx" }); assert.ok(openOf(mvid), "a forged token takes nothing");
       r = await call("POST", { act: "start", v: mv }); assert.ok(!r.body.resumed && r.body.k !== undefined, "a run-out guest search isn't carried: a fresh one"); assert.ok(openOf(mvid), "and the run-out one is left where it was"); void ms2;
-      await call("POST", { act: "cancel" }); me = { id: "p1" }; net = "netA"; }
+      await call("POST", { act: "cancel" });
+      /* (1 Dec 2026, the owner's; bug scan hallway-server #1) no re-roll: a search started signed out AFTER the session began isn't carried,
+         by start, hint or found; the player simply has no search, and the Visitor's stays where it was. One from before the sign-in is. */
+      players.g5 = { nick: "Roller" }; const signedAt = Math.floor(clock / 1000); clock += 5e3;
+      me = null; net = "netR"; const rolls = []; for (let i = 0; i < 3; i++) { r = await call("POST", { act: "start" }); rolls.push({ v: r.body.v, k: r.body.k, spot: r.body.spot, vid: "visitor:" + readV(r.body.v) }); }
+      me = { id: "g5", iat: signedAt }; clock += 130e3;
+      r = await call("POST", { act: "found", k: rolls[0].k, at: rolls[0].spot, v: rolls[0].v }); assert.equal(r.status, 409, "a search started after the sign-in isn't handed in on the account"); assert.ok(openOf(rolls[0].vid), "it stays the Visitor's");
+      r = await call("POST", { act: "hint", v: rolls[1].v }); assert.equal(r.status, 409, "nor carried by a clue"); assert.equal(openOf("g5"), undefined, "the player has no search"); assert.ok(openOf(rolls[1].vid));
+      r = await call("POST", { act: "start", v: rolls[2].v }); assert.equal(r.status, 200); assert.ok(!r.body.resumed, "a start gives a fresh search of their own, not the chosen one"); assert.ok(openOf(rolls[2].vid), "the chosen one stays the Visitor's");
+      await call("POST", { act: "cancel" }); clock += 1000e3;
+      me = null; r = await call("POST", { act: "start", v: rolls[0].v }); const pre = r.body; clock += 20e3;
+      me = { id: "g5", iat: Math.floor(clock / 1000) }; clock += 110e3; r = await call("POST", { act: "found", k: pre.k, at: pre.spot, v: rolls[0].v }); assert.equal(r.status, 200, "a search from before this sign-in still comes with them"); assert.equal(openOf(rolls[0].vid), undefined);
+      me = null; r = await call("POST", { act: "start", v: rolls[1].v }); clock += 130e3; const noIat = r.body;
+      me = { id: "g5" }; r = await call("POST", { act: "found", k: noIat.k, at: noIat.spot, v: rolls[1].v }); assert.equal(r.status, 409, "a session that can't say when it began carries nothing");
+      me = { id: "p1" }; net = "netA"; }
     /* (29 Nov 2026, his) hustle's seat: one clock for everybody, a new seat every 60 to 120 minutes, never the same one twice running */
     { const { hustleSlot, HUSTLE_EPOCH } = require(path.join(__dirname, "hallway-editor", "live-lost.js"));
       for (const n of [2, 3, 7]) { let t = HUSTLE_EPOCH + 37 * 864e5 + 12345, prev = null; const used = new Set();

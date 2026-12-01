@@ -252,13 +252,21 @@ async function foldVisitor(db, pid, tok) {
 /* A GUEST'S SEARCH FOLLOWS THEM IN TOO (30 Nov 2026 scan, his approval: item 36). Started as a Visitor, signed in, then handed in: the search
    was filed under the Visitor and the desk looked under the account, so it was "Not counted". On any ask from a signed-in player with no
    search running of their own, the search still running under the Visitor this browser sends (its own signed token) moves to the account,
-   on its own clock, clues and swaps. Taken off the Visitor in one step (findOneAndDelete), so it can only ever move once. */
-async function carrySearch(db, opens, pid, pname, tok, now) {
+   on its own clock, clues and swaps. Taken off the Visitor in one step (findOneAndDelete), so it can only ever move once.
+   ONLY ONE STARTED BEFORE THIS SIGN-IN (1 Dec 2026, the owner's; bug scan hallway-server #1). A signed-in player could start several
+   searches signed out, see where each was, and send the token of the easiest: a free re-roll. Now the search must have begun (its clock
+   start less the START_WAIT_MS lead-in) before this session was signed (`iat`, whole seconds, so up to a second's slack). A real guest
+   who signs in mid-search always meets this; a search started on a Visitor token after the session began stays the Visitor's, and the
+   player simply has no search. A session that can't say when it began carries nothing. */
+async function carrySearch(db, opens, pid, pname, tok, now, iat) {
     const had = readVisitor(tok); if (!had) return;
-    const live = now - (LIMIT_SECS + GRACE_SECS) * 1000;
+    if (typeof iat !== "number" || !Number.isFinite(iat)) return;
+    const live = now - (LIMIT_SECS + GRACE_SECS) * 1000, signedBy = (iat + 1) * 1000 + START_WAIT_MS;
     const mine = await opens.findOne({ playerId: pid }, { projection: { _id: 0, t0: 1 } });
     if (mine && mine.t0 > live) return;      // their own search is on: that one stands
-    const gone = await opens.findOneAndDelete({ playerId: "visitor:" + had.v, t0: { $gt: live } });
+    const waiting = await opens.findOne({ playerId: "visitor:" + had.v }, { projection: { _id: 0, t0: 1 } });
+    if (!waiting || !(waiting.t0 > live) || !(waiting.t0 < signedBy)) return;      // run out, or started after the sign-in: it stays the Visitor's
+    const gone = await opens.findOneAndDelete({ playerId: "visitor:" + had.v, t0: { $gt: live, $lt: signedBy } });
     const v = gone && (gone.value !== undefined ? gone.value : gone); if (!v || !v.k || !v.spot) return;
     const row = { k: v.k, spot: v.spot, t0: v.t0, hints: v.hints || 0, swaps: v.swaps || 0, cancelled: v.cancelled || 0, at: v.at || new Date(v.t0) };
     await opens.updateOne({ playerId: pid }, { $set: { playerId: pid, ...row } }, { upsert: true });
@@ -273,7 +281,8 @@ async function carrySearch(db, opens, pid, pname, tok, now) {
    larger: with two tabs open each added its own finds to what it had read, so one tab's finds were lost. Now each hand-in is added here,
    on the server's own count, the moment it's taken, as the page shows it (points only when they count: none late or past the day's cap).
    The page's totals still merge by "the larger wins", so they can never take this down, and never double it: the page saves after the
-   desk's answer, by which time this is in. `rev` goes up too, so a progress save that read the row before this retries rather than
+   desk's answer, by which time this is in. Since 1 Dec 2026 (the owner's) the page's totals are taken only on an account's first Lost
+   Property save (a guest's browser coming in at sign-in); after that this count alone stands (hallway-progress.js mergeInto). `rev` goes up too, so a progress save that read the row before this retries rather than
    writing over it (hallway-progress.js). A failure here is logged, never the hand-in's: the board has it. */
 const COIN_KS = ["CF_1_coin_bronze", "CF_5_coin_silver", "CF_10_coin_gold"];
 async function recordAdd(db, pid, k, points) {
@@ -408,7 +417,7 @@ async function handler(event) {
         await ensureUniqueIndex(seenCol, ["playerId"]);
     } catch (e) { console.error("hallway-lost: unique index unavailable", e); return json(503, { error: "Couldn't save just now" }); }
     /* signed in mid-search: the Visitor's search comes with them (carrySearch, 30 Nov 2026) */
-    if (who.player) await carrySearch(db, opens, id, who.name, body.v, now).catch(e => console.error("hallway-lost: guest's search", e));
+    if (who.player) await carrySearch(db, opens, id, who.name, body.v, now, player && player.iat).catch(e => console.error("hallway-lost: guest's search", e));
     /* (15 Nov scan, server finding 10) rows nobody tidied: an open search goes OPEN_TTL_DAYS after its start, and what a player has found
        VISITOR_IDLE_DAYS after their last find, as a Visitor's number does. Once per warm instance. */
     if (!tidyIndexes) {

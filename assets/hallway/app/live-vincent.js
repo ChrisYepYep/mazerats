@@ -463,6 +463,8 @@
     const seated = () => { if (mode !== "search" || !walk) return null; const a = along(walk.pts, walk.t0, Date.now()); return a.done && a.seat ? a : null; };
     const seatedNear = () => { const a = seated(), w = LIVE.walker; if (!a || !w) return false; const wl = w.seat ? w.seat.l : w.l; return baseOf(wl) === fresh(a.seat.l) && Math.max(Math.abs(Math.round(w.x) - a.x), Math.abs(Math.round(w.y) - a.y)) <= 1; };
     const byHim = () => !!LIVE.walker && !LIVE.walker.walking && seatedNear();
+    /* his seat while he sits in it (1 Dec 2026, the owner's: walking by keyboard): an arrow towards him turns you to him (editor.js stepByKey) */
+    if (LIVE.onTaken) LIVE.onTaken((l, x, y) => { const a = onHallway() ? seated() : null; return !!a && a.x === x && a.y === y && baseOf(l) === fresh(a.seat.l); });
     LIVE.onClick((px, py) => {
         if (!onHallway() || !onHim(px, py)) return false;
         const a = seated();

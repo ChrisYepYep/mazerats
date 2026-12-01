@@ -146,16 +146,26 @@ function mergeInto(doc, clean, map, now = Date.now()) {
         lost: was.lost,
         hunts: { ...rawHunts }          // as stored, with each clue's time in
     };
+    /* THE PAGE'S TOTALS ONLY ON THE FIRST MERGE (1 Dec 2026, the owner's; bug scan hallway-server #6). Since 29 Nov hallway-lost.js
+       adds every hand-in to the record itself (recordAdd), so the page's points, best, handed-in count (streak) and coins were only a way
+       to post 999,999,999 and keep it. They're now taken once: on the first save that brings Lost Property to an account with none from
+       a page yet (no `day`), which is how a guest's browser totals come in at sign-in. A row recordAdd made first (a guest who signed in
+       carrying a thing and went straight to the desk) has no day, so the guest's totals still come in, the larger of the two winning.
+       After that the server's own count stands. "Ran out of time" (missed) is counted only by the page, so after the first merge it may
+       go up by one a save at most (a page counts one miss a search), never jump. */
+    const firstLost = !!clean.lost && !was.lost.day;
+    const totalOf = k => firstLost ? Math.max(was.lost[k] || 0, clean.lost[k] || 0) : (was.lost[k] || 0);
     /* "Brought back" is a running total: whichever device or day says more is right, so an old tab or a guest's browser signing in can't take it down (8 Nov 2026) */
     if (clean.lost && clean.lost.day >= was.lost.day) {
-        next.lost = { day: clean.lost.day, streak: Math.max(clean.lost.streak, was.lost.streak), shelf: [...new Set([...was.lost.shelf, ...clean.lost.shelf])].slice(0, MAX_LIST) };
+        next.lost = { day: clean.lost.day, streak: totalOf("streak"), shelf: [...new Set([...was.lost.shelf, ...clean.lost.shelf])].slice(0, MAX_LIST) };
     } else if (clean.lost) {
         next.lost = { ...was.lost, shelf: [...new Set([...was.lost.shelf, ...clean.lost.shelf])].slice(0, MAX_LIST) };
     }
     /* Lost Property's own totals (8 Nov 2026): points, best find and misses only go up. They're the player's record, not the board: hallway-lost.js keeps that, on its own clock */
-    if (clean.lost) for (const k of ["points", "best", "missed"]) next.lost[k] = Math.max(was.lost[k] || 0, clean.lost[k] || 0);
+    if (clean.lost) for (const k of ["points", "best"]) next.lost[k] = totalOf(k);
+    if (clean.lost) next.lost.missed = firstLost ? totalOf("missed") : Math.max(was.lost.missed || 0, Math.min(clean.lost.missed || 0, (was.lost.missed || 0) + 1));
     /* the coins of each kind only go up too, and hustle's thanks for every duck, once heard, stays heard (29 Nov 2026) */
-    if (clean.lost) { next.lost.coins = coins(Object.fromEntries(COIN_KS.map(k => [k, Math.max(was.lost.coins[k] || 0, clean.lost.coins[k] || 0)]))); next.lost.told = !!(was.lost.told || clean.lost.told); }
+    if (clean.lost) { next.lost.coins = coins(Object.fromEntries(COIN_KS.map(k => [k, firstLost ? Math.max(was.lost.coins[k] || 0, clean.lost.coins[k] || 0) : (was.lost.coins[k] || 0)]))); next.lost.told = !!(was.lost.told || clean.lost.told); }
     /* (9 Nov scan, findings 4 and 6) One POST of every clue used to pass the in-order check, and the hunt finished at any save once
        (n-1) x MIN_CLUE_MS had gone by since c0: a scripted finish and a place in two requests. Now a save takes at most ONE new clue per
        hunt, and only once MIN_CLUE_MS has passed since the clue before it came in; the page sends its whole found list each time, and

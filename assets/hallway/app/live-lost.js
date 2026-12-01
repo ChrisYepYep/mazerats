@@ -214,6 +214,14 @@
         if (desk) { const b = behind(desk, px); if (b && LIVE.walkTo(b.S, b.x, b.y)) return true; }
         return false;
     });
+    /* Enter at the desk (1 Dec 2026, the owner's: walking by keyboard, editor.js useAhead): stood at the counter facing it, the book, as a
+       click on it does: your record, or, carrying something, the hand-in */
+    if (LIVE.onUse) LIVE.onUse((l, x, y, fx, fy) => {
+        for (const desk of desks(LIVE.floor)) { if (!standingAt(desk) || (desk.q.axis === "y" ? fx !== x - 1 : fy !== y - 1)) continue; if (!carrying) ledger(); else handIn(desk, true); return true; }
+        return false;
+    });
+    /* and his chair is his: an arrow towards it turns you to him rather than sitting you in it */
+    if (LIVE.onTaken) LIVE.onTaken((l, x, y) => { const s = hustleSeat(); return !!s && s.l === l && s.x === x && s.y === y; });
     function desks(only) { const map = LIVE.map, out = []; if (!map) return out; const def = (window.WALL_ITEMS || []).find(i => i.id === "i_desk"); if (!def) return out; for (const l of (only ? [only] : map.levels)) for (const q of (l.wallItems || [])) { if (q.k !== "i_desk") continue; const o = Math.round(q.at - def.snapAt), tile = (back, along) => q.axis === "y" ? [q.line - back, o + along] : [o + along, q.line - back]; out.push({ l, q, o, front: tile(-0, 1), fronts: [0, 1, 2, 3, 4].map(k => tile(0, k)) }); } return out; }
     function deskAt(px, py) {
         if (!LIVE.floor) return null;
