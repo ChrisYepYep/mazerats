@@ -23393,7 +23393,8 @@ body.is-viewer #bans-add { display: none !important; }
     overflow: hidden;
     border: 1px solid var(--chrome-border);
     border-radius: 8px;
-    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.4);
+    /* Lighter (1 Dec 2026, the owner's: "slightly too dark"): 0.4 before. */
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
 }
 .opening-spot .spotlight-frame { width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
 .opening-section { margin-top: 18px; }

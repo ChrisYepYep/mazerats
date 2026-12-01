@@ -5786,7 +5786,7 @@ html[data-theme="witch"]:not([data-theme]) .guess-board-rank {
 
 [data-theme="witch"] .opening-spot {
     border: 1px solid var(--chrome-border);
-    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.4);
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
 }
 
 [data-theme="witch"] .opening-spot .spotlight-frame {

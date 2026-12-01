@@ -843,8 +843,11 @@ function spotlightSlide(ev) {
     a.addEventListener("click", () => {
         try { if (window.Track && typeof Track.event === "function") Track.event("spotlight_open", kind); } catch (e) { /* counting never stops the link */ }
     });
-    const caption = (typeof ev.spotlightCaption === "string" && ev.spotlightCaption.trim()) || DEFAULT_SPOTLIGHT_CAPTION;
-    a.setAttribute("aria-label", `${ev.title || "Event"}: ${caption.replace(SPOTLIGHT_RAISED, "$1")}${outside ? " (opens in a new tab)" : ""}`);
+    /* A custom slide left without a caption has none (1 Dec 2026, the
+       owner's): the default line is for events and articles only. */
+    const written = typeof ev.spotlightCaption === "string" ? ev.spotlightCaption.trim() : "";
+    const caption = written || (ev._link ? "" : DEFAULT_SPOTLIGHT_CAPTION);
+    a.setAttribute("aria-label", `${ev.title || "Event"}${caption ? ": " + caption.replace(SPOTLIGHT_RAISED, "$1") : ""}${outside ? " (opens in a new tab)" : ""}`);
     const img = document.createElement("img");
     img.className = "welcome-promo-img";
     img.alt = "";
@@ -871,7 +874,8 @@ function spotlightSlide(ev) {
         cta.append(sup);
     });
     if (/^#[0-9a-f]{6}$/i.test(ev.spotlightColour || "")) cta.style.color = ev.spotlightColour;
-    a.append(img, cta);
+    a.append(img);
+    if (caption) a.append(cta);
     return a;
 }
 

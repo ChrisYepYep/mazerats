@@ -13438,8 +13438,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 a.rel = "noopener";
             }
             a.dataset.id = ev.id;
-            const caption = (typeof ev.spotlightCaption === "string" && ev.spotlightCaption.trim()) || DEFAULT_CAPTION;
-            a.setAttribute("aria-label", `${ev.title || "Event"}: ${caption.replace(RAISED, "$1")}${away ? " (opens in a new tab)" : ""}`);
+            /* A custom slide left without a caption has none (1 Dec 2026, the
+               owner's): the default line is for events and articles only. */
+            const written = typeof ev.spotlightCaption === "string" ? ev.spotlightCaption.trim() : "";
+            const caption = written || (ev._link ? "" : DEFAULT_CAPTION);
+            a.setAttribute("aria-label", `${ev.title || "Event"}${caption ? ": " + caption.replace(RAISED, "$1") : ""}${away ? " (opens in a new tab)" : ""}`);
             /* Counted when pressed, by its kind alone, as on the landing page
                ("spotlight_open"; 29 Nov 2026). The Hallway opens here, sliding
                in over the archive as from the menu, not by loading the page again. */
@@ -13479,7 +13482,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 cta.append(sup);
             });
             if (/^#[0-9a-f]{6}$/i.test(ev.spotlightColour || "")) cta.style.color = ev.spotlightColour;
-            a.append(img, cta);
+            a.append(img);
+            if (caption) a.append(cta);
             return a;
         }
 
