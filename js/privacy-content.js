@@ -128,6 +128,20 @@ const PRIVACY_SECTIONS = [
             "Scores stay on the leaderboards until you ask us to remove them. Tell us your Guest Rat number."
         ]
     },
+    /* The Hallway (1 Dec 2026, the owner's, from the overnight bug scan: the policy didn't mention it).
+       hallway-lost.js (Visitors 56 days idle, open searches 2 days, found lists), _hallway-search-log.js (365 days),
+       hallway-progress.js and hallway-look.js (with the account), player-forget.js (all of it, on deleting an account). */
+    {
+        heading: "The Hallway and Lost Property.",
+        points: [
+            "You can walk the Hallway signed in or as a Visitor. A Visitor is given a number, kept in your browser, so Lost Property and the weekly board know you next time. A Visitor number nobody has used for 56 days is let go.",
+            "Signed in, your Hallway progress stays with your account: what you've found, keys, hunts and your Lost Property record (things brought back, points, your best and coins). So does the Habbo look you walk as.",
+            "Lost Property keeps a log of each search, so we can see which hiding spots are too hard or too easy: your name or Visitor number, what you were sent for and where, when you asked for clues or a different thing, and how the search ended. Only the admins see it, and each search is deleted after a year.",
+            "A search in progress is kept for two days at most. What a Visitor has found is kept for 56 days after they last played; a signed-in player's stays with their account.",
+            "The weekly board keeps each week's points under the name you play as.",
+            "No IP address is kept with any of it. Deleting your account removes all of it."
+        ]
+    },
     /* contact.js, dead-end-leads.js, event-entries.js. */
     {
         heading: "Messages and submissions.",
@@ -168,6 +182,7 @@ const PRIVACY_SECTIONS = [
             "Fallin' Furni: your room, your avatar, any Habbo name you typed and that Habbo's look, your window and sound settings, and a finished round waiting to be saved while you sign in (until that's done or you close the tab).",
             "Pura Panic: your lights and music settings, your proved Habbo or Guest Rat and its token, a game you left part-way (for up to a day, or until you sign out) and a finished game waiting to be saved after you were signed out (for up to three hours).",
             "The Halloween bat game's best score, which never leaves your device. In December, signed in, a copy of which advent doors you've opened, so the button can show when one is waiting.",
+            "The Hallway: your Visitor number and its token, your music and time-of-day settings, and a Lost Property search you're in the middle of (for this tab only).",
             "An offline copy: once you've used the archive, your browser keeps its pages, scripts, stylesheets, the public maze and event lists, and the pictures you've seen, so it still opens with no connection. Nothing about your account goes in it.",
             "If a site-wide block applies to you, when it ends and why.",
             "Cookies: one for ten minutes while you approve Discord sign-in, then a session cookie for 30 days that the page's scripts can't read. Playing the daily games as a guest sets one for up to 400 days, which they can't read either. Admins also have a session token and their own panel settings.",
@@ -212,7 +227,7 @@ const PRIVACY_SECTIONS = [
         heading: "Who runs this site.",
         points: [
             "Maze Rats is run by ChrisYepYep, who is responsible for everything in this policy.",
-            "Last updated: 16 November 2026."
+            "Last updated: 1 December 2026."
         ]
     }
 ];

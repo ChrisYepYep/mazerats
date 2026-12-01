@@ -1268,7 +1268,9 @@
                height: the snow already falling carries on rather than starting over. */
             const wider = viewW() !== W;
             W = cv.width = viewW(); H = cv.height = innerHeight;
-            gentle = Math.round(W * H / 7000);
+            /* No more than 500 gentle flakes (1 Dec 2026, the owner's, from the bug scan): by area alone a 4K window had 1,185, and ten
+               times that in its pool. A big screen now has the snow a 1920x1080 one has. */
+            gentle = Math.min(500, Math.round(W * H / 7000));
             if (wider) { flakes = Array.from({ length: gentle * 10 }, (_, i) => make(rnd() * H, i >= gentle)); bank = null; }
         }
 

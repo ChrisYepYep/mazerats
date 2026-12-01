@@ -2513,6 +2513,41 @@ body.is-albus .admin-panel[data-panel="wizard"] .admin-wiz-inline-form [data-cle
     .wiz-secret-tally { padding: 4px 10px; }
 }
 
+/* ---------- a landscape phone: the tools float over the map (1 Dec 2026, the owner's) ----------
+
+   Even with the header made small, a landscape phone left the map 110 to
+   131px tall. So on a short landscape screen the crest, the title and its
+   lines go, and the search box and the secrets tally float over the top
+   corners of the map itself: the map gets everything between the top bar
+   and the footer. Last in its kind, so it beats the block above. The search
+   results still drop from the box, over the map. Clear of the Christmas
+   skin's lights, which hang a little below the top bar. */
+@media (orientation: landscape) and (max-height: 500px) {
+    .wiz-page > main { position: relative; }
+    .wiz-head { padding: 0; min-height: 0; margin: 0; }
+    .wiz-crest, .wiz-headings { display: none; }
+    .wiz-tools {
+        position: absolute;
+        z-index: 25;
+        top: 22px;
+        left: 20px;
+        right: 20px;
+        flex: none;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 0;
+        pointer-events: none;
+    }
+    .wiz-tools > * { pointer-events: auto; }
+    .wiz-search { flex: 0 1 220px; width: auto; min-width: 0; }
+    .wiz-secrets { flex: 0 1 auto; width: auto; }
+    .wiz-secret-tally { padding: 4px 10px; font-size: 12px; }
+    .wiz-stage:not(.admin-wiz-stage) { margin-top: 8px; }
+}
+
 /* ---------- light mode under Frost (30 Nov 2026, the /wizard scan) ----------
 
    The bulb under Frost turns the window surfaces pale and --parchment-dim
