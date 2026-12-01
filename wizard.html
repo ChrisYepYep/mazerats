@@ -245,16 +245,16 @@
             <!-- This page's own name in the bar, where every other page on
                  the site carries MAZE RATS.
 
-                 It is still the link home, and the badge beside it still
-                 says whose site this is — which is the trade being made
-                 here. The map is the thing people arrive at from a pasted
-                 link, often having never heard of mazerats.net, so the bar
-                 naming the map tells an arriving stranger what they are
-                 looking at, and the badge tells them where they are. -->
-            <a class="brand" href="/home">
+                 NOT a link (1 Dec 2026, the owner's): the way to the Maze
+                 Rats homepage is the pill beside it, which names the site.
+                 The map is the thing people arrive at from a pasted link,
+                 often having never heard of mazerats.net, so the bar naming
+                 the map tells an arriving stranger what they are looking at,
+                 and the pill tells them where they are, and takes them there. -->
+            <div class="brand">
                 <span class="brand-text">THE ATLAS</span>
                 <span class="brand-tagline">Find your way.</span>
-            </a>
+            </div>
             <!-- The pill names the SITE here rather than the page, because
                  this page is the one people arrive at from a link somebody
                  pasted, often with no idea what mazerats.net is. The heading
@@ -262,8 +262,13 @@
 
                  Sentence case in the markup and upper case on screen: the
                  pill sets text-transform, the way every other badge on the
-                 site is written. -->
-            <span class="header-badge">Powered by mazerats.net</span>
+                 site is written.
+
+                 The link to the homepage (1 Dec 2026, the owner's), with the
+                 site's amber hover glow (a.header-badge.header-home-link in
+                 style.css). While the site is shut, js/site.js points it at
+                 the landing page instead, as it does every archive link. -->
+            <a class="header-badge header-home-link" href="/home">Powered by mazerats.net</a>
         </div>
     </header>
 

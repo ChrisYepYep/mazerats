@@ -1327,6 +1327,24 @@ a.header-badge:hover {
     background-color: rgba(114, 114, 218, 0.14);
 }
 
+/* The atlas's "Powered by mazerats.net" pill, the link to the homepage (1 Dec
+   2026, the owner's): the site's amber kept, not Discord's blurple, and the
+   same soft glow on hover in amber. Through the palette's own --amber, so it
+   follows every palette; the rgba lines first for a browser without
+   color-mix. */
+a.header-badge.header-home-link {
+    border-color: var(--amber);
+    color: var(--amber-bright);
+}
+a.header-badge.header-home-link:hover,
+a.header-badge.header-home-link:focus-visible {
+    color: #fff2df;
+    box-shadow: 0 0 8px 2px rgba(230, 144, 36, 0.5);
+    box-shadow: 0 0 8px 2px color-mix(in srgb, var(--amber) 60%, transparent);
+    background-color: rgba(230, 144, 36, 0.14);
+    background-color: color-mix(in srgb, var(--amber) 16%, transparent);
+}
+
 /* Small "what's coming up" readout, right side of the header, opposite the
    brand. Text-align right so it reads toward the edge of the page instead
    of toward the middle. Fixed max-width (not just white-space:nowrap) so
