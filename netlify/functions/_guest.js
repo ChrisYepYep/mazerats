@@ -151,7 +151,11 @@ async function claimGuestDays(db, guest, player) {
     if (!guest || !player) return false;
     const from = guest.id, to = String(player.id);
     try {
-        const own = await Promise.all(DAY_ROWS.map(c => db.collection(c).findOne({ playerId: to }, { projection: { _id: 1 } })));
+        /* daily_scores by (game, playerId), its index (1 Dec 2026, the bug scan): by playerId alone it read the whole of every
+           board's history, every time, and to the end when the account had none (the usual case). */
+        const DAILY = ["odd"];        // daily-scores.js GAMES; that module requires this one, so not required back
+        const own = await Promise.all(DAY_ROWS.map(c => db.collection(c).findOne(
+            c === "daily_scores" ? { game: { $in: DAILY }, playerId: to } : { playerId: to }, { projection: { _id: 1 } })));
         if (own.some(Boolean)) {
             const speed = require("./_speed");
             const begun = await db.collection("daily_starts").find({ playerId: from }, { projection: { _id: 0, game: 1, day: 1 } }).toArray();

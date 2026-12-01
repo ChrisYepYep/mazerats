@@ -137,6 +137,11 @@ const PLACES = [
     { label: "hallway_lost", collection: "hallway_lost", filter: id => ({ playerId: id }) },
     { label: "hallway_lost_open", collection: "hallway_lost_open", filter: id => ({ playerId: id }) },
     { label: "hallway_lost_seen", collection: "hallway_lost_seen", filter: id => ({ playerId: id }) },
+    // And a guest's found list folded into them keeps no link back to them (1 Dec 2026, the bug scan).
+    { label: "hallway_lost_seen_folded", collection: "hallway_lost_seen", filter: id => ({ foldedInto: id }),
+        unlink: { $unset: { foldedInto: "" } } },
+    // The owner's "not tracked" list (_not-tracked.js), should a forgotten account be on it.
+    { label: "not_tracked", collection: "not_tracked", filter: id => ({ _id: "id:" + id }) },
     // Lost Property's search log (30 Nov 2026; _hallway-search-log.js): where they were sent, and how each search went.
     { label: "hallway_lost_log", collection: "hallway_lost_log", filter: id => ({ playerId: id }) },
     // guess-scores.js: a scored day each, with name and avatar — the board.

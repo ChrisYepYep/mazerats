@@ -48,7 +48,17 @@ exports.handler = async (event) => {
        day already is this browser's guest coming back, and is never counted. */
     let adoptingNew = false;
     if (!had && n) {
-        try { adoptingNew = !(await db.collection("daily_starts").findOne({ playerId: guests.guestId(n) }, { projection: { _id: 1 } })); }
+        /* And not only a day begun in the last two days (1 Dec 2026, the bug scan): daily_starts keeps two days, so a guest back
+           after three was taken for a new one and could be refused. A filed day on either board says it is this guest too. */
+        try {
+            const id = guests.guestId(n);
+            const seen = await Promise.all([
+                db.collection("daily_starts").findOne({ playerId: id }, { projection: { _id: 1 } }),
+                db.collection("guess_scores").findOne({ playerId: id }, { projection: { _id: 1 } }),
+                db.collection("daily_scores").findOne({ game: { $in: ["odd"] }, playerId: id }, { projection: { _id: 1 } })
+            ]);
+            adoptingNew = !seen.some(Boolean);
+        }
         catch (e) { adoptingNew = false; }
     }
     if (!n || adoptingNew) {

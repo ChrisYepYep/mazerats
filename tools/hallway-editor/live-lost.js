@@ -245,7 +245,7 @@
     async function handIn(desk, clicked) {
         if (!carrying || handing) return;
         const hadAll = allDucksIn();      // before the desk's answer, which says how many are left now
-        let pts = carryPts || 0, note = null;
+        let pts = carryPts || 0, note = null, refused = false;
         /* on the site: the desk is shut for the search's first two minutes, and then the server counts it. A thing carried from before this (no
            carryMeta) was counted when it was picked up, the old way, and is just handed in */
         if (PLAY && carryMeta) {
@@ -266,7 +266,8 @@
             if (r && (r.status === 401 || r.status === 403)) { deskDown = true; flash("Lost Property can't take it just now", r.status === 401 ? "You've been signed out. Hold on to it, sign in again, then try the desk." : "Hold on to it and try the desk again later."); return; }
             deskDown = false;
             if (r && r.capped) { pts = 0; note = ["Today's limit reached", "Handed in, but this one won't go on the board"]; }
-            else if (r && r.error) { pts = 0; note = ["Not counted", "Handed in, but its search had ended"]; }
+            /* (1 Dec scan) the desk refused it: nothing went on the record server-side, so nothing goes on the page's record or shelf either */
+            else if (r && r.error) { pts = 0; refused = true; note = ["Not counted", "Handed in, but its search had ended"]; }
             else if (r && r.late) { pts = 0; note = ["Not counted", "Handed in, but its search had run out of time"]; }
             else if (r && typeof r.points === "number") pts = r.points;
             if (r && typeof r.ducksLeft === "number") ducksLeftSrv = r.ducksLeft;
@@ -274,7 +275,7 @@
         ding(); const p = prog(), st = p && p.get(), lost = (st && st.lost) || { shelf: [] }, total = (lost.streak || 0) + 1, got = carrying;
         /* a coin is counted by kind, as many as are handed in (29 Nov 2026, his: "The record counts each kind") */
         const coins = { ...(lost.coins || {}) }; if (isCoin(got)) coins[got.k] = (coins[got.k] || 0) + 1;
-        if (p) p.save({ lost: { day: today(), streak: total, shelf: [...new Set([...(lost.shelf || []), got.k])], points: (lost.points || 0) + pts, best: Math.max(lost.best || 0, pts), missed: lost.missed || 0, coins, told: !!lost.told } });
+        if (p && !refused) p.save({ lost: { day: today(), streak: total, shelf: [...new Set([...(lost.shelf || []), got.k])], points: (lost.points || 0) + pts, best: Math.max(lost.best || 0, pts), missed: lost.missed || 0, coins, told: !!lost.told } });
         carryPts = 0; carryMeta = null; setCarry(null); saveCarryPts(); tellTabs("here"); window.hwTrack("hallway_lost_handed");
         say("You", "Here's " + the(got) + ", for Lost Property.");
         const lastDuck = !hadAll && !isCoin(got) && allDucksIn();

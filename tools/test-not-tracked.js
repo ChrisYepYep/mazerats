@@ -1,27 +1,23 @@
 /* netlify/functions/_not-tracked.js against a fake database: the owner's
-   network, once he signs in, and his ChrisYepYep players are left out; nobody
-   else is.
+   IPv6 network and his accounts (learned from his Warren sign-ins) are left
+   out; nobody else is, not a shared IPv4 address, not somebody who merely
+   calls themselves ChrisYepYep.
 
      node tools/test-not-tracked.js
 */
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || "test-secret";
+const jwt = require("jsonwebtoken");
+const P = require("../netlify/functions/_player");
 const NT = require("../netlify/functions/_not-tracked");
 
 const store = { not_tracked: [], players: [
     { id: "111", nick: "ChrisYepYep" },
-    { id: "222", nick: "someone", habbo: { name: "chris yepyep" } },
-    { id: "333", nick: "Rat", name: "Another Rat" }
+    { id: "999", nick: "ChrisYepYep", name: "ChrisYepYep" }     // an imitator
 ] };
-const matches = (doc, q) => Object.entries(q).every(([k, v]) => {
-    if (k === "$or") return v.some(sub => matches(doc, sub));
-    const val = k.split(".").reduce((o, p) => (o == null ? o : o[p]), doc);
-    if (v instanceof RegExp) return typeof val === "string" && v.test(val);
-    return val === v;
-});
 const db = {
     collection: name => ({
         createIndex: async () => {},
-        find: (q = {}) => ({ limit: () => ({ toArray: async () => (store[name] || []).filter(d => matches(d, q)) }) }),
+        find: () => ({ limit: () => ({ toArray: async () => (store[name] || []).map(d => ({ ...d })) }) }),
         updateOne: async (f, u) => {
             const rows = store[name] || (store[name] = []);
             const row = rows.find(d => d._id === f._id);
@@ -29,7 +25,9 @@ const db = {
         }
     })
 };
-const req = ip => ({ headers: { "x-nf-client-connection-ip": ip } });
+// A request from an address, optionally carrying a signed-in player's cookie.
+const cookieFor = id => P.COOKIE + "=" + jwt.sign({ sub: id, name: "x" }, process.env.SESSION_SECRET, { expiresIn: 3600, audience: P.AUDIENCE });
+const req = (ip, playerId) => ({ headers: { "x-nf-client-connection-ip": ip, ...(playerId ? { cookie: cookieFor(playerId) } : {}) } });
 
 let failures = 0;
 const check = (label, got, want) => {
@@ -40,20 +38,29 @@ const check = (label, got, want) => {
 
 (async () => {
     check("a stranger is tracked", await NT.isNotTracked(db, req("8.8.8.8")), false);
-    check("a ChrisYepYep player is not (by nickname)", await NT.isNotTracked(db, req("8.8.8.8"), "111"), true);
-    check("nor one whose Habbo name is his", await NT.isNotTracked(db, null, "222"), true);
-    check("another player is", await NT.isNotTracked(db, null, "333"), false);
-    await NT.rememberOwnerNetwork(db, req("81.2.3.4"));
-    check("the network is stored as a hash, not the address", JSON.stringify(store.not_tracked).includes("81.2.3.4"), false);
+    check("somebody named ChrisYepYep is tracked (names prove nothing)", await NT.isNotTracked(db, req("8.8.8.8", "999"), "999"), false);
+
+    // His Warren sign-in from an IPv4 address, signed in as player 111 in the same browser.
+    await NT.rememberOwnerNetwork(db, req("81.2.3.4", "111"));
     NT._reset();
-    check("his network, once he has signed in there, is not tracked", await NT.isNotTracked(db, req("81.2.3.4")), true);
-    check("an IPv6 address in his /64 neither", (await NT.rememberOwnerNetwork(db, req("2a00:1:2:3::5")), NT._reset(), await NT.isNotTracked(db, req("2a00:1:2:3:abcd::9"))), true);
-    check("a neighbouring network is", await NT.isNotTracked(db, req("81.2.3.5")), false);
+    check("his account, learned from the Warren sign-in, is not tracked anywhere", await NT.isNotTracked(db, req("5.6.7.8", "111")), true);
+    check("his IPv4 address is never remembered (it may be shared)", await NT.isNotTracked(db, req("81.2.3.4")), false);
+    check("nothing stored names an address", JSON.stringify(store.not_tracked).includes("81.2.3.4"), false);
+
+    // His Warren sign-in from IPv6.
+    await NT.rememberOwnerNetwork(db, req("2a00:1:2:3::5"));
+    NT._reset();
+    check("his IPv6 /64 is not tracked", await NT.isNotTracked(db, req("2a00:1:2:3:abcd::9")), true);
+    check("a neighbouring /64 is", await NT.isNotTracked(db, req("2a00:1:2:4::9")), false);
+    // A second account of his, signed in at home: learned.
+    await NT.isNotTracked(db, req("2a00:1:2:3::77", "222"));
+    await new Promise(r => setTimeout(r, 20));
+    NT._reset();
+    check("an account seen on his network is remembered as his", (await NT.notTrackedIds(db)).has("222"), true);
+    check("the imitator is not", (await NT.notTrackedIds(db)).has("999"), false);
     await NT.rememberId(db, "visitor:abc");
     NT._reset();
-    check("a Visitor id seen on his network is left out of the figures", (await NT.notTrackedIds(db)).has("visitor:abc"), true);
-    check("...and his players with it", (await NT.notTrackedIds(db)).has("111"), true);
-    check("...and nobody else", (await NT.notTrackedIds(db)).has("333"), false);
+    check("a Visitor id remembered is left out of the figures", (await NT.notTrackedIds(db)).has("visitor:abc"), true);
     console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
     process.exit(failures ? 1 : 0);
 })();

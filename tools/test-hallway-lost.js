@@ -3,7 +3,7 @@
    node tools/test-hallway-lost.js */
 const Module = require("module"), path = require("path"), assert = require("assert");
 process.env.SESSION_SECRET = "test-secret-only";
-const store = { settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [], hallway_lost_log: [] }, players = { p1: { nick: "Ratty" }, p2: { nick: "Zed" }, p3: { nick: "" } };
+const store = { settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [], hallway_lost_log: [], not_tracked: [] }, players = { p1: { nick: "Ratty" }, p2: { nick: "Zed" }, p3: { nick: "" } };
 let me = { id: "p1" }, refuse = null, clock = Date.UTC(2026, 10, 9, 12, 0, 0), banned = new Set(), net = "netA";
 /* floor everywhere from 0,0 to 19,19 (cells are 2x2); on Ground a table at 12,12..12,13 with a chair on every side and a wall of floor's end above it,
    as G 96,-8 was (9 Nov scan): its spot can never be dealt */
@@ -141,7 +141,7 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     me = { id: "p2" }; r = await call("POST", { act: "start" }); clock += 25e3; await findIt(r.body);
     /* (10 Nov scan, server finding 12) a renamed player is on the board under the name they have now */
     { const was = players.p1.nick; players.p1.nick = "Renamed"; r = await call("GET"); assert.ok(r.body.rows.some(x => x.name === "Renamed"), "the board uses today's nickname"); assert.ok(!r.body.rows.some(x => x.name === was), "not the old one"); players.p1.nick = was; }
-    me = null; r = await call("GET", undefined, {}, { v: v1 }); assert.ok(r.body.rows.some(x => x.name === vn && x.visitor && x.id === null), "visitors on the board, with no id"); assert.equal(r.body.me.name, vn, "a visitor's own row (the old ?v= still works)");
+    me = null; r = await call("GET", undefined, {}, { v: v1 }); assert.ok(r.body.rows.some(x => x.name === vn && x.visitor && x.id === null), "visitors on the board, with no id"); assert.ok(!r.body.me || r.body.me.name !== vn, "the old ?v= in the address is no longer read (1 Dec 2026)");
     r = await call("GET", undefined, { "x-hallway-visitor": v1 }); assert.equal(r.body.me && r.body.me.name, vn, "the token in its header (9 Nov scan, finding 11)");
     assert.ok(r.body.rows.filter(x => !x.visitor).every(x => /^pub-/.test(x.id)), "public ids only");
     banned.add("p2"); r = await call("GET"); assert.ok(!r.body.rows.some(x => x.name === "Zed"), "banned players off the board"); banned.clear();
@@ -250,5 +250,13 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
       assert.ok(L.some(r => r.outcome === "capped"), "past the day's cap, logged as such");
       const T = 1e9; assert.equal(statusOf({ t0: T }, T + 1000), "live"); assert.equal(statusOf({ t0: T }, T + 921e3), "missed");
       assert.equal(statusOf({ t0: T, lastCancel: T + 5e3 }, T + 921e3), "left"); assert.equal(statusOf({ t0: T, lastCancel: T + 5e3, lastResume: T + 9e3 }, T + 921e3), "missed"); assert.equal(statusOf({ t0: T, outcome: "handed" }, T + 2e6), "handed"); }
+    /* the owner's own searches are not logged (1 Dec 2026; _not-tracked.js): his account, by id, starts and hands in with no log row,
+       and the game itself still counts it */
+    { const NT = require(path.join(__dirname, "..", "netlify", "functions", "_not-tracked.js"));
+      store.not_tracked.push({ _id: "id:p2", at: new Date(clock) }); NT._reset();
+      me = { id: "p2" }; const before = store.hallway_lost_log.length;
+      r = await call("POST", { act: "start" }); assert.equal(r.status, 200, "the owner can still play"); clock += 30e3; const f = await findIt(r.body);
+      assert.equal(f.status, 200, "and hand in"); assert.equal(store.hallway_lost_log.length, before, "but no search log row is written for him");
+      store.not_tracked.length = 0; NT._reset(); }
     Date.now = realNow; console.log("hallway-lost: all good (" + THINGS.length + " things, first find " + first + ")");
 })().catch(e => { console.error(e); process.exit(1); });

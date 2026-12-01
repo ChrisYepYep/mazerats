@@ -59,8 +59,9 @@ async function logClue(db, id, t0, now) {
     catch (e) { quiet("clue")(e); }
 }
 async function logCancel(db, id, now) {
-    /* the search on now, whichever it is: the page's goodbye doesn't say */
-    try { const c = await col(db); const r = await c.find({ playerId: id, outcome: { $exists: false } }, { projection: { _id: 0, t0: 1 } }).sort({ t0: -1 }).limit(1).toArray(); if (r[0]) await c.updateOne({ playerId: id, t0: r[0].t0 }, { $inc: { cancels: 1 }, $set: { lastCancel: now } }); }
+    /* the search on now, whichever it is: the page's goodbye doesn't say. One still within its time only (1 Dec 2026, the bug scan): a
+       stray cancel after the clock ran out marked a long-missed search "left" */
+    try { const c = await col(db); const r = await c.find({ playerId: id, outcome: { $exists: false }, t0: { $gt: now - (LIMIT_SECS + GRACE_SECS) * 1000 } }, { projection: { _id: 0, t0: 1 } }).sort({ t0: -1 }).limit(1).toArray(); if (r[0]) await c.updateOne({ playerId: id, t0: r[0].t0 }, { $inc: { cancels: 1 }, $set: { lastCancel: now } }); }
     catch (e) { quiet("cancel")(e); }
 }
 async function logEnd(db, id, t0, outcome, secs, points, now) {

@@ -54,9 +54,8 @@ const DEFAULT_STATE = "enter";
    on. "soon" is what the button always said, and is the default. */
 const VALID_MAINTENANCE_NOTES = ["5", "soon", "later"];
 const MAINTENANCE_MESSAGE_MAX = 400;
-/* The popup's message (30 Nov 2026). Answered whatever the switch is on: the
-   Warren reads the same public answer to fill its box, and the pages only
-   show it while the countdown runs (js/maintenance-warn.js). */
+/* The popup's message (30 Nov 2026). Sent to visitors only during Maintenance,
+   to the Warren always (settingsReply). */
 const maintenanceMessageOf = doc => (doc && typeof doc.maintenanceMessage === "string" ? doc.maintenanceMessage : "");
 const DEFAULT_MAINTENANCE_NOTE = "soon";
 
@@ -454,7 +453,9 @@ function settingsReply(event, doc, admin = false) {
         hallwayState: hallwayState(doc),
         hallwayXmas: hallwayXmasOf(doc),
         maintenanceNote: (doc && doc.maintenanceNote) || DEFAULT_MAINTENANCE_NOTE,
-        maintenanceMessage: maintenanceMessageOf(doc),
+        /* To a visitor only while Maintenance is on, when the popup can show (1 Dec 2026, the bug scan: one written
+           ahead was public the moment it was saved); to the Warren always, to fill its box. */
+        maintenanceMessage: admin || (doc && doc.landingState === "maintenance") ? maintenanceMessageOf(doc) : "",
         // When an open archive page is moved to the landing page (30 Oct
         // 2026): see js/maintenance-warn.js. "" outside Maintenance.
         maintenanceKickAt: maintenanceKickAt(doc),
@@ -642,7 +643,9 @@ async function write(event, settings, db) {
             if (body.maintenanceMessage !== null && typeof body.maintenanceMessage !== "string") {
                 return json(400, { error: "maintenanceMessage must be text" });
             }
-            update.maintenanceMessage = String(body.maintenanceMessage || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trim().slice(0, MAINTENANCE_MESSAGE_MAX);
+            update.maintenanceMessage = String(body.maintenanceMessage || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trim();
+            // Cut by character, not by UTF-16 unit, so an emoji at the end is not split in half (1 Dec 2026).
+            update.maintenanceMessage = Array.from(update.maintenanceMessage).slice(0, MAINTENANCE_MESSAGE_MAX).join("");
         }
         if (body.maintenanceNote !== undefined) {
             if (!VALID_MAINTENANCE_NOTES.includes(body.maintenanceNote)) {

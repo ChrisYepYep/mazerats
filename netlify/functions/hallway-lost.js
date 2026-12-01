@@ -263,6 +263,9 @@ async function carrySearch(db, opens, pid, pname, tok, now) {
     const row = { k: v.k, spot: v.spot, t0: v.t0, hints: v.hints || 0, swaps: v.swaps || 0, cancelled: v.cancelled || 0, at: v.at || new Date(v.t0) };
     await opens.updateOne({ playerId: pid }, { $set: { playerId: pid, ...row } }, { upsert: true });
     await LOG.logMove(db, "visitor:" + had.v, pid, pname, v.t0);
+    /* And the guest's finds with it (1 Dec 2026, the bug scan): they were folded in only on a signed-in start, so a guest who signed
+       in carrying a duck and went straight to the desk was told how many ducks were left without the ones found as a guest. */
+    await foldVisitor(db, pid, tok).catch(e => console.error("hallway-lost: guest's finds", e));
 }
 
 /* A SIGNED-IN PLAYER'S RECORD, ADDED TO HERE (29 Nov 2026 launch scan, his approval). Their Lost Property record (hallway_progress
@@ -360,9 +363,9 @@ async function handler(event) {
 
     if (event.httpMethod === "GET") {
         try {
-            /* the Visitor's token in a header, not the address, where request logs keep it (9 Nov scan, finding 11); ?v= still read
-               for pages loaded before this */
-            const q = event.queryStringParameters || {}, h = event.headers || {}, tok = h["x-hallway-visitor"] || h["X-Hallway-Visitor"] || q.v;
+            /* the Visitor's token in a header, not the address, where request logs keep it (9 Nov scan, finding 11); the old ?v= is no
+               longer read (1 Dec 2026): no page from before then can still be open */
+            const h = event.headers || {}, tok = h["x-hallway-visitor"] || h["X-Hallway-Visitor"];
             const who = await whoIs(db, event, { v: tok }, false);
             return json(200, await board(db, wk, who && who !== "busy" ? who.id : null));
         } catch (e) { console.error("hallway-lost: board read failed", e); return json(500, { error: "Couldn't read the board" }); }
@@ -398,6 +401,8 @@ async function handler(event) {
     if (quiet) await NT.rememberId(db, who.id);
     const log = quiet ? QUIET_LOG : LOG;
     const id = who.id, opens = db.collection(COLLECTION + "_open"), col = db.collection(COLLECTION), seenCol = db.collection(COLLECTION + "_seen");
+    /* The search a hand-in took off the open list, until its board row is written (1 Dec scan): see the catch at the end. */
+    let taken = null, boardDone = false;
     try {
         await ensureUniqueIndex(opens, ["playerId"]);
         await ensureUniqueIndex(col, ["playerId", "week"]);
@@ -471,6 +476,7 @@ async function handler(event) {
         const gone =await opens.findOneAndDelete({ playerId: id, k, t0: open.t0 });
         const o = gone && (gone.value !== undefined ? gone.value : gone);
         if (!o) return json(409, { error: "No search open for that" });
+        taken = o;
         /* `at` (the 56-day expiry) on a Visitor's row only (29 Nov launch scan, his approval): a signed-in player away for two months lost
            their found list, and was sent for ducks already on their shelf */
         await seenCol.updateOne({ playerId: id }, who.player ? { $addToSet: { ks: k }, $unset: { at: "" } } : { $addToSet: { ks: k }, $set: { at: new Date(now) } }, { upsert: true });
@@ -486,10 +492,18 @@ async function handler(event) {
             $inc: { points, finds: 1 }, $max: { best: points },
             $set: { name: who.name, day: today, dayFinds: dayFinds + 1, at: new Date(now).toISOString() }
         }, { upsert: true });
+        boardDone = true;
         await log.logEnd(db, id, o.t0, "handed", secs, points, now);
         return json(200, { points, secs, hints: o.hints, week: wk.week, ducksLeft: left });
     } catch (e) {
         console.error("hallway-lost: write failed", e);
+        /* A hand-in that failed after its search was taken off the open list put the search back (1 Dec 2026, the bug scan): the
+           page keeps the thing and tries the desk again, and that retry was told "No search open for that", losing the find and its
+           points through no fault of the player's. Only when the board row was never written, so a retry cannot count it twice. */
+        if (taken && !boardDone) {
+            const { _id, ...row } = taken;
+            await opens.updateOne({ playerId: id }, { $setOnInsert: row }, { upsert: true }).catch(err => console.error("hallway-lost: could not put the search back", err));
+        }
         return json(500, { error: "Couldn't save that" });
     }
 }
