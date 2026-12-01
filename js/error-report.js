@@ -99,8 +99,14 @@
            names in the message (__firefox__, Chrome for iPhone's __gCrWeb,
            a wallet's window.ethereum). Counted, not sent. */
         var BROWSER_OWN = /__firefox__|__gCrWeb|\bethereum\b|webkit\.messageHandlers/;
+        /* And Netlify's own toolbar (1 Dec 2026): the HUD it puts on the page for
+           a signed-in member of the site's Netlify team, served from
+           /.netlify/scripts/. Its "Illegal invocation" on /home was its bug,
+           not the site's; the owner keeps the HUD. Counted, not sent. */
+        var NETLIFY_HUD = /\/\.netlify\/scripts\//;
         function injected(message, file, line) {
             if (BROWSER_OWN.test(message || "")) return true;
+            if (file && NETLIFY_HUD.test(file)) return true;
             return !!file && line <= 1 && !/\.m?js(?:[?#]|$)/i.test(file);
         }
         /* Also not ours (29 Sept 2026): a player's picture that the picture's
