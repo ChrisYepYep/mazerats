@@ -821,7 +821,7 @@
     }
     const hosts = new Map();            // host -> { width, draw, pieces }
     const timers = [];
-    let ro = null, mo = null, rafId = 0, roTimer = 0;
+    let ro = null, mo = null, rafId = 0, roTimer = 0, pendingPass = 0;
     const resized = new Set();          // hosts the ResizeObserver reported, redrawn together
 
     // Raised with the CSS translate property, which moves nothing else and leaves any transform alone.
@@ -2571,7 +2571,11 @@
     }
 
     function decorateAll() {
-        if (!on) return;
+        /* Not on the top bar alone either (1 Dec 2026, the owner's: snow on
+           the opening view after picking Classic). A pass queued by the full
+           skin's MutationObserver could land after stop() and the bar-only
+           start(), with `on` true again, and snow the whole Classic page. */
+        if (!on || barOnly) return;
         // Rows a re-render threw away: forget them (their pieces went with them).
         // And stop watching them (26 Oct 2026): the observer held every thrown-away row, snow and all, for the life of the page.
         for (const [el, rec] of hosts) if (!el.isConnected) { rec.pieces.forEach((p) => added.delete(p)); hosts.delete(el); if (ro) ro.unobserve(el); }
@@ -2674,7 +2678,7 @@
             roTimer = setTimeout(() => { const els = [...resized]; resized.clear(); els.forEach((el) => redraw(el)); }, 120);
         });
         // New rows and opened windows, decorated as they arrive (batched to a frame).
-        let pending = 0;
+        pendingPass = 0;
         /* Not for our own nodes, nor for a style change that only MOVES an
            element (26 Oct 2026). Dragging the console, the Fallin' Furni window
            or Pura Panic's sets left and top on every pointermove, and its
@@ -2687,10 +2691,10 @@
         const unmoved = (s) => String(s || "").replace(MOVE_ONLY, "").replace(/[\s;]+/g, "");
         const movedOnly = (r) => r.attributeName === "style" && unmoved(r.oldValue) === unmoved(r.target.getAttribute("style"));
         mo = new MutationObserver((records) => {
-            if (pending || records.every((r) => r.type === "childList"
+            if (pendingPass || records.every((r) => r.type === "childList"
                 ? [...r.addedNodes, ...r.removedNodes].every(ours)
                 : ours(r.target) || movedOnly(r))) return;
-            pending = requestAnimationFrame(() => { pending = 0; decorateAll(); });
+            pendingPass = requestAnimationFrame(() => { pendingPass = 0; decorateAll(); });
         });
         mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ["class", "style", "hidden"] });
         decorateAll();
@@ -2715,6 +2719,8 @@
         document.querySelectorAll(".xm-snowed").forEach((p) => p.classList.remove("xm-snowed"));
         if (mo) mo.disconnect(); if (ro) ro.disconnect();
         mo = ro = null;
+        // And the pass it had already queued (see decorateAll).
+        cancelAnimationFrame(pendingPass); pendingPass = 0;
         clearTimeout(roTimer); resized.clear();
         reduceMq.removeEventListener("change", onMotion);
         removeEventListener("resize", onResize); clearTimeout(rzTimer);

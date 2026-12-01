@@ -5222,6 +5222,23 @@ document.addEventListener("DOMContentLoaded", () => {
                 searchWrap.style.paddingBottom = "12px";
                 searchWrap.style.opacity = "1";
                 searchWrap.style.transform = "translateY(0)";
+                /* ...and once the reveal is over, let go of that number (1 Dec
+                   2026, the owner's bug). The cache was taken at load or on
+                   a resize, so it can be shorter than the row is now (fonts
+                   in, the sort select filled, a wrap at this width), and
+                   max-height was left holding it: Featured Mazes closed onto
+                   a search row with its bottom cut off by the overflow, until
+                   some other render happened to run the branch below. Back to
+                   none, the row is its own height again, and the cache is
+                   refreshed from a settled box. A timer rather than
+                   transitionend, which never fires when the cached height
+                   already equals the current one. 450ms: the 0.4s
+                   transition and a little over. */
+                setTimeout(() => {
+                    if (myGeneration !== searchWrapGeneration || showFeatured) return;
+                    searchWrap.style.maxHeight = "none";
+                    searchWrapNaturalHeight = searchWrap.scrollHeight;
+                }, 450);
             });
         } else {
             // First render, or already showing — nothing to animate out of,
