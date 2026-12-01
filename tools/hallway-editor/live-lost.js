@@ -188,11 +188,11 @@
     LIVE.add({ under: safe((c, ox, oy) => { drawThing(c, ox, oy, false); drawHustle(c, ox, oy, false); }), over: safe((c, ox, oy) => { drawThing(c, ox, oy, true); drawHustle(c, ox, oy, true); placeBubbles(); }), still: true });
 
     /* ---------- picking it up. On the site the find goes to the server at the DESK, not here (15 Nov 2026): the desk is shut for a search's first
-       two minutes (HANDIN_MIN_SECS in hallway-lost.js, the owner's, not announced), so the server can only hold to that if the find is posted
+       minute (HANDIN_MIN_SECS in hallway-lost.js; two minutes until 1 Dec 2026, the owner's, not announced), so the server can only hold to that if the find is posted
        there. What's carried keeps what the desk will need: the thing, where it was, and when its search began. The points shown till then are
        the page's own reckoning; the desk's answer replaces them ---------- */
     function pick() {
-        const t = showing(); if (!t || t === preview) return; const secs = Math.round((Date.now() - (t.t0 || Date.now())) / 1000); carryPts = pointsFor(PLAY ? Math.max(secs, 120) : secs, t.hints); round = null; saveRound();      // no hand-in before two minutes, so never more than that pays
+        const t = showing(); if (!t || t === preview) return; const secs = Math.round((Date.now() - (t.t0 || Date.now())) / 1000); carryPts = pointsFor(PLAY ? Math.max(secs, 60) : secs, t.hints); round = null; saveRound();      // no hand-in before one minute (two until 1 Dec 2026), so never more than that pays
         carryMeta = { k: t.thing.k, at: { level: t.spot.l.id, x: t.spot.x, y: t.spot.y }, t0: t.t0 || Date.now(), hints: t.hints | 0 }; setCarry(t.thing); window.hwTrack("hallway_lost_found");
         say("You", "Got it! That's " + the(t.thing) + ".", false, 5000); flash("Found it!", fmt(secs * 1000) + " to find" + (t.hints ? ", " + t.hints + (t.hints === 1 ? " clue" : " clues") : ", no clues") + ". Hand it in at the desk.");
         saveCarryPts(); tellTabs("found", t.t0); tick();
@@ -244,7 +244,7 @@
     const standingAt = d => { const w = LIVE.walker; return !!w && !w.walking && d.fronts.some(t => t[0] === Math.round(w.x) && t[1] === Math.round(w.y)) && w.l === d.l; };
     /* handing it in: the bell, the book, the points banked */
     /* the desk shut (15 Nov 2026, the owner's words): once per visit to the desk, or again when it's clicked */
-    const HANDIN_MIN_MS = 120e3;
+    const HANDIN_MIN_MS = 60e3;     // one minute since 1 Dec 2026 (was two), the owner's
     let shutNote = null, shutShown = false, handing = false, deskDown = false;
     function deskClosed(wait) {
         if (shutNote && shutNote.isConnected) return; shutShown = true;
@@ -254,7 +254,7 @@
         if (!carrying || handing) return;
         const hadAll = allDucksIn();      // before the desk's answer, which says how many are left now
         let pts = carryPts || 0, note = null, refused = false;
-        /* on the site: the desk is shut for the search's first two minutes, and then the server counts it. A thing carried from before this (no
+        /* on the site: the desk is shut for the search's first minute, and then the server counts it. A thing carried from before this (no
            carryMeta) was counted when it was picked up, the old way, and is just handed in */
         if (PLAY && carryMeta) {
             const wait = HANDIN_MIN_MS - (Date.now() - carryMeta.t0);

@@ -50,8 +50,8 @@
    and swaps are few), see the spot before the clock starts, skip the
    clue count (clues are counted here), find
    something it wasn't sent for, or put more than DAY_CAP finds a day on the
-   board. Since 15 Nov 2026 it can't post a find in a search's first two
-   minutes (HANDIN_MIN_SECS, the owner's answer to the scan's finding 7):
+   board. Since 15 Nov 2026 it can't post a find in a search's first
+   minute (HANDIN_MIN_SECS, two minutes until 1 Dec 2026, the owner's answer to the scan's finding 7):
    the desk is closed until then, which the page tells the player only if
    they get there early.
 
@@ -81,7 +81,7 @@ const LIMIT_SECS = 15 * 60;
 const GRACE_SECS = 20;          // the page's clock and this one can differ by a few seconds; sent as `grace` with `left` (scan 18 Nov evening), so the page can keep the same clock while a find is carried
 const MIN_SECS = 20;
 const START_WAIT_MS = 3000;     // a new search's clock starts 3 seconds after hustle names the thing, so it can be read first (30 Nov 2026, his)
-const HANDIN_MIN_SECS = 120;    // the desk takes nothing in a search's first two minutes (15 Nov 2026, the owner's)
+const HANDIN_MIN_SECS = 60;     // the desk takes nothing in a search's first minute (15 Nov 2026, the owner's; two minutes until 1 Dec 2026, his call)
 const DAY_CAP = 20;
 const TOP = 20;
 const MAX_BODY = 2048;

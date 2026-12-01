@@ -44,8 +44,8 @@ const call = async (method, body, headers = {}, qs) => { const r = await fn.hand
     /* (30 Nov 2026) a fresh search's clock starts 3 seconds on (START_WAIT_MS): the test steps past the wait, so its times count from the clock's start */
     if (body && body.act === "start" && out.status === 200 && !out.body.resumed) clock += 3000;
     return out; };
-/* the desk is shut for a search's first two minutes (15 Nov 2026): a find waits for it, as a player coming back would */
-const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open || []).find(r => r.k === o.k && r.t0 && (!me || r.playerId === me.id)); if (open && clock < open.t0 + 120e3) clock = open.t0 + 120e3; return call("POST", { act: "found", k: o.k, at: { level: o.spot.level, x: o.spot.x, y: o.spot.y }, ...extra }); };
+/* the desk is shut for a search's first minute (15 Nov 2026; two minutes until 1 Dec 2026): a find waits for it, as a player coming back would */
+const findIt = async (o, extra = {}) => { const open = (store.hallway_lost_open || []).find(r => r.k === o.k && r.t0 && (!me || r.playerId === me.id)); if (open && clock < open.t0 + 60e3) clock = open.t0 + 60e3; return call("POST", { act: "found", k: o.k, at: { level: o.spot.level, x: o.spot.x, y: o.spot.y }, ...extra }); };
 const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString()).v;      // a Visitor token's id
 (async () => {
     assert.equal(pointsFor(0, 0), pointsFor(20, 0), "nothing counts as quicker than MIN_SECS"); assert.equal(pointsFor(0, 0), 1430);
@@ -63,8 +63,8 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     /* the server picks */
     r = await call("POST", { act: "start" }); assert.equal(r.status, 200); const o1 = r.body; assert.ok(THINGS.some(t => t.k === o1.k), "a real thing"); assert.ok(["g", "f1"].includes(o1.spot.level), "at a real spot"); assert.equal(o1.left, 903e3, "the 15 minutes, starting 3 seconds on (START_WAIT_MS)"); assert.equal(o1.v, undefined, "a nicknamed player needs no visitor token");
     r = await call("POST", { act: "found", k: o1.k, at: { level: o1.spot.level, x: o1.spot.x + 1, y: o1.spot.y } }); assert.equal(r.status, 409, "not where it was put");
-    /* (15 Nov 2026) the desk is closed for the first two minutes: refused with how long to wait, and the search kept */
-    clock += 60e3; r = await call("POST", { act: "found", k: o1.k, at: { level: o1.spot.level, x: o1.spot.x, y: o1.spot.y } }); assert.equal(r.status, 409); assert.equal(r.body.closed, true, "desk closed"); assert.equal(r.body.wait, 60e3, "a minute to wait"); assert.ok(store.hallway_lost_open.find(x => x.k === o1.k), "the search is still open"); clock -= 60e3;
+    /* (15 Nov 2026) the desk is closed for the first minute: refused with how long to wait, and the search kept */
+    clock += 40e3; r = await call("POST", { act: "found", k: o1.k, at: { level: o1.spot.level, x: o1.spot.x, y: o1.spot.y } }); assert.equal(r.status, 409); assert.equal(r.body.closed, true, "desk closed"); assert.equal(r.body.wait, 20e3, "20 seconds to wait"); assert.ok(store.hallway_lost_open.find(x => x.k === o1.k), "the search is still open"); clock -= 40e3;
     clock += 300e3; r = await call("POST", { act: "hint" }); assert.equal(r.body.hints, 1); clock += 60e3;
     r = await findIt(o1); assert.equal(r.status, 200); assert.equal(r.body.secs, 360); assert.equal(r.body.points, pointsFor(360, 1), "clues counted here");
     const first = r.body.points;
