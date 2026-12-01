@@ -56,6 +56,16 @@ html[data-skin="xmas"] .xm-lights { z-index: 1; }
 html[data-skin="xmas"] .opening-card,
 html[data-skin="xmas"] .opening-game,
 html[data-skin="xmas"] .opening-spot { overflow: visible; }
+
+/* THE SNOW SCROLLS WITH ITS TILES ON AN iPHONE (1 Dec 2026, the owner's:
+   "the snow on top of cards in the opening view stays in place when
+   scrolling"). The snow pieces carry a z-index, and the archive's scrolling
+   list (.home-results) was not a stacking context, so Safari put them on a
+   layer of their own outside the list: its touch scrolling moved the list
+   and left the snow hanging where it was until the scroll ended. Made a
+   stacking context, everything the list holds scrolls as one. isolation
+   only: it changes no position, size or containing block. */
+html[data-skin="xmas"] .home-results { isolation: isolate; }
 html[data-skin="xmas"] .opening-card-pic,
 html[data-skin="xmas"] .opening-game-art { border-radius: 7px 7px 0 0; }
 html[data-skin="xmas"] .opening-spot .spotlight-frame { border-radius: 7px; }

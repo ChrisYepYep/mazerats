@@ -805,6 +805,20 @@
     let on = false;
     const added = new Set();            // every node this file put in the page
     const madeRelative = new Set();     // every host it gave position:relative
+    /* Every scrolling box it made a stacking context (1 Dec 2026, the owner's: on an iPhone the snow on the opening view's tiles stayed
+       put while the list scrolled under it). A piece has a z-index, and in a scroller that is not a stacking context Safari draws it on a
+       layer outside the scroller, which its touch scrolling leaves behind. isolation: isolate on the nearest scroller keeps them together. */
+    const madeIsolated = new Set(), scrollerChecked = new WeakSet();
+    function isolateScroller(host) {
+        if (scrollerChecked.has(host)) return;
+        scrollerChecked.add(host);
+        for (let el = host.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+            const c = getComputedStyle(el);
+            if (!/(auto|scroll)/.test(c.overflowY + " " + c.overflowX)) continue;
+            if (c.isolation !== "isolate" && !el.style.isolation) { el.style.isolation = "isolate"; madeIsolated.add(el); }
+            return;
+        }
+    }
     const hosts = new Map();            // host -> { width, draw, pieces }
     const timers = [];
     let ro = null, mo = null, rafId = 0, roTimer = 0;
@@ -834,6 +848,7 @@
         for (const k in place) s.style[k] = typeof place[k] === "number" && k !== "zIndex" ? place[k] + "px" : String(place[k]);
         host.appendChild(s);
         added.add(s);
+        isolateScroller(host);
         return s;
     }
     const radiusOf = (el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
@@ -2712,6 +2727,7 @@
         // And no empty style="" left where there was none (18 Nov 2026, the bug scan).
         const tidy = (el) => { if (el.getAttribute("style") === "") el.removeAttribute("style"); };
         madeRelative.forEach((el) => { el.style.position = ""; tidy(el); }); madeRelative.clear();
+        madeIsolated.forEach((el) => { el.style.isolation = ""; tidy(el); }); madeIsolated.clear();
         lifted.forEach((v, el) => { el.style.translate = v.was; tidy(el); }); lifted.clear();
         standIns.forEach((v) => v.stop()); standIns.clear();
         tellTicker();
