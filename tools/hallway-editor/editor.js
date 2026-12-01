@@ -828,6 +828,9 @@ function setPlace(p, opts = {}) {
     mapNow = p; map = mapOf(p);
     select(null); carry = null; doorCarry = null; hover = null; seeCut = null; roomFloors = null; doorFrames.clear(); stairMemo = null; reachMemo = null; cellSets = new Map();
     for (const c of inflight.values()) c.abort(); inflight.clear(); for (const c of moodInflight.values()) c.abort(); moodInflight.clear();
+    /* closed as well as forgotten (1 Dec 2026, the bug scan): the old map's squares stayed decoded until the collector got round to them */
+    for (const t of tiles.values()) if (t && t.img && t.img.close) t.img.close();
+    for (const t of moodTiles.values()) if (t && t.img && t.img.close) t.img.close();
     tiles.clear(); moodTiles.clear(); tileWaits.clear(); version = null; lastVersionText = null;
     level = (opts.level && map.levels.includes(opts.level) ? opts.level : null) || map.levels.find(l => l.k === 0) || map.levels[0];
     buildLevels(); syncPlace(); syncLight(); showMapInfo();
@@ -1059,13 +1062,35 @@ function preloadMap() {
     if (window.hallwayTilesHeld && hallwayTilesHeld()) return;      // the pictures are failing: only what's on screen is asked for (play.js, 15 Nov scan, live M1)
     if (!window.HALLWAY_PLAY && (drag || performance.now() - lastChangeAt < 4000)) return;      // while you're placing things, what's on screen comes first
     const r = camRect() || map.rect, order = []; for (const q of [m.a, m.b]) if (!order.includes(q)) order.push(q);
-    if (timeMode === "cycle") { const at = CYCLE.findIndex(c => c[1] === m.b), after = at >= 0 ? CYCLE.slice(at + 1).map(c => c[1]) : []; for (const q of after) if (!order.includes(q)) order.push(q); }
-    const small = window.matchMedia && matchMedia("(pointer: coarse)").matches; if (!small && window.HALLWAY_PLAY) for (const q of MOODS_ALL) if (!order.includes(q)) order.push(q);
-    const cells = []; for (let ty = Math.floor(r.y / TILE); ty <= Math.floor((r.y + r.h) / TILE); ty++) for (let tx = Math.floor(r.x / TILE); tx <= Math.floor((r.x + r.w) / TILE); tx++) cells.push([tx, ty, Math.hypot((tx + .5) * TILE - cam.x, (ty + .5) * TILE - cam.y)]);
+    /* A PHONE GETS ONLY WHAT IT IS NEAR (1 Dec 2026, the bug scan, high: suspected iOS crash). The comment above always meant to keep
+       a phone to the time of day showing and the next, but the day-and-night cycle (the default) added every other time of day back:
+       a phone downloaded the whole map four times over (128 squares, 36.5 MB) and held every one decoded (128 MB), never letting any
+       go, and the Events Gallery added 96 MB more. That is the kind of picture memory that ended the atlas on an iPhone on 30 Nov.
+       On a touch screen now: the two times of day in play, the squares within PHONE_NEAR of the camera, and anything else let go
+       (closed, so its memory goes now, not whenever the collector gets round to it). A computer keeps the whole-map preload. */
+    const small = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+    if (!small && timeMode === "cycle") { const at = CYCLE.findIndex(c => c[1] === m.b), after = at >= 0 ? CYCLE.slice(at + 1).map(c => c[1]) : []; for (const q of after) if (!order.includes(q)) order.push(q); }
+    if (!small && window.HALLWAY_PLAY) for (const q of MOODS_ALL) if (!order.includes(q)) order.push(q);
+    const cells = []; for (let ty = Math.floor(r.y / TILE); ty <= Math.floor((r.y + r.h) / TILE); ty++) for (let tx = Math.floor(r.x / TILE); tx <= Math.floor((r.x + r.w) / TILE); tx++) { const d = Math.hypot((tx + .5) * TILE - cam.x, (ty + .5) * TILE - cam.y); if (!small || d <= PHONE_NEAR) cells.push([tx, ty, d]); }
     cells.sort((p, q) => p[2] - q[2]);
+    if (small && window.HALLWAY_PLAY) letGoFar(order);
     for (const mood of order) for (const [tx, ty] of cells) { if (moodInflight.size >= Math.max(1, CONCURRENT - 1)) return; const k = (window.hallwayXmas ? mood + "+x" : mood) + "|" + tx + "," + ty, t = moodTiles.get(k); if (t && t.v === version) continue; if (moodInflight.has(k) || tileWaiting(k)) continue; moodTile(mood, tx, ty); }
 }
 setInterval(preloadMap, 300);
+const PHONE_NEAR = TILE * 2.2, PHONE_KEEP = TILE * 3.2;
+/* On a phone, the squares of another time of day, or far from the camera, closed and dropped; asked for again if the walk comes back
+   (the browser's cache has them). Only past a handful held, so a phone standing still is not churning. */
+function letGoFar(moods) {
+    if (moodTiles.size <= 16) return;
+    const keep = new Set(moods.map(q => (window.hallwayXmas ? q + "+x" : q)));
+    for (const [k, t] of moodTiles) {
+        const [mood, at] = k.split("|"), [tx, ty] = at.split(",").map(Number);
+        const d = Math.hypot((tx + .5) * TILE - cam.x, (ty + .5) * TILE - cam.y);
+        if (keep.has(mood) && d <= PHONE_KEEP) continue;
+        if (t && t.img && t.img.close) t.img.close();
+        moodTiles.delete(k);
+    }
+}
 /* every light on the map, where its pool falls in map pixels, each with its own moment in a slow fade (random but fixed for its place).
    As the renderer places its lights (render/hw*.js, 14 Nov scan): a wall lamp lights the floor about 1.6 tiles out from its wall and the wall
    round its shade 70px up, so its pool sits between the two, nearer the shade; pillar lamps on the face they're on; and the rare cases' glass and the

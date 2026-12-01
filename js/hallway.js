@@ -198,6 +198,8 @@
         stage.appendChild(f); stage.appendChild(turn);
     }
 
+    const HALLWAY_TITLE = "The Maze Rats Hallway | Maze Rats", ARCHIVE_TITLE = "Maze Rats | A Habbo Hotel Maze Room Archive";
+    let titleBefore = "";
     /* open: from the menu tab. arrived: already at /hallway, nothing to slide. */
     async function open(arrived) {
         if (opened || opening) return;
@@ -209,6 +211,10 @@
             return;
         }
         opened = true;
+        /* The tab's name with it (1 Dec 2026, the bug scan): it stayed the archive's while the Hallway was open, and the Hallway's after
+           leaving one arrived at directly. */
+        titleBefore = /Hallway/.test(document.title) ? ARCHIVE_TITLE : document.title;
+        document.title = HALLWAY_TITLE;
         if (!arrived && !PATH.test(location.pathname)) { try { history.pushState({ hallway: 1 }, "", "/hallway"); pushed = true; } catch (e) { /* no address, still opens */ } }
         else if (history.state && history.state.hallway) pushed = true;      // come back to by Forward: the entry behind it is still the archive
         build(!!arrived);
@@ -224,6 +230,7 @@
             if (pushed) { pushed = false; try { history.back(); } catch (e) { /* stays */ } }
             else if (PATH.test(location.pathname)) { try { history.replaceState(history.state, "", "/home" + location.search + location.hash); } catch (e) { /* stays */ } }
         } else pushed = false;
+        document.title = titleBefore || ARCHIVE_TITLE;
         root.classList.remove("hallway-instant", "hallway-open");
         for (const e of document.querySelectorAll(".hallway-dev-pill")) e.remove();
         /* a closed screen's note on its way out counts as shut for the site's focus trap, or it made the page inert again behind it and
