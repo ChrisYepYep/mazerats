@@ -186,7 +186,8 @@ exports.handler = async (event) => {
        is an empty section with a note, never the whole page lost. */
     let visitors;
     try {
-        visitors = await visitorStats(db, SITE_EVENTS, since, SITE_KEEP_DAYS);
+        // The range too, so Today and This week compare with yesterday / last week (1 Dec 2026, the owner's).
+        visitors = await visitorStats(db, SITE_EVENTS, since, SITE_KEEP_DAYS, range);
     } catch (e) {
         console.error("admin-activity: could not read the visitor log", e);
         visitors = { keepDays: SITE_KEEP_DAYS, error: "The visitor figures couldn't be read just now." };

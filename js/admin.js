@@ -1446,7 +1446,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return m < 60 ? m + " min" : Math.floor(m / 60) + "h " + (m % 60) + "m";
     }
 
-    // Up or down against the window just before, in words as well as an arrow.
+    // Up or down against the window before (prevWords says which), in words as well as an arrow.
     function actDelta(now, before, prevWords) {
         if (before === null || before === undefined) return "";
         if (!before && !now) return '<span class="act-delta">no change</span>';
@@ -1470,12 +1470,31 @@ document.addEventListener("DOMContentLoaded", () => {
         return '<div class="act-card' + (wide ? " is-wide" : "") + '"><h4 class="admin-visitor-head">' + escapeHtml(title) + '</h4>' + body + '</div>';
     }
 
+    /* Part-days (1 Dec 2026, the owner's): the last column is today so far,
+       and the first starts part-way through its day when the range began at
+       a time rather than at midnight (Past 24 hours / 7 / 30 days). Said on
+       hover and drawn hatched (.is-part), so the ends don't read as a drop.
+       Returns the words, or "" for a whole day. */
+    function actPartOf(days, i, since) {
+        const words = [];
+        if (i === 0 && since) {
+            const s = new Date(since);
+            if (!isNaN(s) && s.toISOString().slice(0, 10) === days[0].day && (s.getUTCHours() || s.getUTCMinutes() || s.getUTCSeconds()))
+                words.push("from " + String(s.getUTCHours()).padStart(2, "0") + ":" + String(s.getUTCMinutes()).padStart(2, "0") + " UTC");
+        }
+        if (i === days.length - 1 && days[i].day === new Date().toISOString().slice(0, 10)) words.push("so far today");
+        return words.join(", ");
+    }
+
     // Columns over days, one series, the figure on hover and the axis below.
-    function actColumns(days, key, unit) {
+    function actColumns(days, key, unit, since) {
         if (!days.length || !days.some(d => d[key])) return '<p class="admin-empty">Nothing yet.</p>';
         const max = Math.max(...days.map(d => d[key])) || 1;
-        const cols = days.map(d => '<i class="act-col" style="height:' + Math.max(d[key] ? 3 : 0, Math.round((d[key] / max) * 100)) + '%" title="' +
-            escapeHtml(actDay(d.day) + ": " + actPlural(d[key], unit[0], unit[1])) + '"></i>').join("");
+        const cols = days.map((d, i) => {
+            const part = actPartOf(days, i, since);
+            return '<i class="act-col' + (part ? " is-part" : "") + '" style="height:' + Math.max(d[key] ? 3 : 0, Math.round((d[key] / max) * 100)) + '%" title="' +
+                escapeHtml(actDay(d.day) + (part ? " (" + part + ")" : "") + ": " + actPlural(d[key], unit[0], unit[1])) + '"></i>';
+        }).join("");
         const total = days.reduce((n, d) => n + d[key], 0);
         return '<div class="act-cols" role="img" aria-label="' + escapeHtml(actPlural(total, unit[0], unit[1]) + " over " + days.length + " days, at most " + actNum(max) + " in a day") + '">' + cols + '</div>' +
             '<div class="act-axis"><span>' + escapeHtml(actDay(days[0].day)) + '</span><span>busiest ' + actNum(max) + '</span><span>' + escapeHtml(actDay(days[days.length - 1].day)) + '</span></div>';
@@ -1544,12 +1563,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const actLabels = (v, name, map, limit) => ((v.labels && v.labels[name]) || []).slice().sort((a, b) => b.visits - a.visits || b.events - a.events).slice(0, limit || 10)
         .map(r => ({ label: (map && map[r.label]) || r.label, n: r.visits, tip: actPlural(r.visits, "visit", "visits") + ", " + actPlural(r.events, "time", "times") }));
 
-    function renderVisitors(v) {
+    function renderVisitors(v, range, since) {
         Object.values(actPaneEls).forEach(el => { if (el) el.innerHTML = ""; });
         if (!v) return;
         if (v.error) { actPaneEls.overview.innerHTML = '<p class="admin-empty">' + escapeHtml(v.error) + '</p>'; return; }
         const t = v.totals, p = v.previous, f = v.funnels;
-        const prevWords = "the same length of time before";
+        /* What the arrows compare with, said on hover (1 Dec 2026, the
+           owner's): Today and This week are put against the same span a day /
+           a week earlier, every other range against the time just before. */
+        const utcAt = (iso, withDay) => { const d = new Date(iso); return (withDay ? ACT_DAYS[(d.getUTCDay() + 6) % 7] + " " : "") + String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0"); };
+        const prevWords = p && p.from && p.until && range === "today" ? "the same hours yesterday (" + utcAt(p.from) + "–" + utcAt(p.until) + " UTC)"
+            : p && p.from && p.until && range === "week" ? "the same part of last week (" + utcAt(p.from, true) + " – " + utcAt(p.until, true) + " UTC)"
+            : "the same length of time just before";
 
         /* ---- Overview */
         const heat = actHeatmap(v.heat);
@@ -1563,8 +1588,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 actTile("Right now", actNum(v.liveNow), "visits active in the last 15 min") +
             '</div>' +
             '<div class="act-grid">' +
-                actCard("Visits per day", actColumns(v.byDay, "visits", ["visit", "visits"]), true) +
-                actCard("Interactions per day", actColumns(v.byDay, "events", ["interaction", "interactions"]), true) +
+                actCard("Visits per day", actColumns(v.byDay, "visits", ["visit", "visits"], since), true) +
+                actCard("Interactions per day", actColumns(v.byDay, "events", ["interaction", "interactions"], since), true) +
                 actCard("When people visit (UTC)", heat.html + (heat.note ? '<p class="admin-hint act-note">' + escapeHtml(heat.note) + '</p>' : ""), true) +
                 actCard("How much a visit does", actBars(v.depth.map(r => ({ label: r.label, n: r.n })), "Nothing yet.", t.visits)) +
                 actCard("How long a visit lasts", actBars(v.length.map(r => ({ label: r.label, n: r.n })), "Nothing yet.", t.visits) +
@@ -1597,6 +1622,15 @@ document.addEventListener("DOMContentLoaded", () => {
                     '<p class="admin-hint act-note">Visits where someone chose that look on the Style tab.</p>') +
                 actCard("Dark mode", actBars(actLabels(v, "dark", LABEL_NAMES.dark), "Nobody has pressed the bulb yet.") +
                     '<p class="admin-hint act-note">Visits where someone pressed the dark-mode bulb.</p>') +
+                // The opening view's pieces, how Fallin' Furni was reached and which
+                // kind of spotlight was pressed (1 Dec 2026, the owner's): counted
+                // since 30 Oct, 26 Oct and 29 Nov, never shown until now.
+                actCard("Opening view", actBars(actLabels(v, "opening", LABEL_NAMES.opening, 20), "Nothing pressed on the opening view yet.") +
+                    '<p class="admin-hint act-note">What was pressed on the archive\'s opening view.</p>') +
+                actCard("Fallin' Furni opened from", actBars(actLabels(v, "ff-open", LABEL_NAMES["ff-open"]), "Fallin' Furni hasn't been opened yet.") +
+                    '<p class="admin-hint act-note">How visits got to the Fallin\' Furni window.</p>') +
+                actCard("Spotlights pressed", actBars(actLabels(v, "spotlight_open", LABEL_NAMES.spotlight_open), "No spotlights pressed yet.") +
+                    '<p class="admin-hint act-note">Spotlights pressed on the landing page or the homepage, by kind.</p>') +
             '</div>';
 
         /* ---- Games */
@@ -1735,15 +1769,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // A column a day: handed in, ran out of time, and the rest of the searches started that day.
-    function hwStack(days) {
+    function hwStack(days, since) {
         if (!days.length || !days.some(d => d.started || d.handed || d.missed)) return '<p class="admin-empty">No searches in this range.</p>';
         const tall = d => Math.max(d.started, d.handed + d.missed);
         const max = Math.max(...days.map(tall)) || 1;
-        const cols = days.map(d => {
+        const cols = days.map((d, i) => {
             const other = Math.max(0, d.started - d.handed - d.missed);
             const seg = (n, cls) => (n ? '<b class="hw-seg ' + cls + '" style="height:' + ((n / max) * 100).toFixed(2) + '%"></b>' : "");
-            const tip = actDay(d.day) + ": " + actPlural(d.started, "search", "searches") + " started, " + actNum(d.handed) + " handed in, " + actNum(d.missed) + " ran out of time" + (d.found > d.handed ? ", " + actNum(d.found) + " picked up" : "");
-            return '<i class="hw-stack-col" title="' + escapeHtml(tip) + '">' + seg(d.handed, "is-handed") + seg(d.missed, "is-missed") + seg(other, "is-other") + '</i>';
+            // The ends of the range as part-days, as actColumns marks them (1 Dec 2026, the owner's).
+            const part = actPartOf(days, i, since);
+            const tip = actDay(d.day) + (part ? " (" + part + ")" : "") + ": " + actPlural(d.started, "search", "searches") + " started, " + actNum(d.handed) + " handed in, " + actNum(d.missed) + " ran out of time" + (d.found > d.handed ? ", " + actNum(d.found) + " picked up" : "");
+            return '<i class="hw-stack-col' + (part ? " is-part" : "") + '" title="' + escapeHtml(tip) + '">' + seg(d.handed, "is-handed") + seg(d.missed, "is-missed") + seg(other, "is-other") + '</i>';
         }).join("");
         const sum = k => days.reduce((n, d) => n + d[k], 0);
         return '<div class="hw-legend" aria-hidden="true"><span><i class="is-handed"></i>Handed in</span><span><i class="is-missed"></i>Ran out of time</span><span><i class="is-other"></i>Left, swapped out or still going</span></div>' +
@@ -1810,7 +1846,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 actTile("Searching now", actNum(T.openNow), "searches on the clock") +
             '</div>' +
             '<div class="act-grid">' +
-                actCard("Searches per day", hwStack(L.byDay) + log, true) +
+                actCard("Searches per day", hwStack(L.byDay, hwData && hwData.since) + log, true) +
                 actCard("From taking it on to handing it in", actFunnel([
                     { label: "Took something on", n: L.visitFunnel.started },
                     { label: "Picked it up", n: Math.min(L.visitFunnel.found, L.visitFunnel.started) },
@@ -1901,7 +1937,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 actTile("Hunts finished", actNum(HW.hunts.doneVisits), actPlural(HW.hunts.scrapVisits, "visit", "visits") + " read a scrap") +
             '</div>' +
             '<div class="act-grid">' +
-                actCard("Hallway visits per day", actColumns(HW.byDay, "visits", ["visit", "visits"]) + '<p class="admin-hint act-note">Visits that opened the Hallway or did anything in it.</p>', true) +
+                actCard("Hallway visits per day", actColumns(HW.byDay, "visits", ["visit", "visits"], hwData && hwData.since) + '<p class="admin-hint act-note">Visits that opened the Hallway or did anything in it.</p>', true) +
                 actCard("Arcade machines", actBars(HW.arcade.map(a => ({ label: a.label, n: a.n, tip: actPlural(a.n, "visit", "visits") + ", " + actPlural(a.events, "time", "times") })), "Nobody has played the arcade yet.", HW.visits)) +
                 actCard("Events Gallery", actBars([
                     { label: "Went in", n: HW.gallery.enter, tip: actPlural(HW.gallery.enterEvents, "time", "times") },
@@ -2207,16 +2243,18 @@ document.addEventListener("DOMContentLoaded", () => {
     /* ---- Players */
     function renderHwPlayers() {
         const el = hwPaneEls.players, L = hwData.log;
-        const rows = L.players.map(p => '<tr><td class="hw-name"><button type="button" class="hw-linkish" data-hw-player="' + p.n + '">' + hwWho(p.name, p.visitor) + '</button></td>' +
+        /* Spots is on the row's hover, not a column of its own (1 Dec 2026, the
+           owner's): twelve columns needed a sideways scroll at 1280 wide. */
+        const rows = L.players.map(p => '<tr title="' + escapeHtml("Sent to " + actPlural(p.spots, "different hiding spot", "different hiding spots")) + '"><td class="hw-name"><button type="button" class="hw-linkish" data-hw-player="' + p.n + '">' + hwWho(p.name, p.visitor) + '</button></td>' +
             '<td class="ff-num">' + actNum(p.searches) + '</td><td class="ff-num">' + actNum(p.handed + p.late + p.capped) + '</td><td class="ff-num">' + actNum(p.missed) + '</td><td class="ff-num">' + actNum(p.left) + '</td>' +
             '<td class="ff-num">' + hwRate(p.findRate) + '</td><td class="ff-num">' + (p.searches ? (Math.round((p.clues / p.searches) * 10) / 10) : "—") + '</td><td class="ff-num">' + actNum(p.swaps) + '</td>' +
-            '<td class="ff-num">' + (p.medianSecs ? actWait(p.medianSecs) : "—") + '</td><td class="ff-num">' + actNum(p.points) + '</td><td class="ff-num">' + actNum(p.spots) + '</td>' +
+            '<td class="ff-num">' + (p.medianSecs ? actWait(p.medianSecs) : "—") + '</td><td class="ff-num">' + actNum(p.points) + '</td>' +
             '<td class="ff-num">' + escapeHtml(formatWhen(p.last)) + '</td></tr>');
         const T = hwData.log.totals;
-        el.innerHTML = '<div class="act-tiles">' + actTile("Players", actNum(T.players + T.visitors), hallwayRangeLabel) + actTile("Signed in", actNum(T.players), "with a nickname") + actTile("Visitors", actNum(T.visitors), "played signed out") +
+        el.innerHTML = '<div class="act-tiles">' + actTile("Players", actNum(T.players + T.visitors), hallwayRangeLabel) + actTile("Signed in", actNum(T.players), "with Discord") + actTile("Visitors", actNum(T.visitors), "played signed out") +
             actTile("Searches each", (T.players + T.visitors) ? String(Math.round((T.searches / (T.players + T.visitors)) * 10) / 10) : "—", "on average") + '</div>' +
-            hwTable([["Player"], ["Searches", 1], ["Found", 1], ["Missed", 1], ["Left", 1], ["Find rate", 1], ["Clues each", 1], ["Swaps", 1], ["Typical find", 1], ["Points", 1], ["Spots", 1], ["Last played", 1]], rows, "Nobody has searched in this range.") +
-            '<p class="admin-hint act-note">Press a name for their searches: every spot they were sent to, what for, and how each went. Spots: how many different hiding spots they were sent to. Names as the game gives them.</p>';
+            hwTable([["Player"], ["Searches", 1], ["Found", 1], ["Missed", 1], ["Left", 1], ["Find rate", 1], ["Clues each", 1], ["Swaps", 1], ["Typical find", 1], ["Points", 1], ["Last played", 1]], rows, "Nobody has searched in this range.") +
+            '<p class="admin-hint act-note">Press a name for their searches: every spot they were sent to, what for, and how each went. Hover a row for how many different hiding spots they were sent to. Names as the game gives them.</p>';
     }
 
     /* ---- Ducks and coins */
@@ -2289,7 +2327,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function renderActivity(data) {
         activityRangeLabel = RANGE_WORDS[data.range] || "";
-        renderVisitors(data.visitors);
+        renderVisitors(data.visitors, data.range, data.since);
         renderFailed(data.failedLogins);
         const c = data.counts || {};
         activitySummaryEl.innerHTML = "" +
@@ -3351,10 +3389,10 @@ document.addEventListener("DOMContentLoaded", () => {
         return list.reduce((p, src) => p.then(() => loadFile(src)), Promise.resolve());
     }
     // Keep the ?v= numbers in step with the files, as the <script> tags were.
-    const WIZARD_FILES = ["css/wizard.css?v=6", "js/wizard-map.js?v=4", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
+    const WIZARD_FILES = ["css/wizard.css?v=7", "js/wizard-map.js?v=4", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
-    const RECOLOUR_FILES = ["css/wizard.css?v=6", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
+    const RECOLOUR_FILES = ["css/wizard.css?v=7", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
 
     /* Sections that live in files of their own and mount themselves when
        they find their panel showing: fetched on first opening, and they
@@ -10250,9 +10288,12 @@ document.addEventListener("DOMContentLoaded", () => {
        Warren opens on Mazes, so it said "Users: …" for up to 15 seconds). A failed read says "–" rather than leave an old number up as if
        it were live, and a refused session signs out, as readPresence does. Past presence.js's ceiling it says "3000+".
 
-       Hidden while the switch is on Maint. (the bug scan): it counts every public page, the landing page and admins' own tabs
+       Hidden while the switch is on Maint. (the bug scan): it counts every public page, the landing page and other admins' tabs
        included, so once the countdown was over it went on saying "Users: 6" beside "no other tabs open on the site". The countdown
-       line is the count that matters then. See sayUsersShown, called from watchPresence. */
+       line is the count that matters then. See sayUsersShown, called from watchPresence.
+
+       The owner's own tabs aren't counted (1 Dec 2026, the owner's; _not-tracked.js): not the browser he signs in to the Warren
+       with, nor any tab on his IPv6 home network. Other admins' tabs are. */
     async function readUsers() {
         if (!landingUsers || !adminToken || document.visibilityState === "hidden" || !landingUsers.offsetParent) return;
         const tokenUsed = adminToken;

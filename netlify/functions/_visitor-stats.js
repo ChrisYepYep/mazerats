@@ -13,8 +13,9 @@
    One call answers the whole page:
      totals     visits, interactions, things done per visit, the typical
                 length of a visit that did more than one thing, one-click visits
-     previous   the same headline numbers for the window just before, to
-                say whether things are up or down (none for "all")
+     previous   the same headline numbers for the window just before (for
+                Today and This week, the same span a day / a week earlier),
+                to say whether things are up or down (none for "all")
      liveNow    visits with something done in the last 15 minutes
      byDay      visits and interactions per day, empty days included
      heat       interactions by weekday and hour (UTC)
@@ -47,7 +48,10 @@ const LABELLED = [
     // Which article was opened, or "list" (2 Nov 2026).
     "article-open",
     // The look picked on the Style tab (20 Nov 2026).
-    "style"
+    "style",
+    // Which kind of spotlight was pressed: "event", "article" or "custom"
+    // (1 Dec 2026, the owner's: the Warren had names for it but it was never counted).
+    "spotlight_open"
 ];
 
 // A flag per visit: did anything of this name happen in it?
@@ -73,7 +77,7 @@ const LENGTH_LABELS = ["Under 10 seconds", "10s – 1 min", "1 – 5 min", "5 �
 
 const day = (d) => new Date(d).toISOString().slice(0, 10);
 
-async function visitorStats(db, collection, since, keepDays) {
+async function visitorStats(db, collection, since, keepDays, range) {
     const col = db.collection(collection);
     const window = since ? { at: { $gte: since } } : {};
     const withSession = { ...window, session: { $nin: [null, ""] } };
@@ -92,7 +96,15 @@ async function visitorStats(db, collection, since, keepDays) {
         { $project: { _id: 0, n: 1, secs: { $divide: [{ $subtract: ["$last", "$first"] }, 1000] }, ...Object.fromEntries(Object.keys(FLAGS).map(k => [k, 1])) } }
     ];
 
-    const prevSince = since ? new Date(since.getTime() - (Date.now() - since.getTime())) : null;
+    /* The window the "vs before" arrows compare with. Today and This week
+       (1 Dec 2026, the owner's) use the same span one day / one week earlier,
+       midnight to this time yesterday, Monday to this time last week: the span
+       straight before put a morning against yesterday's evening peak. Every
+       other range keeps the same length of time just before. */
+    const nowMs = Date.now();
+    const shift = range === "today" ? 86400000 : range === "week" ? 7 * 86400000 : 0;
+    const prevSince = !since ? null : shift ? new Date(since.getTime() - shift) : new Date(since.getTime() - (nowMs - since.getTime()));
+    const prevUntil = !since ? null : shift ? new Date(nowMs - shift) : since;
 
     const [events, visits, prev, live] = await Promise.all([
         col.aggregate([
@@ -154,7 +166,7 @@ async function visitorStats(db, collection, since, keepDays) {
             }
         ]).toArray(),
         prevSince ? col.aggregate([
-            { $match: { at: { $gte: prevSince, $lt: since }, session: { $nin: [null, ""] } } },
+            { $match: { at: { $gte: prevSince, $lt: prevUntil }, session: { $nin: [null, ""] } } },
             { $group: { _id: "$session", n: { $sum: 1 }, puraOpen: flag("pura-open"), puraPlay: flag("pura-play"), dailyFinish: flag("daily-finish"), mazeOpen: flag("maze-open") } },
             { $group: { _id: null, visits: { $sum: 1 }, events: { $sum: "$n" }, puraOpen: sumOf("puraOpen"), puraPlay: sumOf("puraPlay"), dailyFinish: sumOf("dailyFinish"), mazeOpen: sumOf("mazeOpen") } }
         ]).toArray() : Promise.resolve(null),
@@ -211,7 +223,8 @@ async function visitorStats(db, collection, since, keepDays) {
             searched: s.searched || 0,
             usedMenu: s.menu || 0
         },
-        previous: p ? { visits: p.visits, events: p.events, puraOpen: p.puraOpen, puraPlay: p.puraPlay, dailyFinish: p.dailyFinish, mazeOpen: p.mazeOpen } : null,
+        // from/until say which window that was, for the arrows' hover.
+        previous: p ? { visits: p.visits, events: p.events, puraOpen: p.puraOpen, puraPlay: p.puraPlay, dailyFinish: p.dailyFinish, mazeOpen: p.mazeOpen, from: prevSince.toISOString(), until: prevUntil.toISOString() } : null,
         liveNow: ((live || [])[0] || { n: 0 }).n,
         byDay: days,
         heat,

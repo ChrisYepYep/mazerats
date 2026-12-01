@@ -12139,6 +12139,23 @@ body[data-page="admin"] #activity-sessions {
     border-radius: 2px 2px 0 0;
 }
 .act-col:hover { filter: brightness(1.25); }
+/* A part-day at either end of a range (1 Dec 2026, the owner's; actPartOf in
+   js/admin.js): hatched and lighter, so today-so-far doesn't read as a drop.
+   A mask, so the Hallway's stacked columns keep their colours under it.
+   Anchored to #wr-app to outrank css/warren.css, which loads after this. */
+#wr-app .act-cols .act-col.is-part,
+#wr-app .act-cols .hw-stack-col.is-part {
+    -webkit-mask-image: repeating-linear-gradient(135deg, #000 0 2px, rgba(0, 0, 0, 0.35) 2px 4px);
+    mask-image: repeating-linear-gradient(135deg, #000 0 2px, rgba(0, 0, 0, 0.35) 2px 4px);
+}
+/* The Hallway's tables fit 1280 without a sideways scroll (1 Dec 2026, the
+   owner's): names wrap rather than widen the table. Out-ranks warren.css's
+   nowrap (it loads after this) with the td. */
+#wr-app .wr-ui .hw-table td.hw-name { white-space: normal; min-width: 8em; overflow-wrap: break-word; }
+/* Two-word headings ("Typical find") go onto two lines only when the room runs out. */
+#wr-app .wr-ui .hw-table th { white-space: normal; }
+/* A status chip stays on one line; the names give way instead. */
+#wr-app .wr-ui .hw-table .hw-chip { white-space: nowrap; }
 .act-axis {
     display: flex;
     justify-content: space-between;
