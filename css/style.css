@@ -1332,12 +1332,17 @@ a.header-badge:hover {
    same soft glow on hover in amber. Through the palette's own --amber, so it
    follows every palette; the rgba lines first for a browser without
    color-mix. */
-a.header-badge.header-home-link {
+/* `html body` for weight (1 Dec 2026, the bug scan): every palette sheet
+   restates a.header-badge in Discord's blurple at the same weight, and loads
+   later, so under any palette but classic the pill came out purple. Through
+   the palette's own --amber, so it matches the plain pill it was. */
+html body a.header-badge.header-home-link {
     border-color: var(--amber);
     color: var(--amber-bright);
+    background-color: transparent;
 }
-a.header-badge.header-home-link:hover,
-a.header-badge.header-home-link:focus-visible {
+html body a.header-badge.header-home-link:hover,
+html body a.header-badge.header-home-link:focus-visible {
     color: #fff2df;
     box-shadow: 0 0 8px 2px rgba(230, 144, 36, 0.5);
     box-shadow: 0 0 8px 2px color-mix(in srgb, var(--amber) 60%, transparent);

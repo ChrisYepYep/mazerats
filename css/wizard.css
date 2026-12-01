@@ -2317,7 +2317,11 @@ body.is-albus .admin-panel[data-panel="wizard"] .admin-wiz-inline-form [data-cle
    load, on resize, and whenever the header above changes height — see
    fitStageToScreen. The calc is the fallback for the first paint and for a
    browser that never runs it; the stage is transparent until .is-ready
-   either way, so nothing is seen at the fallback size. */
+   either way, so nothing is seen at the fallback size.
+
+   (1 Dec 2026: fitStageToScreen is gone. The public page's frame is sized by
+   the "page fits the window" rules at the end of this file, which outrank
+   these; what is below now only shapes the Warren's editor frame.) */
 @media (max-width: 720px), (max-height: 620px) {
     .wiz-stage {
         min-height: 0;
@@ -2541,7 +2545,8 @@ html[data-light] :is(.wiz-modal-body, .wiz-modal-share, .wiz-results, .wiz-secre
 @media print {
     .site-header, .site-footer, .wiz-tools, .wiz-controls, .wiz-tooltip, .wiz-reveal, .wiz-whisper, #nl-badge-frame { display: none !important; }
     body { background: #fff !important; }
-    .wiz-stage { box-shadow: none; border-color: #999; height: 180mm; max-height: none; opacity: 1; break-inside: avoid; }
+    /* With the fit rule's own weight, or it wins (1 Dec 2026, the bug scan). */
+    .wiz-stage, html .wiz-page .wiz-stage:not(.admin-wiz-stage) { box-shadow: none; border-color: #999; height: 180mm; flex: none; max-height: none; opacity: 1; break-inside: avoid; }
 }
 
 /* Vice (30 Nov 2026): its chrome border is near-black on a near-black page,

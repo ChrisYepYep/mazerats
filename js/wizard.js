@@ -567,7 +567,6 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!resultsEl) return;
         resultsEl.hidden = true;
         resultsEl.innerHTML = "";
-        if (searchInput) searchInput.setAttribute("aria-expanded", "false");
     }
 
     // The search's spoken count, through the zoom's own polite status line.
@@ -597,14 +596,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     </button>`).join("")
                 : `<p class="wiz-result-empty">Nothing on the map by that name.</p>`;
             resultsEl.hidden = false;
-            searchInput.setAttribute("aria-expanded", "true");
             // Said once it settles, for a screen reader (30 Nov 2026).
             sayResults(hits.length ? `${hits.length} room${hits.length === 1 ? "" : "s"} found` : "Nothing on the map by that name");
         });
         /* Enter opens the first result, the down arrow walks into the list
            and up and down move through it (30 Nov 2026, the /wizard scan). */
         searchInput.setAttribute("aria-controls", "wiz-results");
-        searchInput.setAttribute("aria-expanded", "false");
         searchInput.addEventListener("keydown", e => {
             if (resultsEl.hidden) return;
             const first = resultsEl.querySelector(".wiz-result");
@@ -2050,6 +2047,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (tag === "input" || tag === "textarea" || e.target.isContentEditable) return;
         // Nor over the room sheet, where the keys mean something else.
         if (modal.classList.contains("open")) return;
+        // Nor over the Maintenance popup (1 Dec 2026, the bug scan: typing there built a word over the dimmed map).
+        if (document.querySelector(".mw-pop")) return;
 
         if (e.key === "Backspace") {
             buffer = buffer.slice(0, -1);
@@ -2169,6 +2168,12 @@ document.addEventListener("DOMContentLoaded", () => {
            map feel like moving rather than cutting — but the first view has
            nowhere to glide FROM, and easing into it from the fitted whole
            map is a lurch before the reader has looked at anything. */
+        /* The frame as it is now (1 Dec 2026, the bug scan): the header has
+           just been filled in (the intro, the credit, the secrets tally) and
+           the frame, sized by CSS, may be shorter than when the map was drawn.
+           Measured here, so the opening view is placed for the frame it will
+           be seen in, not refitted a moment after it appears. */
+        if (view.measure) view.measure();
         const wanted = roomIdFromPath();
         const room = wanted && roomById(wanted);
         /* An address that names no room (30 Sept 2026) — a typo, a room

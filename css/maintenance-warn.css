@@ -79,6 +79,7 @@
     position: relative;
     width: min(440px, 100%);
     max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     margin: 0;
     transform: none;
 }

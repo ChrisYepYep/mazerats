@@ -126,6 +126,15 @@ const SWAP = {
     "/js/wizard.js": ["js/wizard.js", "text/javascript"],
     "/js/wizard-map.js": ["js/wizard-map.js", "text/javascript"]
 };
+// A .js or .css path this checkout (or --ref) has: [file, type], else null.
+function localAsset(pathname) {
+    const file = decodeURIComponent(pathname).replace(/^\/+/, "");
+    if (!/^[\w./-]+\.(js|css)$/.test(file) || file.includes("..")) return null;
+    let there = false;
+    if (REF) { try { require("child_process").execFileSync("git", ["cat-file", "-e", REF + ":" + file], { cwd: ROOT, stdio: "ignore" }); there = true; } catch (e) { there = false; } }
+    else there = fs.existsSync(path.join(ROOT, file));
+    return there ? [file, file.endsWith(".css") ? "text/css" : "text/javascript"] : null;
+}
 const PROVE = process.argv.includes("--prove");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -238,8 +247,10 @@ async function liveCheck() {
                             await send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(body).toString("base64") });
                         } else if (u.origin === SITE && (u.pathname === "/wizard" || u.pathname.startsWith("/wizard/")) && msg.params.resourceType === "Document") {
                             await send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/html" }], body: Buffer.from(read("wizard.html")).toString("base64") });
-                        } else if (u.origin === SITE && SWAP[u.pathname]) {
-                            const [file, type] = SWAP[u.pathname];
+                        } else if (u.origin === SITE && (SWAP[u.pathname] || localAsset(u.pathname))) {
+                            /* Every same-site script and stylesheet this checkout has, not only the atlas's three (1 Dec 2026, the bug
+                               scan): style.css, site.js, the skins and the countdown came from the deployed site, which can lag. */
+                            const [file, type] = SWAP[u.pathname] || localAsset(u.pathname);
                             /* --prove plants the crash on purpose (a CSS fade on every
                                footprint, as the reveal had), to show this check fails on it. */
                             const text = read(file) + (PROVE && file === "css/wizard.css"

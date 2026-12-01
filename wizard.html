@@ -45,7 +45,8 @@
     (function () {
         var KEY = "mazerats_landing_state", last = null;
         try { last = localStorage.getItem(KEY); } catch (e) { /* private mode */ }
-        var hide = last !== "enter" && last !== "live";
+        // Only when Maintenance was the last word, or none was ever heard: Coming Soon leaves the atlas open (1 Dec 2026, the bug scan).
+        var hide = !last || last === "maintenance";
         if (hide) document.documentElement.style.visibility = "hidden";
         function show() { document.documentElement.style.visibility = ""; }
         function bounce() {
@@ -154,7 +155,7 @@
          Wrapped in try/catch: localStorage throws outright in some privacy modes,
          and a colour scheme is not worth a blank page. -->
     <link rel="stylesheet" href="css/style.css?v=13">
-    <link rel="stylesheet" href="css/maintenance-warn.css?v=2">
+    <link rel="stylesheet" href="css/maintenance-warn.css?v=3">
     <link id="theme-css" rel="stylesheet" blocking="render">
     <script>
     /* THE FIRST PAINT'S PALETTE. The site's own (mazerats_theme), unless a
@@ -216,7 +217,7 @@
         } catch (e) { /* private mode, or something unreadable: the site's default */ }
     })();
     </script>
-    <link rel="stylesheet" href="css/wizard.css?v=5">
+    <link rel="stylesheet" href="css/wizard.css?v=6">
     <!-- Umami, the aggregate visit counts. Loaded by this line rather than a
          plain <script src>, because a plain tag cannot ask the browser first:
          with Global Privacy Control on, it is not loaded at all. Do Not Track
@@ -331,7 +332,7 @@
                  tallest thing in the header at every width. -->
             <div class="wiz-tools">
             <div class="wiz-search">
-                <input type="search" id="wiz-search" placeholder="Find a room…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Find a room on the map" aria-autocomplete="list">
+                <input type="search" id="wiz-search" placeholder="Find a room…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Find a room on the map">
                 <div class="wiz-results" id="wiz-results" hidden></div>
             </div>
 
@@ -465,8 +466,8 @@
     </footer>
 
     <script src="js/api.js?v=5"></script>
-    <!-- js/site.js is what puts the Fellow Fansites row and the Privacy
-         Policy link into .site-footer, and js/track.js is what records the
+    <!-- js/site.js is what puts the Privacy Policy link into .site-footer
+         (not the Fellow Fansites row, which this page leaves off since 1 Dec 2026), and js/track.js is what records the
          data-track events. Without them this page had a footer with no links
          in it at all and no event tracking — the only page on the site in
          that state. site.js reads EventStatus if a header events widget is
@@ -479,11 +480,11 @@
     <!-- The map engine, shared with the atlas panel in the admin page so
          the editor and the page can never disagree about where a name sits.
          Must load before wizard.js, which calls it. -->
-    <script src="js/wizard-map.js?v=3"></script>
-    <script src="js/wizard.js?v=6"></script>
+    <script src="js/wizard-map.js?v=4"></script>
+    <script src="js/wizard.js?v=7"></script>
     <script src="js/track.js?v=2"></script>
     <!-- The two-minute warning before Maintenance moves this page to the landing page (30 Nov 2026). -->
-    <script src="js/maintenance-warn.js?v=4"></script>
+    <script src="js/maintenance-warn.js?v=5"></script>
     <script src="/js/presence-live.js?v=2" defer></script>
 </body>
 </html>

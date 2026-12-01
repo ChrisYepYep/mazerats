@@ -3351,10 +3351,10 @@ document.addEventListener("DOMContentLoaded", () => {
         return list.reduce((p, src) => p.then(() => loadFile(src)), Promise.resolve());
     }
     // Keep the ?v= numbers in step with the files, as the <script> tags were.
-    const WIZARD_FILES = ["css/wizard.css?v=5", "js/wizard-map.js?v=3", "js/admin-wizard.js?v=3", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
+    const WIZARD_FILES = ["css/wizard.css?v=6", "js/wizard-map.js?v=4", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
-    const RECOLOUR_FILES = ["css/wizard.css?v=5", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
+    const RECOLOUR_FILES = ["css/wizard.css?v=6", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
 
     /* Sections that live in files of their own and mount themselves when
        they find their panel showing: fetched on first opening, and they

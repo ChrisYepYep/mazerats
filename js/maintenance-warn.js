@@ -57,7 +57,7 @@
     let admin = null;           // null until asked; then true or false
     let bar = null, timeEl = null, ticker = 0, pinger = 0, poller = 0, pinged = false, gone = false;
     // The owner's popup message (settings.maintenanceMessage), and its window: see showPopup.
-    let message = "", pop = null, popTimeEl = null;
+    let message = "", pop = null, popTimeEl = null, popFrom = null;
 
     function bucketUrl() {
         return "/.netlify/functions/settings?fresh=" + Math.floor(Date.now() / 10000);
@@ -230,6 +230,8 @@
     function popupKey() { return "mazerats_mw_popup:" + deadline; }
     function showPopup() {
         if (pop || !deadline || !message || gone) return;
+        // Where focus was, to hand it back on closing (1 Dec 2026, the bug scan: it fell to <body>, outside a sheet still open behind).
+        popFrom = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
         try { if (sessionStorage.getItem(popupKey())) return; } catch (e) { /* shown, and remembered for this page only */ }
         pop = document.createElement("div");
         pop.className = "mw-pop";
@@ -265,7 +267,9 @@
     function closePopup(byHand) {
         if (!pop) return;
         if (byHand) { try { sessionStorage.setItem(popupKey(), "1"); } catch (e) { /* private mode */ } }
-        const was = pop;
+        const was = pop, back = popFrom;
+        popFrom = null;
+        if (back && back.isConnected) { try { back.focus({ preventScroll: true }); } catch (e) { /* nowhere to hand it */ } }
         pop = null;
         popTimeEl = null;
         was.classList.remove("mw-pop-open");

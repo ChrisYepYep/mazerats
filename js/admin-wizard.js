@@ -342,6 +342,9 @@ window.AdminWizard = (function () {
 
     function undo() {
         if (drag || marquee) return;
+        /* Not while positions are saving (1 Dec 2026, the bug scan): the save had not counted yet, so undo took the thing off the
+           pile, the save then wrote the moved position anyway, and the screen and the server disagreed with nothing marked unsaved. */
+        if (positionsInFlight) return say("Saving positions. Try undo again in a moment.", "");
         const step = undoStack.pop();
         if (!step) return say("Nothing to undo.", "");
         for (const s of step.snaps) {

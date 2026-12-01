@@ -92,10 +92,17 @@ window.WizardMap = function WizardMap(options) {
        stageResized, below). Measured while there is no observer, or before
        its first answer. */
     let stageBox = null;
+    /* Inside the frame's border (1 Dec 2026, the bug scan): the canvas sits
+       in the padding box, and measuring the border box put the map 2px off
+       centre with its far edges 4px under the frame. */
     function stageSize() {
         if (stageBox) return stageBox;
+        return { w: stage.clientWidth, h: stage.clientHeight };
+    }
+    // Where the padding box starts on screen, for turning a screen point into one on the stage.
+    function stageOrigin() {
         const box = stage.getBoundingClientRect();
-        return { w: box.width, h: box.height };
+        return { left: box.left + stage.clientLeft, top: box.top + stage.clientTop };
     }
 
     function computeFit() {
@@ -334,9 +341,9 @@ window.WizardMap = function WizardMap(options) {
     function zoomTo(next, screenX, screenY, { smooth = true } = {}) {
         const limit = Math.max(map.minZoom || 1, Math.min(map.maxZoom || 6, next));
         if (limit === wantZoom) return;
-        const box = stage.getBoundingClientRect();
-        const sx = screenX == null ? box.width / 2 : screenX - box.left;
-        const sy = screenY == null ? box.height / 2 : screenY - box.top;
+        const box = stageOrigin(), size = stageSize();
+        const sx = screenX == null ? size.w / 2 : screenX - box.left;
+        const sy = screenY == null ? size.h / 2 : screenY - box.top;
         const before = fit * wantZoom;
         const after = fit * limit;
         const toPanX = sx - ((sx - wantPanX) / before) * after;
@@ -385,7 +392,7 @@ window.WizardMap = function WizardMap(options) {
        the records are stored in. The inverse of everything above, and what
        every drag in the editor is ultimately doing. */
     function screenToPct(clientX, clientY) {
-        const box = stage.getBoundingClientRect();
+        const box = stageOrigin();
         const scale = fit * zoom;
         return {
             x: ((clientX - box.left - panX) / scale) / map.width * 100,
@@ -867,7 +874,20 @@ window.WizardMap = function WizardMap(options) {
            copy was fetched for every picture on the sheet, so zooming in
            anywhere downloaded the castle's 4MB original off screen. It is
            asked for when the view comes near it (see scheduleLayerSizes). */
-        if (!layerNearView(el, state.layer)) { layersWaiting = true; return; }
+        /* But never with nothing at all (1 Dec 2026, the bug scan): a far picture that had never had a src stayed blank for half a
+           second or more after the reader zoomed out to it. It gets the smallest copy now (loading="lazy" keeps that cheap), and only
+           the upgrade waits for the view to come near. */
+        if (!layerNearView(el, state.layer)) {
+            layersWaiting = true;
+            if (!el.getAttribute("src")) {
+                const first = layerCopy(state.layer, 1);
+                state.asked = first.asked;
+                state.latest = first.src;
+                if (first.asked === Infinity) state.full = true;
+                el.src = first.src;
+            }
+            return;
+        }
         let next = layerCopy(state.layer, wanted);
         if (state.natural && next.asked !== Infinity && next.asked >= state.natural) next = { src: state.layer.image, asked: Infinity };
         state.asked = next.asked;
@@ -1997,8 +2017,8 @@ window.WizardMap = function WizardMap(options) {
 
        ONE ROUTINE, two ways in (30 Nov 2026, the /wizard scan): the window
        resizing, and the stage changing size on its own, which it does on a
-       phone when the header above it settles (fitStageToScreen in
-       js/wizard.js) and which only a render used to notice.
+       phone when the header above it settles (the frame is sized by CSS
+       since 1 Dec 2026) and which only a render used to notice.
 
        THE MIDDLE IS TAKEN AT THE FIRST EVENT OF A BURST, from where the view
        is heading (a glide or a reveal walk may be running) and the stage
@@ -2031,10 +2051,8 @@ window.WizardMap = function WizardMap(options) {
     if (typeof ResizeObserver === "function") {
         new ResizeObserver(entries => {
             const box = entries[entries.length - 1].contentRect;
-            // contentRect leaves out the border; the stage has none, but the
-            // box the pan is placed in is the border box, so measure that once.
-            const b = stage.getBoundingClientRect();
-            const next = { w: b.width, h: b.height };
+            // The padding box, as stageSize measures it (the stage has a 2px border, no padding).
+            const next = { w: stage.clientWidth, h: stage.clientHeight };
             // Against the size last drawn in when this is the first answer:
             // the stage can settle between the first render and it.
             const was = stageBox || drawnIn;
@@ -2126,6 +2144,16 @@ window.WizardMap = function WizardMap(options) {
         screenToPct,
         pctToStage,
         stageSize,
+        /* Measures the frame again now and refits, for a page that has just
+           changed what sits around the frame (1 Dec 2026: js/wizard.js, once
+           its header is filled in and before it sets the opening view; the
+           observer would only catch it a frame later, after the view had
+           been placed for the old size). */
+        measure() {
+            stageBox = { w: stage.clientWidth, h: stage.clientHeight };
+            fit = computeFit();
+            applyTransform();
+        },
         fullName,
         roomName,
         /* Re-lays one trail's footprints in place, without touching the rest
