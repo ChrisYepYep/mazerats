@@ -1158,14 +1158,15 @@
     function lightsClock() {
         const hd = document.querySelector(".site-header");
         if (rafId || reduceMq.matches || !hd) return;
-        let last = 0;
-        const tick = (now) => {
-            rafId = requestAnimationFrame(tick);
-            if (now - last < 83) return;
-            last = now;
-            if (hd.__xmPaint) hd.__xmPaint(now / 1000);
+        /* A timer at twelve a second, not a frame loop that skipped four frames in five (1 Dec 2026, the bug scan: it woke 60 times
+           a second, 144 on a fast screen), and resting while the page is hidden or the Hallway is over the top bar (css/hallway.css
+           hides the lights there; they were still repainted behind the walk). */
+        const tick = () => {
+            rafId = setTimeout(tick, 83);
+            if (document.hidden || document.documentElement.classList.contains("hallway-open")) return;
+            if (hd.__xmPaint) hd.__xmPaint(performance.now() / 1000);
         };
-        rafId = requestAnimationFrame(tick);
+        rafId = setTimeout(tick, 83);
     }
 
     function decorateMisc() {
@@ -1343,6 +1344,8 @@
                window, and no event after), and the snow then fell out of
                sight, far below the window's foot. Two numbers, every frame. */
             if (W !== viewW() || H !== innerHeight) resize();
+            // No more than 60 a second (1 Dec 2026, the bug scan): it is time-based, so a 144Hz screen only paid 2.4 times as much for the same snow.
+            if (now - last < 15) return;
             const began = performance.now();
             const dt = Math.min(0.05, (now - last) / 1000); last = now;
             findHoles(now); cost.holes = holes.length;
@@ -1376,7 +1379,11 @@
                 const j = Math.round(x - gLeft);
                 return Math.min(b, j < 0 || j >= gArr.length ? Infinity : gTop + gArr[j]);
             };
-            for (let i = 0; i < flakes.length; i++) {
+            /* Only the flakes on show are moved while there is no blizzard (1 Dec 2026, the bug scan): the pool is ten times the gentle
+               snow, all of it was moved every frame, and on a 4K window that was 13% of a core with nothing more on screen. The rest
+               wait where they are, scattered at random already, and a blizzard brings them in as before. */
+            const moving = storm > 0 ? flakes.length : Math.min(flakes.length, shown);
+            for (let i = 0; i < moving; i++) {
                 const f = flakes[i];
                 f.y += f.v * (1 + 2.2 * storm) * dt;
                 f.x += blow * (0.55 + f.size * 0.12) * dt;
@@ -2144,7 +2151,11 @@
     }
 
     let bgTrees = null;
+    /* Each call's own number (1 Dec 2026, the bug scan): the skin taken off and put on again while the pictures loaded let an
+       older call carry on and draw a second canvas, whose listeners nothing ever removed. Only the newest call draws. */
+    let treesGen = 0;
     async function backgroundTrees() {
+        const gen = ++treesGen;
         /* Not on an iPhone or iPad: Safari there ignores a fixed background
            and scrolls the maze with the page, and snow pinned to the window
            would slide across its walls. */
@@ -2160,7 +2171,7 @@
             for (let i = 0; i < t.data.length; i += 4) { r += t.data[i]; g += t.data[i + 1]; b += t.data[i + 2]; }
             const k = t.data.length / 4; tint = [r / k, g / k, b / k];
         } catch (e) { if (!maze) return; }          // no maze, no snow: nothing else depends on it
-        if (!on) return;
+        if (!on || gen !== treesGen) return;
 
         // What each tile pixel is, how much light a floor pixel gets, and how far down its wall meets the floor.
         const N = TILE_SRC, kindT = new Uint8Array(N * N), lightT = new Float32Array(N * N), footT = new Uint8Array(N * N);
@@ -2594,7 +2605,7 @@
         if (!on || embedded()) return;
         if (reduceMq.matches) {
             if (snow) snow.stop(); snow = null;
-            cancelAnimationFrame(rafId); rafId = 0;
+            clearTimeout(rafId); rafId = 0;
             const hd = document.querySelector(".site-header");
             if (hd && hd.__xmPaint) hd.__xmPaint(null);
         } else {
@@ -2667,7 +2678,8 @@
         mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ["class", "style", "hidden"] });
         decorateAll();
         snowfall();
-        dig = digger();
+        // Nothing to dig on the atlas, where no snow settles (1 Dec 2026, the bug scan).
+        dig = NO_GROUND ? null : digger();
         // After the windows are up, so it can tell where they are.
         timers.push(setTimeout(backgroundTrees, 600));
         // A late font or a late list: one more pass once things settle.
@@ -2689,7 +2701,7 @@
         clearTimeout(roTimer); resized.clear();
         reduceMq.removeEventListener("change", onMotion);
         removeEventListener("resize", onResize); clearTimeout(rzTimer);
-        cancelAnimationFrame(rafId); rafId = 0;
+        clearTimeout(rafId); rafId = 0;
         if (snow) snow.stop(); snow = null;
         if (dig) dig.stop(); dig = null;
         if (bgTrees) bgTrees.stop(); bgTrees = null;

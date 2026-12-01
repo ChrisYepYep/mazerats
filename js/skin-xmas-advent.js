@@ -478,7 +478,11 @@
         // A page left open past midnight: the next door and the button catch up.
         dayTimer = setInterval(() => {
             updateButton();
-            if (ui && adventDay(today()) !== ui.day) { ui.day = adventDay(today()); refresh(); }
+            if (ui && adventDay(today()) !== ui.day) {
+                ui.day = adventDay(today()); refresh();
+                // And the line under the doors (1 Dec 2026, the bug scan): it went on saying "opens tomorrow" past midnight.
+                if (!ui.selected && typeof showRow === "function") showRow("idle");
+            }
         }, 60000);
         // Signed out elsewhere: the calendar is theirs no longer.
         if (window.Account && Account.onChange) accountOff = Account.onChange(() => { updateButton(); if (ui && !Account.current) shut(); });
