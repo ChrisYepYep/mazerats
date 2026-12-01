@@ -1162,6 +1162,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 document.addEventListener("DOMContentLoaded", () => {
     const footer = document.querySelector(".site-footer");
     if (!footer) return;
+    // Not on the atlas (1 Dec 2026, the owner's): its page fits the window,
+    // footer included, with no scrolling, and the row would push it off.
+    if (document.body.dataset.page === "wizard") return;
 
     const SITES = [
         ["Bobba.me", "https://bobba.me/"],

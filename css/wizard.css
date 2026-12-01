@@ -2548,3 +2548,41 @@ html[data-light] :is(.wiz-modal-body, .wiz-modal-share, .wiz-results, .wiz-secre
    so the map's frame and the results list had no edge at all. Its own pink,
    dimmed. */
 html[data-theme="vice"] :is(.wiz-stage, .wiz-results, .wiz-search input) { border-color: rgba(167, 78, 123, 0.55); }
+
+/* ---------- the page fits the window (1 Dec 2026, the owner's) ----------
+
+   "make it so the footer is always shown so there is no scroll, the map's
+   dimensions should flex to the size of the browser". The header, the title
+   block and the footer take what they need, and the map takes everything
+   left over, at every width: the body is already a full-height column
+   (style.css), the main fills what the header and footer leave, and the
+   stage grows into all of that. The map is fitted inside whatever shape the
+   frame is (js/wizard-map.js refits as the frame changes size), so the frame
+   no longer takes the map's own shape. The Fellow Fansites row is left off
+   this page (js/site.js), and the footer sits right under the frame rather
+   than 60px below it.
+
+   Only a window too short for a 160px map scrolls. min-height 100dvh, not
+   100vh, so a phone's address bar showing does not push the footer under it. */
+body.wiz-page { min-height: 100vh; min-height: 100dvh; }
+.wiz-page > main { flex: 1 1 auto; }
+.wiz-page .wiz-stage:not(.admin-wiz-stage) {
+    flex: 1 1 0;
+    aspect-ratio: auto;
+    height: auto;
+    min-height: 160px;
+    max-height: none;
+}
+.wiz-page > .site-footer { margin-top: 0; }
+/* A smaller footer on a small screen, so the map gets the room: the same
+   words, set smaller and tighter (the disclaimer is four lines on a phone at
+   the site's size). And on a window very short, a smaller floor for the map,
+   so even a landscape phone fits without scrolling. */
+@media (max-width: 720px), (max-height: 620px) {
+    .wiz-page > .site-footer { padding: 8px 12px; font-size: 0.6rem; line-height: 1.4; }
+    .wiz-page > .site-footer p { margin: 0 0 2px; }
+}
+@media (max-height: 420px) {
+    .wiz-page .wiz-stage:not(.admin-wiz-stage) { min-height: 110px; }
+    .wiz-page > .site-footer { padding: 4px 12px; }
+}

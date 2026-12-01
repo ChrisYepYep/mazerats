@@ -20,6 +20,8 @@
     "use strict";
     if (window.SiteSkins && window.SiteSkins.xmas) return;
 
+    /* The atlas: snow falls, but nothing settles at the foot of the page (1 Dec 2026, the owner's). */
+    const NO_GROUND = !!(document.body && document.body.dataset.page === "wizard");
     const reduceMq = matchMedia("(prefers-reduced-motion: reduce)");
 
     // ---------- seeded randomness ----------
@@ -1172,7 +1174,10 @@
         document.querySelectorAll(".hero-title > span:not(.xm-piece)").forEach((s) => {
             if (!hosts.has(s)) host(s, (el, w) => capText(el, w, { depth: 3.2 }));
         });
-        const ft = document.querySelector(".site-footer");
+        /* No drift on the atlas (1 Dec 2026, the owner's): its page fits the
+           window with the footer always showing, and snow settling at the
+           bottom covered it. The snow still falls there (see NO_GROUND). */
+        const ft = NO_GROUND ? null : document.querySelector(".site-footer");
         if (ft && !hosts.has(ft)) host(ft, (el, w) => {
             ensurePositioned(el);
             /* Exactly the footer's width: a full-width piece any wider gives
@@ -1362,7 +1367,8 @@
             const bd = Math.min(BANK_MAX, footerDepth);
             if (!bank || bank.d !== bd) bank = makeBank(bd);
             const sink = Math.max(0, Math.min(bank.H, H - peak));
-            const bankY = H - bank.H + sink, banked = sink < bank.H;
+            // And no bank along the window's foot on the atlas: the flakes fall out of the bottom.
+            const bankY = H - bank.H + sink, banked = !NO_GROUND && sink < bank.H;
             const ground = (x) => {
                 const i = Math.round(x);
                 const b = banked && i >= 0 && i < W ? bankY + bank.top[i] : Infinity;
