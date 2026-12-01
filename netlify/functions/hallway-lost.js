@@ -398,7 +398,6 @@ async function handler(event) {
        itself (finds, points, hunts) is kept as for anybody. */
     const NT = require("./_not-tracked");
     const quiet = await NT.isNotTracked(db, event, who.id);
-    if (quiet) await NT.rememberId(db, who.id);
     const log = quiet ? QUIET_LOG : LOG;
     const id = who.id, opens = db.collection(COLLECTION + "_open"), col = db.collection(COLLECTION), seenCol = db.collection(COLLECTION + "_seen");
     /* The search a hand-in took off the open list, until its board row is written (1 Dec scan): see the catch at the end. */

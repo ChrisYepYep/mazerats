@@ -205,17 +205,19 @@ async function hallwayStats(db, eventsCollection, since, keepDays, now = Date.no
 
     /* ---- the game's records */
     const lostCol = db.collection("hallway_lost");
-    const [allWeekRows, allSeenRows, allProgRows, openNow, bans, quietIds] = await Promise.all([
+    const [allWeekRows, allSeenRows, allProgRows, openRows, bans, quietIds] = await Promise.all([
         lostCol.find({ points: { $gt: 0 } }, { projection: { _id: 0, playerId: 1, name: 1, week: 1, points: 1, finds: 1, best: 1, at: 1 } }).limit(MAX_WEEK_ROWS).toArray(),
         db.collection("hallway_lost_seen").find({}, { projection: { _id: 0, playerId: 1, ks: 1, foldedInto: 1 } }).limit(MAX_SEEN_ROWS).toArray(),
         db.collection("hallway_progress").find({}, { projection: { _id: 0, playerId: 1, key: 1, "lost.coins": 1, "lost.points": 1, "lost.streak": 1, "lost.missed": 1, hunts: 1 } }).limit(MAX_PROGRESS_ROWS).toArray(),
-        db.collection("hallway_lost_open").countDocuments({ cancelled: { $in: [0, null] }, t0: { $gt: now - (LIMIT_SECS + GRACE_SECS) * 1000 } }),
+        // Who, not only how many, so the owner's own can be left out as everywhere else here (1 Dec 2026, the bug scan).
+        db.collection("hallway_lost_open").find({ cancelled: { $in: [0, null] }, t0: { $gt: now - (LIMIT_SECS + GRACE_SECS) * 1000 } }, { projection: { _id: 0, playerId: 1 } }).limit(5000).toArray(),
         require("./_bans").accountBans(db).catch(() => ({ byPlayer: new Map() })),
         require("./_not-tracked").notTrackedIds(db)
     ]);
     /* The owner's own players and Visitors left out of these figures (30 Nov 2026, his; see _not-tracked.js). Not out of this week's
        board below, which is shown as the game shows it. */
     const mine = r => quietIds.has(String(r && r.playerId));
+    const openNow = openRows.filter(r => !mine(r)).length;
     const weekRows = allWeekRows.filter(r => !mine(r)), seenRows = allSeenRows.filter(r => !mine(r)), progRows = allProgRows.filter(r => !mine(r));
     const banned = id => !isVisitor(id) && bans.byPlayer && bans.byPlayer.has(String(id));
 
@@ -302,7 +304,8 @@ async function hallwayStats(db, eventsCollection, since, keepDays, now = Date.no
             totals: {
                 started: count(LOST.start), found: count(LOST.found), handed: count(LOST.handed), missed: count(LOST.missed),
                 clues: count(LOST.clue), swaps: count(LOST.swap),
-                findRate: count(LOST.start) ? Math.round((count(LOST.handed) / count(LOST.start)) * 1000) / 10 : 0,
+                // Held to 100 (1 Dec 2026, the bug scan): a search begun before the range and handed in during it counted a hand-in with no start.
+                findRate: count(LOST.start) ? Math.min(100, Math.round((count(LOST.handed) / count(LOST.start)) * 1000) / 10) : 0,
                 medianFindSecs: median(timed), timedFinds: timed.length,
                 medianPoints: median(pts), openNow,
                 searches: searches.length, outcomes, orphanHanded: orphan.handed

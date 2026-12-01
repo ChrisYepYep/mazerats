@@ -12,17 +12,18 @@
 
    WHO IS LEFT OUT
 
-   - His accounts, by id, learned rather than guessed by name: whenever the
-     owner signs in to the Warren, or the Warren checks his session (auth.js),
-     a player signed in on the same browser (the mr_player cookie) is
-     remembered as his. So is a player seen on one of his networks (below).
-   - His IPv6 networks: the /64 the Warren request came from, remembered as a
-     keyed hash (never the address) for NET_KEEP_DAYS from the last time. An
-     IPv6 /64 is one household's or one phone's; an IPv4 address may be a
-     whole carrier's, so it is never remembered. Behind IPv4 only, his
-     Warren-signed browsers still send no Activity at all (js/track.js), and
-     his accounts are still known by id.
-   - A Hallway Visitor id seen playing on one of those IPv6 networks.
+   - His accounts, by id, learned rather than guessed by name: whenever he
+     (the ChrisYepYep Warren account, not any owner) signs in to the Warren,
+     or the Warren checks his session (auth.js), a player signed in on the
+     same browser (the mr_player cookie) is remembered as his. Nobody is
+     remembered for merely using his network: family play as themselves.
+   - His IPv6 networks: the /64 a real Warren SIGN-IN came from (not every
+     session check, so a café with the Warren already open is not added),
+     remembered as a keyed hash (never the address) for NET_KEEP_DAYS from
+     the last time. An IPv6 /64 is one household's or one phone's; an IPv4
+     address may be a whole carrier's, so it is never remembered. Behind IPv4
+     only, his Warren-signed browsers still send no Activity at all
+     (js/track.js), and his accounts are still known by id.
 
    WHAT IT LEAVES OUT (the callers): the Activity record (track.js), the live
    Users count (presence.js), the Hallway's search log (hallway-lost.js) and
@@ -96,9 +97,10 @@ async function lists(db) {
    its IPv6 network, and the player signed in on the same browser. Renewed at
    most once an hour per network per instance. */
 const renewed = new Map(), idRenewed = new Map();
-async function rememberOwnerNetwork(db, event) {
+async function rememberOwnerNetwork(db, event, { network = true } = {}) {
     const me = playerOf(event);
     if (me && me.id) await rememberId(db, String(me.id));
+    if (!network) return;
     const key = netKey(event);
     if (!key) return;
     if (Date.now() - (renewed.get(key) || 0) < 3600e3) return;
@@ -121,10 +123,8 @@ async function isNotTracked(db, event, playerId) {
             const me = playerOf(event);
             if (me && ids.has(String(me.id))) return true;
             const key = netKey(event);
-            if (key && nets.has(key)) {
-                if (me && me.id) rememberId(db, String(me.id)).catch(() => {});
-                return true;
-            }
+            // Left out for being here, but not remembered as his: family on his network play as themselves elsewhere (1 Dec 2026).
+            if (key && nets.has(key)) return true;
         }
     } catch (e) { /* tracked, as ever */ }
     return false;

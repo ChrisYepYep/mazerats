@@ -12176,6 +12176,9 @@ body[data-page="admin"] #activity-sessions {
 
 .act-table th[scope="row"] { text-align: left; font-weight: 400; }
 .act-more { margin: -6px 0 18px; }
+/* Wraps on a phone (1 Dec 2026, the bug scan): the Games tab's long link pill
+   was wider than a 320px screen and scrolled the whole Warren sideways. */
+.act-more .admin-action-pill { white-space: normal; text-align: left; max-width: 100%; }
 .act-privacy { margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(0, 0, 0, 0.35); }
 
 /* ---------- what visitors use ---------- */

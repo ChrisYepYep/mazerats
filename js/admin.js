@@ -1645,7 +1645,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 actCard("Opened, finished, shared", actFunnel([
                     { label: "Opened a daily game", n: f.daily.opened },
                     { label: "Finished it", n: f.daily.openThenFinish },
-                    { label: "Shared the result", n: f.daily.finishThenShare }
+                    // Never more than finished (1 Dec 2026, the bug scan), as the Pura funnel holds it.
+                    { label: "Shared the result", n: Math.min(f.daily.finishThenShare, f.daily.openThenFinish) }
                 ], "No daily games opened in this range."), true) +
                 actCard("Game by game", '<div class="ff-table-wrap"><table class="ff-table act-table"><thead><tr><th scope="col">Game</th><th scope="col" class="ff-num">Opened</th><th scope="col" class="ff-num">Finished</th><th scope="col" class="ff-num">Finish rate</th><th scope="col" class="ff-num">Shared</th></tr></thead><tbody>' +
                     dailyGames + '</tbody></table></div><p class="admin-hint act-note">Visits. More on each player in the Daily page.</p>', true) +
@@ -1983,7 +1984,14 @@ document.addEventListener("DOMContentLoaded", () => {
     /* ---- shared bits */
     const hwSpotKey = s => (s.level == null ? s.name : s.level) + "|" + s.x + "|" + s.y;
     const hwSpotName = s => escapeHtml((s.name || "?") + " " + s.x + ", " + s.y);
-    const hwThingName = k => { const t = hwArt && hwArt.get(k); return t && t.name ? t.name : k; };
+    /* The answer's own names first (1 Dec 2026, the bug scan): the Searches view is drawn before lost.json (hwArt) has loaded, and
+       showed "laduck_c37" until a filter was changed. */
+    const hwThingName = k => {
+        const items = hwData && hwData.log && Array.isArray(hwData.log.items) ? hwData.log.items : null;
+        const i = items && items.find(t => t && t.k === k);
+        if (i && i.name) return i.name;
+        const t = hwArt && hwArt.get(k); return t && t.name ? t.name : k;
+    };
     const HW_STATUS = {
         handed: ["Handed in", "is-good"], late: ["Handed in late", "is-mid"], capped: ["Past the day's cap", "is-mid"],
         missed: ["Ran out of time", "is-bad"], left: ["Left the Hallway", "is-quiet"], live: ["On the clock", "is-live"]

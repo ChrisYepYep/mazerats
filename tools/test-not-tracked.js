@@ -48,15 +48,16 @@ const check = (label, got, want) => {
     check("nothing stored names an address", JSON.stringify(store.not_tracked).includes("81.2.3.4"), false);
 
     // His Warren sign-in from IPv6.
-    await NT.rememberOwnerNetwork(db, req("2a00:1:2:3::5"));
+    await NT.rememberOwnerNetwork(db, req("2a00:1:2:3::5"), { network: true });
     NT._reset();
     check("his IPv6 /64 is not tracked", await NT.isNotTracked(db, req("2a00:1:2:3:abcd::9")), true);
     check("a neighbouring /64 is", await NT.isNotTracked(db, req("2a00:1:2:4::9")), false);
-    // A second account of his, signed in at home: learned.
-    await NT.isNotTracked(db, req("2a00:1:2:3::77", "222"));
+    // Somebody else at his home, signed in as themselves: left out while there, but not remembered as his.
+    check("anyone on his network is left out while there", await NT.isNotTracked(db, req("2a00:1:2:3::77", "222")), true);
     await new Promise(r => setTimeout(r, 20));
     NT._reset();
-    check("an account seen on his network is remembered as his", (await NT.notTrackedIds(db)).has("222"), true);
+    check("but is not remembered as his, so counts elsewhere", (await NT.notTrackedIds(db)).has("222"), false);
+    check("a session check learns no network", (await NT.rememberOwnerNetwork(db, req("2a00:9:9:9::1"), { network: false }), NT._reset(), await NT.isNotTracked(db, req("2a00:9:9:9::2"))), false);
     check("the imitator is not", (await NT.notTrackedIds(db)).has("999"), false);
     await NT.rememberId(db, "visitor:abc");
     NT._reset();

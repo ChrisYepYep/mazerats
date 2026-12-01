@@ -110,7 +110,8 @@ async function visitorStats(db, collection, since, keepDays) {
                     features: [
                         { $group: { _id: { name: "$name", s: "$session" }, n: { $sum: 1 } } },
                         { $group: { _id: "$_id.name", events: { $sum: "$n" }, visits: { $sum: 1 } } },
-                        { $sort: { events: -1 } }, { $limit: 60 }
+                        // Room for every tracked name (1 Dec 2026, the bug scan: 87 now, and 60 dropped the rarest silently).
+                        { $sort: { events: -1 } }, { $limit: 150 }
                     ],
                     labels: [
                         { $match: { name: { $in: LABELLED }, label: { $nin: [null, ""] } } },
