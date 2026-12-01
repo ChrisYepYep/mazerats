@@ -248,6 +248,14 @@
         function preloadArchive() {
             if (archivePreloaded) return;
             archivePreloaded = true;
+            /* Not in Safari (1 Dec 2026, the bug scan): WebKit never matches a fetch preload to the page's own fetch() of the same
+               address, so it downloaded both lists twice on every iPhone and iPad visit. And not once the page's own reads have begun
+               (a first visit whose settings answer came after the scripts): the preload would be a second copy. */
+            try {
+                var ua = navigator.userAgent || "";
+                if (/AppleWebKit/.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Android/.test(ua)) return;
+                if (performance.getEntriesByType && performance.getEntriesByType("resource").some(function (e) { return /\/\.netlify\/functions\/(rooms|events)(\?|$)/.test(e.name); })) return;
+            } catch (e) { /* preloaded as before */ }
             ["/.netlify/functions/rooms", "/.netlify/functions/events"].forEach(function (href) {
                 var l = document.createElement("link");
                 l.rel = "preload"; l.as = "fetch"; l.crossOrigin = "anonymous"; l.href = href;
@@ -2145,9 +2153,9 @@
     <script src="js/leaderboards.js?v=4"></script>
     <script src="js/track.js?v=2"></script>
     <!-- The two-minute warning before Maintenance moves an open page to the landing page (30 Oct 2026). -->
-    <script src="js/maintenance-warn.js?v=5"></script>
+    <script src="js/maintenance-warn.js?v=6"></script>
     <!-- The offline archive (2 Nov 2026): registers /sw.js and says when the page is offline. Last, after every opener it guards. -->
-    <script src="js/offline.js?v=3"></script>
+    <script src="js/offline.js?v=4"></script>
     <script src="/js/presence-live.js?v=2" defer></script>
 </body>
 </html>

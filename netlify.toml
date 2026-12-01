@@ -957,6 +957,13 @@
   [headers.values]
     Cache-Control = "public, max-age=86400"
 
+# The web manifest's own type (1 Dec 2026, the bug scan): it was served as
+# application/octet-stream, which a strict browser may refuse with nosniff on.
+[[headers]]
+  for = "/assets/icons/site.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+
 # Resized images are kept in the DURABLE cache, not just at the edge.
 #
 # This is the same opt-in the data endpoints needed (see _cache.js). The

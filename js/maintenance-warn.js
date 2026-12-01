@@ -192,7 +192,8 @@
         let top = r ? Math.max(0, Math.round(r.bottom)) : 0;
         if (r && top > 0 && typeof document.elementFromPoint === "function") {
             const at = document.elementFromPoint(Math.round(window.innerWidth / 2), Math.max(0, Math.round(r.bottom) - 3));
-            if (!at || !header.contains(at)) top = 0;
+            // The popup's dim layer over the header is not something covering it (1 Dec 2026, the bug scan).
+            if (!at || (!header.contains(at) && !(pop && pop.contains(at)))) top = 0;
         }
         bar.style.top = top + "px";
     }
@@ -255,6 +256,7 @@
         pop.addEventListener("pointerdown", e => { downOnDim = e.target === pop; });
         pop.addEventListener("click", e => { if (e.target === pop && downOnDim) close(); });
         pop.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+        registerEscape();
         document.body.appendChild(pop);
         tick();
         requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -264,6 +266,15 @@
             try { if (window.FocusTrap) window.FocusTrap.refresh(); } catch (e) { /* the trap's own business */ }
         }));
     }
+    /* With the site's own Escape handling, which listens first and closes the front window (1 Dec 2026, the bug scan: with a
+       maze window open behind, Escape closed that and left the popup up). The popup's own listener stays for a page without it. */
+    let escapeRegistered = false;
+    function registerEscape() {
+        if (escapeRegistered || !window.EscapeLayers || typeof EscapeLayers.register !== "function") return;
+        escapeRegistered = true;
+        EscapeLayers.register({ elements: () => (pop ? [pop] : []), close: () => closePopup(true) });
+    }
+
     function closePopup(byHand) {
         if (!pop) return;
         if (byHand) { try { sessionStorage.setItem(popupKey(), "1"); } catch (e) { /* private mode */ } }

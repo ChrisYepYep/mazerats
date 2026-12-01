@@ -220,6 +220,22 @@
                 });
             } catch (e) { /* left as it was: the game says so itself */ }
         });
+        /* And the Hallway (1 Dec 2026, the bug scan): sw.js keeps nothing under /assets/hallway/, so opening it offline sat on
+           "Loading the Hallway" for ever. Its open() wrapped the same way, now or whenever js/hallway.js sets window.Hallway. */
+        const wrapHallway = H => {
+            if (!H || typeof H.open !== "function" || H.open.__offlineGuarded) return H;
+            const open = H.open;
+            H.open = function () {
+                if (offline && !backSeen) { needs("game"); return; }
+                return open.apply(this, arguments);
+            };
+            H.open.__offlineGuarded = true;
+            return H;
+        };
+        try {
+            let hall = wrapHallway(window.Hallway);
+            Object.defineProperty(window, "Hallway", { configurable: true, enumerable: true, get() { return hall; }, set(v) { hall = wrapHallway(v); } });
+        } catch (e) { /* left as it was */ }
         const A = window.Account;
         if (A && typeof A.signIn === "function") {
             const signIn = A.signIn;
