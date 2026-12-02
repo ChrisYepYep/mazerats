@@ -35,8 +35,8 @@
 
     /* The owner's own browsers (30 Nov 2026, his: his visits are not the
        site's figures). A browser signed in to the Warren as ChrisYepYep sends
-       nothing; the server also drops anything from a network he signs in on,
-       or from his player accounts (netlify/functions/_not-tracked.js). Read
+       nothing; the server also drops anything signed in as his Discord-linked
+       ChrisYepYep account (netlify/functions/_not-tracked.js). Read
        off the token's own payload, which names its account; nothing is asked. */
     try {
         const token = localStorage.getItem("mazerats_admin_token");

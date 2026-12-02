@@ -402,9 +402,8 @@ async function handler(event) {
     if (who === "busy") return json(429, { error: "Too many new visitors from here just now. Try again later." });
     if (!who) return json(act === "start" ? 503 : 409, { error: act === "start" ? "Couldn't start just now" : "No search open" });
 
-    /* The owner's own searches are not logged (30 Nov 2026, his; see _not-tracked.js): from a network he signs in to the Warren on, or
-       as a ChrisYepYep player, the search log is skipped and the id is remembered, so the Warren's Hallway figures leave it out. The game
-       itself (finds, points, hunts) is kept as for anybody. */
+    /* The owner's own searches are not logged (30 Nov 2026, his; see _not-tracked.js): signed in as his Discord-linked ChrisYepYep
+       account (by id, never by name or network), the search log is skipped. The game itself (finds, points, hunts) is kept as for anybody. */
     const NT = require("./_not-tracked");
     const quiet = await NT.isNotTracked(db, event, who.id);
     const log = quiet ? QUIET_LOG : LOG;

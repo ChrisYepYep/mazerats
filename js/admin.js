@@ -10292,8 +10292,8 @@ document.addEventListener("DOMContentLoaded", () => {
        included, so once the countdown was over it went on saying "Users: 6" beside "no other tabs open on the site". The countdown
        line is the count that matters then. See sayUsersShown, called from watchPresence.
 
-       The owner's own tabs aren't counted (1 Dec 2026, the owner's; _not-tracked.js): not the browser he signs in to the Warren
-       with, nor any tab on his IPv6 home network. Other admins' tabs are. */
+       The owner's own tabs aren't counted (1 Dec 2026, the owner's; _not-tracked.js): tabs signed in as his Discord-linked
+       ChrisYepYep account. Other admins' tabs, and anybody else on his network, are. */
     async function readUsers() {
         if (!landingUsers || !adminToken || document.visibilityState === "hidden" || !landingUsers.offsetParent) return;
         const tokenUsed = adminToken;

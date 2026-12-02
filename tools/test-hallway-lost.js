@@ -3,7 +3,7 @@
    node tools/test-hallway-lost.js */
 const Module = require("module"), path = require("path"), assert = require("assert");
 process.env.SESSION_SECRET = "test-secret-only";
-const store = { settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [], hallway_lost_log: [], not_tracked: [] }, players = { p1: { nick: "Ratty" }, p2: { nick: "Zed" }, p3: { nick: "" } };
+const store = { settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [], hallway_lost_log: [], not_tracked: [] }, players = { p1: { nick: "Ratty" }, p2: { nick: "Zed" }, p3: { nick: "" }, "782534308081696769": { nick: "ChrisYepYep" } };
 let me = { id: "p1" }, refuse = null, clock = Date.UTC(2026, 10, 9, 12, 0, 0), banned = new Set(), net = "netA";
 /* floor everywhere from 0,0 to 19,19 (cells are 2x2); on Ground a table at 12,12..12,13 with a chair on every side and a wall of floor's end above it,
    as G 96,-8 was (9 Nov scan): its spot can never be dealt */
@@ -267,10 +267,8 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     /* the owner's own searches are not logged (1 Dec 2026; _not-tracked.js): his account, by id, starts and hands in with no log row,
        and the game itself still counts it */
     { const NT = require(path.join(__dirname, "..", "netlify", "functions", "_not-tracked.js"));
-      store.not_tracked.push({ _id: "id:p2", at: new Date(clock) }); NT._reset();
-      me = { id: "p2" }; const before = store.hallway_lost_log.length;
+      me = { id: [...NT.OWNER_PLAYER_IDS][0] }; const before = store.hallway_lost_log.length;
       r = await call("POST", { act: "start" }); assert.equal(r.status, 200, "the owner can still play"); clock += 30e3; const f = await findIt(r.body);
-      assert.equal(f.status, 200, "and hand in"); assert.equal(store.hallway_lost_log.length, before, "but no search log row is written for him");
-      store.not_tracked.length = 0; NT._reset(); }
+      assert.equal(f.status, 200, "and hand in"); assert.equal(store.hallway_lost_log.length, before, "but no search log row is written for him"); }
     Date.now = realNow; console.log("hallway-lost: all good (" + THINGS.length + " things, first find " + first + ")");
 })().catch(e => { console.error(e); process.exit(1); });
