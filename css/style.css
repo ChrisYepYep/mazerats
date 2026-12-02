@@ -20101,102 +20101,112 @@ textarea.ctl-input.de-note {
     background: #31281d;
 }
 
-/* Big, and the only decorative thing here. Set in the display face rather
-   than the pixel one for the same reason the game splashes are: Volter
-   Goldfish is drawn for 9px and nothing else. Barely-there amber, because
-   it is a label for the situation and the sentence under it is the
-   headline. */
+/* The page's heading block (2 Dec 2026, the owner's: "improve all the
+   formatting and styling of the 404"). The big numeral stays (his: "I like
+   the big numbers"), filled with the palette's amber now rather than a
+   smudge of it; the window's title bar says Page Not Found, the sentence is
+   the headline, and the address they tried is shown back in a quiet code pill. */
 .lost-code {
     margin: 0;
     font-family: 'Montserrat', sans-serif;
     font-weight: 900;
-    font-size: clamp(3.4rem, 14vw, 5.5rem);
+    font-size: clamp(3.6rem, 15vw, 6rem);
     line-height: 0.9;
-    letter-spacing: 2px;
-    /* Measured against the page rather than picked: at 16% this sat on the
-       maze-tile background as a smudge you had to look for, which on the
-       one page whose job is to be instantly legible is the wrong kind of
-       restraint. Enough amber to read as a numeral, still well under the
-       heading beneath it. */
-    color: rgba(226, 178, 96, 0.34);
-    text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55);
+    letter-spacing: 6px;
+    /* A subtle gradient, darkening towards the bottom (2 Dec 2026, the
+       owner's; the bevel before it was his to try and undo). The shadow is a
+       filter, not text-shadow: under a clipped background a text-shadow shows
+       through the letters. */
+    color: var(--amber);
+    background: linear-gradient(180deg, var(--amber) 15%, color-mix(in srgb, var(--amber) 68%, #000) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.5));
 }
 
 .lost-title {
-    margin: 6px 0 0;
+    margin: 14px 0 0;
     font-size: 1.875rem;    /* the standalone pages' heading: see .legal-doc h1 */
     line-height: 1.2;
     text-wrap: balance;
 }
 
+.lost-path {
+    margin: 16px auto 0;
+    max-width: 100%;
+    font-size: 0.85rem;
+    color: var(--parchment-dim);
+}
+.lost-path[hidden] { display: none; }
+.lost-path-text {
+    display: inline-block;
+    max-width: 100%;
+    margin-left: 4px;
+    padding: 2px 8px;
+    vertical-align: baseline;
+    border: 1px solid var(--chrome-border);
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.28);
+    font-family: Consolas, 'SFMono-Regular', Menlo, monospace;
+    font-size: 0.8rem;
+    color: var(--parchment);
+    overflow-wrap: anywhere;
+}
+
 .lost-lede {
     margin: 14px auto 0;
-    max-width: 46ch;
+    /* Two lines at the window's full width (his). */
+    max-width: 62ch;
     font-size: 0.92rem;
     line-height: 1.65;
     color: var(--parchment-dim);
     text-wrap: pretty;
 }
 
-/* The way back. One: the archive, which is where everything else on this
-   site is reached from anyway.
-
-   The column is capped and the row centred rather than left to fill the
-   measure. With `1fr` and a single card the grid stretched it across the
-   full 620px, which stops reading as something to press and starts reading
-   as a banner — the wider a lone button gets, the less it looks like one.
-   auto-fit is kept so that a second way back, if one is ever wanted here,
-   sits beside this one without needing the rule rewritten. */
-.lost-ways {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 300px));
-    justify-content: center;
-    gap: 10px;
-    margin: 30px 0 0;
-    text-align: left;
-}
-
-.lost-way {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-height: 62px;
-    justify-content: center;
-    padding: 12px 14px;
-    background: linear-gradient(#3b3022, #2f2618);
-    border: 1px solid var(--chrome-border);
-    border-radius: 6px;
-    box-shadow: inset 0 1px 0 var(--chrome-highlight), 0 1px 0 rgba(0, 0, 0, 0.35);
-    text-decoration: none;
-    transition: background-color 0.12s ease-out, border-color 0.12s ease-out;
-}
-
-.lost-way:hover { background: var(--wood-mid); border-color: var(--amber); }
-.lost-way:focus-visible { outline: 2px solid var(--amber-bright); outline-offset: 2px; }
-
-.lost-way-name {
-    font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
-    font-size: 0.5625rem;
-    font-weight: 400;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--amber-bright);
-}
-
-.lost-way-note {
-    font-size: 0.76rem;
-    line-height: 1.4;
-    color: var(--parchment-dim);
-}
-
+/* The note about a broken link, set off from the explanation above by a
+   hairline, then the two buttons under it that act on it (2 Dec 2026, the
+   owner's: the note above the buttons, the report above the way back). */
 .lost-foot {
-    margin: 26px auto 0;
-    max-width: 44ch;
-    font-size: 0.76rem;
+    margin: 24px auto 0;
+    padding-top: 18px;
+    max-width: 46ch;
+    border-top: 1px solid color-mix(in srgb, var(--chrome-border) 70%, transparent);
+    font-size: 0.85rem;
     line-height: 1.6;
     /* --unknown is the site's "this is greyed out" colour, and against the
        patterned background it read as disabled rather than as quiet. */
     color: var(--parchment-dim);
+    text-wrap: pretty;
+}
+
+/* Stacked, one under the other, the same width, centred. */
+.lost-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin: 16px 0 0;
+}
+
+/* The site's small button, .view-switch-btn (the archive's Timeline and
+   Furni), as it is: its own colours and its own 9px pixel face, which is the
+   only size Volter Goldfish is drawn for (2 Dec 2026, the owner's: at 10px
+   the lettering looked distorted, and the way back's amber read as "on").
+   Only taller and wider here, with nothing else on the page to press. */
+.lost-btn {
+    justify-content: center;
+    width: 200px;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 6px 18px;
+    text-decoration: none;
+}
+.lost-btn:focus-visible { outline: 2px solid var(--amber-bright); outline-offset: 2px; }
+
+@media (max-width: 480px) {
+    .lost-sheet { padding: 26px 18px 22px; }
+    .lost-title { font-size: 1.5rem; }
 }
 
 /* ==========================================================================
@@ -21574,6 +21584,8 @@ body.is-viewer .admin-panel[data-panel="errors"] .se-write { display: none !impo
 .de-chip.se-kind-rejection { border-color: var(--danger); border-style: dashed; color: var(--danger-text, var(--danger)); }
 .de-chip.se-kind-fetch,
 .de-chip.se-kind-resource { border-color: var(--amber); color: var(--amber-bright); }
+/* A 404 is not a fault (2 Dec 2026): dotted and quiet, so it never reads as one of the red ones. */
+.de-chip.se-kind-notfound { border-style: dotted; opacity: 0.85; }
 .de-chip.se-regressed { background: var(--danger); border-color: var(--danger); color: #fff; }
 .de-chip.se-status-resolved { border-color: var(--ok, #7fb069); color: var(--ok, #7fb069); }
 .de-chip.se-status-ignored { border-style: dashed; }

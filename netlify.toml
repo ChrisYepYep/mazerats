@@ -310,6 +310,70 @@
   status = 301
   force = true
 
+# The words people try for the atlas (2 Dec 2026, the owner's: Umami showed a
+# visitor typing /hogwarts and getting the 404). These match exactly as
+# written, lower case; any other capitalisation or a near-miss spelling is
+# caught on the 404 page itself by js/lost.js, which keeps the same words.
+[[redirects]]
+  from = "/hogwarts"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/hogwart"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/hogwarts-map"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/atlas"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/sorcerers-atlas"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/sorcerersatlas"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/the-sorcerers-atlas"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wizards"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wizzard"
+  to = "/wizard"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/wizard-map"
+  to = "/wizard"
+  status = 301
+  force = true
+
 # Unlike the rest, no file stands behind this one any more: glyphs.html was
 # folded into the homepage as the Alt Codes window. Kept so an old link or
 # bookmark still lands on the sheet rather than on a 404.

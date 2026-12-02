@@ -11,7 +11,7 @@
 
    GET    any signed-in admin role, as every other admin read.
             ?status=open|resolved|ignored|all   (default open)
-            ?kind=error|rejection|resource|fetch|console|handled|function
+            ?kind=error|rejection|resource|fetch|console|handled|notfound|function
             ?q=<text>          message or source contains it, any case
             ?sort=last|count|first|visitors     (default last; "first" is the
                                most recently FIRST-seen, i.e. the newest bugs)

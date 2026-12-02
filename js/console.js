@@ -342,6 +342,15 @@ document.addEventListener("DOMContentLoaded", () => {
     // and on hashchange, same pattern as js/home.js's own openEventFromHash.
     function openPrivacyFromHash() {
         if (location.hash === "#submit-entry") return openEntryFromHash();
+        /* /home#contact-us: the Contact Us form itself (2 Dec 2026, the
+           owner's), where the 404 page sends a visitor to report a broken
+           link. Taken off the address once open, as #submit-entry is. */
+        if (location.hash === "#contact-us") {
+            if (!pages.message) return;
+            openConsole("message");
+            try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) { /* a sandboxed frame */ }
+            return;
+        }
         if (location.hash !== "#privacy") return;
         openConsole("privacy");
     }

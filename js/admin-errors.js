@@ -74,9 +74,11 @@
         fetch: { label: "Server call", long: "A call to our server failed, or answered 5xx" },
         console: { label: "Console", long: "Something wrote console.error" },
         handled: { label: "Caught", long: "Code caught an error and reported it" },
+        /* 2 Dec 2026, the owner's: not a fault in the site, an address somebody tried that has no page (js/lost.js). */
+        notfound: { label: "404 page", long: "Not a code error: somebody opened an address with no page and got the 404 page. The address is in the message" },
         function: { label: "Function", long: "A server function crashed or answered 5xx" }
     };
-    const KIND_ORDER = ["error", "rejection", "resource", "fetch", "console", "handled", "function"];
+    const KIND_ORDER = ["error", "rejection", "resource", "fetch", "console", "handled", "function", "notfound"];
     const STATUSES = [["open", "Open"], ["resolved", "Resolved"], ["ignored", "Ignored"], ["all", "All"]];
     const SORTS = [["last", "Most recent"], ["count", "Most frequent"], ["visitors", "Most visitors"], ["first", "Newest"]];
 

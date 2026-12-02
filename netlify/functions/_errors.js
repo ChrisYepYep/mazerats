@@ -145,7 +145,8 @@ const FUNCTION_PER_HOUR = 2000;
    make. */
 const SAMPLE_MAX_BYTES = 4096;
 
-const KINDS = ["error", "rejection", "resource", "fetch", "console", "handled", "function"];
+/* "notfound" (2 Dec 2026, the owner's): an address that reached the 404 page, sent by js/lost.js; the address is the message. */
+const KINDS = ["error", "rejection", "resource", "fetch", "console", "handled", "notfound", "function"];
 // "function" reports are made on the server alone; a browser claiming one is lying.
 const CLIENT_KINDS = new Set(KINDS.filter(k => k !== "function"));
 const STATUSES = ["open", "resolved", "ignored"];

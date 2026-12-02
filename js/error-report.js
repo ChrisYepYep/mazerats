@@ -37,7 +37,7 @@
    numbers, booleans and short strings. */
 (function () {
     "use strict";
-    var noop = { report: function () {}, flush: function () {}, leaving: function () {} };
+    var noop = { report: function () {}, flush: function () {}, leaving: function () {}, notFound: function () {} };
     try {
         if (window.MazeErrors) return;             // loaded twice: the first copy has it
         var nav = window.navigator || {};
@@ -1014,6 +1014,15 @@
                     }
                     var top = topFrame(stack);
                     capture("handled", { message: message, source: top.source, line: top.line, col: top.col, stack: stack, context: ctx });
+                } catch (e) { /* never */ }
+            },
+            /* An address with no page, from the 404 page (js/lost.js, 2 Dec
+               2026, the owner's): listed in the Warren's Errors tab as a "404",
+               one group per address, so he can see what people try. */
+            notFound: function (path) {
+                try {
+                    var p = cleanUrl(String(path || location.pathname), 300) || "/";
+                    capture("notfound", { message: "404, no page at " + p, source: p });
                 } catch (e) { /* never */ }
             },
             // Sends what is waiting now rather than in two seconds.

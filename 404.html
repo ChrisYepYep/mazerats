@@ -10,7 +10,11 @@
     <!-- Error reporting, first, and the build it was deployed as: see the
          note on these two lines in home.html's <head> (28 Sept 2026). -->
     <meta name="mazerats:build" content="dev">
-    <script src="/js/error-report.js?v=6"></script>
+    <script src="/js/error-report.js?v=7"></script>
+    <!-- A near miss for the atlas (/Hogwarts, /wizrd) goes to /wizard before
+         anything is drawn; any other address is reported to the Warren's
+         Errors tab as a 404 (2 Dec 2026, the owner's). See the file. -->
+    <script src="/js/lost.js?v=1"></script>
     <!-- Fonts: self-hosted, declared in css/style.css (2 Nov 2026); see home.html. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#120c07">
@@ -168,33 +172,31 @@
              go back to, so the X is a plain link there, and works with no script. -->
         <div class="chrome-window lost-window">
         <div class="chrome-titlebar">
-            <h2 aria-hidden="true">Lost in the maze</h2>
+            <h2 aria-hidden="true">Page Not Found</h2>
             <a class="chrome-close" href="/home" aria-label="Close and go to the archive"><img src="/assets/img/modal_topclose_x.png" alt="" aria-hidden="true"></a>
         </div>
         <div class="chrome-frame">
         <div class="lost-sheet">
         <p class="lost-code" aria-hidden="true">404</p>
         <h1 class="lost-title">You have taken a wrong turn</h1>
-        <p class="lost-lede">There is no page at that address. It may have been renamed, it may never
-            have existed, or the link that brought you here may be older than the thing it points at.</p>
+        <!-- The address they tried, filled in by js/lost.js (as text, never
+             markup). Hidden until then, so with no script there is no empty box. -->
+        <p class="lost-path" id="lost-path" hidden>No page at <code class="lost-path-text" id="lost-path-text"></code></p>
+        <p class="lost-lede">It may have been renamed or removed, or the link that brought you here
+            may be older than the page it pointed to.</p>
 
-        <!-- One way back, not three.
+        <p class="lost-foot">Followed a link on Maze Rats to get here? Tell us where it was through
+            the Maze Rats Console and we'll look into it.</p>
 
-             The atlas and Guess the Maze were offered here too. Both are
-             reachable from the archive — the atlas by its own address, the
-             games from the menu on the archive's right-hand edge — so
-             listing them turned the one thing this page has to say into a
-             choice of three, and the choice mattered least to the person
-             who most needs this page: somebody who arrived by mistyping. -->
-        <div class="lost-ways">
-            <a class="lost-way" href="/home">
-                <span class="lost-way-name">The archive</span>
-                <span class="lost-way-note">Every maze and event, searchable</span>
-            </a>
+        <!-- One way to tell us and one way back, stacked, the report first (2 Dec
+             2026, the owner's). The report used to go to the Discord; it now
+             opens the console's Contact Us form on the homepage (js/console.js's
+             #contact-us). The atlas and the games are reached from the archive,
+             so they are not offered here. -->
+        <div class="lost-actions">
+            <a class="view-switch-btn lost-btn" href="/home#contact-us">Report a broken link</a>
+            <a class="view-switch-btn lost-btn" href="/home">Back to the archive</a>
         </div>
-
-        <p class="lost-foot">If you followed a link from somewhere on this site, it is a fault worth
-            knowing about, so let us know on the <a href="https://discord.gg/Fw4daP4KBg" target="_blank" rel="noopener">Maze Rats Discord</a>.</p>
         </div>
         </div>
         </div>
