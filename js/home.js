@@ -13292,7 +13292,34 @@ document.addEventListener("DOMContentLoaded", () => {
                row's own window, the spine on Escape, or whatever was
                clicked). */
             menu.toggleAttribute("inert", !open);
+            if (open) fitMenu();
         }
+
+        /* ON A PHONE THE PANEL STAYS INSIDE THE WINDOW (2 Dec 2026, the
+           owner's bug). Below 900px the panel drops from the titlebar over
+           the archive window, and with ARCHIVE and GAMES both open it is
+           about 1180px tall: it ran past the window's foot, under the
+           fansite links and the footer (which paint over it), and the page
+           grew past the footer to hold it. So its height is capped at the
+           room between its top and the window's foot (and at the screen's
+           height, so all of it can be scrolled without scrolling the page),
+           and it scrolls inside itself — see .side-menu in the 900px block
+           of css/style.css, which reads --menu-room. Measured rather than a
+           fixed figure because the window's height is the archive's: a
+           search with one result makes it short, the full list long, and
+           every skin draws the same box. Never below 220px, so a very short
+           window still shows a usable handful of rows. */
+        const narrow = window.matchMedia("(max-width: 900px)");
+        function fitMenu() {
+            if (!isOpen() || !narrow.matches) { drawer.style.removeProperty("--menu-room"); return; }
+            const stack = drawer.parentElement;
+            const top = drawer.getBoundingClientRect().top + menu.offsetTop;
+            const foot = stack.getBoundingClientRect().bottom;
+            const room = Math.min(foot - top - 10, window.innerHeight - 24);
+            drawer.style.setProperty("--menu-room", Math.max(220, Math.floor(room)) + "px");
+        }
+        window.addEventListener("resize", fitMenu);
+        if (typeof ResizeObserver === "function") new ResizeObserver(fitMenu).observe(drawer.parentElement);
         // Closed at load, so inert from the start.
         menu.setAttribute("inert", "");
 

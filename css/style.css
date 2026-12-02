@@ -14560,7 +14560,21 @@ body[data-page="admin"] #activity-sessions {
         display: none;
     }
 
-    .side-drawer.is-open .side-menu { display: flex; }
+    /* Kept inside the archive window, scrolling within itself once ARCHIVE
+       and GAMES are open (2 Dec 2026): it ran under the fansites and the
+       footer and stretched the page past them. --menu-room is the room
+       left above the window's foot, set by fitMenu in js/home.js; the
+       fallback is the screen's height less the titlebar's. */
+    .side-drawer.is-open .side-menu {
+        display: flex;
+        max-height: var(--menu-room, calc(100vh - 120px));
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+    /* A column with a cap squeezes its rows rather than overflowing. */
+    .side-drawer.is-open .side-menu > * { flex-shrink: 0; }
 
     /* The spotlight's tab: the burger's mirror image, a square at the
        titlebar's LEFT end. The word was tried beside the burger first and
