@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1236 rules, 1973 declarations, hues 214 (surfaces) / 196 (accents).
+   1250 rules, 1998 declarations, hues 214 (surfaces) / 196 (accents).
 */
 :root[data-theme="frost"] {
     --bg-black: #02060c;
@@ -236,6 +236,21 @@ html[data-theme="frost"]::-webkit-scrollbar-button {
     color: #b0b0f0;
     box-shadow: 0 0 8px 2px rgba(114, 114, 218, 0.6);
     background-color: rgba(114, 114, 218, 0.14);
+}
+
+html[data-theme="frost"] body a.header-badge.header-home-link {
+    border-color: var(--amber);
+    color: var(--amber-bright);
+    background-color: transparent;
+}
+
+html[data-theme="frost"] body a.header-badge.header-home-link:hover,
+html[data-theme="frost"] body a.header-badge.header-home-link:focus-visible {
+    color: #ffffff;
+    box-shadow: 0 0 8px 2px rgba(42, 147, 186, 0.5);
+    box-shadow: 0 0 8px 2px color-mix(in srgb, var(--amber) 60%, transparent);
+    background-color: rgba(42, 147, 186, 0.14);
+    background-color: color-mix(in srgb, var(--amber) 16%, transparent);
 }
 
 [data-theme="frost"] .header-events-label {
@@ -712,6 +727,32 @@ html[data-theme="frost"]:not([data-theme]):not([data-dark]) .chrome-nav-top .chr
 
 [data-theme="frost"] .status-archive {
     color: var(--danger-text);
+}
+
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .opening-card .opening-name,
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .opening-game .opening-name {
+    color: #c2d3da;
+}
+
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .opening-card .opening-sub,
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .opening-game .opening-sub,
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .updatelog-change {
+    color: #cbd6da;
+}
+
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-open,
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-upcoming {
+    color: #aac291;
+}
+
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-past,
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-unknown {
+    color: #d0d6d8;
+}
+
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-closed,
+html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-archive {
+    color: #d7e5eb;
 }
 
 [data-theme="frost"] .status-live {
@@ -2347,6 +2388,39 @@ html[data-theme="frost"]:not([data-theme]) .room-links-refs-text a:focus-visible
     );
 }
 
+html[data-theme="frost"][data-theme="vice"][data-gta-loader] .site-loader {
+    background: #000;
+}
+
+html[data-theme="frost"][data-theme="vice"][data-gta-loader] .site-loader .site-loader-inner .site-loader-wordmark {
+    color: #fff;
+    text-shadow: 5px 4px 0 #ff2e88, 10px 8px 0 #000;
+}
+
+html[data-theme="frost"][data-theme="vice"][data-gta-loader] .site-loader::before {
+    background: #ff5fa2;
+    color: #fff;
+    box-shadow: 3px 3px 0 #000;
+}
+
+html[data-theme="frost"][data-theme="vice"][data-gta-loader] .site-loader .site-loader-inner {
+    background: #000;
+}
+
+html[data-theme="frost"][data-theme="vice"][data-gta-loader] .site-loader .site-loader-label {
+    color: #bfd9e2;
+}
+
+html[data-theme="frost"][data-theme="vice"][data-gta-loader] .site-loader .site-loader-track {
+    border: 0;
+    background: #1a1a1a;
+    box-shadow: none;
+}
+
+html[data-theme="frost"][data-theme="vice"][data-gta-loader] .site-loader .site-loader-fill {
+    background: #ff5fa2;
+}
+
 [data-theme="frost"] .admin-panel-title {
     color: var(--amber-bright);
 }
@@ -2664,6 +2738,10 @@ html[data-theme="frost"]:not([data-theme]) .modal-article-source a:hover {
 [data-theme="frost"] .timeline-open:hover,
 [data-theme="frost"] .timeline-open:focus-visible {
     color: var(--amber-bright);
+}
+
+[data-theme="frost"] .timeline-entry-body .timeline-open::after {
+    background: transparent;
 }
 
 [data-theme="frost"] .timeline-entry-by {
@@ -4525,6 +4603,10 @@ html[data-theme="frost"]:not([data-theme]) .guess-board-rank {
     border-color: var(--amber);
 }
 
+[data-theme="frost"] .ctl-hint {
+    color: var(--parchment-dim);
+}
+
 [data-theme="frost"] .theme-dot {
     border: 1px solid rgba(0, 0, 0, 0.55);
 }
@@ -4897,39 +4979,31 @@ html[data-theme="frost"]:not([data-theme]) .guess-board-rank {
 }
 
 [data-theme="frost"] .lost-code {
-    color: rgba(147, 196, 213, 0.34);
-    text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55);
+    color: var(--amber);
+    background-image: linear-gradient(180deg, var(--amber) 15%, color-mix(in srgb, var(--amber) 68%, #000) 100%);
+    filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.5));
+}
+
+[data-theme="frost"] .lost-path {
+    color: var(--parchment-dim);
+}
+
+[data-theme="frost"] .lost-path-text {
+    border: 1px solid var(--chrome-border);
+    background: rgba(0, 0, 0, 0.28);
+    color: var(--parchment);
 }
 
 [data-theme="frost"] .lost-lede {
     color: var(--parchment-dim);
 }
 
-[data-theme="frost"] .lost-way {
-    background: linear-gradient(#0e1926, #09131f);
-    border: 1px solid var(--chrome-border);
-    box-shadow: inset 0 1px 0 var(--chrome-highlight), 0 1px 0 rgba(0, 0, 0, 0.35);
-}
-
-[data-theme="frost"] .lost-way:hover {
-    background: var(--wood-mid);
-    border-color: var(--amber);
-}
-
-[data-theme="frost"] .lost-way:focus-visible {
-    outline: 2px solid var(--amber-bright);
-}
-
-[data-theme="frost"] .lost-way-name {
-    color: var(--amber-bright);
-}
-
-[data-theme="frost"] .lost-way-note {
-    color: var(--parchment-dim);
-}
-
 [data-theme="frost"] .lost-foot {
     color: var(--parchment-dim);
+}
+
+[data-theme="frost"] .lost-btn:focus-visible {
+    outline: 2px solid var(--amber-bright);
 }
 
 @media (pointer: coarse) {
@@ -6305,98 +6379,6 @@ html[data-theme="frost"][data-skin][data-skin] .opening-featured .chrome-list-ro
     border-color: var(--danger);
     color: #fff0ec;
     box-shadow: 0 0 8px rgba(161, 70, 47, 0.65);
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader {
-    z-index: 10080;
-    background: #000;
-    display: block;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader .site-loader-inner .site-loader-wordmark {
-    display: block;
-    position: absolute;
-    right: 40px;
-    bottom: 116px;
-    z-index: 3;
-    margin: 0;
-    text-align: right;
-    font: normal 900 clamp(48px, 9vw, 92px)/0.82 'Montserrat', sans-serif;
-    letter-spacing: -2px;
-    color: #fff;
-    text-shadow: 5px 4px 0 #ff2e88, 10px 8px 0 #000;
-    pointer-events: none;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader .site-loader-wordmark span {
-    font-size: 1em;
-    transform: skewX(-14deg);
-    transform-origin: 50% 85%;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader::before {
-    content: "VICE CITY";
-    position: absolute;
-    right: 40px;
-    bottom: 80px;
-    z-index: 3;
-    padding: 4px 12px;
-    background: #ff5fa2;
-    font: 900 clamp(13px, 1.6vw, 20px) 'Montserrat', sans-serif;
-    letter-spacing: 4px;
-    color: #fff;
-    box-shadow: 3px 3px 0 #000;
-    pointer-events: none;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader .site-loader-inner {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 2;
-    height: 64px;
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 18px;
-    padding: 0 30px;
-    background: #000;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader .site-loader-label {
-    color: #ffd166;
-    min-width: 9ch;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader .site-loader-track {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: auto;
-    height: 3px;
-    padding: 0;
-    border: 0;
-    background: #1a1a1a;
-    box-shadow: none;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader .site-loader-fill {
-    background: #ff5fa2;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader::after {
-    right: 18px;
-    bottom: 108px;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader::before {
-    right: 18px;
-    bottom: 76px;
-}
-
-html[data-theme="frost"][data-theme="vice"] .site-loader .site-loader-inner {
-    padding: 0 16px;
 }
 
 [data-theme="frost"] .guess-board-cell {

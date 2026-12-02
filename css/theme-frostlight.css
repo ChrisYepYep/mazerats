@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1236 rules, 1973 declarations, hues 208 (surfaces) / 216 (accents).
+   1250 rules, 1998 declarations, hues 208 (surfaces) / 216 (accents).
 */
 :root[data-light] {
     --bg-black: #5f91bd;
@@ -236,6 +236,21 @@ html[data-light] a.header-badge:hover {
     color: #b0b0f0;
     box-shadow: 0 0 8px 2px rgba(114, 114, 218, 0.6);
     background-color: rgba(114, 114, 218, 0.14);
+}
+
+html[data-light] body a.header-badge.header-home-link {
+    border-color: #456480;
+    color: #1e3558;
+    background-color: transparent;
+}
+
+html[data-light] body a.header-badge.header-home-link:hover,
+html[data-light] body a.header-badge.header-home-link:focus-visible {
+    color: #0e1c30;
+    box-shadow: 0 0 8px 2px rgba(239, 244, 248, 0.5);
+    box-shadow: 0 0 8px 2px color-mix(in srgb, #f0f4f9 60%, transparent);
+    background-color: rgba(203, 219, 234, 0.14);
+    background-color: color-mix(in srgb, #cbdcea 16%, transparent);
 }
 
 html[data-light] .header-events-label {
@@ -712,6 +727,32 @@ html[data-light] .status-past {
 
 html[data-light] .status-archive {
     color: #1b365e;
+}
+
+html[data-light]:not([data-light]):not([data-dark]) .opening-card .opening-name,
+html[data-light]:not([data-light]):not([data-dark]) .opening-game .opening-name {
+    color: #1b304f;
+}
+
+html[data-light]:not([data-light]):not([data-dark]) .opening-card .opening-sub,
+html[data-light]:not([data-light]):not([data-dark]) .opening-game .opening-sub,
+html[data-light]:not([data-light]):not([data-dark]) .updatelog-change {
+    color: #1e2f49;
+}
+
+html[data-light]:not([data-light]):not([data-dark]) .timeline-badge.status-open,
+html[data-light]:not([data-light]):not([data-dark]) .timeline-badge.status-upcoming {
+    color: #aac291;
+}
+
+html[data-light]:not([data-light]):not([data-dark]) .timeline-badge.status-past,
+html[data-light]:not([data-light]):not([data-dark]) .timeline-badge.status-unknown {
+    color: #1e2f49;
+}
+
+html[data-light]:not([data-light]):not([data-dark]) .timeline-badge.status-closed,
+html[data-light]:not([data-light]):not([data-dark]) .timeline-badge.status-archive {
+    color: #152a49;
 }
 
 html[data-light] .status-live {
@@ -2347,6 +2388,39 @@ html[data-light] .site-loader-fill {
     );
 }
 
+html[data-light][data-theme="vice"][data-gta-loader] .site-loader {
+    background: #dde6ee;
+}
+
+html[data-light][data-theme="vice"][data-gta-loader] .site-loader .site-loader-inner .site-loader-wordmark {
+    color: #142034;
+    text-shadow: 5px 4px 0 #ff2e88, 10px 8px 0 #ffffff;
+}
+
+html[data-light][data-theme="vice"][data-gta-loader] .site-loader::before {
+    background: #ff5fa2;
+    color: #142034;
+    box-shadow: 3px 3px 0 #000;
+}
+
+html[data-light][data-theme="vice"][data-gta-loader] .site-loader .site-loader-inner {
+    background: #dde6ee;
+}
+
+html[data-light][data-theme="vice"][data-gta-loader] .site-loader .site-loader-label {
+    color: #182f51;
+}
+
+html[data-light][data-theme="vice"][data-gta-loader] .site-loader .site-loader-track {
+    border: 0;
+    background: #dde6ee;
+    box-shadow: none;
+}
+
+html[data-light][data-theme="vice"][data-gta-loader] .site-loader .site-loader-fill {
+    background: #ff5fa2;
+}
+
 html[data-light] .admin-panel-title {
     color: #1e3558;
 }
@@ -2664,6 +2738,10 @@ html[data-light] .timeline-open {
 html[data-light] .timeline-open:hover,
 html[data-light] .timeline-open:focus-visible {
     color: #1e3558;
+}
+
+html[data-light] .timeline-entry-body .timeline-open::after {
+    background: transparent;
 }
 
 html[data-light] .timeline-entry-by {
@@ -4525,6 +4603,10 @@ html[data-light] .ctl-input:focus {
     border-color: #456480;
 }
 
+html[data-light] .ctl-hint {
+    color: #1e2f49;
+}
+
 html[data-light] .theme-dot {
     border: 1px solid rgba(0, 0, 0, 0.55);
 }
@@ -4897,39 +4979,31 @@ html[data-light] .lost-sheet {
 }
 
 html[data-light] .lost-code {
-    color: rgba(26, 52, 91, 0.34);
-    text-shadow: 0 3px 0 rgba(255, 255, 255, 0.55);
+    color: #273e60;
+    background-image: linear-gradient(180deg, #cbdcea 15%, color-mix(in srgb, #cbdcea 68%, #dde6ee) 100%);
+    filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.5));
+}
+
+html[data-light] .lost-path {
+    color: #1e2f49;
+}
+
+html[data-light] .lost-path-text {
+    border: 1px solid var(--chrome-border);
+    background: rgba(243, 248, 252, 0.28);
+    color: #1b2a41;
 }
 
 html[data-light] .lost-lede {
     color: #1e2f49;
 }
 
-html[data-light] .lost-way {
-    background: linear-gradient(#97b7d4, #84abcd);
-    border: 1px solid var(--chrome-border);
-    box-shadow: inset 0 1px 0 #d9e5f0, 0 1px 0 rgba(23, 53, 79, 0.175);
-}
-
-html[data-light] .lost-way:hover {
-    background: #9bbad6;
-    border-color: #456480;
-}
-
-html[data-light] .lost-way:focus-visible {
-    outline: 2px solid #3f6e97;
-}
-
-html[data-light] .lost-way-name {
-    color: #1e3558;
-}
-
-html[data-light] .lost-way-note {
-    color: #1e2f49;
-}
-
 html[data-light] .lost-foot {
     color: #1e2f49;
+}
+
+html[data-light] .lost-btn:focus-visible {
+    outline: 2px solid #3f6e97;
 }
 
 @media (pointer: coarse) {
@@ -5786,7 +5860,7 @@ html[data-light] .opening {
 
 html[data-light] .opening-spot {
     border: 1px solid var(--chrome-border);
-    box-shadow: 2px 2px 0 rgba(23, 53, 79, 0.2);
+    box-shadow: 2px 2px 0 rgba(23, 53, 79, 0.125);
 }
 
 html[data-light] .opening-spot .spotlight-frame {
@@ -6305,98 +6379,6 @@ html[data-light] .admin-action-pill.admin-pill-danger:hover:not(:disabled) {
     border-color: var(--danger);
     color: #fff0ec;
     box-shadow: 0 0 8px rgba(161, 70, 47, 0.65);
-}
-
-html[data-light][data-theme="vice"] .site-loader {
-    z-index: 10080;
-    background: #000;
-    display: block;
-}
-
-html[data-light][data-theme="vice"] .site-loader .site-loader-inner .site-loader-wordmark {
-    display: block;
-    position: absolute;
-    right: 40px;
-    bottom: 116px;
-    z-index: 3;
-    margin: 0;
-    text-align: right;
-    font: normal 900 clamp(48px, 9vw, 92px)/0.82 'Montserrat', sans-serif;
-    letter-spacing: -2px;
-    color: #fff;
-    text-shadow: 5px 4px 0 #ff2e88, 10px 8px 0 #000;
-    pointer-events: none;
-}
-
-html[data-light][data-theme="vice"] .site-loader .site-loader-wordmark span {
-    font-size: 1em;
-    transform: skewX(-14deg);
-    transform-origin: 50% 85%;
-}
-
-html[data-light][data-theme="vice"] .site-loader::before {
-    content: "VICE CITY";
-    position: absolute;
-    right: 40px;
-    bottom: 80px;
-    z-index: 3;
-    padding: 4px 12px;
-    background: #ff5fa2;
-    font: 900 clamp(13px, 1.6vw, 20px) 'Montserrat', sans-serif;
-    letter-spacing: 4px;
-    color: #fff;
-    box-shadow: 3px 3px 0 #000;
-    pointer-events: none;
-}
-
-html[data-light][data-theme="vice"] .site-loader .site-loader-inner {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 2;
-    height: 64px;
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 18px;
-    padding: 0 30px;
-    background: #000;
-}
-
-html[data-light][data-theme="vice"] .site-loader .site-loader-label {
-    color: #ffd166;
-    min-width: 9ch;
-}
-
-html[data-light][data-theme="vice"] .site-loader .site-loader-track {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: auto;
-    height: 3px;
-    padding: 0;
-    border: 0;
-    background: #1a1a1a;
-    box-shadow: none;
-}
-
-html[data-light][data-theme="vice"] .site-loader .site-loader-fill {
-    background: #ff5fa2;
-}
-
-html[data-light][data-theme="vice"] .site-loader::after {
-    right: 18px;
-    bottom: 108px;
-}
-
-html[data-light][data-theme="vice"] .site-loader::before {
-    right: 18px;
-    bottom: 76px;
-}
-
-html[data-light][data-theme="vice"] .site-loader .site-loader-inner {
-    padding: 0 16px;
 }
 
 html[data-light] .guess-board-cell {

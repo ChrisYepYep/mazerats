@@ -20118,7 +20118,11 @@ textarea.ctl-input.de-note {
        filter, not text-shadow: under a clipped background a text-shadow shows
        through the letters. */
     color: var(--amber);
-    background: linear-gradient(180deg, var(--amber) 15%, color-mix(in srgb, var(--amber) 68%, #000) 100%);
+    /* background-image, never the background shorthand (2 Dec 2026): the
+       palettes' sheets (tools/themes.js) restate colour declarations, and a
+       restated shorthand reset background-clip, painting the gradient as a
+       solid block over the numerals under the Christmas skin's Frost. */
+    background-image: linear-gradient(180deg, var(--amber) 15%, color-mix(in srgb, var(--amber) 68%, #000) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
