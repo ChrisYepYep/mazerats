@@ -41,7 +41,7 @@ const db = { collection: n => coll(n) };
 /* ---- the modules, with the database and auth faked */
 let ROLE = "owner";
 const fakes = {
-    "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {} },
+    "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {}, ensureTtlIndex: async () => {} },
     "./_auth": {
         isAuthorized: e => e.headers["x-admin-token"] === "good", roleOf: async () => ROLE,
         UNAUTHORIZED: { statusCode: 401, headers: {}, body: "{}" }, AUTH_UNAVAILABLE: { statusCode: 503, headers: {}, body: "{}" },

@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1250 rules, 1998 declarations, hues 214 (surfaces) / 196 (accents).
+   1252 rules, 2000 declarations, hues 214 (surfaces) / 196 (accents).
 */
 :root[data-theme="frost"] {
     --bg-black: #02060c;
@@ -2031,6 +2031,14 @@ html[data-theme="frost"]:not([data-theme]) .room-links-refs-text a:focus-visible
 
 [data-theme="frost"] .console-privacy-list li::before {
     background: currentColor;
+}
+
+[data-theme="frost"] .privacy-switch-console {
+    color: #eeeeee;
+}
+
+[data-theme="frost"] .privacy-switch-doc {
+    color: var(--parchment);
 }
 
 [data-theme="frost"] .console-empty-page {

@@ -11,7 +11,8 @@
      looked at          once a minute, and on coming back to the tab, but never twice within MIN_GAP_MS;
      in the background  every HIDDEN_MS, telling the server so (it counts that check-in for longer);
      hidden for good    nothing after STOP_HIDDEN_MS in the background, so the tab drops out of the count until it is looked at again.
-   And not at all with Do Not Track or Global Privacy Control on, as js/track.js, or for a bot or a crawler that runs scripts. */
+   And not at all with Do Not Track or Global Privacy Control on, as js/track.js, or for a bot or a crawler that runs scripts, or with the
+   privacy policy's switch off (localStorage mazerats_no_clicklog, 3 Dec 2026), which is read before every check-in. */
 (function () {
     "use strict";
     if (window.top !== window) return;
@@ -37,7 +38,9 @@
     const hidden = () => document.visibilityState === "hidden";
     let hiddenSince = hidden() ? Date.now() : 0;
 
+    function switchedOff() { try { return localStorage.getItem("mazerats_no_clicklog") === "1"; } catch (e) { return false; } }
     function send(leaving) {
+        if (switchedOff()) return;
         if (leaving) {
             const body = JSON.stringify({ id, live: true, leaving: true });
             try { if (navigator.sendBeacon && navigator.sendBeacon(URL_, new Blob([body], { type: "application/json" }))) return; } catch (e) { /* fetch below */ }

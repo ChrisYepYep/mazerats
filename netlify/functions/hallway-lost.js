@@ -64,7 +64,7 @@
    `hallway_lost_seen`; Visitor numbers in `hallway_lost_visitors`. */
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
-const { getDb, ensureUniqueIndex } = require("./_db");
+const { getDb, ensureUniqueIndex, ensureTtlIndex } = require("./_db");
 const { playerFrom } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 const { writeRefusal, withoutBanned, netHashFor } = require("./_bans");
@@ -201,15 +201,26 @@ async function newVisitor(db, event) {
 }
 /* (9 Nov scan, finding 3) Numbers used to be held for all time, and drawn by trial: 30 tries at three digits, then 10 at four. Past the
    first ~1000 Visitors every new one cost 30 failed inserts, and the whole space ran out at about 9,900, locking every signed-out player
-   out of Lost Property for good. Now a number comes back once its Visitor hasn't started a search for VISITOR_IDLE_DAYS (a TTL on `at`,
-   which each start renews; a Visitor coming back after that is given a new number on the same id, keeping their record), a few tries
-   per size and then a bigger size, and a size found full is skipped for a while on this instance. */
-const VISITOR_IDLE_DAYS = 56, TRIES = 6, SIZES = [[1, 1000], [1000, 10000], [10000, 100000]], fullUntil = new Map();
+   out of Lost Property for good. Now it's a few tries per size and then a bigger size, and a size found full is skipped for a while on
+   this instance. (From then until 3 Dec 2026 a number also came back after 56 idle days, which the next note undoes.) */
+/* NUMBERS ARE NEVER REUSED (3 Dec 2026, the owner's: "visitor's stay on the scoreboard, we just remove any data attached to it after 60
+   days if non-active; visitor number's can't be used by different users"). The number's row has no expiry now, so a number is only ever
+   one Visitor's and the board's "Visitor 123" always means the same person; a Visitor coming back after any time keeps theirs. What they've
+   found (the _seen row) still goes VISITOR_IDLE_DAYS after their last find. The old TTL index on the numbers is dropped once per warm
+   instance. A sixth digit is there for when five run out. */
+const VISITOR_IDLE_DAYS = 60, TRIES = 6, SIZES = [[1, 1000], [1000, 10000], [10000, 100000], [100000, 1000000]], fullUntil = new Map();
 let visitorIndexes = false;
 async function visitorsCol(db) {
     const col = db.collection(COLLECTION + "_visitors");
     await ensureUniqueIndex(col, ["n"]);
-    if (!visitorIndexes) { visitorIndexes = true; await col.createIndex({ at: 1 }, { expireAfterSeconds: VISITOR_IDLE_DAYS * 86400 }).catch(e => console.error("hallway-lost: visitors' TTL index", e)); await col.createIndex({ v: 1 }).catch(() => {}); }
+    if (!visitorIndexes) {
+        visitorIndexes = true;
+        try {
+            const ttl = (await col.indexes()).find(i => i.expireAfterSeconds != null);
+            if (ttl) await col.dropIndex(ttl.name);
+        } catch (e) { console.error("hallway-lost: visitors' old TTL index", e); }
+        await col.createIndex({ v: 1 }).catch(() => {});
+    }
     return col;
 }
 async function drawNumber(db, v) {
@@ -225,7 +236,7 @@ async function drawNumber(db, v) {
     }
     return 0;
 }
-/* a Visitor starting a search: their number's kept another VISITOR_IDLE_DAYS; if it was let go while they were away, a new one */
+/* a Visitor starting a search: `at` notes when they last played; a number whose row is gone (only ever by hand) gets a new one */
 async function keepVisitor(db, had) {
     const col = await visitorsCol(db), r = await col.findOneAndUpdate({ v: had.v, n: had.n }, { $set: { at: new Date() } }, { returnDocument: "after" });
     const doc = r && r.value !== undefined ? r.value : r;
@@ -418,11 +429,11 @@ async function handler(event) {
     /* signed in mid-search: the Visitor's search comes with them (carrySearch, 30 Nov 2026) */
     if (who.player) await carrySearch(db, opens, id, who.name, body.v, now, player && player.iat).catch(e => console.error("hallway-lost: guest's search", e));
     /* (15 Nov scan, server finding 10) rows nobody tidied: an open search goes OPEN_TTL_DAYS after its start, and what a player has found
-       VISITOR_IDLE_DAYS after their last find, as a Visitor's number does. Once per warm instance. */
+       VISITOR_IDLE_DAYS after a Visitor's last find. Once per warm instance. */
     if (!tidyIndexes) {
         tidyIndexes = true;
         await opens.createIndex({ at: 1 }, { expireAfterSeconds: OPEN_TTL_DAYS * 86400 }).catch(e => console.error("hallway-lost: open searches' TTL index", e));
-        await seenCol.createIndex({ at: 1 }, { expireAfterSeconds: VISITOR_IDLE_DAYS * 86400 }).catch(e => console.error("hallway-lost: seen TTL index", e));
+        await ensureTtlIndex(db, seenCol, "at", VISITOR_IDLE_DAYS * 86400).catch(e => console.error("hallway-lost: seen TTL index", e));
     }
 
     try {
@@ -484,7 +495,7 @@ async function handler(event) {
         const o = gone && (gone.value !== undefined ? gone.value : gone);
         if (!o) return json(409, { error: "No search open for that" });
         taken = o;
-        /* `at` (the 56-day expiry) on a Visitor's row only (29 Nov launch scan, his approval): a signed-in player away for two months lost
+        /* `at` (the 60-day expiry) on a Visitor's row only (29 Nov launch scan, his approval): a signed-in player away for two months lost
            their found list, and was sent for ducks already on their shelf */
         await seenCol.updateOne({ playerId: id }, who.player ? { $addToSet: { ks: k }, $unset: { at: "" } } : { $addToSet: { ks: k }, $set: { at: new Date(now) } }, { upsert: true });
         /* how many ducks are still out, now this one's in: at 0 the page has hustle thank them, and coins come next (29 Nov 2026) */

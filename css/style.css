@@ -9795,6 +9795,31 @@ body[data-page="admin"] .search-box input {
     background: currentColor;
     opacity: 0.7;
 }
+/* The click-log switch under "Counting visits and clicks" (3 Dec 2026;
+   clickLogSwitch in js/privacy-content.js): a line saying where it stands
+   and a small button, in all three views of the policy. */
+.privacy-switch {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin: 2px 0 10px;
+}
+.privacy-switch .btn-enter-mini { display: inline-block; width: auto; }
+.privacy-switch .btn-enter-mini[hidden] { display: none; }
+.privacy-switch-console { font-size: 0.5625rem; line-height: 1.4; color: #eeeeee; }
+.privacy-switch-console .btn-enter-mini { padding: 4px 8px; border-width: 4px; border-image-width: 4px; font-size: 0.5rem; }
+#welcome-privacy-body .privacy-switch-console { font-size: 0.8rem; margin-bottom: 14px; }
+#welcome-privacy-body .privacy-switch-console .btn-enter-mini { font-size: 0.6rem; padding: 6px 10px; }
+.privacy-switch-doc {
+    margin: 16px 0 0;
+    max-width: 62ch;
+    font-family: 'Roboto', sans-serif;
+    font-size: 0.95rem;
+    color: var(--parchment);
+}
+.privacy-switch-doc .btn-enter-mini { padding: 7px 12px; }
+
 /* THE LANDING PAGE'S COPY, SIZED FOR ROBOTO (31 Oct 2026, the owner's).
    index.html's privacy window builds the same blocks (#welcome-privacy-body,
    js/privacy-content.js), but sets them in the window's Roboto, where the

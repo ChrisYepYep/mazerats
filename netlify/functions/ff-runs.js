@@ -47,7 +47,7 @@
 
    The address is taken only from the header Netlify computes, never from
    x-forwarded-for, for the reason spelled out in clientIp below. It is
-   pruned on the same 180-day clock as the rest of the row, because it is part
+   pruned on the same 60-day clock as the rest of the row, because it is part
    of the row and not a separate store.
 
    A SIGNED-IN player is stored by name as well, and that is a real difference
@@ -69,7 +69,7 @@
    What IS enforced is shape and size, because an endpoint that writes
    whatever it is handed into a database is a different problem entirely. */
 
-const { getDb } = require("./_db");
+const { getDb, ensureTtlIndex } = require("./_db");
 const {
     hasAccount, roleOf, WRITE_SCOPES, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE
 } = require("./_auth");
@@ -81,12 +81,10 @@ const { readRun } = require("./ff-scores");
 const COLLECTION = "ff_runs";
 const LEVELS = "ff_levels";
 
-/* Long enough to see a season in it, short enough that the collection cannot
-   grow without bound on a site nobody is watching. The activity log keeps 90
-   days; this keeps more because a game's difficulty curve is judged over
-   months, not weeks, and a row here is one document per RUN rather than one
-   per click. */
-const KEEP_DAYS = 180;
+/* 60 days (3 Dec 2026, the owner's: "change it to 60 days"; it was 180).
+   Each round keeps the IP address it was played from, and 180 days was long
+   to hold that for a game. Two months still shows a difficulty curve. */
+const KEEP_DAYS = 60;
 
 /* Caps. A run has one entry per level played, plus one per life lost — a
    lost round is logged and then played again. It used to be a flat 200,
@@ -200,15 +198,16 @@ const Bans = require("./_bans");
    was a collection scan per round played until an index happened to cover
    it. createIndex is a no-op when the index already exists, so this is
    asked once per warm container. The second index is what the rate limit
-   counts on. If the TTL index cannot be made — an old index on `at` with
-   different options would refuse it — the manual prune stays in use, so
+   counts on. An index of another length is changed in place (ensureTtlIndex,
+   3 Dec 2026, when the keep went from 180 days to 60). If the TTL index still
+   cannot be made, the manual prune stays in use, so
    the retention promise never quietly lapses. */
 let indexState = null;          // null = not yet tried; true/false = TTL in place
 async function ensureIndexes(db) {
     if (indexState !== null) return indexState;
     const col = db.collection(COLLECTION);
     let ttl = true;
-    await col.createIndex({ at: 1 }, { expireAfterSeconds: KEEP_DAYS * 24 * 60 * 60 })
+    await ensureTtlIndex(db, col, "at", KEEP_DAYS * 24 * 60 * 60)
         .catch(e => { ttl = false; console.warn("ff-runs: TTL index not created -", e.message); });
     await col.createIndex({ ip: 1, at: -1 }).catch(() => {});
     // What the per-address and per-account limits count on now; see

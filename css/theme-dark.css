@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1255 rules, 2006 declarations, hues 222 (surfaces) / 36 (accents).
+   1257 rules, 2008 declarations, hues 222 (surfaces) / 36 (accents).
 */
 :root[data-dark] {
     --bg-black: #050607;
@@ -2035,6 +2035,14 @@ html[data-dark] .console-privacy-list {
 
 html[data-dark] .console-privacy-list li::before {
     background: currentColor;
+}
+
+html[data-dark] .privacy-switch-console {
+    color: #e4e2dd;
+}
+
+html[data-dark] .privacy-switch-doc {
+    color: var(--parchment);
 }
 
 html[data-dark] .console-empty-page {

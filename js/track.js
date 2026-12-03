@@ -13,6 +13,11 @@
        search box is free text and people put anything in one.
      · Do Not Track and Global Privacy Control are honoured. If either is
        set, nothing is collected at all — not a reduced set, nothing.
+     · So is the privacy policy's own switch (3 Dec 2026, the owner's: let
+       people say no, "making it clear that we only log clicks to help improve
+       the website"). It sets localStorage mazerats_no_clicklog to "1"; that
+       is read before anything is sent, every time, so turning it off part-way
+       through a visit stops the rest. js/presence-live.js obeys it too.
      · The admin page is never tracked. It is a tool, and what admins do is
        already recorded properly in the audit log.
 
@@ -32,6 +37,10 @@
         window.doNotTrack === "1" ||
         navigator.msDoNotTrack === "1";
     if (optedOut) return;
+    const switchedOff = function () {
+        try { return localStorage.getItem("mazerats_no_clicklog") === "1"; } catch (e) { return false; }
+    };
+    if (switchedOff()) return;
 
     /* The owner's own browsers (30 Nov 2026, his: his visits are not the
        site's figures). A browser signed in to the Warren as ChrisYepYep sends
@@ -87,6 +96,7 @@
 
     function flush(useBeacon) {
         if (!buffer.length) return;
+        if (switchedOff()) { buffer = []; return; }
         const payload = JSON.stringify({ session: session, events: buffer });
         buffer = [];
         clearTimeout(timer);
@@ -111,6 +121,7 @@
        label which thing    (an id or a short label; never free text a
              visitor typed) */
     function track(name, label) {
+        if (switchedOff()) { buffer = []; return; }
         buffer.push({
             name: String(name).slice(0, 40),
             label: label == null ? null : String(label).slice(0, 80),

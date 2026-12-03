@@ -27,7 +27,7 @@ const coll = name => ({
 });
 const db = { collection: n => n === "players" ? { findOne: async q => players[q.id] || null, find: () => ({ toArray: async () => [] }) } : coll(n) };
 const fakes = {
-    "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {} },
+    "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {}, ensureTtlIndex: async () => {} },
     "./_player": { playerFrom: () => me, sessionRevoked: () => false },
     "./_bans": { writeRefusal: async () => null, netHashFor: () => "n", withoutBanned: async (d, l) => l },
     "./_publicid": { publicLists: async (d, l) => l },

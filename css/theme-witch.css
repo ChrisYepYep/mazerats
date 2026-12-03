@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1250 rules, 1998 declarations, hues 274 (surfaces) / 274 (accents).
+   1252 rules, 2000 declarations, hues 274 (surfaces) / 274 (accents).
 */
 :root[data-theme="witch"] {
     --bg-black: #050207;
@@ -2031,6 +2031,14 @@ html[data-theme="witch"]:not([data-theme]) .room-links-refs-text a:focus-visible
 
 [data-theme="witch"] .console-privacy-list li::before {
     background: currentColor;
+}
+
+[data-theme="witch"] .privacy-switch-console {
+    color: #eeeeee;
+}
+
+[data-theme="witch"] .privacy-switch-doc {
+    color: var(--parchment);
 }
 
 [data-theme="witch"] .console-empty-page {

@@ -179,4 +179,18 @@ async function ensureIndex(collection, spec) {
     } catch (e) { /* the query still works, just unaided */ }
 }
 
-module.exports = { getDb, ensureUniqueIndex, ensureIndex };
+/* A TTL index that can change its length (3 Dec 2026). createIndex refuses
+   an existing index with a different expireAfterSeconds (IndexOptionsConflict,
+   code 85), so a shorter keep in the code would silently never apply. On that
+   refusal the live index is changed in place with collMod. Throws if neither
+   works, so callers keep their own fallback prune. */
+async function ensureTtlIndex(db, collection, field, seconds) {
+    try {
+        await collection.createIndex({ [field]: 1 }, { expireAfterSeconds: seconds });
+    } catch (e) {
+        if (!(e && (e.code === 85 || e.codeName === "IndexOptionsConflict"))) throw e;
+        await db.command({ collMod: collection.collectionName, index: { keyPattern: { [field]: 1 }, expireAfterSeconds: seconds } });
+    }
+}
+
+module.exports = { getDb, ensureUniqueIndex, ensureIndex, ensureTtlIndex };
