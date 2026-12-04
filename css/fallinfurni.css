@@ -2361,6 +2361,23 @@ main.ff-page { width: 100%; }
 
 .ff-round-buttons button:hover { background: var(--chrome-highlight); color: var(--amber-bright); }
 
+/* (4 Dec 2026, the owner's, from the bug scan): on a landscape phone the
+   stage is scaled to fit and Next level / Quit came out about 60x20px under
+   a finger. An invisible pseudo-element widens the tap area instead of the
+   padding, so the buttons look exactly as before. 16px up and down fits in
+   the panel's 18px padding and the gap above it (the stats, nothing to tap);
+   4px each side stays within half the 8px gap, so the two never overlap.
+   The round panel only: the run-over panel has the board's own button just
+   above its row. */
+@media (pointer: coarse) {
+    #ff-round .ff-round-buttons button { position: relative; }
+    #ff-round .ff-round-buttons button::before {
+        content: "";
+        position: absolute;
+        inset: -16px -4px;
+    }
+}
+
 /* Status shown on the play bar while the title screen is down. */
 .ff-inline-hint.is-good { color: var(--ok); }
 .ff-inline-hint.is-bad { color: var(--danger); }

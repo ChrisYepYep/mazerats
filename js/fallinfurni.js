@@ -1987,6 +1987,16 @@
             stopRound();
             // Nothing from the round left said under the name box.
             status("", "");
+            /* (4 Dec 2026, the owner's, from the bug scan): focus was left on
+               the room's canvas under the title, so a keyboard player had to
+               Tab back to the form. It goes to Play, or the name box while
+               Play can't be pressed. Not in the editor, whose own panel
+               keeps it. */
+            if (!Editor) {
+                const play = document.getElementById("ff-title-play");
+                const to = play && !play.disabled ? play : document.getElementById("ff-name");
+                if (to) to.focus({ preventScroll: true });
+            }
         }
     }
 
@@ -5198,9 +5208,18 @@
        leave out of this level for want of the client's art (26 Oct 2026,
        RoomEditor.missingArt and leaveOutNoArt). */
     function sayWithArt(text) {
-        const gone = Editor && Editor.missingArt ? Editor.missingArt() : [];
-        if (!gone.length) { status(text, "good"); return; }
-        status(`${text} No game art for ${gone.join(", ")}: left out of the round, so replace ${gone.length > 1 ? "them" : "it"}.`, "bad");
+        const missing = Editor && Editor.missingArt ? Editor.missingArt() : [];
+        if (!missing.length) { status(text, "good"); return; }
+        /* (4 Dec 2026, the owner's, from the bug scan): since 20 Nov a decor
+           piece with a near twin (DECOR_TWIN, below) is drawn as the twin in
+           a round, not left out, but this still said "left out". Said
+           apart now, so the line matches what a player sees. */
+        const twinned = missing.filter(c => DECOR_TWIN[c] && Furni.librarySprite(DECOR_TWIN[c], 0, 0));
+        const gone = missing.filter(c => !twinned.includes(c));
+        const parts = [];
+        if (twinned.length) parts.push(`${twinned.map(c => `${c} is drawn as ${DECOR_TWIN[c]}`).join(", ")} in a round`);
+        if (gone.length) parts.push(`${gone.join(", ")} ${gone.length > 1 ? "are" : "is"} left out of the round`);
+        status(`${text} No game art: ${parts.join("; ")}. Replace ${missing.length > 1 ? "them" : "it"} to keep the room as built.`, "bad");
     }
 
     function status(text, kind) {
