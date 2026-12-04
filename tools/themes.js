@@ -1572,6 +1572,14 @@ const PAINT_PROPS = [
     "box-shadow", "text-shadow", "filter", "color", "outline"
 ];
 
+/* The longhands each copied shorthand resets; see buildCss. */
+const LONGHANDS = {
+    "background": /^(-webkit-)?background-(clip|size|position|position-x|position-y|repeat|origin|attachment|blend-mode)$/,
+    "border": /^border-(top|right|bottom|left|width|style|(top|right|bottom|left)-(width|style|color))$/,
+    "border-color": /^border-(top|right|bottom|left)-color$/,
+    "outline": /^outline-(width|style)$/
+};
+
 /* Put the theme's own attribute in front of a selector.
 
    :root and html ARE the element carrying data-theme, so they take it
@@ -1744,7 +1752,25 @@ function buildCss(recoloured) {
                 declCount++;
                 continue;
             }
-            if (!touches(value, recoloured) && !PAINT_PROPS.includes(prop)) continue;
+            /* THE LONGHANDS A COPIED SHORTHAND RESETS ARE MIRRORED TOO (4 Dec
+               2026, the bug scan). `background`, `border` and `outline` are
+               copied, and each resets the longhands it covers, so a longhand
+               the source set after one, in the same rule or a later one,
+               lost to the theme's copy. It is the selective-copy fault
+               above in another costume:
+                 · `border: none; border-top: 1px solid …` came out as
+                   `border: none`, and every article and guide divider
+                   (.fmt-rule) vanished under every palette and dark mode;
+                 · .progress-badge's copied `border` beat
+                   .progress-badge.is-locked's `border-style: dashed`, so
+                   locked badges on Your Profile were solid, as earned ones;
+                 · the builder avatar's shadow lost its background-position,
+                   the skip link grew its top border back.
+               The same fault as the 404 numeral's background-clip
+               (1c9a1549). Mirroring them restates the source's own values
+               in the source's own order, so nothing can move. */
+            const mirrored = PAINT_PROPS.includes(prop) || Object.values(LONGHANDS).some(re => re.test(prop));
+            if (!mirrored && !touches(value, recoloured)) continue;
             IN_TEXT = TEXT_VARS.includes(prop);
             ROLE = FILL_PROPS.includes(prop) ? "fill" : INK_PROPS.includes(prop) ? "ink"
                  : !INVERT ? null : prop.startsWith("--") ? "var" : prop === "text-shadow" ? "glow" : prop === "box-shadow" ? "shade" : "line";

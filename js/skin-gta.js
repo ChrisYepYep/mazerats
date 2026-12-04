@@ -337,18 +337,22 @@
         away();
         neonSize();
         // Twelve frames a second is plenty for a breath; nothing is drawn while the page is hidden.
-        let last = 0;
-        const tick = (ms) => {
-            neonRaf = requestAnimationFrame(tick);
-            if (ms - last < 83) return;
-            last = ms;
+        /* A timer, not a frame loop that skips four frames in five (4 Dec 2026, the bug scan, as the
+           Christmas lights on 1 Dec): that woke 60 times a second, 144 on a fast screen, in the Hallway too.
+           Reduced motion switched on with the page open now stills the tubes rather than leaving them breathing. */
+        let still = false;
+        const tick = () => {
+            neonRaf = setTimeout(tick, 83);
+            if (document.hidden) return;
+            if (reduced()) { if (!still) { still = true; neonDraw(null); } return; }
+            still = false;
             // Faded away or in the Hallway: nothing to see, nothing drawn (the fade itself keeps the last frame).
             if (neonCv && neonCv.classList.contains("is-away") && getComputedStyle(neonCv).opacity === "0") return;
             if (inHallway()) return;
             neonDraw(performance.now() / 1000);
         };
-        if (!reduced()) neonRaf = requestAnimationFrame(tick);
-        offs.push(() => { cancelAnimationFrame(neonRaf); neonRaf = 0; neonCv = null; neonW = 0; });
+        if (!reduced()) neonRaf = setTimeout(tick, 83);
+        offs.push(() => { clearTimeout(neonRaf); neonRaf = 0; neonCv = null; neonW = 0; });
     }
 
     /* ---------------------------------------------------------------
@@ -1322,6 +1326,10 @@
         // Put away in the Hallway: no frames at all until it closes (hallwayWatch starts it again).
         if (inHallway()) { rainLast = 0; return; }
         if (document.hidden) { rainLast = 0; rainRaf = requestAnimationFrame(rainFrame); return; }
+        /* At most 60 draws a second (4 Dec 2026, the bug scan, as the Christmas snowfall on 1 Dec): a
+           window-sized clear, fill and stroke on every frame of a 144Hz screen cost 2.4 times as much for
+           the same picture, the rain being moved by the time passed. */
+        if (rainLast && t - rainLast < 15) { rainRaf = requestAnimationFrame(rainFrame); return; }
         const dt = Math.min(0.05, rainLast ? (t - rainLast) / 1000 : 0.016);
         rainLast = t; rainT += dt;
         // The weather: light, then now and then a downpour rolls in, holds, and eases off.
