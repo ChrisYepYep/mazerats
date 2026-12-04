@@ -718,6 +718,9 @@ function junkFree(event) {
     if (event.rawUrl) {
         try { pathname = new URL(event.rawUrl).pathname; } catch (e) { /* keep event.path */ }
     }
+    /* (4 Dec 2026, the bug scan) one slash at the front, always: a path that began "//" (or "/\") went out as the Location
+       as it was, which a browser reads as another host's address. */
+    pathname = "/" + String(pathname).replace(/^[\/\\]+/, "");
     return junkRedirect(pathname + kept.search);
 }
 

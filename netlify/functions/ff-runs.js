@@ -73,7 +73,7 @@ const { getDb, ensureTtlIndex } = require("./_db");
 const {
     hasAccount, roleOf, WRITE_SCOPES, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE
 } = require("./_auth");
-const { playerFrom } = require("./_player");
+const { livePlayerFrom } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 // The leaderboard's run token, verified the same way it verifies it.
 const { readRun } = require("./ff-scores");
@@ -389,8 +389,13 @@ async function record(db, event) {
        admins' analytics, the page sends it without waiting on the answer,
        and the run itself was already refused its token by ff-scores.js. A
        bans lookup that fails is the 503 any other database failure here is. */
+    /* (4 Dec 2026, the bug scan) The session is checked against its row, as
+       every other player writer does: after a forget or "Sign out everywhere"
+       the old cookie used to go on filing runs under the Discord id and name
+       for up to 30 days. A revoked session now logs as a signed-out run. */
+    const player = await livePlayerFrom(db, event);
     try {
-        if (await Bans.lookUp(db, event, (playerFrom(event) || {}).id || null)) {
+        if (await Bans.lookUp(db, event, (player || {}).id || null)) {
             return { statusCode: 204, headers: { ...SECURITY_HEADERS, "Cache-Control": "no-store" }, body: "" };
         }
     } catch (e) {
@@ -420,7 +425,6 @@ async function record(db, event) {
     if (!levels.length) return json(200, { recorded: false, reason: "empty" });
 
     // Signed in or not; either is fine and only one of them has a name.
-    const player = playerFrom(event);
     /* THE RUN TOKEN, verified exactly as the leaderboard verifies it, and
        filed as its run id — which is how ff-scores.js finds this row to check
        a score against. Anything that does not verify is stored without one:

@@ -55,7 +55,8 @@
      - ff_runs rows from before playerId was stored, which carry only a
        display name. A display name is not unique, and deleting another
        player's runs because they share it would be worse than keeping
-       these; they age out on the log's own 180-day TTL.
+       these; they age out on the log's own 60-day TTL (KEEP_DAYS in
+       ff-runs.js; was 180 until 3 Dec 2026).
      - The player's session cookie, which lives in their browser. It is
        ended all the same (30 Sept 2026): a session carries the players
        row's session version, and a session carrying one whose row is gone

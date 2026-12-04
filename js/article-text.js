@@ -14,8 +14,10 @@
                              picture is one uploaded to this site's
                              "articles/" image folder, written as its
                              address: /.netlify/functions/image?key=articles/...
-                             The caption may be empty, and takes bold,
-                             italic and links like any line. {left} or
+                             The caption may be empty, and takes bold
+                             and italic like any line, but not a link: it
+                             can hold no "]" (4 Dec 2026, the bug scan:
+                             this said links too). {left} or
                              {right} straight after it sets the picture to
                              that side with the text running beside it
                              (3 Nov 2026); without, it takes the width. A

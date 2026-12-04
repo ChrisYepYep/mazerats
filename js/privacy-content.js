@@ -277,6 +277,11 @@ function clickLogSwitch(className, buttonClass) {
     const box = document.createElement("div");
     box.className = className;
     const label = document.createElement("span");
+    /* (4 Dec 2026, the bug scan): the state is said in this line, and a
+       screen reader is told when it changes. The button used to carry
+       aria-pressed as well, which with a label that itself flips read out
+       "Turn it on, toggle button, pressed" while logging was off. */
+    label.setAttribute("aria-live", "polite");
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = buttonClass;
@@ -286,7 +291,6 @@ function clickLogSwitch(className, buttonClass) {
             : on ? "Click logging is on." : "Click logging is off.";
         btn.textContent = on ? "Turn it off" : "Turn it on";
         btn.hidden = blocked;
-        btn.setAttribute("aria-pressed", String(!on));
     }
     btn.addEventListener("click", () => {
         try {

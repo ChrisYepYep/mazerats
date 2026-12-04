@@ -189,7 +189,17 @@ async function ensureTtlIndex(db, collection, field, seconds) {
         await collection.createIndex({ [field]: 1 }, { expireAfterSeconds: seconds });
     } catch (e) {
         if (!(e && (e.code === 85 || e.codeName === "IndexOptionsConflict"))) throw e;
-        await db.command({ collMod: collection.collectionName, index: { keyPattern: { [field]: 1 }, expireAfterSeconds: seconds } });
+        try {
+            await db.command({ collMod: collection.collectionName, index: { keyPattern: { [field]: 1 }, expireAfterSeconds: seconds } });
+        } catch (e2) {
+            /* (4 Dec 2026, the bug scan) collMod is a dbAdmin action, which the site's database user (readWrite) may not
+               have; and it cannot turn a plain index on the field into a TTL one on every server version. Either way the
+               old index is dropped and made again with the new length (dropIndex and createIndex are readWrite actions).
+               Another instance dropping it first is fine: the create below still runs, and throws if it fails. */
+            const old = (await collection.indexes()).find(ix => ix.key && Object.keys(ix.key).length === 1 && ix.key[field] === 1);
+            if (old) await collection.dropIndex(old.name).catch(e3 => { if (!(e3 && (e3.code === 27 || e3.codeName === "IndexNotFound"))) throw e3; });
+            await collection.createIndex({ [field]: 1 }, { expireAfterSeconds: seconds });
+        }
     }
 }
 

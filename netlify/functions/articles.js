@@ -376,7 +376,11 @@ exports.handler = async (event) => {
             const withoutEventNames = data => (data && typeof data === "object")
                 ? Object.fromEntries(Object.entries(data).map(([ref, v]) => [ref, v && typeof v === "object" && Array.isArray(v.names) ? { ...v, event: "" } : v]))
                 : data;
-            const readOf = (r, k) => JSON.stringify(k === "justify" ? r[k] === true : k === "embedData" ? withoutEventNames(r[k]) ?? null : r[k] ?? null);
+            /* (4 Dec 2026, the bug scan: an article saved before mazeId existed has none, read as null against
+               the form's "", so its first save after, even a spotlight tick, stamped it Updated. None and ""
+               are the same link to nothing, for the event too.) */
+            const readOf = (r, k) => JSON.stringify(k === "justify" ? r[k] === true : k === "embedData" ? withoutEventNames(r[k]) ?? null
+                : k === "eventId" || k === "mazeId" ? r[k] || "" : r[k] ?? null);
             if (before.publishedAt && READ_FIELDS.some(k => readOf(article, k) !== readOf(before, k))) update.editedAt = now;
             const res = await articles.findOneAndUpdate(
                 { id, rev: before.rev === undefined ? { $exists: false } : before.rev },
