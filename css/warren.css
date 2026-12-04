@@ -1733,3 +1733,15 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
         background: transparent;
     }
 }
+
+/* EVERY FIELD AT 16PX ON A TOUCH SCREEN (4 Dec 2026, the owner's, from the
+   bug scan): the Warren's fields are 13px, and an iPhone zooms the page in
+   on any field under 16px as it takes focus, and leaves it zoomed. The
+   sign-in box had this already; now every text box, menu and text area in
+   the workshop and its dialogs does. Last in the file, and heavy enough to
+   outrank each field's own size above. */
+@media (pointer: coarse) {
+    :is(#wr-app .wr-ui, #login-modal, .modal-overlay.wr-dialog) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), select, textarea) {
+        font-size: 16px;
+    }
+}

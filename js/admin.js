@@ -3401,10 +3401,10 @@ document.addEventListener("DOMContentLoaded", () => {
         return list.reduce((p, src) => p.then(() => loadFile(src)), Promise.resolve());
     }
     // Keep the ?v= numbers in step with the files, as the <script> tags were.
-    const WIZARD_FILES = ["css/wizard.css?v=8", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
+    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
-    const RECOLOUR_FILES = ["css/wizard.css?v=8", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
+    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
 
     /* Sections that live in files of their own and mount themselves when
        they find their panel showing: fetched on first opening, and they
@@ -3413,7 +3413,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const PANEL_FILES = {
         guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=4"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=10", "js/admin-articles.js?v=16", "js/admin-whats-new.js?v=4"],
+        whatsnew: ["js/article-text.js?v=11", "js/admin-articles.js?v=16", "js/admin-whats-new.js?v=4"],
         notifications: ["js/admin-notifications.js?v=2"]
     };
     function openFilesPanel(name) {
@@ -11273,6 +11273,10 @@ document.addEventListener("DOMContentLoaded", () => {
         cfg.formEl.addEventListener("submit", e => submitForm(key, e));
         blockImplicitSubmit(cfg.formEl);
     });
+    /* The custom spotlight form too (4 Dec 2026, the owner's, from the bug
+       scan): Enter in one of its one-line fields saved it, half an edit
+       and all, where the maze and event forms wait for Save. */
+    if (spotCustomForm) blockImplicitSubmit(spotCustomForm);
 
     // Sidebar shortcuts to the same two forms — openForm's own
     // scrollIntoView already brings the form into view within .admin-main's
