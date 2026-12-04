@@ -193,8 +193,16 @@ async function liveCheck() {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "wiz-layers-"));
     const edge = spawn(EDGE, ["--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
         "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+    /* By the profile, not only by the pid (4 Dec 2026, the bug scan): the pid
+       spawn hands back is a launcher that starts the real browser and exits,
+       so taskkill /T found no tree under it and every run left nine Edge
+       processes and its profile behind. Every msedge.exe whose command line
+       names this run's profile, and no other, as tools/sweep.js does it;
+       $PID is the PowerShell doing the closing, whose own line names it too. */
     const killEdge = () => {
         try { execFileSync("taskkill", ["/PID", String(edge.pid), "/T", "/F"], { stdio: "ignore" }); } catch (e) { /* already gone */ }
+        const ps = `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${path.basename(profile)}') -and $_.ProcessId -ne $PID -and $_.ProcessId -ne ${process.pid} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+        try { execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], { stdio: "ignore", timeout: 30000 }); } catch (e) { /* nothing left */ }
     };
     try {
         let version = null;
@@ -315,8 +323,10 @@ async function liveCheck() {
         browser.close();
     } finally {
         killEdge();
-        await sleep(500);
-        try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* Edge may still hold a file; the OS temp folder clears it */ }
+        for (let i = 0; i < 5; i++) {
+            await sleep(500);
+            try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch (e) { /* Edge may still hold a file; the OS temp folder clears it */ }
+        }
     }
 }
 

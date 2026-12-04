@@ -2525,7 +2525,23 @@ body.is-albus .admin-panel[data-panel="wizard"] .admin-wiz-inline-form [data-cle
 @media (orientation: landscape) and (max-height: 500px) {
     .wiz-page > main { position: relative; }
     .wiz-head { padding: 0; min-height: 0; margin: 0; }
-    .wiz-crest, .wiz-headings { display: none; }
+    .wiz-crest { display: none; }
+    /* Out of sight, not out of the page (4 Dec 2026, the bug scan): with
+       display:none the page had no <h1> on a landscape phone, so a screen
+       reader's heading list was empty. Clipped to nothing, so nothing on
+       screen changes. */
+    .wiz-headings {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+    }
     .wiz-tools {
         position: absolute;
         z-index: 25;
@@ -2556,9 +2572,20 @@ body.is-albus .admin-panel[data-panel="wizard"] .admin-wiz-inline-form [data-cle
    link, the door names, the search notes, the clues) was pale ice on pale
    blue, 1.2 to 1.9:1. The deep navy the light sheet gives paragraphs, on the
    Atlas's own surfaces only. */
-html[data-light] :is(.wiz-modal-body, .wiz-modal-share, .wiz-results, .wiz-secret-sheet, .wiz-search, .wiz-head, .wiz-secrets) {
+html[data-light] :is(.wiz-modal-body, .wiz-modal-share, .wiz-results, .wiz-secret-sheet, .wiz-search, .wiz-head, .wiz-secrets, .wiz-tooltip) {
     --parchment-dim: #1e2f49;
 }
+/* And the rest the bulb darkened (4 Dec 2026, the bug scan). The hover card
+   is pale blue under the light sheet, so its note and floor (--parchment-dim,
+   above) and its "Click to open" (--amber) were 1.8 and 2.6:1. The whisper,
+   the reveal card and the status line keep their own near-black panels over
+   the map whatever the palette, so the light sheet's navy text sat on them at
+   about 1.3:1: the letters typed, "There's no room by that name", the name of
+   a passage just found. Frost's own dark-mode inks there, as the panels are
+   dark. */
+html[data-light] .wiz-tip-more { color: #1e2f49; }
+html[data-light] :is(.wiz-whisper, .wiz-reveal-name) { color: #9cbdc9; }
+html[data-light] :is(.wiz-reveal-msg, .wiz-status) { color: #d8e4ee; }
 
 /* The sheet's title bar keeps the base padding (30 Nov 2026): style.css
    reserves 84px each end for the maze window's pair of buttons, which this

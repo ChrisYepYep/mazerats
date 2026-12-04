@@ -1960,6 +1960,10 @@ window.WizardMap = function WizardMap(options) {
     // Arrow keys pan, +/- zoom — but only while the map itself has focus, so
     // they still do the ordinary thing inside a text field.
     stage.addEventListener("keydown", e => {
+        /* Not with Alt, Ctrl or Cmd held (4 Dec 2026, the bug scan): those are
+           the browser's. Alt+Left on the map panned it and its preventDefault
+           swallowed Back, and Ctrl+Plus zoomed the map and the page together. */
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
         const step = e.shiftKey ? 200 : 60;
         const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
         if (moves[e.key]) {
