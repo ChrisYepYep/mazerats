@@ -1525,10 +1525,11 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
 #wr-app .wr-ui .art-live .admin-fmt-preview { max-height: 460px; overflow-y: auto; }
 /* Full-width pictures only (3 Nov 2026, the bug scan): the cap beat the
    height ArticleText.fitPictures gives a side picture, cutting a tall one
-   short with a gap under it. On a phone a side picture is full width too. */
-#wr-app .wr-ui .art-live .art-figure:not(.art-figure--left):not(.art-figure--right) .art-figure-img { max-height: 280px; }
+   short with a gap under it. On a phone a side picture is full width too.
+   Never a real-size one (4 Dec 2026): it keeps its own pixels. */
+#wr-app .wr-ui .art-live .art-figure:not(.art-figure--left):not(.art-figure--right):not(.art-figure--real) .art-figure-img { max-height: 280px; }
 @media (max-width: 640px) {
-    #wr-app .wr-ui .art-live .art-figure .art-figure-img { max-height: 280px; }
+    #wr-app .wr-ui .art-live .art-figure:not(.art-figure--real) .art-figure-img { max-height: 280px; }
 }
 /* The gallery: the maze editor's rows, each picture as its square. */
 #wr-app .wr-ui .art-gallery-list { display: grid; gap: 8px; }

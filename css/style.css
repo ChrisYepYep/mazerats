@@ -24117,6 +24117,14 @@ a.modal-share-btn { text-decoration: none; }
 .art-text .art-embed,
 .art-text hr,
 .art-text .art-figure:not(.art-figure--left):not(.art-figure--right) { clear: both; }
+/* REAL SIZE, {1x} and {2x} (4 Dec 2026, the owner's): the frame shrinks to
+   the picture, whose width ArticleText.fitPictures sets (its own pixels
+   times the scale, capped by the text), centred when it takes a line of its
+   own. A side one is as wide as its picture, not 45%. */
+.art-text .art-figure--real .art-figure-frame { display: inline-block; vertical-align: top; max-width: 100%; }
+.art-text .art-figure--real .art-figure-img { max-width: 100%; height: auto; }
+.art-text .art-figure--real.art-figure--left,
+.art-text .art-figure--real.art-figure--right { max-width: 100%; }
 /* On a phone a side picture is a full-width one (3 Nov 2026, the bug
    scan): 45% of a ~300px box left the words a column a few letters wide.
    ArticleText.fitPictures leaves an unfloated picture alone, and gives one

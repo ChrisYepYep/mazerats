@@ -333,12 +333,13 @@
         picture: ["Picture", "Picture: upload one and put it here, at the caret, with a caption under it"],
         alignleft: ["Align left", "Align left: the picture the caret is on to the left, the text beside it (again for the full width)"],
         alignright: ["Align right", "Align right: the picture the caret is on to the right, the text beside it (again for the full width)"],
+        realsize: ["Real size", "Real size: the picture the caret is on at its own pixels, then double (sharp pixels, for sprites), then fitted again"],
         justify: ["Justify", "Justify: the whole article's text with both edges straight (press again to turn it off)"],
         clear: ["Clear", "Clear formatting from the selection, or from the current line"]
     };
     const BAR = ["bold", "italic", "underline", "strike", "|", "heading", "subheading", "quote", "blockquote", "divider",
-        "|", "link", "bullets", "numbers", "|", "picture", "alignleft", "alignright", "|", "justify"];
-    const FORMAT_HELP = `Text format: a blank line starts a new paragraph · **bold** · *italic* · __underline__ · ~~crossed out~~ · "## " a heading and "### " a subheading (own line) · "---" a divider · "- " a bullet · "1. " a numbered list · "> " a tip box · ">> " a quote · [words](https://...) links out · [words](maze:id), (event:id), (guide:id) or (article:id) link inside the site · a picture is a line of its own, ![its caption](its address), which the Picture button (or dropping a picture file on the text) writes for you; {left} or {right} at its end (the Align buttons) sets it to that side, at the start of the paragraph it sits beside.`;
+        "|", "link", "bullets", "numbers", "|", "picture", "alignleft", "alignright", "realsize", "|", "justify"];
+    const FORMAT_HELP = `Text format: a blank line starts a new paragraph · **bold** · *italic* · __underline__ · ~~crossed out~~ · "## " a heading and "### " a subheading (own line) · "---" a divider · "- " a bullet · "1. " a numbered list · "> " a tip box · ">> " a quote · [words](https://...) links out · [words](maze:id), (event:id), (guide:id) or (article:id) link inside the site · a picture is a line of its own, ![its caption](its address), which the Picture button (or dropping a picture file on the text) writes for you; {left} or {right} at its end (the Align buttons) sets it to that side, at the start of the paragraph it sits beside · {1x} or {2x} (the Real size button; {right 1x} with a side) shows it at its own size or double.`;
 
     function barHtml() {
         const embeds = window.ArticleEmbeds ? window.ArticleEmbeds.buttons() : [];
@@ -609,6 +610,17 @@
             if (!r) { if (s) s.textContent = "Put the caret on a picture's line first, then press Align."; return; }
             putText(ta, r.text, r.start, r.end);
             if (s) s.textContent = r.align ? `Picture set to the ${r.align}, the text beside it.` : "Picture back to the full width.";
+            return;
+        }
+        // The picture line the caret is on: own size, double, fitted (ArticleText.sizePicture).
+        if (kind === "realsize") {
+            const ta = bodyBox();
+            const s = formEl.querySelector('[data-pic-status="body"]');
+            if (!ta) return;
+            const r = ArticleText.sizePicture(ta.value, ta.selectionStart);
+            if (!r) { if (s) s.textContent = "Put the caret on a picture's line first, then press Real size."; return; }
+            putText(ta, r.text, r.start, r.end);
+            if (s) s.textContent = r.size === "1x" ? "Picture at its own size." : r.size === "2x" ? "Picture at double its size, sharp pixels." : "Picture fitted to the text again.";
             return;
         }
         applyFormat(kind);

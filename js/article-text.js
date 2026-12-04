@@ -21,7 +21,10 @@
                              (3 Nov 2026); without, it takes the width. A
                              side picture may start its paragraph's first
                              line, the words straight after it, as the
-                             Align buttons write it.
+                             Align buttons write it. {1x} or {2x} (or
+                             {left 1x}, {right 2x}) shows it at its own
+                             size or double (4 Dec 2026), as the Real
+                             size button writes it.
      {{type name=value ...}} an EMBED: a block drawn by a script of its own
                              (a video, a replay of a prize-wheel draw)
 
@@ -118,12 +121,21 @@
         ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
     const IMAGE_PREFIX = "/.netlify/functions/image?key=";
-    // A picture line: the caption (one line, no "]"), then this site's own upload in "articles/".
-    const PICTURE = /^!\[([^\]\n]{0,300})\]\((\/\.netlify\/functions\/image\?key=(articles\/[A-Za-z0-9._/-]{1,240}))\)(?:\{(left|right)\})?$/;
-    /* A {left} or {right} picture at the start of its paragraph's first
-       line, the words straight after it (3 Nov 2026, the owner's: the
-       picture sits on the line of the text it goes beside). */
-    const PICTURE_LEAD = /^!\[([^\]\n]{0,300})\]\((\/\.netlify\/functions\/image\?key=(articles\/[A-Za-z0-9._/-]{1,240}))\)\{(left|right)\}[ \t]+(\S.*)$/;
+    /* A picture line: the caption (one line, no "]"), then this site's own
+       upload in "articles/", then its settings in one { }: a side, a size,
+       or both, side first ({left}, {1x}, {right 2x}).
+
+       REAL SIZE (4 Dec 2026, the owner's: a pixel-art sprite blown up to 45%
+       of the text). {1x} shows the picture at the pixels it was uploaded at,
+       {2x} at double, each pixel a sharp 2x2 square; never wider than the
+       text, and its own shape (no cropping to the lines beside it). */
+    const SETTINGS = "\\{(?:(left|right)(?:[ \\t]+([12]x))?|([12]x))\\}";
+    const PICTURE_HEAD = "^!\\[([^\\]\\n]{0,300})\\]\\((\\/\\.netlify\\/functions\\/image\\?key=(articles\\/[A-Za-z0-9._/-]{1,240}))\\)";
+    const PICTURE = new RegExp(PICTURE_HEAD + "(?:" + SETTINGS + ")?$");
+    /* A side picture at the start of its paragraph's first line, the words
+       straight after it (3 Nov 2026, the owner's: the picture sits on the
+       line of the text it goes beside). */
+    const PICTURE_LEAD = new RegExp(PICTURE_HEAD + "\\{(left|right)(?:[ \\t]+([12]x))?\\}[ \\t]+(\\S.*)$");
     // An embed line, whole. Each value is spaces-free, so a run cannot backtrack into the next.
     const EMBED = /^\{\{([a-z][a-z0-9-]{0,23})((?:[ \t]+[a-z][a-z0-9]{0,23}=[A-Za-z0-9._/:-]{1,240})*)[ \t]*\}\}$/;
     const ATTR = /([a-z][a-z0-9]{0,23})=([A-Za-z0-9._/:-]{1,240})/g;
@@ -134,13 +146,13 @@
     function parsePicture(line) {
         const m = PICTURE.exec(line);
         if (!m || m[3].includes("..")) return null;
-        return { kind: "picture", caption: m[1].trim(), src: m[2], key: m[3], align: m[4] || "" };
+        return { kind: "picture", caption: m[1].trim(), src: m[2], key: m[3], align: m[4] || "", size: m[5] || m[6] || "" };
     }
     // { pic, rest } for a line led by a side picture (PICTURE_LEAD), else null.
     function parseLeadPicture(line) {
         const m = PICTURE_LEAD.exec(line);
         if (!m || m[3].includes("..")) return null;
-        return { pic: { kind: "picture", caption: m[1].trim(), src: m[2], key: m[3], align: m[4] }, rest: m[5] };
+        return { pic: { kind: "picture", caption: m[1].trim(), src: m[2], key: m[3], align: m[4], size: m[5] || "" }, rest: m[6] };
     }
     function parseEmbed(line) {
         const m = EMBED.exec(line);
@@ -202,7 +214,9 @@
         /* The picture fills its frame, which carries the edge and its light
            and dark lines over the picture (3 Nov 2026, the owner's). */
         const side = b.align === "left" || b.align === "right" ? ` art-figure--${b.align}` : "";
-        return `<figure class="art-figure${side}"><span class="art-figure-frame"><img class="art-figure-img" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async"></span>${caption}</figure>`;
+        // Real size: the scale on the figure, the width set by fitPictures once the picture's own is known.
+        const real = b.size === "1x" || b.size === "2x" ? ` art-figure--real" data-scale="${b.size[0]}` : "";
+        return `<figure class="art-figure${side}${real}"><span class="art-figure-frame"><img class="art-figure-img" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async"></span>${caption}</figure>`;
     }
     function embedHtml(b) {
         const data = Object.keys(b.attrs).map(k => ` data-${k}="${esc(b.attrs[k])}"`).join("");
@@ -245,9 +259,37 @@
         const doc = container.ownerDocument, win = doc && doc.defaultView;
         if (!win) return;
         const fit = () => {
+            /* Real-size pictures (SETTINGS, above): the picture's own width
+               times its scale, capped by the text's width. Sharp pixels
+               (pixelated) while it is shown at its size or larger; smoothed
+               when a narrow window has to shrink it, where nearest-pixel
+               would drop whole rows. The figure takes the same width, so
+               a side picture's caption wraps under it, not past it. */
+            container.querySelectorAll(".art-figure--real").forEach(fig => {
+                const img = fig.querySelector(".art-figure-img");
+                const frame = fig.querySelector(".art-figure-frame");
+                if (!img || !frame || !img.naturalWidth) return;
+                const scale = fig.getAttribute("data-scale") === "2" ? 2 : 1;
+                const edges = frame.offsetWidth - frame.clientWidth;
+                const side = fig.classList.contains("art-figure--left") || fig.classList.contains("art-figure--right");
+                const fcs = win.getComputedStyle(fig);
+                const floated = side && (fcs.float || fcs.cssFloat) !== "none";
+                // The room it has: a floated one's is the text's; one on its own line, its figure's (margins off,
+                // and any width a wider window gave it dropped first).
+                if (!floated) fig.style.width = "";
+                const room = floated ? container.clientWidth : fig.clientWidth;
+                const want = img.naturalWidth * scale;
+                const w = room > 0 ? Math.min(want, Math.max(1, room - edges)) : want;
+                img.style.width = w + "px";
+                img.style.height = "";
+                img.style.imageRendering = w >= img.naturalWidth ? "pixelated" : "";
+                if (floated) fig.style.width = (w + edges) + "px";
+            });
             const lh = parseFloat(win.getComputedStyle(container).lineHeight);
             if (!(lh > 0)) return;
             container.querySelectorAll(".art-figure--left, .art-figure--right").forEach(fig => {
+                // A real-size picture keeps its own shape: it is never cut to the lines.
+                if (fig.classList.contains("art-figure--real")) return;
                 const img = fig.querySelector(".art-figure-img");
                 const frame = fig.querySelector(".art-figure-frame");
                 /* Only a picture the text wraps beside (3 Nov 2026, the bug
@@ -273,7 +315,7 @@
             });
         };
         fit();
-        container.querySelectorAll(".art-figure--left .art-figure-img, .art-figure--right .art-figure-img").forEach(img => {
+        container.querySelectorAll(".art-figure--left .art-figure-img, .art-figure--right .art-figure-img, .art-figure--real .art-figure-img").forEach(img => {
             if (!img.complete) img.addEventListener("load", fit, { once: true });
         });
         if (!container.__artFit) {
@@ -288,30 +330,47 @@
 
     /* ---------- for the Warren's formatting bar ---------- */
 
-    // A picture's line, its caption made safe to sit between [ and ], and its side if it has one.
-    function pictureLine(src, caption, align) {
+    // A picture's line, its caption made safe to sit between [ and ], and its side and size if it has them.
+    function pictureLine(src, caption, align, size) {
         const c = String(caption || "").replace(/[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, CAPTION_MAX);
-        return `![${c}](${src})${align === "left" || align === "right" ? `{${align}}` : ""}`;
+        const set = [align === "left" || align === "right" ? align : "", size === "1x" || size === "2x" ? size : ""].filter(Boolean).join(" ");
+        return `![${c}](${src})${set ? `{${set}}` : ""}`;
+    }
+    // The picture on the caret's line: { pic, rest, lineStart, lineEnd }, or null.
+    function pictureAt(t, start) {
+        const s = Math.max(0, Math.min(t.length, start | 0));
+        const lineStart = t.lastIndexOf("\n", s - 1) + 1;
+        let lineEnd = t.indexOf("\n", s);
+        if (lineEnd === -1) lineEnd = t.length;
+        const line = t.slice(lineStart, lineEnd).trim();
+        const pic = parsePicture(line);
+        if (pic) return { pic, rest: "", lineStart, lineEnd };
+        const lead = parseLeadPicture(line);
+        return lead ? { pic: lead.pic, rest: lead.rest, lineStart, lineEnd } : null;
+    }
+    /* The Real size button (4 Dec 2026): the picture line the caret is on
+       through its own size, double, then fitted again. null when the caret
+       is not on a picture's line. */
+    function sizePicture(text, start) {
+        const t = String(text == null ? "" : text);
+        const at = pictureAt(t, start);
+        if (!at) return null;
+        const { pic, rest, lineStart, lineEnd } = at;
+        const to = pic.size === "" ? "1x" : pic.size === "1x" ? "2x" : "";
+        const code = pictureLine(pic.src, pic.caption, pic.align, to);
+        const caret = lineStart + code.length;
+        return { text: t.slice(0, lineStart) + code + (rest ? " " + rest : "") + t.slice(lineEnd), start: caret, end: caret, size: to };
     }
     /* The Align left and Align right buttons: the picture line the caret is
        on set to that side, or back to the full width if it is there
        already. null when the caret is not on a picture's line. */
     function alignPicture(text, start, align) {
         const t = String(text == null ? "" : text);
-        const s = Math.max(0, Math.min(t.length, start | 0));
-        const lineStart = t.lastIndexOf("\n", s - 1) + 1;
-        let lineEnd = t.indexOf("\n", s);
-        if (lineEnd === -1) lineEnd = t.length;
-        const line = t.slice(lineStart, lineEnd).trim();
-        let pic = parsePicture(line), rest = "";
-        if (!pic) {
-            const lead = parseLeadPicture(line);
-            if (!lead) return null;
-            pic = lead.pic;
-            rest = lead.rest;
-        }
+        const at = pictureAt(t, start);
+        if (!at) return null;
+        const { pic, rest, lineStart, lineEnd } = at;
         const to = pic.align === align ? "" : align;
-        const code = pictureLine(pic.src, pic.caption, to);
+        const code = pictureLine(pic.src, pic.caption, to, pic.size);
         let after = t.slice(lineEnd), joined = code;
         if (to && rest) joined = code + " " + rest;
         else if (to) {
@@ -364,7 +423,7 @@
             if (lineEnd === -1) lineEnd = t.length;
             const raw = t.slice(lineStart, lineEnd), cur = raw.trim();
             const lead = cur.startsWith("![") ? PICTURE_LEAD.exec(cur) : null;
-            const wordsAt = lead ? lineStart + raw.indexOf(cur) + cur.length - lead[5].length : -1;
+            const wordsAt = lead ? lineStart + raw.indexOf(cur) + cur.length - lead[6].length : -1;
             if ((cur.startsWith("![") && parsePicture(cur)) || (cur.startsWith("{{") && parseEmbed(cur)) || (lead && at < wordsAt)) at = lineEnd;
         }
         const before = t.slice(0, at), after = t.slice(at);
@@ -408,7 +467,7 @@
     }
 
     const ArticleText = {
-        blocks, render, plain, pictures, embeds, format, pictureLine, alignPicture, fitPictures, embedLine, insertBlock,
+        blocks, render, plain, pictures, embeds, format, pictureLine, alignPicture, sizePicture, fitPictures, embedLine, insertBlock,
         parsePicture, parseEmbed, esc, IMAGE_PREFIX, CAPTION_MAX
     };
     if (typeof module !== "undefined" && module.exports) { module.exports = ArticleText; return; }
