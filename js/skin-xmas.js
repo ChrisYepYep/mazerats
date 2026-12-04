@@ -1138,9 +1138,7 @@
             piece(win, hat, "xm-hat" + (cls ? " " + cls : ""), { left: Math.round(x), top: Math.round(y), zIndex: 4 });
         };
         // Brim centred between the ears, tip flopped back off the head.
-        put(win.querySelector(":scope > .window-peek-rat"), { brim: 22, height: 17, lean: 15, tilt: 0, seed: 11, furLeft: 2 }, 0.545, 0.185);
-        put(win.querySelector(":scope > .window-sleep-rat"), { brim: 18, height: 14, lean: 12, tilt: 2, seed: 29 }, 0.64, 0.42, "xm-hat-sleep");
-    }
+        put(win.querySelector(":scope > .window-peek-rat"), { brim: 22, height: 17, lean: 15, tilt: 0, seed: 11, furLeft: 2 }, 0.545, 0.185);    }
 
     function decorateHeader() {
         const hd = document.querySelector(".site-header");
@@ -1349,9 +1347,20 @@
         /* PUT AWAY IN THE HALLWAY: css/hallway.css hides the canvas while html.hallway-open is on, but the
            loop went on drawing a screen of snow 60 times a second behind the walk, about 12% of a core
            (scan 18 Nov evening). It stops there, and starts again when the Hallway closes. */
-        const doc = document.documentElement, inHall = () => doc.classList.contains("hallway-open");
-        const hallMo = new MutationObserver(() => { if (!id && !inHall()) { last = performance.now(); id = requestAnimationFrame(frame); } });
+        /* BEHIND A GAME TOO (4 Dec 2026, the owner's, from the bug scan): with Pura Panic, Scout's Trail or
+           Fallin' Furni open in front, the snow went on at full rate under a game that wants every frame. It
+           rests there as the Halloween bats do (js/skin-halloween.js, gameUp), and falls again when the game
+           goes: asked on the game's own mazerats:game-front (its open class changes just after, hence the
+           wait) and on <html>'s class for the Hallway and a phone's Fallin' Furni. */
+        const doc = document.documentElement;
+        const inHall = () => doc.classList.contains("hallway-open") || doc.classList.contains("ff-phone-open")
+            || !!document.querySelector("#ff-overlay.open, #pura-overlay.open, #rr-overlay.open");
+        const wake = () => { if (!id && !inHall()) { last = performance.now(); id = requestAnimationFrame(frame); } };
+        const hallMo = new MutationObserver(wake);
         hallMo.observe(doc, { attributes: true, attributeFilter: ["class"] });
+        let gameTimer = 0;
+        const onGameFront = () => { clearTimeout(gameTimer); gameTimer = setTimeout(wake, 0); };
+        document.addEventListener("mazerats:game-front", onGameFront);
         function frame(now) {
             if (inHall()) { id = 0; ctx.clearRect(0, 0, W, H); return; }
             id = requestAnimationFrame(frame);
@@ -1430,7 +1439,7 @@
         addEventListener("resize", resize);
         snow = {
             // Its canvas goes too: reduced motion turned on stops the snowfall without the rest of the skin.
-            stop() { cancelAnimationFrame(id); hallMo.disconnect(); removeEventListener("resize", resize); storm = 0; cv.remove(); added.delete(cv); },
+            stop() { cancelAnimationFrame(id); hallMo.disconnect(); document.removeEventListener("mazerats:game-front", onGameFront); clearTimeout(gameTimer); removeEventListener("resize", resize); storm = 0; cv.remove(); added.delete(cv); },
             // For trying it out: a blizzard now.
             blizzard() { next = performance.now() / 1000; start = -1; }
         };
@@ -1555,10 +1564,27 @@
         /* A line of the fansites strip the snow has buried right across is
            re-inked for the snow, as the frozen Fallin' Furni panel is: deep
            blue with a white edge. Until then it keeps its own colour. */
-        const ftTop = cv.getBoundingClientRect().bottom - 2;
-        document.querySelectorAll(".fellow-fansites > p").forEach((p) => {
+        /* Link by link, by the snow under each (4 Dec 2026, the owner's, from
+           the bug scan): the whole line used to wait for the valleys, the
+           drift's lowest snow, so a link on a hill kept its pale blue on the
+           white, 1.8:1. Now each link (and the title) is re-inked once the
+           snow under most of it is past its middle. */
+        const cr = cv.getBoundingClientRect();
+        document.querySelectorAll(".fellow-fansites > p, .fellow-fansites-item").forEach((p) => {
             const r = p.getBoundingClientRect();
-            p.classList.toggle("xm-snowed", ftTop - (r.top + r.height / 2) < floorH - 2);
+            if (!r.width) return;
+            const mid = r.top + r.height / 2;
+            let buried = 0, n = 0;
+            for (let x = Math.max(r.left, cr.left); x < Math.min(r.right, cr.right); x += 3) {
+                const c = Math.round(x - cr.left);
+                n++;
+                if (h[c] && cr.top + top[c] < mid) buried++;
+            }
+            const snowed = n > 0 && buried * 2 > n;
+            /* A line with links in it goes by its links, so one line is
+               never half re-inked as a whole and half link by link. */
+            p.classList.toggle("xm-snowed", snowed && !p.querySelector(".fellow-fansites-item"));
+            if (p.classList.contains("fellow-fansites-item")) p.classList.toggle("xm-snowed", snowed);
         });
     }
     function settle(dt) {
