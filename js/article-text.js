@@ -232,7 +232,13 @@
 
     function figureHtml(b, opts) {
         const G = guide();
-        const alt = (opts && opts.pictureAlt) || "A picture from this article";
+        /* THE ALT SAYS WHAT IT IS (4 Dec 2026, the owner's, from the bug
+           scan): every picture was "A picture from <title>". Now its caption,
+           as plain words, when it has one; a {plain} sprite with no caption
+           is decoration, so "" and a screen reader passes it by; any other
+           picture keeps the page's general words. */
+        const capWords = b.caption ? G.plain(b.caption).replace(/\s+/g, " ").trim() : "";
+        const alt = capWords || (b.plain ? "" : (opts && opts.pictureAlt) || "A picture from this article");
         const caption = b.caption ? `<figcaption class="art-caption">${G.inline(b.caption)}</figcaption>` : "";
         // opts.pictureSrc: the page's own sizing of the picture (the image CDN), given the stored address.
         const src = opts && typeof opts.pictureSrc === "function" ? opts.pictureSrc(b.src) : b.src;
@@ -252,7 +258,8 @@
 
     /* The whole body as HTML. opts.level: the tag a "## " heading is written
        as (GuideText's own option; 3 by default, under the window's h2).
-       opts.pictureAlt: the pictures' alternative text. opts.pictureSrc: see
+       opts.pictureAlt: the alternative text of a picture with no caption
+       (figureHtml says which get it). opts.pictureSrc: see
        figureHtml. */
     function render(text, opts) {
         const G = guide();

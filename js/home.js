@@ -3974,6 +3974,17 @@ document.addEventListener("DOMContentLoaded", () => {
         return !isNaN(opened) && addedAt - opened > 30 * 86400000;
     }
 
+    /* "New article" only for two weeks (4 Dec 2026, the owner's, from the
+       bug scan): an article stays on Recently added until something newer
+       pushes it out, so after 14 days from going out its flag says just
+       "Article". Never "Archived": it was new to the site when it went out.
+       (js/welcome.js has no such flag: its article slides say no "New".) */
+    const ARTICLE_NEW_DAYS = 14;
+    function openingArticleIsOld(n) {
+        const at = Date.parse(n && n.activityAt);
+        return !isNaN(at) && Date.now() - at > ARTICLE_NEW_DAYS * 86400000;
+    }
+
     /* The published articles the search matches (2 Nov 2026), newest first,
        as the search reads any record: their words (the text's too) and their
        author as "by:". Hidden from What's New or not: it is still an article. */
@@ -4127,6 +4138,8 @@ document.addEventListener("DOMContentLoaded", () => {
                             <span class="opening-card-pic${n.isGuide ? " is-art" : ""}"${n.thumb ? ` style="background-image:url('${escapeHtml(thumbOf(n, 360, 224))}')"` : ""} aria-hidden="true">
                                 ${openingIsOld(n)
                                     ? `<span class="opening-flag is-archived">Archived</span>`
+                                    : n.isArticle && openingArticleIsOld(n)
+                                    ? `<span class="opening-flag is-article">Article</span>`
                                     : `<span class="opening-flag is-${n.isGuide ? "guide" : n.isArticle ? "article" : n.isEvent ? "event" : "maze"}">New ${n.isGuide ? "guide" : n.isArticle ? "article" : n.isEvent ? "event" : "maze"}</span>`}
                             </span>
                             <span class="opening-card-what">

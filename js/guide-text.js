@@ -17,7 +17,9 @@
                              https://...        another website (new tab);
                                                 https only, and one level
                                                 of brackets is fine, as in
-                                                a Wikipedia address
+                                                a Wikipedia address; one on
+                                                this site opens here
+                                                (4 Dec 2026, see link())
                              maze:tutorial-maze a maze in the archive
                              event:some-event   an event in the archive
                              guide:some-guide   another guide
@@ -176,10 +178,31 @@
             return `<a class="guide-link" href="${href}" data-guide-${kind}="${id}">${words}</a>`;
         }
         try {
+            const u = new URL(a);
+            /* THIS SITE'S OWN ADDRESSES (4 Dec 2026, the owner's, from the bug
+               scan: the Theme Maze review's https://mazerats.net/maze/theme-maze
+               opened the whole site again in a new tab). A full address on
+               mazerats.net (www. too) or on the page's own origin is read as
+               the site's: /maze/<slug> and /event/<slug> become the same link
+               maze: and event: make, so the record opens in place; any other
+               page of the site opens in this tab, by its path, so a preview
+               or the dev server stays where it is. */
+            const here = typeof location !== "undefined" && location && location.origin;
+            const own = (u.protocol === "https:" && /^(www\.)?mazerats\.net$/i.test(u.hostname) && !u.port) ||
+                (!!here && /^https?:$/.test(u.protocol) && u.origin === here);
+            if (own && /^https?:\/\//i.test(a)) {
+                const rec = /^\/(maze|event)\/([^/]+)\/?$/.exec(u.pathname);
+                let key = "";
+                if (rec) { try { key = decodeURIComponent(rec[2]).toLowerCase(); } catch (e) { key = ""; } }
+                if (rec && !u.search && !u.hash && ID.test(key)) {
+                    return `<a class="guide-link" href="/${rec[1]}/${key}" data-guide-${rec[1]}="${key}">${words}</a>`;
+                }
+                // One leading slash only: "//host/x" would be read as another site.
+                return `<a class="guide-link" href="${esc("/" + u.pathname.replace(/^\/+/, "") + u.search + u.hash)}">${words}</a>`;
+            }
             // https only, as the format says and the /warren help repeats:
             // a plain-http page would be the one link on the site a network
             // in between could rewrite.
-            const u = new URL(a);
             if (u.protocol === "https:" && /^https:\/\//i.test(a)) {
                 return `<a class="guide-link" href="${esc(u.href)}" target="_blank" rel="noopener noreferrer">${words}</a>`;
             }
