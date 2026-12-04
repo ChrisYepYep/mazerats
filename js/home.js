@@ -101,7 +101,9 @@ document.addEventListener("DOMContentLoaded", () => {
        article's look (3 Nov 2026, the owner's): the same .tag.tag-filter as the article list's chips, at the right of the
        builder's row. Its title in the tooltip and accessible name. */
     function drawModalArticleLinks(n) {
-        const list = n && n.isEvent && window.Articles && Articles.loaded() ? Articles.forEvent(n.id) : [];
+        // An event's articles, or a maze's (4 Dec 2026, the owner's): the same buttons.
+        const list = n && n.id && window.Articles && Articles.loaded()
+            ? (n.isEvent ? Articles.forEvent(n.id) : typeof Articles.forMaze === "function" ? Articles.forMaze(n.id) : []) : [];
         modalTags.querySelectorAll("[data-article-link]").forEach(x => x.remove());
         modalTags.insertAdjacentHTML("beforeend", list.map(a => `<a class="tag tag-filter tag-article" href="${escapeHtml(window.RecordAddress.of("article", a))}" data-article-link="${escapeHtml(a.id)}" title="${escapeHtml(a.title || "")}" aria-label="Read the article: ${escapeHtml(a.title || "")}">${list.length > 1 ? `Read: ${escapeHtml(a.title || "")}` : "Read the article"}</a>`).join(""));
     }

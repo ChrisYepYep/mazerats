@@ -173,6 +173,11 @@
         if (!a || !a.eventId || !window.ArchiveRecords || typeof window.ArchiveRecords.find !== "function") return null;
         return window.ArchiveRecords.find("event", a.eventId);
     };
+    // And the maze it is about (4 Dec 2026, the owner's), the same way.
+    const mazeOf = a => {
+        if (!a || !a.mazeId || !window.ArchiveRecords || typeof window.ArchiveRecords.find !== "function") return null;
+        return window.ArchiveRecords.find("maze", a.mazeId);
+    };
     const say = text => { if (status) status.textContent = text || ""; };
     /* The title bar's face draws dashes, curly quotes and bullets as pictures
        (PICTURE_GLYPHS in js/site.js), so a writer's punctuation is put in the
@@ -366,6 +371,7 @@
         const pub = new Date(a.publishedAt);
         const day = isNaN(pub) ? "" : shortDay(pub, true, "UTC");  // the UTC day, as Updated: and Event: are
         const ev = eventOf(a);
+        const mz = mazeOf(a);
         const evDays = ev ? eventDays(ev) : "";
         const metaHtml = `<span class="status-badge art-badge">Article</span>${day ? `<span>Published: ${esc(day)}</span>` : ""}${evDays ? `<span>Event: ${esc(evDays)}</span>` : ""}${words ? `<span>Reading time: ${Math.max(1, Math.round(words / 200))} min</span>` : ""}${pics.length > 1 ? `<span>${pics.length} pictures</span>` : ""}`;
         /* Where a maze's tag chips are, and in their look (3 Nov 2026, the
@@ -373,6 +379,7 @@
         const actionsHtml = [
             // The event's name in its accessible name and tooltip.
             ev ? `<a class="modal-share-btn" href="${esc(window.RecordAddress.of("event", ev))}" data-act="event" title="${esc(ev.title || "")}" aria-label="Linked event: ${esc(ev.title || "")}"><span class="modal-share-label">Linked event</span></a>` : "",
+            mz ? `<a class="modal-share-btn" href="${esc(window.RecordAddress.of("maze", mz))}" data-act="maze" title="${esc(mz.name || "")}" aria-label="Linked maze: ${esc(mz.name || "")}"><span class="modal-share-label">Linked maze</span></a>` : "",
             `<button type="button" class="modal-share-btn" data-act="copy" aria-label="Copy a link to ${esc(a.title || "this article")}"><span class="modal-share-label">Share</span></button>`
         ].join("");
         // Written only when they change, so a chip keeps its focus and its "Copied".
@@ -670,6 +677,11 @@
             e.preventDefault();
             const a = byKey(view.id);
             if (a && a.eventId) openRecord("event", a.eventId);
+        } else if (what === "maze") {
+            if (!plain) return;
+            e.preventDefault();
+            const a = byKey(view.id);
+            if (a && a.mazeId) openRecord("maze", a.mazeId);
         } else if (what === "copy") {
             const link = location.origin + addressFor(view.id);
             const done = ok => {
@@ -765,6 +777,8 @@
         byKey,
         // The published articles about an event, newest first.
         forEvent: id => articles.filter(a => a.eventId && a.eventId === id),
+        // And about a maze (4 Dec 2026).
+        forMaze: id => articles.filter(a => a.mazeId && a.mazeId === id),
         thumbOf,
         onLoad(fn) { if (typeof fn === "function") listeners.push(fn); },
         /* Redraws an open reader once the events have arrived (its event

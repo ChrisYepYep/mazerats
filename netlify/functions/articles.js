@@ -34,6 +34,9 @@
                              beyond its attributes (_article-embeds.js)
      eventId                 the event it is about, or "": the article links
                              to it and the event's window links back
+     mazeId                  the maze it is about, or "" (4 Dec 2026, the
+                             owner's): the same two links, with a maze's
+                             window; an article may name both
      status                  "draft" (the Warren's only) or "published"
      author                  the Warren account that wrote it, from the
                              session, never from the request
@@ -138,6 +141,9 @@ function shape(b) {
     if (b.eventId !== undefined && b.eventId !== null && b.eventId !== "" && (typeof b.eventId !== "string" || !ID.test(b.eventId))) {
         return "That isn't an event in the archive.";
     }
+    if (b.mazeId !== undefined && b.mazeId !== null && b.mazeId !== "" && (typeof b.mazeId !== "string" || !ID.test(b.mazeId))) {
+        return "That isn't a maze in the archive.";
+    }
 
     const w = b.wn && typeof b.wn === "object" && !Array.isArray(b.wn) ? b.wn : {};
     const wn = {
@@ -165,6 +171,7 @@ function shape(b) {
         // The text set justified (3 Nov 2026, the owner's Justify button).
         justify: b.justify === true,
         eventId: typeof b.eventId === "string" ? b.eventId : "",
+        mazeId: typeof b.mazeId === "string" ? b.mazeId : "",
         status,
         wn
     };
@@ -183,7 +190,7 @@ function shape(b) {
 const revOf = a => Number(a && a.rev) || 0;
 // What a reader reads: a change to any of these after it went public sets editedAt.
 // (Not the summary: it is never shown in the article, 3 Nov 2026.)
-const READ_FIELDS = ["title", "thumb", "gallery", "body", "justify", "embedData", "eventId"];
+const READ_FIELDS = ["title", "thumb", "gallery", "body", "justify", "embedData", "eventId", "mazeId"];
 const publicCopy = a => {
     const out = { ...a };
     PRIVATE.forEach(k => { delete out[k]; });
@@ -297,6 +304,10 @@ exports.handler = async (event) => {
         if (article.eventId) {
             const ev = await db.collection("events").findOne({ id: article.eventId }, { projection: { _id: 0, id: 1 } });
             if (!ev) return json(400, { error: "That event isn't in the archive any more. Pick another, or none." });
+        }
+        if (article.mazeId) {
+            const mz = await db.collection("rooms").findOne({ id: article.mazeId }, { projection: { _id: 0, id: 1 } });
+            if (!mz) return json(400, { error: "That maze isn't in the archive any more. Pick another, or none." });
         }
 
         // Each {{wheel}} block's data from the draw log it names, never the page's (_article-embeds.js bindWheels).

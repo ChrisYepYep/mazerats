@@ -66,6 +66,7 @@
     let articles = [];
     let retiredAddresses = [];
     let events = [];
+    let mazes = [];             // for the "about this maze" picker (4 Dec 2026)
     let editing = null;         // the article in the form
     let stored = null;          // as last saved (null for a new one)
     let snapshot = "";
@@ -114,14 +115,16 @@
         const gen = ++loadGen;
         if (quiet !== true) listEl.innerHTML = '<p class="admin-empty">Loading the articles…</p>';
         try {
-            const [data, evs] = await Promise.all([
+            const [data, evs, mzs] = await Promise.all([
                 call(`${URL_}?full=1&retired=1`, "GET"),
-                loadEvents(freshEvents)
+                loadEvents(freshEvents),
+                loadMazes()
             ]);
             if (gen !== loadGen) return;
             articles = Array.isArray(data) ? data : (Array.isArray(data && data.records) ? data.records : []);
             retiredAddresses = Array.isArray(data && data.retired) ? data.retired : [];
             takeEvents(evs);
+            takeMazes(mzs);
             lastRead = Date.now();
             renderList();
             notify();
@@ -162,6 +165,24 @@
         if (sel && editing) sel.innerHTML = eventOptions(editing.eventId);
     }
     const eventTitle = id => { const e = events.find(x => x.id === id); return e ? e.title || e.id : id; };
+    /* The mazes, for the "about this maze" picker (4 Dec 2026, the owner's):
+       admin.js's copy, this Warren's own saves included, else a read of our
+       own. By name. */
+    // By its letters: a name's decoration ("[ ª ] A Horrible Maze [ ª ]") doesn't put it first.
+    const sortName = r => String(r.name || r.id).replace(/[^A-Za-z0-9]+/g, " ").trim() || String(r.id);
+    async function loadMazes() {
+        let list = null;
+        try { if (typeof window.AdminArchiveCopy === "function") { const c = await window.AdminArchiveCopy(); list = c && c.rooms; } } catch (e) { /* read below */ }
+        if (!Array.isArray(list)) list = await Api.getRoomsFull(token()).catch(() => []);
+        return (Array.isArray(list) ? list : []).filter(r => r && r.id)
+            .sort((a, b) => sortName(a).localeCompare(sortName(b), "en", { sensitivity: "base" }));
+    }
+    function takeMazes(list) {
+        mazes = list;
+        const sel = formEl.querySelector('[data-a="mazeId"]');
+        if (sel && editing) sel.innerHTML = mazeOptions(editing.mazeId);
+    }
+    const mazeTitle = id => { const m = mazes.find(x => x.id === id); return m ? m.name || m.id : id; };
 
     // ------------------------------------------------------------ the list
 
@@ -178,7 +199,7 @@
         listEl.innerHTML = list.map(a => {
             const pub = a.status === "published";
             const bits = [a.author ? `by ${a.author}` : "", pub ? `published ${when(a.publishedAt)}` : `started ${when(a.createdAt)}`,
-                `/article/${a.slug || a.id}`, a.eventId ? `about ${eventTitle(a.eventId)}` : "",
+                `/article/${a.slug || a.id}`, a.eventId ? `about ${eventTitle(a.eventId)}` : "", a.mazeId ? `about ${mazeTitle(a.mazeId)}` : "",
                 a.spotlight ? "on the spotlight" : "", pub && a.wn && a.wn.hidden ? "hidden from What's New" : ""].filter(Boolean);
             return `
             <div class="chrome-list-row admin-row art-admin-row${pub ? "" : " is-draft"}" data-art="${esc(a.id)}">
@@ -237,6 +258,7 @@
             summary: a ? a.summary || "" : "",
             status: a ? a.status || "draft" : "draft",
             eventId: a ? a.eventId || "" : "",
+            mazeId: a ? a.mazeId || "" : "",
             thumb: a ? a.thumb || "" : "",
             gallery: a && Array.isArray(a.gallery) ? a.gallery.map(g => ({ image: g.image || "", caption: g.caption || "" })) : [],
             body: a ? a.body || "" : "",
@@ -385,6 +407,12 @@
             </div>`;
     }
 
+    function mazeOptions(sel) {
+        const known = mazes.some(m => m.id === sel);
+        return `<option value="">None</option>
+            ${sel && !known ? `<option value="${esc(sel)}" selected>${esc(sel)} (not in the archive any more)</option>` : ""}
+            ${mazes.map(m => `<option value="${esc(m.id)}"${m.id === sel ? " selected" : ""}>${esc(m.name || m.id)}</option>`).join("")}`;
+    }
     function eventOptions(sel) {
         const known = events.some(e => e.id === sel);
         return `<option value="">None</option>
@@ -409,6 +437,8 @@
                 </select></label>
             <label class="admin-field"><span>About this event (its window links here)</span>
                 <select data-a="eventId">${eventOptions(a.eventId)}</select></label>
+            <label class="admin-field"><span>About this maze (its window links here)</span>
+                <select data-a="mazeId">${mazeOptions(a.mazeId)}</select></label>
             <label class="admin-field art-wide"><span>Summary (on cards, link previews and What's New's line; not shown in the article)</span>
                 <textarea rows="2" maxlength="300" data-a="summary">${esc(a.summary)}</textarea></label>
 
@@ -798,7 +828,7 @@
     formEl.addEventListener("change", e => {
         if (!editing) return;
         const t = e.target;
-        if (t.dataset.a === "status" || t.dataset.a === "eventId") editing[t.dataset.a] = t.value;
+        if (t.dataset.a === "status" || t.dataset.a === "eventId" || t.dataset.a === "mazeId") editing[t.dataset.a] = t.value;
         if (t.dataset.wn === "hidden") editing.wn.hidden = t.checked;
         if (t.dataset.wn === "badge") {
             editing.wn.badge = t.value;
@@ -941,7 +971,7 @@
         const addressProblem = address && address.problem();
         if (addressProblem) { showError(addressProblem); return; }
         const body = {
-            title: a.title.trim(), summary: a.summary, status: a.status, eventId: a.eventId,
+            title: a.title.trim(), summary: a.summary, status: a.status, eventId: a.eventId, mazeId: a.mazeId,
             thumb: a.thumb, gallery: a.gallery.filter(g => g.image), body: a.body, justify: a.justify === true, embedData: a.embedData,
             wn: { ...a.wn, badgeText: a.wn.badge === "custom" ? a.wn.badgeText.trim() : "" },
             ...spot.fields
@@ -1014,6 +1044,7 @@
         const p0 = topHtml ? null : pics[0];
         const stripped = pics.length > 1 || (!!topHtml && pics.length > 0);
         const ev = events.find(e => e.id === a.eventId);
+        const mz = mazes.find(m => m.id === a.mazeId);
         const words = ArticleText.plain(a.body).split(/\s+/).filter(Boolean).length;
         const author = stored ? stored.author || "" : (typeof window.AdminUsername === "function" ? window.AdminUsername() : "");
         const day = stored && stored.publishedAt ? new Date(stored.publishedAt) : new Date();
@@ -1053,7 +1084,7 @@
                         <div class="modal-body">
                             <div class="modal-top-row">
                                 <div class="builder-list art-byline">${author ? `<div class="builder-card art-writer"><div class="builder-text"><p class="builder-name">Article written by ${esc(author)}</p></div></div>` : ""}</div>
-                                <div class="room-tags art-actions">${ev ? `<span class="modal-share-btn"><span class="modal-share-label">Linked event</span></span>` : ""}<span class="modal-share-btn"><span class="modal-share-label">Share</span></span></div>
+                                <div class="room-tags art-actions">${ev ? `<span class="modal-share-btn"><span class="modal-share-label">Linked event</span></span>` : ""}${mz ? `<span class="modal-share-btn"><span class="modal-share-label">Linked maze</span></span>` : ""}<span class="modal-share-btn"><span class="modal-share-label">Share</span></span></div>
                             </div>
                             <div class="modal-meta">
                                 <div class="modal-meta-items art-meta"><span class="status-badge art-badge">Article</span><span>Published: ${esc(shortDay(day, true, "UTC"))}</span>${evDays ? `<span>Event: ${esc(evDays)}</span>` : ""}${words ? `<span>Reading time: ${Math.max(1, Math.round(words / 200))} min</span>` : ""}${pics.length > 1 ? `<span>${pics.length} pictures</span>` : ""}</div>
@@ -1130,7 +1161,10 @@
         if (panel.hidden || !token()) return;
         if (mounted) {
             if (Date.now() - lastRead >= RE_READ_MS) { if (lastRead) load(true); }
-            else loadEvents().then(takeEvents).catch(() => { /* the picker stays as it is */ });
+            else {
+                loadEvents().then(takeEvents).catch(() => { /* the picker stays as it is */ });
+                loadMazes().then(takeMazes).catch(() => { /* the picker stays as it is */ });
+            }
             return;
         }
         mounted = true;

@@ -3401,7 +3401,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const PANEL_FILES = {
         guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=4"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=10", "js/admin-articles.js?v=15", "js/admin-whats-new.js?v=4"],
+        whatsnew: ["js/article-text.js?v=10", "js/admin-articles.js?v=16", "js/admin-whats-new.js?v=4"],
         notifications: ["js/admin-notifications.js?v=2"]
     };
     function openFilesPanel(name) {
