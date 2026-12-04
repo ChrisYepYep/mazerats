@@ -10900,6 +10900,13 @@ body[data-page="admin"] .search-box input {
         max-height: none;
         overflow-y: visible;
     }
+    /* 4 Dec 2026 (the owner's, urgent: the Theme Maze Review wouldn't
+       scroll on a phone): "the window does the scrolling" needs the card's
+       cap at the window off too. Only short screens (max-height: 719px)
+       took it off, so on any phone taller than that a long write-up ran
+       on under the cap and was clipped inside .chrome-frame, with nothing
+       left to scroll. The overlay scrolls the whole card here. */
+    .modal:has(.room-desc-box) { max-height: none; }
 
 
     /* .modal-top-row wraps at this width, and what shares a line with the
