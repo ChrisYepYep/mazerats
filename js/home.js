@@ -12043,7 +12043,7 @@ document.addEventListener("DOMContentLoaded", () => {
             puraLoading = loadPuraScript("js/pura-engine.js?v=15")
                 // The soundtrack is a nicety: a failed load plays on in silence.
                 .then(() => loadPuraScript("js/pura-music.js?v=6").catch(() => {}))
-                .then(() => loadPuraScript("js/pura-panic.js?v=55"))
+                .then(() => loadPuraScript("js/pura-panic.js?v=56"))
                 // A failed load forgets itself, so the next press asks again.
                 .catch(err => { puraLoading = null; throw err; });
         }
@@ -13413,7 +13413,23 @@ document.addEventListener("DOMContentLoaded", () => {
            article itself kept for the slide's address. Its place in the
            Controls' spotlight order is its own spotlightOrder (4 Dec 2026, the
            owner's); one with none follows the placed slides, by its start. */
-        const articleSpots = () => (window.Articles && Articles.loaded() ? Articles.list() : [])
+        /* Read again with the events every three minutes (4 Dec 2026, the bug
+           scan), as the landing page does (spotlightArticleList in
+           js/welcome.js): js/articles.js reads the list once a visit, so an
+           article ticked, unticked, re-dated or placed in the Controls' order
+           never reached a homepage left open. The fresh list stands in for
+           its spotlight fields only; a failed read keeps the last one. */
+        let articlesFresh = null;
+        function refreshArticles() {
+            if (!window.Articles) return Promise.resolve();
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 15000);
+            return fetch("/.netlify/functions/articles", { signal: controller.signal, headers: { Accept: "application/json" } })
+                .then(res => (res.ok ? res.json() : null))
+                .then(list => { if (Array.isArray(list)) articlesFresh = list.filter(a => a && a.id && a.status === "published"); }, () => {})
+                .finally(() => clearTimeout(timer));
+        }
+        const articleSpots = () => (articlesFresh || (window.Articles && Articles.loaded() ? Articles.list() : []))
             .filter(a => a && a.spotlight === true)
             .map(a => Object.assign({}, a, { id: "article:" + a.id, thumb: Articles.thumbOf(a), _article: a, spotlightOrder: Number.isInteger(a.spotlightOrder) ? a.spotlightOrder : undefined }));
         /* CUSTOM SPOTLIGHTS (29 Nov 2026, the owner's): the Warren's own
@@ -13729,7 +13745,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setInterval(() => {
             if (document.hidden || asking || !events) return;
             events = null;
-            refreshCustoms().then(draw);
+            Promise.all([refreshCustoms(), refreshArticles()]).then(draw);
         }, 3 * 60 * 1000);
     })();
 
