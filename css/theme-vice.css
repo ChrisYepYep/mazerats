@@ -2416,7 +2416,7 @@ html[data-theme="vice"]:not([data-theme]) .room-links-refs-text a:focus-visible 
 }
 
 [data-theme="vice"] .console-tab-label {
-    color: #31073c;
+    color: #22052a;
 }
 
 [data-theme="vice"] .console-tab-btn.active .console-tab-label {

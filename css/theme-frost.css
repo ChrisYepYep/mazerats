@@ -2416,7 +2416,7 @@ html[data-theme="frost"]:not([data-theme]) .room-links-refs-text a:focus-visible
 }
 
 [data-theme="frost"] .console-tab-label {
-    color: #081f3e;
+    color: #06172d;
 }
 
 [data-theme="frost"] .console-tab-btn.active .console-tab-label {

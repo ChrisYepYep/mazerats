@@ -2646,7 +2646,8 @@ body.wiz-page { min-height: 100vh; min-height: 100dvh; }
    the site's size). And on a window very short, a smaller floor for the map,
    so even a landscape phone fits without scrolling. */
 @media (max-width: 720px), (max-height: 620px) {
-    .wiz-page > .site-footer { padding: 8px 12px; font-size: 0.6rem; line-height: 1.4; }
+    /* 0.68rem, not 0.6 (4 Dec 2026, the owner's, from the bug scan): 9.6px was hard to read on a phone. */
+    .wiz-page > .site-footer { padding: 8px 12px; font-size: 0.68rem; line-height: 1.4; }
     .wiz-page > .site-footer p { margin: 0 0 2px; }
 }
 @media (max-height: 420px) {

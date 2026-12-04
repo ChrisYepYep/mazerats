@@ -1911,6 +1911,21 @@ body[data-page="home"] .hero { padding-top: 18px; }
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
 }
 .welcome-promo-dot.is-on::before { background: #fff8ec; }
+/* A finger's reach (4 Dec 2026, the owner's, from the bug scan): on a
+   touch screen 14x18 was too small to hit. Neighbours touch and the frame
+   clips above, so each dot's press reaches 32px further down, over the
+   picture's top-right corner, where nobody presses to open the slide.
+   Clear, so nothing shows. */
+@media (pointer: coarse) {
+    .welcome-promo-dot::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 50px;
+    }
+}
 .welcome-promo-dot:focus { outline: none; }
 .welcome-promo-dot:focus-visible::before {
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 0 0 3px var(--amber-bright);
@@ -3410,20 +3425,6 @@ html:not([data-theme]):not([data-dark]) .chrome-nav-top .chrome-nav-btn:not(.act
     top: -51px;
     right: 28px;
     width: 78px;
-    height: auto;
-    pointer-events: none;
-    z-index: 2;
-}
-
-/* A second rat, curled up asleep at the bottom-left corner — mostly resting
-   in the empty space below the window, just barely overlapping up onto the
-   bottom edge of the frame (mirrors .window-peek-rat's overlap, but from
-   below instead of above). */
-.window-sleep-rat {
-    position: absolute;
-    bottom: -25px;
-    left: 5px;
-    width: 96px;
     height: auto;
     pointer-events: none;
     z-index: 2;
@@ -9808,7 +9809,7 @@ body[data-page="admin"] .search-box input {
 .privacy-switch .btn-enter-mini { display: inline-block; width: auto; }
 .privacy-switch .btn-enter-mini[hidden] { display: none; }
 .privacy-switch-console { font-size: 0.5625rem; line-height: 1.4; color: #eeeeee; }
-.privacy-switch-console .btn-enter-mini { padding: 4px 8px; border-width: 4px; border-image-width: 4px; font-size: 0.5rem; }
+.privacy-switch-console .btn-enter-mini { padding: 4px 8px; border-width: 4px; border-image-width: 4px; font-size: 0.5625rem; } /* 9px, Volter's crisp size, not 8 (4 Dec 2026, the bug scan) */
 #welcome-privacy-body .privacy-switch-console { font-size: 0.8rem; margin-bottom: 14px; }
 #welcome-privacy-body .privacy-switch-console .btn-enter-mini { font-size: 0.6rem; padding: 6px 10px; }
 .privacy-switch-doc {
@@ -10615,9 +10616,10 @@ body[data-page="admin"] .search-box input {
     font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
     font-size: 0.4rem;
     font-weight: 400;
-    /* 3.81:1 on the inactive tabs' gold, and kept so: the owner's call
-       (27 Oct, and again 2 Nov 2026 after seeing #6b4100 side by side). */
-    color: #7b4a00;
+    /* Was #7b4a00, 3.81:1 on the inactive tabs' gold, kept by the owner's
+       call on 27 Oct and 2 Nov 2026. Darkened on his "fix" of 4 Dec 2026
+       (the bug scan): #5a3600 is about 6:1 there. */
+    color: #5a3600;
     pointer-events: none;
 }
 
@@ -23364,8 +23366,6 @@ body.is-viewer #bans-add { display: none !important; }
 #browse-window.is-opening > .featured-frame > .chrome-frame {
     box-shadow: 0 -3px 0 rgba(0, 0, 0, 0.3);
 }
-/* The sleeping rat stays in front of the raised frame. */
-#browse-window.is-opening .window-sleep-rat { z-index: 6; }
 
 /* The window's name, a way back here: still set as the title. */
 .chrome-title-home {
@@ -24340,17 +24340,6 @@ a.modal-share-btn { text-decoration: none; }
 .old-version-img { color: transparent; }
 
 @media (max-width: 860px) {
-    /* The sleeping rat sat 36px up into the window and covered the bottom-
-       left of whatever card was there (the builder line, the date, the
-       OPEN pill) at 430, 600 and 768px. 15px lower, so it rests on the
-       frame's bottom rim instead.
-       AND CLEAR OF THE LIST (30 Nov 2026, the owner's "fix all"): at -40px
-       he still lay 21px over the list's foot, so a card scrolled down to it
-       (the first Games card, at 768 and on a phone) had his head over its
-       corner. Now his ears meet the list's bottom edge, and he lies on the
-       rim and below the window. */
-    .window-sleep-rat { bottom: -61px; }
-
     /* A furni name cut at two lines: the clamp's dots are drawn after the
        second line, which had been broken to the tile's full width, so on a
        long name ("Ironstone Deepgrove Bound...") they ran 3px past the

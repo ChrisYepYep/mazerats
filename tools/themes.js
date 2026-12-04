@@ -854,6 +854,17 @@ function lightExtras() {
     border-color: #5a63c9;
     background-color: rgba(255, 255, 255, 0.75);
 }
+/* The "Powered by mazerats.net" pill (4 Dec 2026, the owner's, from the
+   bug scan): turned, its ink came out #1e3558 on the header's mid-blue,
+   3.72:1. The deep navy its hover had is its ink now (5.0:1), and the hover
+   goes deeper still. */
+[data-theme="${THEME}"] body a.header-badge.header-home-link {
+    color: #0e1c30;
+}
+[data-theme="${THEME}"] body a.header-badge.header-home-link:hover,
+[data-theme="${THEME}"] body a.header-badge.header-home-link:focus-visible {
+    color: #000814;
+}
 [data-theme="${THEME}"] [class*="difficulty-"] {
     background-color: #2a3442;
 }

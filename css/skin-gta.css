@@ -266,7 +266,8 @@ html[data-skin="gta"] .gx-phone-badge {
     height: 22px;
     padding: 0 5px;
     border-radius: 11px;
-    background: #ff2e63;
+    /* #de1450, white on it 4.9:1 (4 Dec 2026, the owner's, from the bug scan: the neon pink was 3.6:1). */
+    background: #de1450;
     color: #fff;
     font: 700 13px/22px 'Roboto', sans-serif;
     box-shadow: 0 0 0 2px #0f0a18;
@@ -510,7 +511,8 @@ html[data-skin="gta"] .gx-app-badge {
     height: 20px;
     padding: 0 5px;
     border-radius: 10px;
-    background: #ff2e4d;
+    /* #de1450, white on it 4.9:1 (4 Dec 2026, the owner's, from the bug scan: the neon pink was 3.6:1). */
+    background: #de1450;
     color: #fff;
     font: 700 11px/20px 'Roboto', sans-serif;
     box-shadow: 0 0 0 2px #fff;
@@ -1323,7 +1325,8 @@ html[data-skin="gta"] .gx-edge, html[data-skin="gta"] .gx-edge-dim { display: no
         padding: 0 4px;
         box-sizing: border-box;
         border-radius: 9px;
-        background: #ff2a4f;
+        /* #de1450, white on it 4.9:1 (4 Dec 2026, the owner's, from the bug scan: the neon pink was 3.6:1). */
+        background: #de1450;
         color: #fff;
         font: 700 11px/18px 'Roboto', sans-serif;
         text-align: center;

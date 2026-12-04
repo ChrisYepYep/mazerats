@@ -2416,7 +2416,7 @@ html[data-theme="pumpkin"]:not([data-theme]) .room-links-refs-text a:focus-visib
 }
 
 [data-theme="pumpkin"] .console-tab-label {
-    color: #3d1605;
+    color: #2b0f03;
 }
 
 [data-theme="pumpkin"] .console-tab-btn.active .console-tab-label {
