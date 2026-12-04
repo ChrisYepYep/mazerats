@@ -505,12 +505,15 @@ async function handler(event) {
         const today = new Date(now).toISOString().slice(0, 10), was = await col.findOne({ playerId: id, week: wk.week }, { projection: { _id: 0, day: 1, dayFinds: 1 } });
         const dayFinds = was && was.day === today ? (was.dayFinds || 0) : 0;
         if (dayFinds >= DAY_CAP) { if (who.player) await recordAdd(db, id, k, 0); await log.logEnd(db, id, o.t0, "capped", secs, 0, now); return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left }); }
-        if (who.player) await recordAdd(db, id, k, points);
         await col.updateOne({ playerId: id, week: wk.week }, {
             $inc: { points, finds: 1 }, $max: { best: points },
             $set: { name: who.name, day: today, dayFinds: dayFinds + 1, at: new Date(now).toISOString() }
         }, { upsert: true });
         boardDone = true;
+        /* after the board, not before (4 Dec 2026, the bug scan): a board write that failed put the search back for the page to try
+           again (the catch below), and the record had already been added to, so the retry added the same find to it a second time.
+           recordAdd never throws (it logs its own failure), so nothing after the board can put the search back now */
+        if (who.player) await recordAdd(db, id, k, points);
         await log.logEnd(db, id, o.t0, "handed", secs, points, now);
         return json(200, { points, secs, hints: o.hints, week: wk.week, ducksLeft: left });
     } catch (e) {

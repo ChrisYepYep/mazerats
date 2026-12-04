@@ -8,7 +8,7 @@ const REPO = path.join(__dirname, "..");
 let clock = Date.UTC(2026, 10, 29, 10); Date.now = () => clock;
 const CELLS = []; for (let x = 0; x < 10; x++) for (let y = 0; y < 10; y++) CELLS.push(x + "," + y);
 const MAP = { levels: [{ id: "g", name: "Ground", k: 0, cells: CELLS }], lostSpots: [{ level: "g", x: 5, y: 6, skip: [] }] };
-const fresh = () => ({ settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [] });
+const fresh = () => ({ settings: [{ _id: "site", hallwayState: "live" }], hallway_lost: [], hallway_lost_open: [], hallway_lost_seen: [], hallway_lost_visitors: [], hallway_lost_caps: [], hallway_progress: [], hallway_lost_log: [] });
 let store = fresh(), me = { id: "p1" };
 const players = { p1: { nick: "Doubled" }, p2: { nick: "Fixed" }, p3: { nick: "Tester" }, p4: { nick: "Coins" } };
 const matches = (d, q) => Object.entries(q).every(([k, v]) => v && typeof v === "object" && "$gt" in v ? d[k] > v.$gt : v && typeof v === "object" && "$in" in v ? v.$in.includes(d[k] === undefined ? null : d[k]) : v && typeof v === "object" && "$exists" in v ? (d[k] !== undefined) === v.$exists : d[k] === v);
@@ -55,6 +55,10 @@ async function handIn(P, order) {
     const r = await call({ act: "found", k: s.k, at: s.spot });
     if (order === "old") await P.refresh();
     const lost = P.get().lost, pts = r.points || 0, coins = { ...(lost.coins || {}) }; if (/^CF_/.test(s.k)) coins[s.k] = (coins[s.k] || 0) + 1;
+    /* (4 Dec 2026, the bug scan) since 1 Dec hallway-progress.js takes the page's totals only on an account's first merge (a row with no
+       `day`), so the old order can't double anything any more and this test failed on HEAD ("counted twice: 6"). The records the repair
+       is for were made by the merge before that, where the larger always won: the old run gets it back by making every save a first one */
+    if (order === "old") { const row = store.hallway_progress.find(x => x.playerId === me.id); if (row && row.lost) delete row.lost.day; }
     P.save({ lost: { day: new Date(clock).toISOString().slice(0, 10), streak: (lost.streak || 0) + 1, shelf: [...new Set([...(lost.shelf || []), s.k])], points: (lost.points || 0) + pts, best: Math.max(lost.best || 0, pts), missed: lost.missed || 0, coins, told: !!lost.told } });
     await settle(); clock += 60e3; return { k: s.k, points: pts };
 }

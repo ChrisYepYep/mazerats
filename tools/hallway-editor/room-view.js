@@ -19,7 +19,7 @@
         RoomView.regs = await fetch("art/regs.json").then(q => q.json()).catch(() => null);
         await Promise.all(names.map(n => new Promise(res => { const i = img(n); if (i.complete && i.naturalWidth) res(); else { i.addEventListener("load", res, { once: true }); i.addEventListener("error", res, { once: true }); } })));
         slate = (() => { const c = document.createElement("canvas"); c.width = 64; c.height = 32; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img("slate"), 0, 0); return x.getImageData(0, 0, 64, 32).data; })();
-    }));
+    }).catch(e => { ready = null; throw e; }));      // a failed read is asked again next time (4 Dec 2026, the bug scan): kept, one blip left every room undrawn for the visit
     let slate = null;
 
     /* ---------- the shell: floor, slab and walls, pixel for pixel, kept for each size and floor ---------- */
