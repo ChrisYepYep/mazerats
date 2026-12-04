@@ -634,7 +634,7 @@
         }
         // A <canvas> is a picture too (26 Oct 2026, the bug scan): Guess the Maze draws its room on one, and goo covered it.
         scope.querySelectorAll("img, svg, canvas, input, select, textarea, video, [class*=icon]").forEach((el) => {
-            if (el.classList.contains("hw-piece") || el.matches(".window-peek-rat, .window-sleep-rat, .hw-bats")) return;
+            if (el.classList.contains("hw-piece") || el.matches(".window-peek-rat, .hw-bats")) return;
             const r = el.getBoundingClientRect();
             const icon = r.width < 72 && r.height < 72;
             mark(r, icon || el.matches("input, select, textarea, [class*=icon]") ? 0 : r.width > 200 ? 22 : 9);

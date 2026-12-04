@@ -69,10 +69,6 @@ html[data-skin="xmas"] .home-results { isolation: isolate; }
 html[data-skin="xmas"] .opening-card-pic,
 html[data-skin="xmas"] .opening-game-art { border-radius: 7px 7px 0 0; }
 html[data-skin="xmas"] .opening-spot .spotlight-frame { border-radius: 7px; }
-/* On the opening view the sleeping rat stands in front of the raised frame
-   (#browse-window.is-opening in style.css), and his hat goes with him. The
-   piece's own z-index is written on the element, hence !important. */
-html[data-skin="xmas"] #browse-window.is-opening > .xm-hat-sleep { z-index: 7 !important; }
 /* The lights' ambient pool: soft on purpose, and faded in at the top so it
    washes up into the bar rather than starting on a line. */
 html[data-skin="xmas"] .xm-glow {
