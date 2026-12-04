@@ -67,6 +67,7 @@ const ROOT = path.join(__dirname, "..");
 const read = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 let checked = 0;
+let recentCheck = null;          // handed from section 2 to the async 2b
 function fail(msg) {
     console.error("MISMATCH: " + msg);
     process.exitCode = 1;
@@ -259,6 +260,73 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         check(deals.secretSeed(featured, "guess") !== salted, `a featured day's salt (${featured}) no longer rerolls its deal`);
         daily.FEATURED_DAYS[featured] = saved;
     }
+
+    /* NO PICTURE TWICE IN A FORTNIGHT (4 Dec 2026, the owner's, from the bug
+       scan; see dealGuess). With no recent pictures the deal is the one it
+       always was; with some, none of them is dealt again; with every picture
+       recent, the day is still dealt in full rather than short. */
+    check(eq(deals.dealGuess(ARCHIVE, DAY, seedOf, []), guess), "an empty list of recent pictures changes the Guess the Maze deal");
+    const seen = guess.map(r => r.image);
+    const fresh = deals.dealGuess(ARCHIVE, DAY, seedOf, seen);
+    check(fresh.length === 5 && fresh.every(r => !seen.includes(r.image)), "a picture dealt in the last fortnight was dealt again");
+    check(eq(fresh, deals.dealGuess(ARCHIVE, DAY, seedOf, seen.slice().reverse())), "the order of the recent pictures changes the deal");
+    const everything = ARCHIVE.flatMap(r => r.gallery.map(g => g.image));
+    const worn = deals.dealGuess(ARCHIVE, DAY, seedOf, everything);
+    check(worn.length === 5 && new Set(worn.map(r => r.id)).size === 5, "with every picture recent, Guess the Maze deals short or repeats a maze");
+    const allButTwo = everything.filter(i => i !== "/img/a/0.png" && i !== "/img/c/1.png");
+    const nearly = deals.dealGuess(ARCHIVE, DAY, seedOf, allButTwo).map(r => r.image);
+    check(nearly.length === 5 && nearly.includes("/img/a/0.png") && nearly.includes("/img/c/1.png"),
+        "with most pictures recent, the fresh ones left are not dealt first");
+    check(deals.recentFrom("2026-03-01") === "2026-02-15" && deals.RECENT_DAYS === 14, "the fortnight before a day is counted wrongly");
+    recentCheck = { deals, ARCHIVE, DAY, guess };
+
+    if (had === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = had;
+}
+
+/* ---- 2b. dealFor reads the fortnight before (4 Dec 2026) ----
+   Against a fake daily_deals: a new Guess day skips the pictures stored for
+   the 14 days before it (and only those), a stored day is handed back as it
+   is, and Odd One Out never asks. Async, so the summary waits for it. */
+async function checkDealForRecent() {
+    if (!recentCheck) return;
+    const { deals, ARCHIVE, DAY, guess } = recentCheck;
+    const had = process.env.SESSION_SECRET;
+    process.env.SESSION_SECRET = "parity-check-secret";
+    deals._forgetMemo();
+    const store = {
+        rooms: ARCHIVE.map(r => JSON.parse(JSON.stringify(r))),
+        daily_deals: [
+            { game: "guess", day: "2026-10-04", rounds: guess.slice(0, 2) },                 // yesterday
+            { game: "guess", day: "2026-09-21", rounds: guess.slice(2, 3) },                 // 14 days before
+            { game: "guess", day: "2026-09-20", rounds: guess.slice(3, 4) },                 // 15 days before: free again
+            { game: "odd", day: "2026-10-04", rounds: [{ image: guess[4].image }] }         // another game
+        ]
+    };
+    const asked = [];
+    const inRange = (v, q) => (typeof q !== "object" || q === null) ? v === q
+        : (q.$gte === undefined || v >= q.$gte) && (q.$lt === undefined || v < q.$lt);
+    const matches = (d, q) => Object.entries(q).every(([k, v]) => inRange(d[k], v));
+    const db = { collection: name => ({
+        find(q) { asked.push({ name, q }); return { toArray: async () => JSON.parse(JSON.stringify((store[name] || []).filter(d => matches(d, q)))) }; },
+        async findOne(q) { const d = (store[name] || []).find(x => matches(x, q)); return d ? JSON.parse(JSON.stringify(d)) : null; },
+        async insertOne(doc) { store[name].push(doc); }
+    }) };
+    const noIndex = async () => {};
+    const dealt = await deals.dealFor(db, noIndex, "guess", DAY);
+    const barred = guess.slice(0, 3).map(r => r.image);
+    check(dealt.rounds.length === 5 && dealt.rounds.every(r => !barred.includes(r.image)),
+        "dealFor dealt a Guess picture stored in the fortnight before");
+    check(eq(dealt.rounds, deals.dealGuess(ARCHIVE, DAY, (...p) => deals.secretSeed(DAY, ...p), barred)),
+        "dealFor's Guess deal is not dealGuess over the fortnight's stored pictures (a day 15 back, or another game, was counted)");
+    const q = asked.find(a => a.name === "daily_deals" && a.q.day && a.q.day.$gte);
+    check(q && q.q.game === "guess" && q.q.day.$gte === "2026-09-21" && q.q.day.$lt === DAY, "dealFor asked for the wrong days' pictures");
+    deals._forgetMemo();
+    const again = await deals.dealFor(db, noIndex, "guess", DAY);
+    check(eq(again.rounds, dealt.rounds), "a stored Guess day was dealt again");
+    asked.length = 0;
+    await deals.dealFor(db, noIndex, "odd", DAY);
+    check(!asked.some(a => a.name === "daily_deals"), "Odd One Out read recent days it does not use");
+    deals._forgetMemo();
     if (had === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = had;
 }
 
@@ -456,8 +524,10 @@ for (const rel of ["js/guess.js", "js/oddoneout.js", "js/daily.js"]) {
     }
 }
 
-if (process.exitCode) {
-    console.error(`\n${checked} checks — see above.`);
-} else {
-    console.log(`daily parity OK — ${checked} checks: points, grace, the deal and what the page is sent, the secret seed, the calendar.`);
-}
+checkDealForRecent().catch(e => fail("dealFor's fortnight check threw: " + (e && e.stack || e))).then(() => {
+    if (process.exitCode) {
+        console.error(`\n${checked} checks — see above.`);
+    } else {
+        console.log(`daily parity OK — ${checked} checks: points, grace, the deal and what the page is sent, the secret seed, the calendar.`);
+    }
+});

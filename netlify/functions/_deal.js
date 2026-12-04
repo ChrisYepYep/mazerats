@@ -60,6 +60,7 @@ const COLLECTION = "daily_deals";
 const ROUNDS = 5;
 const ODD_PER_ROUND = 4;        // three from the maze, one from elsewhere
 const GUESS_OPTIONS = 5;        // names offered a round, one of them right
+const RECENT_DAYS = 14;         // a Guess picture sits out this many days (NO PICTURE TWICE IN A FORTNIGHT)
 
 /* ---------------------------------------------------- the seed */
 
@@ -153,7 +154,7 @@ function dealOdd(rooms, day, seedOf) {
    and nothing that says which name is right. `crop` is the seed deal-image.js
    chooses where to cut the picture with, kept here with the rest of the deal;
    the page never sees it, since it no longer does the cutting. */
-function dealGuess(rooms, day, seedOf) {
+function dealGuess(rooms, day, seedOf, recent) {
     const live = (rooms || [])
         .filter(room => room && room.name && room.id && !isHallway(room))
         .filter(room => existedBefore(room, day))
@@ -282,23 +283,39 @@ function dealGuess(rooms, day, seedOf) {
         return { decoys, seed, keep };
     }
 
+    /* NO PICTURE TWICE IN A FORTNIGHT (4 Dec 2026, the owner's, from the bug
+       scan). Nothing looked at earlier days, so the same picture came back
+       within a week 70 times in 200 simulated days (about one day in three),
+       and a regular got those rounds free. `recent` is every picture dealt
+       in the last RECENT_DAYS stored days (dealFor reads them); the shuffle
+       skips them. Mazes may still repeat: with about 40 of them that is
+       unavoidable. If the fresh pictures run out (a tiny archive), the
+       passes below fall back to recent ones rather than deal a short day.
+       Stored days keep their deals; only days dealt from now on change. */
+    const stale = new Set(recent || []);
     const chosen = [];
     const used = new Set();
     const accept = seededRandom((seedOf("guess:keep") ^ 0x27d4eb2f) >>> 0);
     for (const item of shuffled) {
         if (chosen.length >= ROUNDS) break;
-        if (used.has(item.maze.id)) continue;
+        if (used.has(item.maze.id) || stale.has(item.image)) continue;
         const round = roundFor(item.maze, chosen.length);
         if (accept() >= round.keep) continue;
         used.add(item.maze.id);
         chosen.push({ ...item, round });
     }
     // Past the end of the shuffle (a tiny archive): the first unused
-    // mazes, kept whatever they weigh, then any picture.
-    for (const pass of [true, false]) {
+    // mazes with a fresh picture, kept whatever they weigh, then unused
+    // mazes with any picture, then any picture not already chosen.
+    const passes = [
+        item => !used.has(item.maze.id) && !stale.has(item.image),
+        item => !used.has(item.maze.id),
+        item => !chosen.some(c => c.image === item.image && c.maze === item.maze)
+    ];
+    for (const ok of passes) {
         for (const item of shuffled) {
             if (chosen.length >= ROUNDS) break;
-            if (pass ? used.has(item.maze.id) : chosen.some(c => c.image === item.image && c.maze === item.maze)) continue;
+            if (!ok(item)) continue;
             used.add(item.maze.id);
             chosen.push({ ...item, round: roundFor(item.maze, chosen.length) });
         }
@@ -596,6 +613,25 @@ function recalled(key) {
     return hit.doc;
 }
 
+/* Every picture stored for `game` in the RECENT_DAYS days before `day`
+   (4 Dec 2026, the owner's, from the bug scan: see NO PICTURE TWICE IN A
+   FORTNIGHT in dealGuess). Days are "YYYY-MM-DD", so a string range picks
+   them out. A day nobody opened was never dealt and holds nothing, which is
+   right: nobody saw its pictures. Two containers racing to deal the same
+   day read the same stored days, so they still deal the same thing. */
+function recentFrom(day) {
+    const d = new Date(day + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() - RECENT_DAYS);
+    return d.toISOString().slice(0, 10);
+}
+async function recentPictures(col, game, day) {
+    const docs = await col.find(
+        { game, day: { $gte: recentFrom(day), $lt: day } },
+        { projection: { _id: 0, "rounds.image": 1 } }
+    ).toArray();
+    return docs.flatMap(doc => (doc.rounds || []).map(r => r && r.image).filter(Boolean));
+}
+
 /* The day's deal: read if it was stored, dealt and stored if not.
 
    The CALLER decides whether the day is one a deal may be released for
@@ -622,7 +658,8 @@ async function dealFor(db, ensureUniqueIndex, game, day) {
     let doc = await col.findOne({ game, day }, { projection: { _id: 0 } });
     if (!doc) {
         const rooms = await db.collection("rooms").find({}, { projection: ROOM_PROJECTION }).toArray();
-        const rounds = dealer(rooms, day, (...parts) => secretSeed(day, ...parts));
+        const recent = game === "guess" ? await recentPictures(col, game, day) : [];
+        const rounds = dealer(rooms, day, (...parts) => secretSeed(day, ...parts), recent);
         if (!rounds.length) return { game, day, rounds: [] };
         const fresh = {
             game, day, rounds,
@@ -664,7 +701,7 @@ async function storedDeal(db, game, day) {
 }
 
 module.exports = {
-    COLLECTION, ROUNDS, ROOM_PROJECTION, MEMO_TTL_MS, IMAGE_FUNCTION,
+    COLLECTION, ROUNDS, ROOM_PROJECTION, MEMO_TTL_MS, IMAGE_FUNCTION, RECENT_DAYS, recentFrom,
     secretSeed, dealOdd, dealGuess, publicRounds, publicRound, nextRound, reachedOf, dealFor, storedDeal,
     imageSig, imageAddress, imageRefAt, imageSigMatches, guessStage, guessPicture, CROP_VIEWS, WHOLE_ROOM,
     _forgetMemo: () => memo.clear()      // for the tests only
