@@ -32,6 +32,9 @@ const PRIVACY_SECTIONS = [
     /* 3 Dec 2026, the owner's: check the whole policy "is up to date, sounds like it's written by a human, and is extremely
        clear to read". Rewritten shorter throughout; the advent calendar taken out (it never went ahead); Fallin' Furni rounds
        kept 60 days, not 180; Hallway Visitor numbers never reused; the click log given a switch of its own. */
+    /* 4 Dec 2026, the owner's "add them" from the bug scan: the Style pick and Vice City cash on the account; the Hallway's
+       guest progress, Habbo look and carried find, Vice City, Atlas and prize wheel settings in the browser; and the sign-in
+       cookie's extra week (_player.js LAPSE_GRACE). */
     {
         heading: "The short version.",
         points: [
@@ -72,6 +75,7 @@ const PRIVACY_SECTIONS = [
             "Mazes you've marked as completed or saved for later, and your daily game progress and scores, so they follow you between devices.",
             "Your favourite maze, featured badge, whether your profile is hidden, and when the site first showed you your profile.",
             "Which console notifications you've read or deleted.",
+            "Your Style pick, and in the Vice City style your street cash and pay slips, so they follow you between devices.",
             "If you're asked to test Fallin' Furni before it opens, a note that you're a tester, with who added you and when. Nobody else sees it.",
             "If a Habbo with your nickname is suggested as yours, its name and hotel. And so they aren't suggested again, up to ten Habbos that were unlinked from you or that you said aren't yours.",
             "The admins can see a list of everyone who has signed in: Discord name, ID and avatar, sign-in dates, nickname history, how much each person has played and sent, and whether they're blocked. That list is never public."
@@ -196,11 +200,12 @@ const PRIVACY_SECTIONS = [
             "Fallin' Furni: your room, your avatar, any Habbo name you typed and that Habbo's look, your window and sound settings, and a finished round waiting to be saved while you sign in (until that's done or you close the tab).",
             "Pura Panic: your lights and music settings, your proved Habbo or Guest Rat and its token, a game you left part-way (for up to a day, or until you sign out) and a finished game waiting to be saved after you were signed out (for up to three hours).",
             "The Halloween bat game's best score, which never leaves your device.",
-            "The Hallway: your Visitor number and its token, your music and time-of-day settings, and a Lost Property search you're in the middle of (for this tab only).",
+            "The Hallway: your Visitor number and its token; as a Visitor, what you've found, your Lost Property record and your hunts; the Habbo name you typed and its look; anything you're carrying to the Lost Property desk; your sound, camera and time-of-day settings; and a Lost Property search you're in the middle of (for this tab only).",
+            "The Vice City style's cash, radio and phone messages, the Atlas's secrets you've found, the prize wheel's sound settings, and a count of error reports sent.",
             "Whether you've turned off click logging, and the random code for this visit's clicks (gone when you close the tab).",
             "An offline copy: once you've used the archive, your browser keeps its pages, scripts, styles, the public maze and event lists, and the pictures you've seen, so it still opens with no connection. Nothing about your account goes in it.",
             "If a site-wide block applies to you, when it ends and why.",
-            "Cookies: one for ten minutes while you approve Discord sign-in, then a 30-day sign-in cookie that the page's scripts can't read. Playing the daily games as a guest sets one for up to 400 days, which they can't read either. Admins also have a sign-in token and their own panel settings.",
+            "Cookies: one for ten minutes while you approve Discord sign-in, then a sign-in cookie that lasts 30 days (kept a week longer so we can tell you it ran out), which the page's scripts can't read. Playing the daily games as a guest sets one for up to 400 days, which they can't read either. Admins also have a sign-in token and their own panel settings.",
             "None of it follows you to other websites, and clearing your browser's data removes all of it."
         ]
     },
@@ -242,7 +247,7 @@ const PRIVACY_SECTIONS = [
         heading: "Who runs this site.",
         points: [
             "Maze Rats is run by ChrisYepYep, who is responsible for everything in this policy.",
-            "Last updated: 3 December 2026."
+            "Last updated: 4 December 2026."
         ]
     }
 ];
