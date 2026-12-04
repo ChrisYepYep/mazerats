@@ -926,7 +926,13 @@
         const into = standIn(el), b = into === el ? borders(el) : { t: 0, l: 0, b: 0 };
         return piece(into, cap.canvas, "xm-cap", { left: -b.l - cap.ox, top: -b.t - cap.oy, zIndex: o.z != null ? o.z : 2 });
     }
+    /* NO ICICLES (4 Dec 2026, the owner's: "remove all icicles from the
+       bottoms of windows etc"). Nothing is hung under a window, row, button
+       or tile any more. The callers still roll their dice for one, so every
+       other piece of snow keeps the look its key gave it. */
+    const NO_ICICLES = true;
     function icicleBox(el, w, o) {
+        if (NO_ICICLES) return null;
         ensurePositioned(el);
         const r = o.radius != null ? o.radius : radiusOf(el);
         const ic = icicles(w, r, Object.assign({ seed: hash("ice:" + (o.key || el.id || el.className) + ":" + w) }, o));
