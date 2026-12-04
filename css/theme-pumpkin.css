@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1253 rules, 2003 declarations, hues 18 (surfaces) / 38 (accents).
+   1254 rules, 2005 declarations, hues 18 (surfaces) / 38 (accents).
 */
 :root[data-theme="pumpkin"] {
     --bg-black: #0a0401;
@@ -6039,6 +6039,11 @@ html[data-theme="pumpkin"]:not([data-theme]) .guess-board-rank {
 [data-theme="pumpkin"] .opening-flag.is-guide {
     background: #582f1a;
     color: #ffffff;
+}
+
+[data-theme="pumpkin"] .opening-flag.is-article {
+    background: #844b64;
+    color: #fff0f6;
 }
 
 [data-theme="pumpkin"] .opening-flag.is-archived {

@@ -708,7 +708,6 @@ function showCoolDown(block, returnTo) {
    the next one on) the moment its dates say, without a reload. */
 const SPOTLIGHT_TURN_MS = 7000;
 const SPOTLIGHT_RECHECK_MS = 20000;
-const DEFAULT_SPOTLIGHT_CAPTION = "Click for more details.";
 // ^…^ in a caption is raised, like the "st" of 1st (28 Oct 2026).
 const SPOTLIGHT_RAISED = /\^([^^]*)\^/g;
 let spotlightEvents = null;
@@ -774,7 +773,8 @@ function spotlightArticleList() {
                     .map(a => Object.assign({}, a, {
                         id: "article:" + a.id,
                         thumb: a.thumb || (Array.isArray(a.gallery) && a.gallery[0] && a.gallery[0].image) || "",
-                        spotlightOrder: undefined,
+                        // Its place in the Controls' order (4 Dec 2026), or none: then after the placed ones.
+                        spotlightOrder: Number.isInteger(a.spotlightOrder) ? a.spotlightOrder : undefined,
                         _article: a
                     }));
                 return spotlightArticlesGood;
@@ -843,10 +843,10 @@ function spotlightSlide(ev) {
     a.addEventListener("click", () => {
         try { if (window.Track && typeof Track.event === "function") Track.event("spotlight_open", kind); } catch (e) { /* counting never stops the link */ }
     });
-    /* A custom slide left without a caption has none (1 Dec 2026, the
-       owner's): the default line is for events and articles only. */
-    const written = typeof ev.spotlightCaption === "string" ? ev.spotlightCaption.trim() : "";
-    const caption = written || (ev._link ? "" : DEFAULT_SPOTLIGHT_CAPTION);
+    /* A slide left without a caption has none: custom ones since 1 Dec 2026,
+       events and articles since 4 Dec (the owner's: "Click for more details."
+       had stood in for a blank one). */
+    const caption = typeof ev.spotlightCaption === "string" ? ev.spotlightCaption.trim() : "";
     a.setAttribute("aria-label", `${ev.title || "Event"}${caption ? ": " + caption.replace(SPOTLIGHT_RAISED, "$1") : ""}${outside ? " (opens in a new tab)" : ""}`);
     const img = document.createElement("img");
     img.className = "welcome-promo-img";

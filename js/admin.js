@@ -209,6 +209,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const spotCustomStatus = document.getElementById("spot-custom-status");
     let customSpots = [];
     let customSpotsLoaded = false;
+    /* The published articles ticked for the spotlight, for its order (4 Dec
+       2026, the owner's), as "article:<id>". Read from the public list when
+       the Controls are shown, at most once a minute. */
+    let spotArticles = [];
+    let spotArticlesLoaded = false;
+    let spotArticlesReadAt = 0;
 
     /* ---- the Nav and Control tabs.
 
@@ -7694,16 +7700,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 <label class="admin-check"><input type="checkbox" name="spotlight" value="1" ${item.spotlight ? "checked" : ""}> ${custom ? "On: show this spotlight on the landing page and the homepage" : `Show this ${thing} in the spotlight on the landing page`}</label>
                 <p class="admin-hint">${custom
                     ? "Its picture goes under the Enter button and in the homepage's Spotlight tab and opening view, with the caption across its foot, and its link is followed when pressed. It takes turns with the spotlighted events, in the order set below. A link to /hallway is left off the homepage for visitors while the Hallway's switch is Hidden."
-                    : `Its thumbnail goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns${thing === "article" ? ", after the events in the order set in Controls" : ""}.`}</p>
+                    : `Its thumbnail goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns, in the order set in Controls.`}</p>
                 ${fieldRow("Spotlight from (UTC, optional)", `<input type="date" name="spotlightFromDate" value="${from.date}">`)}
                 ${fieldRow("Spotlight from time (UTC, 24-hour)", `<input type="time" name="spotlightFromTime" value="${from.time}">`)}
                 ${fieldRow("Spotlight until (UTC, optional)", `<input type="date" name="spotlightUntilDate" value="${until.date}">`)}
                 ${fieldRow("Spotlight until time (UTC, 24-hour)", `<input type="time" name="spotlightUntilTime" value="${until.time}">`)}
                 <p class="admin-hint">Leave both blank to spotlight it from now until you untick it. It comes off the landing page by itself the moment the end passes.</p>
-                ${fieldRow("Spotlight caption (optional)", `<span class="admin-caption-pair"><input type="text" name="spotlightCaption" maxlength="120" placeholder="${custom ? "No caption" : "Click for more details."}" value="${escapeHtml(item.spotlightCaption || "")}"><button type="button" class="admin-pill-btn admin-raise-btn" title="Raise the selected text, like the st in 1st. With nothing selected, raises every st, nd, rd and th after a number, and UTC. Press again to lower." aria-label="Raise text, like the st in 1st">1<sup>st</sup></button></span>`)}
+                ${fieldRow("Spotlight caption (optional)", `<span class="admin-caption-pair"><input type="text" name="spotlightCaption" maxlength="120" placeholder="No caption" value="${escapeHtml(item.spotlightCaption || "")}"><button type="button" class="admin-pill-btn admin-raise-btn" title="Raise the selected text, like the st in 1st. With nothing selected, raises every st, nd, rd and th after a number, and UTC. Press again to lower." aria-label="Raise text, like the st in 1st">1<sup>st</sup></button></span>`)}
                 <p class="admin-hint">Text between ^ marks is raised, like the st in 1<sup>st</sup>: the 1st button adds them. <span class="admin-caption-count" data-caption-count aria-live="polite"></span></p>
                 ${fieldRow("Caption colour (hex, optional)", `<span class="admin-colour-pair"><input type="color" class="admin-colour-swatch" value="${colour}" aria-label="Pick the caption colour"><input type="text" name="spotlightColour" maxlength="7" spellcheck="false" autocomplete="off" placeholder="${SPOTLIGHT_DEFAULT_COLOUR}" value="${stored}"></span>`)}
-                <p class="admin-hint">${custom ? "Blank caption shows no caption at all." : 'Blank caption reads "Click for more details."'} Type a hex code such as #ebe8ff, or pick one from the swatch, to match the lettering in the ${custom ? "picture" : "event's thumbnail"}. Blank colour is ${SPOTLIGHT_DEFAULT_COLOUR}.</p>
+                <p class="admin-hint">Blank caption shows no caption at all. Type a hex code such as #ebe8ff, or pick one from the swatch, to match the lettering in the ${custom ? "picture" : "event's thumbnail"}. Blank colour is ${SPOTLIGHT_DEFAULT_COLOUR}.</p>
                 ${fieldRow("Caption position on the landing page", `<select name="spotlightCaptionAt">
                     <option value="bottom"${item.spotlightCaptionAt === "top" ? "" : " selected"}>Bottom of the picture</option>
                     <option value="top"${item.spotlightCaptionAt === "top" ? " selected" : ""}>Top of the picture</option>
@@ -7859,12 +7865,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const spotOrderTime = v => { const t = typeof v === "string" && v ? Date.parse(v) : NaN; return isNaN(t) ? null : t; };
     /* With the custom spotlights switched on (29 Nov 2026; CUSTOM SPOTLIGHTS
        below), each as "spot:<id>", which is how the order names them.
-       Articles are not in this list: the pages put them after everything
-       placed here (spotlightArticleList in js/welcome.js). */
+       And the published articles ticked for it (4 Dec 2026), each as
+       "article:<id>"; until then an article always came after this list. */
+    /* One whose end has passed is left out (4 Dec 2026, the owner's): it
+       shows nowhere, so it has no place to keep. A save then drops its
+       stored place, and if it is given new dates it joins at the end. */
+    const spotOrderEnded = (ev, now) => { const until = spotOrderTime(ev.spotlightUntil); return until !== null && now >= until; };
     function spotOrderSaved() {
+        const now = Date.now();
         const custom = customSpots.filter(s => s && s.spotlight === true && s.id)
             .map(s => Object.assign({}, s, { id: "spot:" + s.id, title: s.name || "", _custom: true }));
-        return workingEvents.filter(ev => ev && ev.spotlight === true && ev.id).concat(custom)
+        const arts = spotArticles.filter(a => a && a.spotlight === true && a.status === "published" && a.id)
+            .map(a => Object.assign({}, a, { id: "article:" + a.id, thumb: a.thumb || (Array.isArray(a.gallery) && a.gallery[0] && a.gallery[0].image) || "", _articleRow: true }));
+        return workingEvents.filter(ev => ev && ev.spotlight === true && ev.id).concat(custom, arts)
+            .filter(ev => !spotOrderEnded(ev, now))
             .sort((a, b) => (spotOrderPlace(a) - spotOrderPlace(b))
                 || (spotOrderTime(a.spotlightFrom) || 0) - (spotOrderTime(b.spotlightFrom) || 0)
                 || String(a.title || "").localeCompare(String(b.title || "")));
@@ -7899,7 +7913,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!ids.length) {
             const li = document.createElement("li");
             li.className = "ctl-status";
-            li.textContent = "No events are ticked for the spotlight, and no custom spotlight is on.";
+            li.textContent = "No events are on the spotlight or waiting for it, and no custom spotlight is on.";
             spotOrderList.appendChild(li);
         }
         ids.forEach((id, i) => {
@@ -7907,7 +7921,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const li = document.createElement("li");
             li.className = "spot-order-row";
             li.innerHTML = `<span class="spot-order-place">${i + 1}</span>
-                ${ev._custom ? '<span class="spot-order-kind">Custom</span>' : ""}
+                ${ev._custom ? '<span class="spot-order-kind">Custom</span>' : ev._articleRow ? '<span class="spot-order-kind">Article</span>' : ""}
                 <span class="spot-order-title">${escapeHtml(ev.title || id)}</span>
                 <span class="spot-order-when">${escapeHtml(spotOrderWhen(ev, now))}</span>
                 <button type="button" class="ctl-btn" data-move="-1" aria-label="Move ${escapeHtml(ev.title || id)} up" ${i === 0 ? "disabled" : ""}>&#9650; Up</button>
@@ -7930,14 +7944,15 @@ document.addEventListener("DOMContentLoaded", () => {
         // meanwhile (the events list, the tab coming back) lit it again.
         /* And until the custom spotlights are read (29 Nov 2026): an order
            saved without them would take every one of their places away. */
-        if (spotOrderSave) spotOrderSave.disabled = spotOrderSaving || !spotOrderChanged() || !customSpotsLoaded;
+        // And the articles (4 Dec 2026), for the same reason.
+        if (spotOrderSave) spotOrderSave.disabled = spotOrderSaving || !spotOrderChanged() || !customSpotsLoaded || !spotArticlesLoaded;
     }
     // A moved order not yet saved, for the log out and leave-page questions.
     function spotOrderChanged() {
         return !!spotOrderDraft && spotOrderDraft.join("\n") !== spotOrderSaved().map(ev => ev.id).join("\n");
     }
     if (spotOrderSave) spotOrderSave.addEventListener("click", async () => {
-        if (!spotOrderDraft || spotOrderSaving || !customSpotsLoaded) return;
+        if (!spotOrderDraft || spotOrderSaving || !customSpotsLoaded || !spotArticlesLoaded) return;
         const ids = spotOrderDraft.slice();
         spotOrderSaving = true;
         spotOrderSave.disabled = true;
@@ -7955,6 +7970,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 const at = ids.indexOf("spot:" + s.id);
                 if (at >= 0) s.spotlightOrder = at;
                 else delete s.spotlightOrder;
+            });
+            spotArticles.forEach(a => {
+                const at = ids.indexOf("article:" + a.id);
+                if (at >= 0) a.spotlightOrder = at;
+                else delete a.spotlightOrder;
             });
             // Moved again while it saved: that newer order is still a draft.
             if (spotOrderDraft && spotOrderDraft.join("\n") === ids.join("\n")) spotOrderDraft = null;
@@ -8032,6 +8052,19 @@ document.addEventListener("DOMContentLoaded", () => {
         el.style.display = text ? "block" : "none";
     }
 
+    // The articles for the order (4 Dec 2026): the public list, published ones only.
+    function readSpotArticles(force) {
+        if (!force && spotArticlesLoaded && Date.now() - spotArticlesReadAt < 60 * 1000) return;
+        spotArticlesReadAt = Date.now();
+        fetch("/.netlify/functions/articles", { headers: { Accept: "application/json" }, cache: "no-store" })
+            .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+            .then(list => {
+                spotArticles = (Array.isArray(list) ? list : []).filter(a => a && typeof a.id === "string" && a.id).map(a => Object.assign({}, a));
+                spotArticlesLoaded = true;
+                renderSpotlightOrder();
+            })
+            .catch(() => { spotArticlesReadAt = 0; /* the order waits; Save stays off until a read works */ });
+    }
     // The list as the server answered it; the order and the list redrawn.
     function takeCustomSpots(list) {
         if (!Array.isArray(list)) return;
@@ -11408,6 +11441,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (ffMismatchEl) sayFfMismatch();
             // "On now" / "From …" against the clock as it is now.
             renderSpotlightOrder();
+            // The articles ticked for the spotlight, for its order (4 Dec 2026).
+            readSpotArticles();
         }
         /* The run log is the heaviest read on this page and most visits to
            the admin never open it, so it is fetched when the panel is first

@@ -32,6 +32,7 @@ const CHOICES = {
    spotlighted too (articles.js reads the same ones). */
 const { checkSpotlight, SPOTLIGHT_FIELDS, SPOTLIGHT_INSTANT } = require("./_spotlight");
 // The landing page's custom spotlights join the order (29 Nov 2026): see THE SPOTLIGHT'S ORDER.
+const ARTICLE_PREFIX = "article:";   // an article's place in the spotlight order (4 Dec 2026)
 const { ORDER_PREFIX: SPOT_PREFIX, MAX_CUSTOM_SPOTLIGHTS, storedList: storedSpotlights, orderSpotlights } = require("./_custom-spotlights");
 
 /* THE EVENT'S OWN START AND END (26 Oct 2026, the bug scan), held to what
@@ -259,19 +260,36 @@ async function handle(event) {
        them; theirs is kept on the item in the settings document. Both kinds
        are checked before either is written. An order with no "spot:" in it
        is exactly what it was before. */
+    /* ARTICLES IN THE ORDER (4 Dec 2026, the owner's): "article:<id>" places
+       an article the same way, kept as spotlightOrder on its record (an
+       article's ordinary save never sends it, so it survives an edit), and
+       every article not named loses any it had. Before this an article
+       always followed the ordered slides. */
     if (event.httpMethod === "PUT" && body && Array.isArray(body.spotlightOrder)) {
         const ids = body.spotlightOrder;
-        if (ids.length > 50 + MAX_CUSTOM_SPOTLIGHTS || !ids.every(id => typeof id === "string" && id) || new Set(ids).size !== ids.length) {
+        if (ids.length > 100 + MAX_CUSTOM_SPOTLIGHTS || !ids.every(id => typeof id === "string" && id) || new Set(ids).size !== ids.length) {
             return json(400, { error: "The spotlight order should be a list of different event ids." });
         }
         const isCustom = id => id.startsWith(SPOT_PREFIX);
-        const eventIds = ids.filter(id => !isCustom(id));
+        const isArticle = id => id.startsWith(ARTICLE_PREFIX);
+        const eventIds = ids.filter(id => !isCustom(id) && !isArticle(id));
+        const articlePlaces = new Map();
+        ids.forEach((id, i) => { if (isArticle(id)) articlePlaces.set(id.slice(ARTICLE_PREFIX.length), i); });
+        if (articlePlaces.size > 50) return json(400, { error: "The spotlight order should be a list of different event ids." });
         const customPlaces = new Map();
         ids.forEach((id, i) => { if (isCustom(id)) customPlaces.set(id.slice(SPOT_PREFIX.length), i); });
         if (eventIds.length > 50) return json(400, { error: "The spotlight order should be a list of different event ids." });
         const found = await events.find({ id: { $in: eventIds } }, { projection: { _id: 0, id: 1 } }).toArray();
         if (found.length !== eventIds.length) {
             return json(409, { error: "One of those events has been deleted since the list was loaded. Reload the Warren and try again.", conflict: true });
+        }
+        const articleCol = db.collection("articles");
+        const articleIds = [...articlePlaces.keys()];
+        if (articleIds.length) {
+            const foundArticles = await articleCol.find({ id: { $in: articleIds } }, { projection: { _id: 0, id: 1 } }).toArray();
+            if (foundArticles.length !== articleIds.length) {
+                return json(409, { error: "One of those articles has been deleted since the list was loaded. Reload the Warren and try again.", conflict: true });
+            }
         }
         const settings = db.collection("settings");
         const stored = storedSpotlights(await settings.findOne({ _id: "site" }, { projection: { spotlights: 1 } }));
@@ -280,9 +298,14 @@ async function handle(event) {
             return json(409, { error: "One of those custom spotlights has been deleted since the list was loaded. Reload the Warren and try again.", conflict: true });
         }
         if (eventIds.length) {
-            await events.bulkWrite(ids.map((id, i) => isCustom(id) ? null : ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: i } } } })).filter(Boolean));
+            await events.bulkWrite(ids.map((id, i) => isCustom(id) || isArticle(id) ? null : ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: i } } } })).filter(Boolean));
         }
         await events.updateMany({ id: { $nin: eventIds }, spotlightOrder: { $exists: true } }, { $unset: { spotlightOrder: "" } });
+        // The articles, the same (no rev or updatedAt change: a place is not an edit).
+        if (articleIds.length) {
+            await articleCol.bulkWrite(articleIds.map(id => ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: articlePlaces.get(id) } } } })));
+        }
+        await articleCol.updateMany({ id: { $nin: articleIds }, spotlightOrder: { $exists: true } }, { $unset: { spotlightOrder: "" } });
         // Every custom one placed or unplaced, as the events are just above
         // (and the settings left alone when there is nothing to change).
         if (customPlaces.size || stored.some(s => Number.isInteger(s.spotlightOrder))) {

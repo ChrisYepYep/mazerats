@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1258 rules, 2011 declarations, hues 222 (surfaces) / 36 (accents).
+   1259 rules, 2013 declarations, hues 222 (surfaces) / 36 (accents).
 */
 :root[data-dark] {
     --bg-black: #050607;
@@ -6062,6 +6062,11 @@ html[data-dark] .opening-flag.is-event {
 html[data-dark] .opening-flag.is-guide {
     background: #333741;
     color: #d3cdc5;
+}
+
+html[data-dark] .opening-flag.is-article {
+    background: #844b64;
+    color: #fff0f6;
 }
 
 html[data-dark] .opening-flag.is-archived {

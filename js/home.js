@@ -3945,6 +3945,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const added = "Added " + (/^(Today|Yesterday)$/.test(day) ? day.toLowerCase()
             : isNaN(at) ? day : at.toLocaleDateString("en-GB", Object.assign({ day: "numeric", month: "short", timeZone: "UTC" }, thisYear ? {} : { year: "numeric" })));
         if (n.isGuide) return ["Guide", added];
+        // An article's day is the one it went out (its What's New day).
+        if (n.isArticle) return ["Article", added.replace(/^Added/, "Published")];
         if (n.isEvent) {
             const start = n.dateValue ? formatUtcParts(n.dateValue) : null;
             return [start ? `Event ${start.date}` : "Event date TBC", added];
@@ -3962,7 +3964,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // earlierEntries is an Object.assign copy), as applyFilterChip does.
         const raw = n && (n._raw || (n.id && (n.isEvent ? EVENTS : ROOMS).find(r => r && r.id === n.id)));
         const addedAt = Date.parse(n && n.activityAt);
-        if (!raw || isNaN(addedAt) || n.isGuide) return false;
+        if (!raw || isNaN(addedAt) || n.isGuide || n.isArticle) return false;
         if (n.isEvent) {
             const end = Date.parse(raw.endDate || raw.date || "");
             return !isNaN(end) && end < addedAt;
@@ -4053,9 +4055,11 @@ document.addEventListener("DOMContentLoaded", () => {
             .slice(0, 3);
         const nowItems = normalizeAll(now, true);
 
-        // RECENTLY ADDED: the log's own Added entries, so a hidden one stays hidden.
+        /* RECENTLY ADDED: the log's own Added entries, so a hidden one stays
+           hidden, and its articles among them (4 Dec 2026, the owner's), each
+           on its What's New day, so one hidden there is not here either. */
         const added = (() => {
-            try { return whatsNewItems().filter(n => n.activity === "added" && !n.isPost && !n.isNote).slice(0, 4); } catch (e) { return []; }
+            try { return whatsNewItems().filter(n => (n.activity === "added" || n.isArticle) && !n.isPost && !n.isNote).slice(0, 4); } catch (e) { return []; }
         })();
 
         // FEATURED: two, kept until Refresh (or until one has left the archive).
@@ -4123,11 +4127,11 @@ document.addEventListener("DOMContentLoaded", () => {
                             <span class="opening-card-pic${n.isGuide ? " is-art" : ""}"${n.thumb ? ` style="background-image:url('${escapeHtml(thumbOf(n, 360, 224))}')"` : ""} aria-hidden="true">
                                 ${openingIsOld(n)
                                     ? `<span class="opening-flag is-archived">Archived</span>`
-                                    : `<span class="opening-flag is-${n.isGuide ? "guide" : n.isEvent ? "event" : "maze"}">New ${n.isGuide ? "guide" : n.isEvent ? "event" : "maze"}</span>`}
+                                    : `<span class="opening-flag is-${n.isGuide ? "guide" : n.isArticle ? "article" : n.isEvent ? "event" : "maze"}">New ${n.isGuide ? "guide" : n.isArticle ? "article" : n.isEvent ? "event" : "maze"}</span>`}
                             </span>
                             <span class="opening-card-what">
                                 <span class="opening-name">${escapeHtml(n.name || "")}</span>
-                                ${n.owner ? `<span class="opening-sub">by ${escapeHtml(n.owner)}</span>` : ""}
+                                ${n.owner || n.author ? `<span class="opening-sub">by ${escapeHtml(n.owner || n.author)}</span>` : ""}
                                 <span class="opening-sub opening-card-when">${openingCardWhen(n).map(escapeHtml).map(s => `<span>${s}</span>`).join('<span class="opening-when-dot" aria-hidden="true"> · </span>')}</span>
                             </span>
                         </button>`).join("")}
@@ -4206,6 +4210,7 @@ document.addEventListener("DOMContentLoaded", () => {
         grid.querySelectorAll(".opening-card").forEach(b => b.addEventListener("click", () => {
             const n = added[Number(b.dataset.added)];
             if (n && n.isGuide) { if (window.Guides) Guides.open(n.id); }
+            else if (n && n.isArticle) { if (window.Articles) Articles.open(n.id); }
             else if (n) openModal(n);
         }));
         const featured = grid.querySelector(".opening-featured");
@@ -13377,7 +13382,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const TURN_MS = 7000;
         const RECHECK_MS = 20000;
-        const DEFAULT_CAPTION = "Click for more details.";
         const RAISED = /\^([^^]*)\^/g;
         const homeAt = ev => ev.spotlightCaptionAtHome || ev.spotlightCaptionAt;
         const reduced = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
@@ -13406,12 +13410,12 @@ document.addEventListener("DOMContentLoaded", () => {
            same rule as an event's. Each stands in as an event-shaped slide:
            its id marked "article:" so it can never be taken for an event's,
            its thumbnail (or first gallery picture) as the picture, and the
-           article itself kept for the slide's address. An article has no
-           place in the Controls' spotlight order, so it follows the ordered
-           events, by its start. */
+           article itself kept for the slide's address. Its place in the
+           Controls' spotlight order is its own spotlightOrder (4 Dec 2026, the
+           owner's); one with none follows the placed slides, by its start. */
         const articleSpots = () => (window.Articles && Articles.loaded() ? Articles.list() : [])
             .filter(a => a && a.spotlight === true)
-            .map(a => Object.assign({}, a, { id: "article:" + a.id, thumb: Articles.thumbOf(a), _article: a, spotlightOrder: undefined }));
+            .map(a => Object.assign({}, a, { id: "article:" + a.id, thumb: Articles.thumbOf(a), _article: a, spotlightOrder: Number.isInteger(a.spotlightOrder) ? a.spotlightOrder : undefined }));
         /* CUSTOM SPOTLIGHTS (29 Nov 2026, the owner's): the Warren's own
            slides, a picture and a link (netlify/functions/_custom-spotlights.js),
            here as on the landing page (spotlightTakeCustom in js/welcome.js),
@@ -13484,10 +13488,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 a.rel = "noopener";
             }
             a.dataset.id = ev.id;
-            /* A custom slide left without a caption has none (1 Dec 2026, the
-               owner's): the default line is for events and articles only. */
-            const written = typeof ev.spotlightCaption === "string" ? ev.spotlightCaption.trim() : "";
-            const caption = written || (ev._link ? "" : DEFAULT_CAPTION);
+            /* A slide left without a caption has none: custom ones since 1 Dec
+               2026, events and articles since 4 Dec (the owner's: "Click for
+               more details." had stood in for a blank one). */
+            const caption = typeof ev.spotlightCaption === "string" ? ev.spotlightCaption.trim() : "";
             a.setAttribute("aria-label", `${ev.title || "Event"}${caption ? ": " + caption.replace(RAISED, "$1") : ""}${away ? " (opens in a new tab)" : ""}`);
             /* Counted when pressed, by its kind alone, as on the landing page
                ("spotlight_open"; 29 Nov 2026). The Hallway opens here, sliding

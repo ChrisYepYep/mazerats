@@ -160,6 +160,20 @@ const good = { name: "The Hallway", link: "/hallway", thumb: PIC, spotlight: tru
     r = await call(events, "PUT", { spotlightOrder: ["ev1"] });
     assert.strictEqual(r.status, 200);
     assert.ok(store.settings[0].spotlights.every(s => s.spotlightOrder === undefined), "custom ones left out lose their places");
+    /* articles in the order (4 Dec 2026): placed in the whole list, unplaced when left out, a missing one refused */
+    store.articles.push({ id: "art1", title: "An article", spotlight: true, rev: 3 }, { id: "art2", title: "Another" });
+    r = await call(events, "PUT", { spotlightOrder: ["article:art1", "ev1", "spot:" + id] });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(store.articles.find(a => a.id === "art1").spotlightOrder, 0, "the article's place in the whole list");
+    assert.strictEqual(store.articles.find(a => a.id === "art1").rev, 3, "a place is not an edit");
+    assert.strictEqual(store.events.find(e => e.id === "ev1").spotlightOrder, 1);
+    assert.strictEqual(store.events.find(e => e.id === "article:art1"), undefined, "never taken for an event");
+    r = await call(events, "PUT", { spotlightOrder: ["article:nosuch"] });
+    assert.strictEqual(r.status, 409, "a deleted article");
+    assert.strictEqual(store.articles.find(a => a.id === "art1").spotlightOrder, 0, "a refused order writes nothing");
+    r = await call(events, "PUT", { spotlightOrder: ["ev1"] });
+    assert.strictEqual(r.status, 200);
+    assert.ok(store.articles.every(a => a.spotlightOrder === undefined), "articles left out lose their places");
     console.log("order: ok");
 
     /* the picture counts as in use */

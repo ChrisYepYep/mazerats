@@ -23667,6 +23667,8 @@ body.is-viewer #bans-add { display: none !important; }
 .opening-flag.is-event { background: #56708b; color: #f1f7ff; }
 /* A deeper tan (31 Oct 2026): 3.01:1 on #ab8b64, 5.04:1 on this. */
 .opening-flag.is-guide { background: #836644; color: #fff8ec; }
+/* An article (4 Dec 2026): the rose of its Article badge, deep enough for the pale type. */
+.opening-flag.is-article { background: #844b64; color: #fff0f6; }
 /* Old, and only now in the archive: a quiet grey, not a "new" colour. */
 .opening-flag.is-archived { background: #6b6271; color: #f1ecf5; }
 
