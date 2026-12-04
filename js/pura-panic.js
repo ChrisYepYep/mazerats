@@ -2007,7 +2007,7 @@
     function guestLine() {
         if (!gate.live || testLevel() || me() || !guest) return "";
         const who = guest.kind === "habbo"
-            ? `<strong>${esc(guest.name)}</strong>${guest.hotel === "COM" ? "" : " on Origins " + guest.hotel}`
+            ? `<strong>${esc(guest.name)}</strong>${guest.hotel === "COM" ? "" : " on Origins " + esc(guest.hotel)}`
             : ratNow() ? `<strong>Guest Rat ${rat.n}</strong>` : "a guest";
         return `<p class="pura-beta-note">Playing as ${who} · <a href="#" data-go="who">Change</a> · <a href="#" data-go="forget">Not you?</a></p>`;
     }

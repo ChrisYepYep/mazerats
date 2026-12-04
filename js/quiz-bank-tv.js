@@ -108,7 +108,7 @@ window.QUIZ_QUESTIONS.tv = [
     ["Which actor played the dodgy dealer Arthur Daley in Minder?","George Cole","Dennis Waterman","Ray Winstone","Bob Hoskins"],
     ["What is pictured on the Blue Peter badge?","A ship","An anchor","A lighthouse","A parrot"],
     ["Which Blue Peter presenter was famous for saying 'Get down, Shep!'?","John Noakes","Peter Purves","Simon Groom","Peter Duncan"],
-    ["'Here's one I made earlier' is a phrase linked to which children's show?","Blue Peter","Art Attack","Playschool","Jackanory"],
+    ["'Here's one I made earlier' is a phrase linked to which children's show?","Blue Peter","Art Attack","Play School","Jackanory"],
     ["What colour is the Teletubby Tinky Winky?","Purple","Green","Yellow","Red"],
     ["What shines down from the sun in Teletubbies?","A baby's face","A cat's face","A clown's face","A smiling flower"],
     ["What number is painted on Thomas the Tank Engine?","1","3","4","7"],

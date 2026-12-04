@@ -86,7 +86,7 @@
             body: "guess-deck"
         },
         odd: {
-            src: "js/oddoneout.js?v=8",
+            src: "js/oddoneout.js?v=9",
             open: "openOddOneOut",
             overlay: "odd-overlay",
             win: "odd-window",

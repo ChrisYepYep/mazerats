@@ -1861,6 +1861,11 @@
             clearTimeout(lifePopTimer);
             const pop = document.getElementById("ff-lifepop");
             if (pop) pop.hidden = true;
+            /* And the player's line (4 Dec 2026, the bug scan): .ff-say is
+               z-index 4 too, so "A life gone: 2 left" from a retry stayed on
+               top of the pause menu for up to 4.5s. Its words are on the
+               status line already. */
+            hideSay();
         }
         // The tune from the next room while the room is covered.
         Sound.muffle(paused);
@@ -3603,8 +3608,11 @@
         !!(Lobby && Lobby.IMAGE_ONLY && Lobby.IMAGE_ONLY[className]);
 
     function splashNameOf(className) {
-        const row = (Editor.search(className, 1) || [])[0];
-        return row && row.className === className ? row.name : className;
+        /* The exact class, not the first hit (4 Dec 2026, the bug scan):
+           search("throne", 1) found another piece first, so the Title screen
+           tab showed "throne" and "club_sofa" as raw class names. */
+        const row = (Editor.search(className) || []).find(r => r.className === className);
+        return row ? row.name : className;
     }
 
     async function loadSplash() {

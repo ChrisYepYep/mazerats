@@ -1268,6 +1268,8 @@
            when they were already there. */
         const left = Date.parse(day() + "T00:00:00Z") + 86400000 - window.Daily.now();
         if (left <= 0) return "Five new rounds are ready. Close this and reopen it to play.";
+        // Not "0h 0m" in the last minute (4 Dec 2026, the bug scan), as Guess the Maze's countdown says it since 16 Nov.
+        if (left < 60000) return "Five new rounds in under a minute.";
         return `Five new rounds in ${Math.floor(left / 3600000)}h ${Math.floor((left % 3600000) / 60000)}m.`;
     }
 

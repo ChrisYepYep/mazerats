@@ -185,6 +185,10 @@ html, body {
        the fold until you scroll. The play screen uses dvh with a % fallback
        instead — see .qz-play. */
     height: 100%;
+    /* (4 Dec 2026, the bug scan) The quiz is always dark, but the browser
+       was never told: the question's scrollbar came out as a white track
+       down the dark stage on a computer. */
+    color-scheme: dark;
 }
 
 body.qz-body {
