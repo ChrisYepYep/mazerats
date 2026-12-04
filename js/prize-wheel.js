@@ -53,6 +53,8 @@
      article      { find, make, open }: Put in an article (absent: no button;
                   see articleFromLog)
      onClose      called once the wheel is down
+     returnFocus  where focus goes back to on closing (4 Dec 2026; default:
+                  whatever had it when the wheel opened)
    PrizeWheel.close() — admin.js's lock-out calls it through AdminEntries.
    =========================================================== */
 (function () {
@@ -180,6 +182,10 @@
     let keySeq = 0;
     let busyEvent = false;
     let openNo = 0;        // bumped by open and close, for answers and timers that outlive them
+    /* What had focus when the wheel opened (4 Dec 2026, the bug scan): close
+       left it on the page's body, so a keyboard user started again from the
+       top of the Warren rather than at the button that opened the wheel. */
+    let opener = null;
     let draw = null;       // the draw on the reveal (see newDraw)
     let draws = [];        // the event's draw log from the server, newest first
     let drawsNote = "";    // "Loading…", or why the log couldn't be read
@@ -1614,6 +1620,10 @@
     function open(o) {
         opts = Object.assign({}, o);
         if (!root) build();
+        // Not one inside the wheel itself (open again over an open wheel).
+        // The caller may name it (opts.returnFocus): its button is disabled while it gathers, which drops focus.
+        const from = o && o.returnFocus && o.returnFocus.isConnected ? o.returnFocus : document.activeElement;
+        if (root.hidden || !opener) opener = root.contains(from) ? null : from;
         if (raf) cancelAnimationFrame(raf);
         openNo++;
         busyEvent = false;
@@ -1667,6 +1677,12 @@
            a running AudioContext kept the browser's audio thread awake for
            as long as the Warren stayed open. Sound.wake resumes it. */
         if (Sound.ctx && Sound.ctx.state === "running") Sound.ctx.suspend().catch(() => {});
+        // Focus back where it was (see opener), if that is still on the page.
+        const back = opener;
+        opener = null;
+        if (back && back !== document.body && back.isConnected && typeof back.focus === "function") {
+            try { back.focus({ preventScroll: true }); } catch (e) { /* nothing to go back to */ }
+        }
         if (opts && typeof opts.onClose === "function") opts.onClose();
     }
 

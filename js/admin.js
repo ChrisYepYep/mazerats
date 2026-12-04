@@ -926,6 +926,11 @@ document.addEventListener("DOMContentLoaded", () => {
         Object.keys(COLLECTIONS).forEach(key => closeForm(key));
         closeAdminsForm();
         closeContributorsForm();
+        // A Maintenance popup message typed and not saved goes too (4 Dec 2026, the bug scan).
+        if (maintenanceMessageEl && maintenanceMessageEl.value !== maintenanceMessageSaved) {
+            maintenanceMessageEl.value = maintenanceMessageSaved;
+            countMaintenanceMessage();
+        }
         if (window.AdminDeadEnds) window.AdminDeadEnds.reset();
         if (window.AdminGuides) window.AdminGuides.reset();
         if (window.AdminErrors) window.AdminErrors.reset();
@@ -1128,7 +1133,7 @@ document.addEventListener("DOMContentLoaded", () => {
         /* And a half-typed ban, or a player's edit not saved: resetAccountPanels empties those too. */
         const players = window.AdminPlayers && typeof window.AdminPlayers.isDirty === "function" ? window.AdminPlayers : null;
         const settingsDirty = () => !paletteAsked && (spotOrderChanged() || customSpotDirty() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty())
-            || bansDirty() || !!(players && players.isDirty()));
+            || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty());
         let loggedOut = false;
         try {
             /* Round again if, once the awaits are back, something is open
@@ -2745,7 +2750,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function ffRender(d) {
-        if (ffKeepEl) ffKeepEl.textContent = String(d.keepDays || 180);
+        if (ffKeepEl) ffKeepEl.textContent = String(d.keepDays || 60);
         ffRenderSummary(d);
         ffRenderCharts(d);
         ffRenderLevels(d);
@@ -3093,7 +3098,8 @@ document.addEventListener("DOMContentLoaded", () => {
         /* The two launch dates, read-only to a view-only account (2 Nov 2026,
            the bug scan): their Save and Clear were greyed, but the boxes
            took typing, and the date picker opened. */
-        [launchAtInput, ffLaunchAtInput].forEach(input => { if (input) input.readOnly = !canWrite(); });
+        // And the Maintenance popup's message (4 Dec 2026, the bug scan).
+        [launchAtInput, ffLaunchAtInput, maintenanceMessageEl].forEach(input => { if (input) input.readOnly = !canWrite(); });
         // Lifts the blanket greying back off the atlas panel alone. See
         // canWrite above for why the exception lives in a class rather than
         // in the rule.
@@ -3395,10 +3401,10 @@ document.addEventListener("DOMContentLoaded", () => {
         return list.reduce((p, src) => p.then(() => loadFile(src)), Promise.resolve());
     }
     // Keep the ?v= numbers in step with the files, as the <script> tags were.
-    const WIZARD_FILES = ["css/wizard.css?v=7", "js/wizard-map.js?v=4", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
+    const WIZARD_FILES = ["css/wizard.css?v=8", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
-    const RECOLOUR_FILES = ["css/wizard.css?v=7", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
+    const RECOLOUR_FILES = ["css/wizard.css?v=8", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
 
     /* Sections that live in files of their own and mount themselves when
        they find their panel showing: fetched on first opening, and they
@@ -8056,14 +8062,25 @@ document.addEventListener("DOMContentLoaded", () => {
     function readSpotArticles(force) {
         if (!force && spotArticlesLoaded && Date.now() - spotArticlesReadAt < 60 * 1000) return;
         spotArticlesReadAt = Date.now();
-        fetch("/.netlify/functions/articles", { headers: { Accept: "application/json" }, cache: "no-store" })
-            .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+        /* The full list with the account (4 Dec 2026, the bug scan): the public
+           one is held at the edge (s-maxage=60, stale-while-revalidate a day),
+           so an article ticked or placed in the last minute, or longer on a
+           quiet day, was missing or out of place here, and a save then took
+           its place away. spotOrderSaved keeps only the published ones. */
+        const tokenUsed = adminToken;
+        Api._write("/.netlify/functions/articles?full=1", "GET", tokenUsed)
             .then(list => {
                 spotArticles = (Array.isArray(list) ? list : []).filter(a => a && typeof a.id === "string" && a.id).map(a => Object.assign({}, a));
                 spotArticlesLoaded = true;
+                if (spotOrderStatus && spotOrderStatus.textContent.startsWith("The articles couldn't be read")) sayOrderStatus("");
                 renderSpotlightOrder();
             })
-            .catch(() => { spotArticlesReadAt = 0; /* the order waits; Save stays off until a read works */ });
+            .catch(err => {
+                spotArticlesReadAt = 0; /* the order waits; Save stays off until a read works */
+                if (err && err.status === 401) { lockOutFor(tokenUsed); return; }
+                // Said (4 Dec 2026, the bug scan): Save sat greyed with no reason given.
+                if (!spotArticlesLoaded) sayOrderStatus("The articles couldn't be read, so the order can't be saved yet. Open the Controls again to try once more.", true);
+            });
     }
     // The list as the server answered it; the order and the list redrawn.
     function takeCustomSpots(list) {
@@ -10244,6 +10261,12 @@ document.addEventListener("DOMContentLoaded", () => {
        The box is only refilled from the settings while it holds nothing
        unsaved, so a re-read never wipes what is being typed. */
     let maintenanceMessageSaved = "";
+    /* A message typed and not saved, for the log out and leave-page
+       questions (4 Dec 2026, the bug scan): it went without a word. */
+    function maintenanceMessageDirty() {
+        return !!maintenanceMessageEl && !maintenanceMessageEl.readOnly
+            && maintenanceMessageEl.value.trim() !== maintenanceMessageSaved.trim();
+    }
     function countMaintenanceMessage() {
         if (maintenanceMessageCount && maintenanceMessageEl) maintenanceMessageCount.textContent = `${maintenanceMessageEl.value.length} / 400`;
     }
@@ -11296,7 +11319,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const settingsDirty = spotOrderChanged() || customSpotDirty() || !!(window.AdminSkin && typeof AdminSkin.isDirty === "function" && AdminSkin.isDirty())
             || !!(window.AdminMenu && typeof AdminMenu.isDirty === "function" && AdminMenu.isDirty())
             // And a half-typed ban, or a player's edit not saved.
-            || bansDirty() || !!(window.AdminPlayers && typeof AdminPlayers.isDirty === "function" && AdminPlayers.isDirty());
+            || bansDirty() || !!(window.AdminPlayers && typeof AdminPlayers.isDirty === "function" && AdminPlayers.isDirty())
+            // And the Maintenance popup's message (4 Dec 2026, the bug scan).
+            || maintenanceMessageDirty();
         if (!Object.keys(COLLECTIONS).some(isFormDirty) && !isContributorFormDirty() && !whatsNewDirty && !noticeDirty && !settingsDirty) return;
         e.preventDefault();
         e.returnValue = "";

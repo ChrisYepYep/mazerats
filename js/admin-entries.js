@@ -785,6 +785,8 @@
     };
     async function openWheel(pick) {
         if (!token() || !window.PrizeWheel || wheelBtn.disabled) return;
+        // Where focus goes back to when the wheel shuts (4 Dec 2026, the bug scan): taken before Disabled drops it.
+        const from = document.activeElement;
         wheelBtn.disabled = true;
         const label = wheelBtn.textContent;
         wheelBtn.textContent = "Gathering…";
@@ -797,6 +799,7 @@
             if (mine !== sessionNo) return;
             const writer = canWrite();
             window.PrizeWheel.open({
+                returnFocus: from,
                 title: wheelTitle(id),
                 eventId: id,
                 entrants: first.entrants,

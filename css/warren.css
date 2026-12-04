@@ -664,6 +664,12 @@ body.wr-on > .site-footer { display: none !important; }
    now)" were cut off mid-word. */
 :is(#wr-app .wr-ui, #login-modal, .modal-overlay.wr-dialog) :is(.search-box input, .sort-box select) { height: 30px; padding-top: 0; padding-bottom: 0; }
 :is(#wr-app .wr-ui, #login-modal, .modal-overlay.wr-dialog) .sort-box { min-width: 0; max-width: 100%; }
+/* The sign-in box's two fields at 16px on a touch screen (4 Dec 2026, the
+   bug scan): at 13px an iPhone zoomed the page in on the username box as it
+   took focus (autofocus) and left it zoomed once signed in. */
+@media (pointer: coarse) {
+    #login-modal #login-form input { font-size: 16px; }
+}
 :is(#wr-app .wr-ui, #login-modal, .modal-overlay.wr-dialog) .sort-box select { max-width: 100%; }
 /* Every open list in the workshop's colours (1 Nov 2026, the bug scan).
    The options had three dresses: most inherited the field's light text on
@@ -1243,6 +1249,15 @@ body.is-viewer #wr-app .wr-ui .guides-starter [data-starter] {
     pointer-events: none;
 }
 body.is-viewer #wr-app .wr-ui :is(#launch-at-input, #ff-launch-at-input) { opacity: 0.6; cursor: not-allowed; }
+/* And the Maintenance popup's message (4 Dec 2026, the bug scan): its Save
+   took a press and only the server's 403 said no; the box is read-only too. */
+body.is-viewer #wr-app .wr-ui #maintenance-message-save {
+    opacity: 0.4;
+    cursor: not-allowed;
+    pointer-events: none;
+    box-shadow: none;
+}
+body.is-viewer #wr-app .wr-ui #maintenance-message { opacity: 0.6; cursor: not-allowed; }
 
 /* The Recolour section keeps the site's dress for its preview (see the top
    of this file), framed so it reads as a window into the site. */
