@@ -26,7 +26,10 @@ const crypto = require("crypto");
 
 const POLICY = (scriptHashes) => [
     "default-src 'self'",
-    `script-src 'self' ${scriptHashes.join(" ")} https://cloud.umami.is`,
+    // (4 Dec 2026, the owner's, from the bug scan): the one file the pages load
+    // from umami, not the whole host, so nothing else it serves can run here.
+    // Its events still go out under connect-src below (gateway.umami.is).
+    `script-src 'self' ${scriptHashes.join(" ")} https://cloud.umami.is/script.js`,
     // Every font is the site's own since 16 Nov 2026: nothing from Google.
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",

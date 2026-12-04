@@ -31,6 +31,19 @@ const CHOICES = {
    _spotlight.js on 2 Nov 2026, unchanged, when articles could be
    spotlighted too (articles.js reads the same ones). */
 const { checkSpotlight, SPOTLIGHT_FIELDS, SPOTLIGHT_INSTANT } = require("./_spotlight");
+/* What a new event may be made of (4 Dec 2026, the owner's, from the bug
+   scan): every field submitForm in js/admin.js sends for one, plus slug,
+   slugAliases and slugManual, which settleSlug writes before the insert.
+   createdAt and id are added after; anything else in a create's body is
+   dropped. A new field in the Warren's event form must be added here too, or
+   a new event saves without it (an edit, the PUT, still takes it). */
+const NEW_EVENT_FIELDS = [
+    "title", "host", "date", "endDate", "status", "hotel", "ecSeason", "tags",
+    "thumb", "description", "details", "linksReferences", "article",
+    "gallery", "relatedImages", "entrance", "finish",
+    ...SPOTLIGHT_FIELDS,
+    "slug", "slugAliases", "slugManual"
+];
 // The landing page's custom spotlights join the order (29 Nov 2026): see THE SPOTLIGHT'S ORDER.
 const ARTICLE_PREFIX = "article:";   // an article's place in the spotlight order (4 Dec 2026)
 const { ORDER_PREFIX: SPOT_PREFIX, MAX_CUSTOM_SPOTLIGHTS, storedList: storedSpotlights, orderSpotlights } = require("./_custom-spotlights");
@@ -379,6 +392,9 @@ async function handle(event) {
         const retired = await loadRetired(db, "event");
         const slugProblem = settleSlug(await everyEvent(), "event", null, body, retired);
         if (slugProblem) return json(400, { error: slugProblem });
+        // Only the fields a new event is made of (4 Dec 2026, the owner's, from the bug scan): see NEW_EVENT_FIELDS.
+        const fresh = {};
+        for (const f of NEW_EVENT_FIELDS) if (Object.prototype.hasOwnProperty.call(body, f) && body[f] !== undefined) fresh[f] = body[f];
 
         // Attempt-and-retry-on-collision rather than check-then-insert —
         // see the identical comment in rooms.js for why (a findOne() check
@@ -392,8 +408,7 @@ async function handle(event) {
         let id = idFor(await everyEvent(), "event", body.slug, retired);
         for (let attempt = 0; ; attempt++) {
             // The server's timestamp wins, as in rooms.js.
-            const item = { ...body, createdAt, id };
-            delete item._id;
+            const item = { ...fresh, createdAt, id };
             try {
                 await events.insertOne(item);
                 const { _id, ...clean } = item;

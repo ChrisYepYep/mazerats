@@ -14,6 +14,56 @@
    off with somebody's session, and it means the token never passes through
    a URL where it would be written into browser history and server logs. */
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+
+/* ---- ONE KEY PER KIND OF TOKEN (4 Dec 2026, the owner's, from the bug scan).
+
+   The admin session (_auth.js), the player cookie (here), the Guest Rat
+   token (_guest.js) and the Discord sign-in state (discord-auth.js) were all
+   signed with SESSION_SECRET itself. Each verifier pins its own audience, so
+   none could stand in for another, but that rested on every verifier
+   remembering to. Now each kind is signed with its own key, an HMAC of its
+   label under SESSION_SECRET: a token of one kind cannot verify as another
+   whatever the audience says, and no new environment variable is needed.
+
+   Nobody is signed out by the change: verifyToken still accepts a token
+   signed with SESSION_SECRET itself (LEGACY), but only when the derived key
+   refuses its signature, and everything new is signed with the derived key.
+   When the legacy branch can go, by kind, counted from the day this is
+   deployed (D):
+     oauth-state  D + 10 minutes
+     admin        D + 48 hours
+     player       D + 37 days (30-day session, then 7 days of sessionLapsed)
+     guestrat     never by expiry: a Guest Rat token has none, and Pura Panic
+                  keeps it in the browser's storage indefinitely. Dropping
+                  it would give an old guest a new number. Keep it unless
+                  the owner decides otherwise.
+   If deployed by 31 Dec 2026, admin, player and oauth-state can all lose it
+   on or after 7 Feb 2027. Removing it is: delete the LEGACY branch below. */
+const TOKEN_KINDS = ["admin", "player", "guestrat", "oauth-state"];
+function tokenKey(kind) {
+    if (!TOKEN_KINDS.includes(kind)) throw new Error("tokenKey: unknown kind " + kind);
+    const secret = process.env.SESSION_SECRET;
+    if (!secret) return null;
+    return crypto.createHmac("sha256", secret).update("mazerats-token-key:" + kind).digest("base64url");
+}
+function signToken(kind, claims, options) {
+    const key = tokenKey(kind);
+    if (!key) throw new Error("SESSION_SECRET is not set");
+    return jwt.sign(claims, key, { algorithm: "HS256", ...options });
+}
+// jwt.verify with the kind's key, then (LEGACY) SESSION_SECRET itself. Throws as jwt.verify does.
+function verifyToken(kind, token, options) {
+    const key = tokenKey(kind);
+    if (!key) throw new Error("SESSION_SECRET is not set");
+    try {
+        return jwt.verify(token, key, options);
+    } catch (e) {
+        // LEGACY: only a bad signature is worth a second try; an expired or wrong-audience token is refused as it is.
+        if (!(e && e.name === "JsonWebTokenError" && e.message === "invalid signature")) throw e;
+        return jwt.verify(token, process.env.SESSION_SECRET, options);
+    }
+}
 
 const COOKIE = "mr_player";
 const MAX_AGE = 60 * 60 * 24 * 30;      // 30 days
@@ -74,7 +124,7 @@ function cookieHeader(event) {
    `sv`, the session version (30 Sept 2026), when the players row had one to
    give — see SESSION VERSIONS below. */
 function signPlayer(player) {
-    return jwt.sign(
+    return signToken("player",
         {
             sub: player.id, name: player.name, avatar: player.avatar || null, username: player.username || null,
             nick: typeof player.nick === "string" && player.nick ? player.nick : null,
@@ -83,7 +133,6 @@ function signPlayer(player) {
             nickAsked: typeof player.nickAsked === "boolean" ? player.nickAsked : null,
             ...(isSv(player.sv) ? { sv: player.sv } : {})
         },
-        process.env.SESSION_SECRET,
         { expiresIn: MAX_AGE, audience: AUDIENCE }
     );
 }
@@ -98,7 +147,7 @@ function playerFrom(event) {
     try {
         // algorithms named for the same reason _auth.js names them: what
         // counts as a valid signature should not be inferred from the key.
-        const claims = jwt.verify(token, process.env.SESSION_SECRET, { audience: AUDIENCE, algorithms: ["HS256"] });
+        const claims = verifyToken("player", token, { audience: AUDIENCE, algorithms: ["HS256"] });
         if (!claims || !claims.sub) return null;
         return {
             id: String(claims.sub), name: claims.name || "Someone", avatar: claims.avatar || null,
@@ -322,7 +371,7 @@ function sessionLapsed(event) {
     const token = parseCookies(cookieHeader(event))[COOKIE];
     if (!token || playerFrom(event)) return false;
     try {
-        const claims = jwt.verify(token, process.env.SESSION_SECRET, { audience: AUDIENCE, algorithms: ["HS256"], ignoreExpiration: true });
+        const claims = verifyToken("player", token, { audience: AUDIENCE, algorithms: ["HS256"], ignoreExpiration: true });
         return Boolean(claims && claims.sub && typeof claims.exp === "number" && claims.exp * 1000 <= Date.now());
     } catch (e) {
         return false;
@@ -350,4 +399,4 @@ async function livePlayerFrom(db, event) {
 }
 
 module.exports = { COOKIE, AUDIENCE, MAX_AGE, LAPSE_GRACE, sessionLapsed, signPlayer, playerFrom, livePlayerFrom, setCookie, clearCookie, parseCookies, shownName, publicName, playerView, nameKey,
-    sessionRevoked, svFor, newSv };
+    sessionRevoked, svFor, newSv, TOKEN_KINDS, tokenKey, signToken, verifyToken };

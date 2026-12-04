@@ -3,7 +3,7 @@
    and _db.js's "admins" collection for where accounts are stored). The
    token is a JWT signed with SESSION_SECRET, so verifying it here needs no
    database round-trip and naturally rejects once it expires. */
-const jwt = require("jsonwebtoken");
+const { signToken, verifyToken } = require("./_player.js");
 const { getDb } = require("./_db.js");
 const { recordWrite } = require("./_audit.js");
 const { SECURITY_HEADERS } = require("./_headers");
@@ -28,7 +28,10 @@ const { SECURITY_HEADERS } = require("./_headers");
    accepting "no aud" for a while would also accept the OAuth state token,
    which has none either, and the cost of being strict is only that anyone
    signed in to the admin at deploy time signs in again — sessions last
-   48 hours regardless. */
+   48 hours regardless.
+
+   Since 4 Dec 2026 (the bug scan) each kind is also signed with its own key
+   derived from SESSION_SECRET: ONE KEY PER KIND OF TOKEN in _player.js. */
 const ADMIN_AUDIENCE = "mazerats-admin";
 
 /* `version` is the account's stored tokenVersion (see tokenIsCurrent below),
@@ -48,7 +51,8 @@ function signAdminToken(username, version) {
        and deleted accounts are looked up on every write, so the longer life
        only lengthens how long a lost token works: and since 3 Nov 2026 (the
        bug scan) Log out ends its session on the server (endSession below). */
-    return jwt.sign(payload, process.env.SESSION_SECRET, {
+    // Its own key (4 Dec 2026, the bug scan): see ONE KEY PER KIND OF TOKEN in _player.js.
+    return signToken("admin", payload, {
         expiresIn: "48h", audience: ADMIN_AUDIENCE, algorithm: "HS256"
     });
 }
@@ -100,7 +104,8 @@ function tokenPayload(event) {
 
            The audience is required, not merely checked when present: see
            ADMIN_AUDIENCE above. */
-        return jwt.verify(token, process.env.SESSION_SECRET, {
+        // The admin key, or SESSION_SECRET itself for a session signed before 4 Dec 2026 (verifyToken in _player.js).
+        return verifyToken("admin", token, {
             algorithms: ["HS256"], audience: ADMIN_AUDIENCE
         });
     } catch (e) {

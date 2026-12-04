@@ -21,8 +21,7 @@
 
    A guest's rows are keyed "guestrat:N" in the same collections as
    everybody's. That can never be a Discord id, which is all digits. */
-const jwt = require("jsonwebtoken");
-const { playerFrom, livePlayerFrom, parseCookies, publicName, sessionLapsed } = require("./_player");
+const { playerFrom, livePlayerFrom, parseCookies, publicName, sessionLapsed, signToken, verifyToken } = require("./_player");
 const { publicIdOf } = require("./_publicid");
 
 const COOKIE = "mr_guest";
@@ -40,12 +39,14 @@ const PREFIX = "guestrat:";
 
 function signRat(n) {
     if (!process.env.SESSION_SECRET) return null;
-    return jwt.sign({ n }, process.env.SESSION_SECRET, { audience: RAT_AUDIENCE, algorithm: "HS256" });
+    // Its own key (4 Dec 2026, the bug scan): see ONE KEY PER KIND OF TOKEN in _player.js.
+    return signToken("guestrat", { n }, { audience: RAT_AUDIENCE });
 }
 function readRat(token) {
     if (!token || typeof token !== "string" || !process.env.SESSION_SECRET) return null;
     try {
-        const c = jwt.verify(token, process.env.SESSION_SECRET, { audience: RAT_AUDIENCE, algorithms: ["HS256"] });
+        // Accepts a token signed with SESSION_SECRET itself too, which every Guest Rat before 4 Dec 2026 holds.
+        const c = verifyToken("guestrat", token, { audience: RAT_AUDIENCE, algorithms: ["HS256"] });
         return c && Number.isInteger(c.n) && c.n > 0 ? c.n : null;
     } catch (e) {
         return null;

@@ -108,6 +108,26 @@ function checkShapes(body) {
     return null;
 }
 
+/* ---- what a new maze may be made of (4 Dec 2026, the owner's, from the bug scan) ----
+
+   Every field submitForm in js/admin.js sends for a new maze, plus the ones
+   this file writes itself before the insert: slug, slugAliases and
+   slugManual (settleSlug) and furni (the furniPatch merged into nothing).
+   createdAt and id are added after. Anything else in a create's body is
+   dropped. A new field in the Warren's form must be added here too, or a
+   new maze saves without it (an edit, the PUT, still takes it). */
+const NEW_ROOM_FIELDS = [
+    "name", "creator", "added", "status", "hotel", "collab", "difficulty", "tags",
+    "thumb", "description", "details", "linksReferences",
+    "gallery", "relatedImages", "entrance", "finish",
+    "slug", "slugAliases", "slugManual", "furni"
+];
+function pickFields(body, fields) {
+    const out = {};
+    for (const f of fields) if (Object.prototype.hasOwnProperty.call(body, f) && body[f] !== undefined) out[f] = body[f];
+    return out;
+}
+
 /* ---- furni, patched rather than replaced (see the PUT below) ---- */
 
 /* { image: entry }, or null for no patch, or false for a body that is not
@@ -580,6 +600,12 @@ async function handle(event) {
         const retired = await loadRetired(db, "maze");
         const slugProblem = settleSlug(await everyRoom(), "maze", null, body, retired);
         if (slugProblem) return json(400, { error: slugProblem });
+        /* Only the fields a new maze is made of (4 Dec 2026, the owner's, from
+           the bug scan). The deletes above were a deny-list, so a field added to
+           the record later was writable by any create that sent it. NEW_ROOM_FIELDS
+           is what submitForm in js/admin.js sends, plus what settleSlug and the
+           furni merge just wrote. */
+        const fresh = pickFields(body, NEW_ROOM_FIELDS);
 
         // Attempt-and-retry-on-collision rather than check-then-insert —
         // a findOne() check beforehand can't stop two near-simultaneous
@@ -611,8 +637,7 @@ async function handle(event) {
                _daily.js) to keep a maze out of a day that had already been
                dealt. A body carrying its own could back-date a maze into
                today's pool and re-deal it for everyone mid-game. */
-            const room = { ...body, createdAt, id };
-            delete room._id;
+            const room = { ...fresh, createdAt, id };
             try {
                 await rooms.insertOne(room);
                 const { _id, ...clean } = room;

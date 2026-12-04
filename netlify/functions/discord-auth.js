@@ -35,9 +35,8 @@
    them into an account that is not theirs, and because it is signed, it is
    also what stops the return path being turned into an open redirect. */
 const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
 const { getDb, ensureUniqueIndex } = require("./_db");
-const { signPlayer, playerFrom, setCookie, clearCookie, parseCookies, playerView, nameKey, sessionRevoked, svFor, newSv, sessionLapsed } = require("./_player");
+const { signToken, verifyToken, signPlayer, playerFrom, setCookie, clearCookie, parseCookies, playerView, nameKey, sessionRevoked, svFor, newSv, sessionLapsed } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 // The caller's own public board id, for `me` (29 Sept 2026).
 const { publicIdOf } = require("./_publicid");
@@ -493,7 +492,16 @@ exports.handler = async (event) => {
            JWT this site signs can stand in for another kind. It carries no
            `sub` and the admin verifier demands its own audience, so it was
            never usable as an admin token; this closes the other direction. */
-        const state = jwt.sign({ nonce, to, retried }, process.env.SESSION_SECRET, { expiresIn: STATE_TTL, audience: STATE_AUDIENCE });
+        /* PKCE (4 Dec 2026, the owner's, from the bug scan): a fresh verifier
+           per attempt, kept beside the nonce in this attempt's HttpOnly
+           cookie, and only its SHA-256 sent to Discord. A code caught on its
+           way back is then useless without this browser's cookie, on top of
+           the client secret. `pk` in the state says the callback must find
+           one, so a cookie cut down to the nonce alone is refused. */
+        const verifier = crypto.randomBytes(32).toString("base64url");
+        const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+        // Its own key too (4 Dec 2026): see ONE KEY PER KIND OF TOKEN in _player.js.
+        const state = signToken("oauth-state", { nonce, to, retried, pk: true }, { expiresIn: STATE_TTL, audience: STATE_AUDIENCE });
 
         const authorize = new URL(`${DISCORD_API}/oauth2/authorize`);
         authorize.searchParams.set("client_id", process.env.DISCORD_CLIENT_ID);
@@ -501,6 +509,8 @@ exports.handler = async (event) => {
         authorize.searchParams.set("response_type", "code");
         authorize.searchParams.set("scope", "identify");
         authorize.searchParams.set("state", state);
+        authorize.searchParams.set("code_challenge", challenge);
+        authorize.searchParams.set("code_challenge_method", "S256");
 
         /* prompt=none skips Discord's "you have already authorised this"
            screen on a return visit, so signing back in is one hop rather
@@ -520,7 +530,7 @@ exports.handler = async (event) => {
         const jar = parseCookies(event.headers && (event.headers.cookie || event.headers.Cookie));
         const older = Object.keys(jar).filter(k => /^mr_oauth_[0-9a-f]{12}$/.test(k));
         return redirect(authorize.toString(), [
-            `${stateCookieName(nonce)}=${nonce}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${STATE_TTL}`,
+            `${stateCookieName(nonce)}=${nonce}.${verifier}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${STATE_TTL}`,
             ...(older.length >= MAX_STATE_COOKIES ? older.map(clearStateCookie) : [])
         ]);
     }
@@ -547,7 +557,7 @@ exports.handler = async (event) => {
             // refuses "none" and will not check an asymmetric token against a
             // string secret, but the whole point of pinning it is to not
             // depend on that staying true.
-            try { claims = jwt.verify(q.state, process.env.SESSION_SECRET, { algorithms: ["HS256"], audience: STATE_AUDIENCE }); } catch (e) { claims = null; }
+            try { claims = verifyToken("oauth-state", q.state, { algorithms: ["HS256"], audience: STATE_AUDIENCE }); } catch (e) { claims = null; }
         }
 
         if (q.error) {
@@ -570,9 +580,13 @@ exports.handler = async (event) => {
         if (!q.code || !q.state) return fail("failed");
         if (!claims) return fail("expired");
         const jar = parseCookies(event.headers && (event.headers.cookie || event.headers.Cookie));
-        const cookieNonce = jar[stateCookieName(claims.nonce)];
+        /* "nonce.verifier" since PKCE (4 Dec 2026); a bare nonce is an attempt
+           begun before that, whose state has no `pk` and whose authorise had
+           no challenge, so its exchange goes without a verifier. */
+        const [cookieNonce, codeVerifier] = String(jar[stateCookieName(claims.nonce)] || "").split(".");
         // Both halves, and they must match. Either one alone proves nothing.
         if (!cookieNonce || cookieNonce !== claims.nonce) return fail("failed");
+        if (claims.pk && !/^[A-Za-z0-9_-]{43}$/.test(codeVerifier || "")) return fail("failed");
 
         // See ONE USE PER STATE, AND A CAP PER NETWORK. The database is
         // opened here now (it was after Discord), and reused below.
@@ -604,7 +618,8 @@ exports.handler = async (event) => {
                     client_secret: process.env.DISCORD_CLIENT_SECRET,
                     grant_type: "authorization_code",
                     code: q.code,
-                    redirect_uri: redirectUri(event)
+                    redirect_uri: redirectUri(event),
+                    ...(claims.pk ? { code_verifier: codeVerifier } : {})
                 })
             });
             if (!tokenRes.ok) return fail("failed");
