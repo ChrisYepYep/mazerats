@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1257 rules, 2008 declarations, hues 222 (surfaces) / 36 (accents).
+   1258 rules, 2011 declarations, hues 222 (surfaces) / 36 (accents).
 */
 :root[data-dark] {
     --bg-black: #050607;
@@ -6209,6 +6209,12 @@ html[data-dark] .art-figure-frame::after {
         inset 1px 0 0 var(--chrome-highlight),
         inset -1px 0 0 rgba(0, 0, 0, 0.45),
         inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+}
+
+html[data-dark] .art-text .art-figure--plain .art-figure-frame {
+    border: 0;
+    box-shadow: none;
+    background: none;
 }
 
 html[data-dark] .art-caption {

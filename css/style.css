@@ -24125,6 +24125,17 @@ a.modal-share-btn { text-decoration: none; }
 .art-text .art-figure--real .art-figure-img { max-width: 100%; height: auto; }
 .art-text .art-figure--real.art-figure--left,
 .art-text .art-figure--real.art-figure--right { max-width: 100%; }
+/* PLAIN, {plain} (4 Dec 2026, the owner's): no frame at all, so no edge,
+   corners, shadow, backing or light lines; a cut-out sprite stands on the
+   article's own background. Above the palettes' frame colours by
+   specificity (.art-text plus two classes beats [data-theme] plus one). */
+.art-text .art-figure--plain .art-figure-frame {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+}
+.art-text .art-figure--plain .art-figure-frame::after { content: none; }
 /* On a phone a side picture is a full-width one (3 Nov 2026, the bug
    scan): 45% of a ~300px box left the words a column a few letters wide.
    ArticleText.fitPictures leaves an unfloated picture alone, and gives one

@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1252 rules, 2000 declarations, hues 288 (surfaces) / 330 (accents).
+   1253 rules, 2003 declarations, hues 288 (surfaces) / 330 (accents).
 */
 :root[data-theme="vice"] {
     --bg-black: #080209;
@@ -6186,6 +6186,12 @@ html[data-theme="vice"][data-light] .chrome-light {
         inset 1px 0 0 var(--chrome-highlight),
         inset -1px 0 0 rgba(0, 0, 0, 0.45),
         inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="vice"] .art-text .art-figure--plain .art-figure-frame {
+    border: 0;
+    box-shadow: none;
+    background: none;
 }
 
 [data-theme="vice"] .art-caption {

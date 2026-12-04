@@ -24,7 +24,9 @@
                              Align buttons write it. {1x} or {2x} (or
                              {left 1x}, {right 2x}) shows it at its own
                              size or double (4 Dec 2026), as the Real
-                             size button writes it.
+                             size button writes it; plain among them
+                             ({plain}, {right 2x plain}) draws no frame,
+                             as the Plain button writes it.
      {{type name=value ...}} an EMBED: a block drawn by a script of its own
                              (a video, a replay of a prize-wheel draw)
 
@@ -122,20 +124,37 @@
 
     const IMAGE_PREFIX = "/.netlify/functions/image?key=";
     /* A picture line: the caption (one line, no "]"), then this site's own
-       upload in "articles/", then its settings in one { }: a side, a size,
-       or both, side first ({left}, {1x}, {right 2x}).
+       upload in "articles/", then its settings in one { }, spaces between,
+       each at most once: a side, a size, plain ({left}, {1x}, {right 2x},
+       {right 2x plain}). pictureLine writes them in that order.
 
        REAL SIZE (4 Dec 2026, the owner's: a pixel-art sprite blown up to 45%
        of the text). {1x} shows the picture at the pixels it was uploaded at,
        {2x} at double, each pixel a sharp 2x2 square; never wider than the
-       text, and its own shape (no cropping to the lines beside it). */
-    const SETTINGS = "\\{(?:(left|right)(?:[ \\t]+([12]x))?|([12]x))\\}";
+       text, and its own shape (no cropping to the lines beside it).
+
+       PLAIN (4 Dec 2026, the owner's): the picture with no frame, so no
+       border, corners, shadow or dark backing; a cut-out sprite sits
+       straight on the article's own background. */
+    const WORD = "(?:left|right|[12]x|plain)";
+    const SETTINGS = "\\{(" + WORD + "(?:[ \\t]+" + WORD + ")*)\\}";
     const PICTURE_HEAD = "^!\\[([^\\]\\n]{0,300})\\]\\((\\/\\.netlify\\/functions\\/image\\?key=(articles\\/[A-Za-z0-9._/-]{1,240}))\\)";
     const PICTURE = new RegExp(PICTURE_HEAD + "(?:" + SETTINGS + ")?$");
     /* A side picture at the start of its paragraph's first line, the words
        straight after it (3 Nov 2026, the owner's: the picture sits on the
-       line of the text it goes beside). */
-    const PICTURE_LEAD = new RegExp(PICTURE_HEAD + "\\{(left|right)(?:[ \\t]+([12]x))?\\}[ \\t]+(\\S.*)$");
+       line of the text it goes beside). Its settings must name a side. */
+    const PICTURE_LEAD = new RegExp(PICTURE_HEAD + SETTINGS + "[ \\t]+(\\S.*)$");
+    // The words in a { } as { align, size, plain }, or null if one kind is there twice.
+    function readSettings(s) {
+        const out = { align: "", size: "", plain: false };
+        for (const w of String(s || "").trim().split(/[ \t]+/).filter(Boolean)) {
+            if (w === "left" || w === "right") { if (out.align) return null; out.align = w; }
+            else if (w === "1x" || w === "2x") { if (out.size) return null; out.size = w; }
+            else if (w === "plain") { if (out.plain) return null; out.plain = true; }
+            else return null;
+        }
+        return out;
+    }
     // An embed line, whole. Each value is spaces-free, so a run cannot backtrack into the next.
     const EMBED = /^\{\{([a-z][a-z0-9-]{0,23})((?:[ \t]+[a-z][a-z0-9]{0,23}=[A-Za-z0-9._/:-]{1,240})*)[ \t]*\}\}$/;
     const ATTR = /([a-z][a-z0-9]{0,23})=([A-Za-z0-9._/:-]{1,240})/g;
@@ -146,13 +165,17 @@
     function parsePicture(line) {
         const m = PICTURE.exec(line);
         if (!m || m[3].includes("..")) return null;
-        return { kind: "picture", caption: m[1].trim(), src: m[2], key: m[3], align: m[4] || "", size: m[5] || m[6] || "" };
+        const set = readSettings(m[4]);
+        if (!set) return null;
+        return { kind: "picture", caption: m[1].trim(), src: m[2], key: m[3], align: set.align, size: set.size, plain: set.plain };
     }
     // { pic, rest } for a line led by a side picture (PICTURE_LEAD), else null.
     function parseLeadPicture(line) {
         const m = PICTURE_LEAD.exec(line);
         if (!m || m[3].includes("..")) return null;
-        return { pic: { kind: "picture", caption: m[1].trim(), src: m[2], key: m[3], align: m[4], size: m[5] || "" }, rest: m[6] };
+        const set = readSettings(m[4]);
+        if (!set || !set.align) return null;
+        return { pic: { kind: "picture", caption: m[1].trim(), src: m[2], key: m[3], align: set.align, size: set.size, plain: set.plain }, rest: m[5] };
     }
     function parseEmbed(line) {
         const m = EMBED.exec(line);
@@ -216,7 +239,9 @@
         const side = b.align === "left" || b.align === "right" ? ` art-figure--${b.align}` : "";
         // Real size: the scale on the figure, the width set by fitPictures once the picture's own is known.
         const real = b.size === "1x" || b.size === "2x" ? ` art-figure--real" data-scale="${b.size[0]}` : "";
-        return `<figure class="art-figure${side}${real}"><span class="art-figure-frame"><img class="art-figure-img" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async"></span>${caption}</figure>`;
+        // Plain: no frame drawn round it (SETTINGS, above).
+        const plain = b.plain ? " art-figure--plain" : "";
+        return `<figure class="art-figure${side}${plain}${real}"><span class="art-figure-frame"><img class="art-figure-img" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async"></span>${caption}</figure>`;
     }
     function embedHtml(b) {
         const data = Object.keys(b.attrs).map(k => ` data-${k}="${esc(b.attrs[k])}"`).join("");
@@ -330,11 +355,23 @@
 
     /* ---------- for the Warren's formatting bar ---------- */
 
-    // A picture's line, its caption made safe to sit between [ and ], and its side and size if it has them.
-    function pictureLine(src, caption, align, size) {
+    // A picture's line, its caption made safe to sit between [ and ], and its side, size and plain if it has them.
+    function pictureLine(src, caption, align, size, plain) {
         const c = String(caption || "").replace(/[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, CAPTION_MAX);
-        const set = [align === "left" || align === "right" ? align : "", size === "1x" || size === "2x" ? size : ""].filter(Boolean).join(" ");
+        const set = [align === "left" || align === "right" ? align : "", size === "1x" || size === "2x" ? size : "", plain ? "plain" : ""].filter(Boolean).join(" ");
         return `![${c}](${src})${set ? `{${set}}` : ""}`;
+    }
+    /* The Plain button (4 Dec 2026): the picture line the caret is on with
+       its frame taken off, or put back. null when the caret is not on a
+       picture's line. */
+    function plainPicture(text, start) {
+        const t = String(text == null ? "" : text);
+        const at = pictureAt(t, start);
+        if (!at) return null;
+        const { pic, rest, lineStart, lineEnd } = at;
+        const code = pictureLine(pic.src, pic.caption, pic.align, pic.size, !pic.plain);
+        const caret = lineStart + code.length;
+        return { text: t.slice(0, lineStart) + code + (rest ? " " + rest : "") + t.slice(lineEnd), start: caret, end: caret, plain: !pic.plain };
     }
     // The picture on the caret's line: { pic, rest, lineStart, lineEnd }, or null.
     function pictureAt(t, start) {
@@ -357,7 +394,7 @@
         if (!at) return null;
         const { pic, rest, lineStart, lineEnd } = at;
         const to = pic.size === "" ? "1x" : pic.size === "1x" ? "2x" : "";
-        const code = pictureLine(pic.src, pic.caption, pic.align, to);
+        const code = pictureLine(pic.src, pic.caption, pic.align, to, pic.plain);
         const caret = lineStart + code.length;
         return { text: t.slice(0, lineStart) + code + (rest ? " " + rest : "") + t.slice(lineEnd), start: caret, end: caret, size: to };
     }
@@ -370,7 +407,7 @@
         if (!at) return null;
         const { pic, rest, lineStart, lineEnd } = at;
         const to = pic.align === align ? "" : align;
-        const code = pictureLine(pic.src, pic.caption, to, pic.size);
+        const code = pictureLine(pic.src, pic.caption, to, pic.size, pic.plain);
         let after = t.slice(lineEnd), joined = code;
         if (to && rest) joined = code + " " + rest;
         else if (to) {
@@ -422,8 +459,8 @@
             let lineEnd = t.indexOf("\n", at);
             if (lineEnd === -1) lineEnd = t.length;
             const raw = t.slice(lineStart, lineEnd), cur = raw.trim();
-            const lead = cur.startsWith("![") ? PICTURE_LEAD.exec(cur) : null;
-            const wordsAt = lead ? lineStart + raw.indexOf(cur) + cur.length - lead[6].length : -1;
+            const lead = cur.startsWith("![") && parseLeadPicture(cur) ? PICTURE_LEAD.exec(cur) : null;
+            const wordsAt = lead ? lineStart + raw.indexOf(cur) + cur.length - lead[5].length : -1;
             if ((cur.startsWith("![") && parsePicture(cur)) || (cur.startsWith("{{") && parseEmbed(cur)) || (lead && at < wordsAt)) at = lineEnd;
         }
         const before = t.slice(0, at), after = t.slice(at);
@@ -467,7 +504,7 @@
     }
 
     const ArticleText = {
-        blocks, render, plain, pictures, embeds, format, pictureLine, alignPicture, sizePicture, fitPictures, embedLine, insertBlock,
+        blocks, render, plain, pictures, embeds, format, pictureLine, alignPicture, sizePicture, plainPicture, fitPictures, embedLine, insertBlock,
         parsePicture, parseEmbed, esc, IMAGE_PREFIX, CAPTION_MAX
     };
     if (typeof module !== "undefined" && module.exports) { module.exports = ArticleText; return; }

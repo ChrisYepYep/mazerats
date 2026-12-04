@@ -334,12 +334,13 @@
         alignleft: ["Align left", "Align left: the picture the caret is on to the left, the text beside it (again for the full width)"],
         alignright: ["Align right", "Align right: the picture the caret is on to the right, the text beside it (again for the full width)"],
         realsize: ["Real size", "Real size: the picture the caret is on at its own pixels, then double (sharp pixels, for sprites), then fitted again"],
+        plainpic: ["Plain", "Plain: the picture the caret is on with no frame (no border, shadow or backing); again to put it back"],
         justify: ["Justify", "Justify: the whole article's text with both edges straight (press again to turn it off)"],
         clear: ["Clear", "Clear formatting from the selection, or from the current line"]
     };
     const BAR = ["bold", "italic", "underline", "strike", "|", "heading", "subheading", "quote", "blockquote", "divider",
-        "|", "link", "bullets", "numbers", "|", "picture", "alignleft", "alignright", "realsize", "|", "justify"];
-    const FORMAT_HELP = `Text format: a blank line starts a new paragraph · **bold** · *italic* · __underline__ · ~~crossed out~~ · "## " a heading and "### " a subheading (own line) · "---" a divider · "- " a bullet · "1. " a numbered list · "> " a tip box · ">> " a quote · [words](https://...) links out · [words](maze:id), (event:id), (guide:id) or (article:id) link inside the site · a picture is a line of its own, ![its caption](its address), which the Picture button (or dropping a picture file on the text) writes for you; {left} or {right} at its end (the Align buttons) sets it to that side, at the start of the paragraph it sits beside · {1x} or {2x} (the Real size button; {right 1x} with a side) shows it at its own size or double.`;
+        "|", "link", "bullets", "numbers", "|", "picture", "alignleft", "alignright", "realsize", "plainpic", "|", "justify"];
+    const FORMAT_HELP = `Text format: a blank line starts a new paragraph · **bold** · *italic* · __underline__ · ~~crossed out~~ · "## " a heading and "### " a subheading (own line) · "---" a divider · "- " a bullet · "1. " a numbered list · "> " a tip box · ">> " a quote · [words](https://...) links out · [words](maze:id), (event:id), (guide:id) or (article:id) link inside the site · a picture is a line of its own, ![its caption](its address), which the Picture button (or dropping a picture file on the text) writes for you; {left} or {right} at its end (the Align buttons) sets it to that side, at the start of the paragraph it sits beside · {1x} or {2x} (the Real size button; {right 1x} with a side) shows it at its own size or double · plain (the Plain button; {plain}, {right 2x plain}) shows it with no frame.`;
 
     function barHtml() {
         const embeds = window.ArticleEmbeds ? window.ArticleEmbeds.buttons() : [];
@@ -621,6 +622,17 @@
             if (!r) { if (s) s.textContent = "Put the caret on a picture's line first, then press Real size."; return; }
             putText(ta, r.text, r.start, r.end);
             if (s) s.textContent = r.size === "1x" ? "Picture at its own size." : r.size === "2x" ? "Picture at double its size, sharp pixels." : "Picture fitted to the text again.";
+            return;
+        }
+        // The picture line the caret is on, its frame off and back (ArticleText.plainPicture).
+        if (kind === "plainpic") {
+            const ta = bodyBox();
+            const s = formEl.querySelector('[data-pic-status="body"]');
+            if (!ta) return;
+            const r = ArticleText.plainPicture(ta.value, ta.selectionStart);
+            if (!r) { if (s) s.textContent = "Put the caret on a picture's line first, then press Plain."; return; }
+            putText(ta, r.text, r.start, r.end);
+            if (s) s.textContent = r.plain ? "Picture shown plain, with no frame." : "Picture's frame put back.";
             return;
         }
         applyFormat(kind);
