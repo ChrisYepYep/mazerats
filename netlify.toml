@@ -293,6 +293,12 @@
   force = true
 
 [[redirects]]
+  from = "/habbopets.html"
+  to = "/habbopets"
+  status = 301
+  force = true
+
+[[redirects]]
   from = "/fallinfurni.html"
   to = "/fallinfurni"
   status = 301
@@ -404,6 +410,13 @@
 [[redirects]]
   from = "/privacy"
   to = "/privacy.html"
+  status = 200
+
+# The Habbo Origins pets (10 Dec 2026): pick a breed and a colour for a dog, a
+# cat or a croc. A page of its own, like /privacy; the pet in view is after the #.
+[[redirects]]
+  from = "/habbopets"
+  to = "/habbopets.html"
   status = 200
 
 # The daily game. It is a window on the homepage rather than a page of its

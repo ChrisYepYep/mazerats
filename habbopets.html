@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en" data-classic-only>
+<head>
+    <meta charset="UTF-8">
+    <!-- Relative addresses resolve from the root, at /habbopets/ too: see privacy.html. -->
+    <base href="/">
+    <!-- Error reporting, first, and the build it was deployed as: see the
+         note on these two lines in home.html's <head> (28 Sept 2026). -->
+    <meta name="mazerats:build" content="dev">
+    <script src="/js/error-report.js?v=6"></script>
+    <!-- Fonts: self-hosted, declared in css/style.css (2 Nov 2026); see home.html. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#120c07">
+    <title>Habbo Origins Pets | Maze Rats</title>
+    <meta name="description" content="See every dog, cat and croc in Habbo Origins: pick a breed and a colour, turn it round, change its pose, then save the picture or share the link.">
+    <link rel="canonical" href="https://mazerats.net/habbopets">
+    <meta property="og:url" content="https://mazerats.net/habbopets">
+    <meta property="og:site_name" content="Maze Rats">
+    <meta property="og:title" content="Habbo Origins Pets | Maze Rats">
+    <meta property="og:description" content="See every dog, cat and croc in Habbo Origins: pick a breed and a colour, turn it round, change its pose, then save the picture or share the link.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://mazerats.net/assets/img/og-habbopets.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://mazerats.net/assets/img/og-habbopets.png">
+    <meta property="og:image:alt" content="Habbo Origins Pets: rows of pixel-art dogs, cats and crocs in many colours, on a dark brown maze pattern">
+    <meta name="twitter:image:alt" content="Habbo Origins Pets: rows of pixel-art dogs, cats and crocs in many colours, on a dark brown maze pattern">
+    <!-- Bitmap copies of the MZ mark below, for the browsers that take no SVG
+         favicon (Safari, until recently) and for a phone's home screen, which
+         asks for a 180px picture of its own and showed a blank tile without
+         one. Absolute paths, so a page served at /maze/x still finds them. -->
+    <link rel="icon" href="/assets/icons/favicon.ico" sizes="32x32">
+    <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+    <!-- The name, picture and colours a phone uses for Add to Home Screen (30 Nov 2026). -->
+    <link rel="manifest" href="/assets/icons/site.webmanifest">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23120c07'/%3E%3Ctext x='32' y='44' font-family='Georgia, serif' font-size='26' font-weight='700' fill='%23e6b866' text-anchor='middle'%3EMZ%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="css/style.css?v=15">
+    <link rel="stylesheet" href="css/habbopets.css?v=1">
+    <!-- THE CLASSIC LOOK ONLY (10 Dec 2026, the owner's): no palette, no skin
+         (Christmas and the rest) and no dark mode here, whatever the site or
+         the visitor is wearing. So the head scripts that paint a palette or
+         dark mode first, js/palette-wear.js and js/skin-wear.js are all left
+         out of this page on purpose, and data-classic-only on <html> tells
+         js/api.js not to put the site's palette on. -->
+    <!-- Umami, the aggregate visit counts. Loaded by this line rather than a
+         plain <script src>, because a plain tag cannot ask the browser first:
+         with Global Privacy Control on, it is not loaded at all. Do Not Track
+         is honoured by Umami itself (data-do-not-track), and data-exclude-hash
+         keeps the part of an address after # out of it — a palette preview
+         link carries a private token there. The search (?q=) is kept on
+         purpose: the privacy policy says searches are recorded, and why.
+         js/track.js, the site's own record, honours both signals too. -->
+    <script>(function(){try{if(navigator.globalPrivacyControl===true||localStorage.getItem("mazerats_admin_token"))return;var s=document.createElement("script");s.defer=true;s.src="https://cloud.umami.is/script.js";s.setAttribute("data-website-id","8dee5429-29ff-4efb-bec1-c124c8d6fb18");s.setAttribute("data-do-not-track","true");s.setAttribute("data-exclude-hash","true");s.setAttribute("data-domains","mazerats.net");document.head.appendChild(s);}catch(e){}})();</script>
+</head>
+<body data-page="habbopets">
+
+    <a class="skip-link" href="#hp-main">Skip to the pets</a>
+
+    <header class="site-header">
+        <div class="brand-group">
+            <!-- Names the page, not the site, and the pill names the site and
+                 links to it, as on the Atlas (wizard.html). -->
+            <div class="brand">
+                <span class="brand-text">HABBO PETS</span>
+                <span class="brand-tagline">Every breed. Every colour.</span>
+            </div>
+            <a class="header-badge header-home-link" href="/home">Powered by mazerats.net</a>
+        </div>
+    </header>
+
+    <main class="legal-page hp-page" id="hp-main" tabindex="-1">
+        <div class="chrome-window hp-window">
+        <div class="chrome-titlebar">
+            <h1>Habbo Origins Pets</h1>
+            <a class="chrome-close" href="/home" aria-label="Close and go to the archive"><img src="/assets/img/modal_topclose_x.png" alt="" aria-hidden="true"></a>
+        </div>
+        <div class="chrome-nav chrome-nav-top hp-tabs" role="group" aria-label="Which pet">
+            <button type="button" class="chrome-nav-btn active" data-pet="dog" aria-pressed="true"><canvas aria-hidden="true" width="38" height="38"></canvas><span class="chrome-nav-btn-label">Dogs</span></button>
+            <button type="button" class="chrome-nav-btn" data-pet="cat" aria-pressed="false"><canvas aria-hidden="true" width="38" height="38"></canvas><span class="chrome-nav-btn-label">Cats</span></button>
+            <button type="button" class="chrome-nav-btn" data-pet="croc" aria-pressed="false"><canvas aria-hidden="true" width="38" height="38"></canvas><span class="chrome-nav-btn-label">Crocs</span></button>
+        </div>
+        <div class="chrome-frame">
+        <!-- Filled by js/habbopets.js, which draws the pets from the game's own
+             art (js/habbopets-data.js). -->
+        <div class="legal-doc hp-body" id="hp-app" data-showing="dog">
+            <section class="hp-pet" aria-label="Your pet">
+                <div class="hp-stage-wrap">
+                    <canvas id="hp-stage" role="img" aria-label="Your pet" width="80" height="78"></canvas>
+                    <button type="button" class="hp-turn" id="hp-turn-left" aria-label="Turn left" title="Turn left"><svg viewBox="0 0 11 11" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true"><path d="M3 1h1v1H3zM2 2h2v1H2zM1 3h7v1H1zM2 4h2v1H2zM8 4h1v1H8zM3 5h1v1H3zM9 5h1v3H9zM8 8h1v1H8zM4 9h4v1H4z"/></svg></button>
+                    <button type="button" class="hp-turn" id="hp-turn-right" aria-label="Turn right" title="Turn right"><svg viewBox="0 0 11 11" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true" style="transform:scaleX(-1)"><path d="M3 1h1v1H3zM2 2h2v1H2zM1 3h7v1H1zM2 4h2v1H2zM8 4h1v1H8zM3 5h1v1H3zM9 5h1v3H9zM8 8h1v1H8zM4 9h4v1H4z"/></svg></button>
+                </div>
+                <div class="hp-caption">
+                    <h2 id="hp-name">&nbsp;</h2>
+                    <p class="hp-facts">
+                        <span><i id="hp-chip" aria-hidden="true"></i><span id="hp-colour-name"></span> <span class="hp-quiet" id="hp-colour-hex"></span></span>
+                        <span class="hp-quiet" title="How often the shop's random pick gives exactly this breed and colour">Shop odds: <span id="hp-odds"></span></span>
+                    </p>
+                </div>
+                <div class="hp-poses" id="hp-poses" role="radiogroup" aria-label="Pose"></div>
+                <div class="hp-actions">
+                    <button type="button" class="hp-action is-main" id="hp-random">Surprise me</button>
+                    <button type="button" class="hp-action" id="hp-share">Copy link</button>
+                    <button type="button" class="hp-action" id="hp-save">Save picture</button>
+                </div>
+                <p class="hp-status" id="hp-status" role="status"></p>
+            </section>
+            <div class="hp-pickers">
+                <section class="hp-picker">
+                    <h3 id="hp-colours-title">Colour <span id="hp-colour-count"></span></h3>
+                    <div class="hp-colours" id="hp-colours" role="radiogroup" aria-labelledby="hp-colours-title"></div>
+                    <p class="hp-note" id="hp-rare-note" hidden>White and pink are the rare ones: the shop offers each a third as often as any other colour.</p>
+                </section>
+                <section class="hp-picker">
+                    <h3 id="hp-breeds-title">Breed <span id="hp-breed-count"></span></h3>
+                    <p class="hp-note" id="hp-croc-note" hidden>Every croc breed looks the same in Origins. Only the name changes.</p>
+                    <div class="hp-breeds" id="hp-breeds" role="radiogroup" aria-labelledby="hp-breeds-title"></div>
+                </section>
+            </div>
+            <p class="hp-foot">Breeds, colours and odds are from the Habbo Origins game files, November 2026. The colour names are ours; the game only has codes.</p>
+        </div>
+        </div>
+        </div>
+        <noscript><p class="hp-note">The pets are drawn by a script, so this page needs JavaScript turned on.</p></noscript>
+    </main>
+
+    <footer class="site-footer">
+        <p>Maze Rats is independent and not affiliated with, sponsored, supported, or endorsed by Sulake Oy or its affiliates. Any Habbo trademarks or intellectual property used here are done so in accordance with the Habbo Fan Site Policy.</p>
+        <p>&copy; 2026 Maze Rats. All rights reserved.</p>
+    </footer>
+
+    <script src="js/habbopets-data.js?v=1"></script>
+    <script src="js/habbopets.js?v=1"></script>
+    <script src="js/api.js?v=5"></script>
+    <script src="js/event-status.js?v=2"></script>
+    <script src="js/site.js?v=4"></script>
+    <script src="js/track.js?v=3"></script>
+    <script src="/js/presence-live.js?v=3" defer></script>
+</body>
+</html>

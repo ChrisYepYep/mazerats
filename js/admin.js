@@ -1380,6 +1380,8 @@ document.addEventListener("DOMContentLoaded", () => {
         "saved-toggle": "Saved a maze for later",
         "fav-toggle": "Favourited a maze",
         "share-copy": "Copied a share link",
+        "pets-share": "Copied a pet's link (Habbo Pets)",
+        "pets-save": "Saved a pet's picture (Habbo Pets)",
         "daily-open": "Opened a daily game",
         "daily-finish": "Finished a daily game",
         "daily-share": "Shared a daily result",
@@ -1418,7 +1420,7 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     const PAGE_NAMES = {
         home: "The archive", welcome: "Landing page", wizard: "Atlas", legal: "Privacy & terms",
-        notfound: "Page not found", fallinfurni: "Fallin' Furni", admin: "The Warren"
+        notfound: "Page not found", fallinfurni: "Fallin' Furni", habbopets: "Habbo Pets", admin: "The Warren"
     };
     const LABEL_NAMES = {
         "pura-play": { "signed-in": "Signed in", "habbo": "As their Habbo", "guest-rat": "As a Guest Rat", "unnamed": "Not named" },

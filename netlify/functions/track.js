@@ -139,6 +139,8 @@ const EVENT_NAMES = new Set([
        Furni's (js/home.js, labelled with how — "menu", "link", "route") and
        Scout's Trail's (js/rat-race.js). */
     "ff-open", "scout-open",
+    // /habbopets (10 Dec 2026, js/habbopets.js): a pet's link copied, its picture saved; labelled dog, cat or croc.
+    "pets-share", "pets-save",
     /* The archive's opening view (30 Oct 2026, js/home.js renderOpening):
        what was pressed in it, labelled with the piece ("spotlight", "now",
        "added", "guess", "surprise", "timeline"...), never which record. */

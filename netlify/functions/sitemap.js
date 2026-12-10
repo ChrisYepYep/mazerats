@@ -112,6 +112,8 @@ exports.handler = async (event) => {
         url(`${origin}/timeline`, "", "0.5"),
         url(`${origin}/furni`, "", "0.5"),
         url(`${origin}/news`, "", "0.5"),
+        // The Habbo Origins pets, a page of its own (10 Dec 2026).
+        url(`${origin}/habbopets`, "", "0.6"),
         /* The privacy policy, last and lowest, because nobody searches for
            it — but it belongs here.
 

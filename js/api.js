@@ -614,6 +614,9 @@ const Api = {
         if (typeof window !== "undefined" && window.__mrSkinPalette) return;
 
         const root = document.documentElement;
+        // A page that is only ever the classic look (habbopets.html, the owner's
+        // 10 Dec 2026): the palette is remembered for the rest of the site, not worn.
+        if (root.hasAttribute("data-classic-only")) return;
         if (name === "classic") root.removeAttribute("data-theme");
         else root.setAttribute("data-theme", name);
 
