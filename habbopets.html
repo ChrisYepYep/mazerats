@@ -101,7 +101,7 @@
                 <div class="hp-actions">
                     <button type="button" class="hp-action is-main" id="hp-random">Surprise me</button>
                     <button type="button" class="hp-action" id="hp-share">Copy link</button>
-                    <button type="button" class="hp-action" id="hp-save">Save picture</button>
+                    <button type="button" class="hp-action" id="hp-save" aria-haspopup="dialog">Save picture</button>
                 </div>
                 <p class="hp-status" id="hp-status" role="status"></p>
             </section>
@@ -123,6 +123,32 @@
         </div>
         <noscript><p class="hp-note">The pets are drawn by a script, so this page needs JavaScript turned on.</p></noscript>
     </main>
+
+    <!-- Save Image (js/habbopets.js): the Habbo Console's own frame, grip, close
+         button and screen (style.css), with no row of buttons under the screen. -->
+    <div class="hp-save-overlay" id="hp-save-overlay" hidden>
+        <div class="hp-save-window" id="hp-save-window" role="dialog" aria-modal="true" aria-labelledby="hp-save-title" tabindex="-1">
+            <div class="console-frame hp-save-frame">
+                <div class="console-border" aria-hidden="true"></div>
+                <div class="console-top-pattern"><h2 class="console-title" id="hp-save-title">Save Image</h2></div>
+                <button type="button" class="console-close-btn" id="hp-save-close" aria-label="Close"></button>
+                <div class="console-screen">
+                    <div class="hp-save-page">
+                        <div class="hp-save-preview"><canvas id="hp-save-canvas" role="img" aria-label=""></canvas></div>
+                        <p class="hp-save-size" id="hp-save-size" aria-live="polite"></p>
+                        <div class="hp-save-sizes" id="hp-save-sizes" role="group" aria-label="Image size">
+                            <button type="button" class="console-btn" data-scale="1" aria-pressed="false">1x</button>
+                            <button type="button" class="console-btn" data-scale="2" aria-pressed="false">2x</button>
+                            <button type="button" class="console-btn" data-scale="3" aria-pressed="false">3x</button>
+                            <button type="button" class="console-btn" data-scale="8" aria-pressed="false">8x</button>
+                        </div>
+                        <button type="button" class="console-btn hp-save-go" id="hp-save-go" aria-live="polite">Save Image</button>
+                    </div>
+                    <div class="console-screen-shadow" aria-hidden="true"></div>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <footer class="site-footer">
         <p>Maze Rats is independent and not affiliated with, sponsored, supported, or endorsed by Sulake Oy or its affiliates. Any Habbo trademarks or intellectual property used here are done so in accordance with the Habbo Fan Site Policy.</p>

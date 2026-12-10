@@ -335,6 +335,66 @@
     color: var(--parchment-dim);
 }
 
+/* ---- the Save Image window ----
+   The Console's own pieces; only its size, and what is on the screen, are set
+   here. The screen runs to 14px from the foot, as the Profiles window's does,
+   where the Console keeps its tabs. */
+
+.hp-save-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 210;
+    display: grid;
+    /* safe: on a screen shorter than the window, its top stays in reach. */
+    place-items: center;
+    place-items: safe center;
+    padding: 8px;
+    overflow: auto;
+    background: rgba(8, 5, 2, 0.55);
+}
+.hp-save-overlay[hidden] { display: none; }
+.hp-save-window:focus { outline: none; }
+.console-frame.hp-save-frame {
+    --scr-foot: 14px;
+    width: 270px;
+    height: 348px;
+}
+.hp-save-page { padding: 8px 10px 10px; }
+/* As big as the biggest pet at four times the game's size, whatever is in it,
+   so the buttons don't move as the picture grows. */
+.hp-save-preview {
+    display: grid;
+    place-items: center;
+    height: 214px;
+    margin: 0 -4px;
+}
+#hp-save-canvas { display: block; image-rendering: pixelated; }
+.hp-save-size {
+    height: 10px;
+    margin: 5px 0 8px;
+    font-size: 0.5625rem;
+    line-height: 10px;
+    text-align: center;
+    white-space: nowrap;
+    color: #eeeeee;
+}
+.hp-save-sizes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+}
+.hp-save-page .console-btn { height: 23px; padding: 0 4px; text-align: center; }
+.hp-save-sizes .console-btn[aria-pressed="true"] { background: #eeeeee; color: #2b2b2b; }
+.hp-save-go { display: block; width: 100%; margin-top: 6px; }
+.hp-save-page .console-btn:focus-visible,
+#hp-save-close:focus-visible { outline: 2px solid #ffcb00; outline-offset: 1px; }
+#hp-save-close:focus-visible { outline-color: #7b4a00; }
+/* Under a finger: taller buttons, in a window taller to match. */
+@media (pointer: coarse) {
+    .console-frame.hp-save-frame { height: 376px; }
+    .hp-save-page .console-btn { height: 37px; }
+}
+
 /* ---- narrower ---- */
 
 @media (max-width: 860px) {

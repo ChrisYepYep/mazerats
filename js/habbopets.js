@@ -532,8 +532,6 @@
 
     /* ---- saving ---- */
 
-    const SAVE_SCALE = 8;
-
     /* An animated GIF of some frames, looping for ever, see-through behind the
        pet. Nothing is lost to the format: a pet wears at most 66 colours and a
        GIF holds 256, so each is kept exactly. `box` is the part of the canvas
@@ -615,25 +613,117 @@
         cv.toBlob(done, "image/png");
     });
 
-    // Walk and Jump, the poses that move, as a GIF of all their frames; the rest as a PNG.
-    $("hp-save").addEventListener("click", async e => {
-        const b = e.currentTarget, pose = state.pose, moving = !!pose.frames;
-        const grids = [];
+    /* The Save Image window (the owner's): how many times the game's own size,
+       with the picture itself above, moving if it will. Walk and Jump, the
+       poses that move, are a GIF of all their frames; the rest are a PNG. */
+    const overlay = $("hp-save-overlay"), saveWindow = $("hp-save-window"), opener = $("hp-save");
+    const saveCanvas = $("hp-save-canvas"), saveGo = $("hp-save-go");
+    const sizeButtons = [...document.querySelectorAll("#hp-save-sizes [data-scale]")];
+    // The biggest whole size the window has room for: 8x is shown at half its size.
+    const SHOWN = 4;
+    let shot = null, shotScale = 3, shotTimer = null;
+
+    function takeShot() {
+        const pose = state.pose, moving = !!pose.frames, grids = [];
         for (let f = 0; f < (pose.frames || 1); f++) grids.push(compose(state.pet, pose, state.direction, f, false));
         const all = grids.map(bounds), x = Math.min(...all.map(o => o.x)), y = Math.min(...all.map(o => o.y));
-        const box = { x, y, w: Math.max(...all.map(o => o.x + o.w)) - x, h: Math.max(...all.map(o => o.y + o.h)) - y };
-        const colours = colourTable(PETS[state.pet].shade(picked[state.pet].breed), colour().hex);
-        const name = slug(colour().name + " " + breedName() + (moving ? " " + pose.name : "")) + (moving ? ".gif" : ".png");
-        const blob = moving ? makeGif(grids, box, colours, SAVE_SCALE, FRAME_MS) : await savePng(grids[0], box, colours, SAVE_SCALE);
-        if (!blob) { answer(b, "Couldn't save"); return; }
+        return {
+            moving, grids,
+            box: { x, y, w: Math.max(...all.map(o => o.x + o.w)) - x, h: Math.max(...all.map(o => o.y + o.h)) - y },
+            colours: colourTable(PETS[state.pet].shade(picked[state.pet].breed), colour().hex),
+            title: colour().name + " " + breedName() + ", " + pose.name.toLowerCase(),
+            name: slug(colour().name + " " + breedName() + (moving ? " " + pose.name : ""))
+        };
+    }
+
+    function drawShot(frame) {
+        const ctx = saveCanvas.getContext("2d");
+        ctx.clearRect(0, 0, saveCanvas.width, saveCanvas.height);
+        paint(ctx, shot.grids[frame], shot.colours, -shot.box.x, -shot.box.y, 1);
+    }
+
+    function sizeShot(scale) {
+        shotScale = scale;
+        sizeButtons.forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.scale) === scale)));
+        const { w, h } = shot.box, shown = Math.min(scale, SHOWN);
+        saveCanvas.style.width = w * shown + "px";
+        saveCanvas.style.height = h * shown + "px";
+        $("hp-save-size").textContent = w * scale + " x " + h * scale + " pixels" + (shown < scale ? ", shown at half size" : "");
+    }
+
+    function openSave() {
+        shot = takeShot();
+        saveCanvas.width = shot.box.w;
+        saveCanvas.height = shot.box.h;
+        saveCanvas.setAttribute("aria-label", shot.title);
+        sizeShot(shotScale);
+        // "Saved" was about the last picture.
+        clearTimeout(saveGo._back);
+        if (saveGo.dataset.label) saveGo.textContent = saveGo.dataset.label;
+        saveWindow.style.transform = "";
+        drag.x = drag.y = 0;
+        let frame = shot.moving && still.matches ? (state.pose.id === "jump" ? 2 : 1) : 0;
+        drawShot(frame);
+        if (shot.moving && !still.matches) {
+            shotTimer = setInterval(() => { frame = (frame + 1) % shot.grids.length; drawShot(frame); }, FRAME_MS);
+        }
+        overlay.hidden = false;
+        saveWindow.focus();
+    }
+    function closeSave() {
+        if (overlay.hidden) return;
+        clearInterval(shotTimer);
+        overlay.hidden = true;
+        opener.focus();
+    }
+
+    opener.addEventListener("click", openSave);
+    $("hp-save-close").addEventListener("click", closeSave);
+    sizeButtons.forEach(b => b.addEventListener("click", () => sizeShot(Number(b.dataset.scale))));
+    document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && !overlay.hidden) { e.preventDefault(); closeSave(); }
+    });
+    // Pressed and let go outside the window: a drag that ends out there isn't a press.
+    let pressedOutside = false;
+    overlay.addEventListener("pointerdown", e => { pressedOutside = e.target === overlay; });
+    overlay.addEventListener("click", e => { if (pressedOutside && e.target === overlay) closeSave(); });
+
+    // Dragged by the yellow, as the Console is, and kept on the page.
+    const saveFrame = saveWindow.querySelector(".console-frame");
+    const drag = { id: null, x: 0, y: 0 };
+    saveFrame.addEventListener("pointerdown", e => {
+        if ((e.pointerType === "mouse" && e.button !== 0) || e.target.closest("button, .console-screen")) return;
+        const r = saveWindow.getBoundingClientRect();
+        Object.assign(drag, { id: e.pointerId, fromX: e.clientX - drag.x, fromY: e.clientY - drag.y, homeX: r.left - drag.x, homeY: r.top - drag.y, w: r.width, h: r.height });
+        saveFrame.classList.add("is-dragging");
+        try { saveFrame.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+        e.preventDefault();
+    });
+    saveFrame.addEventListener("pointermove", e => {
+        if (drag.id !== e.pointerId) return;
+        const held = (v, home, size, room) => Math.max(-home, Math.min(Math.max(-home, room - size - home), v));
+        drag.x = held(e.clientX - drag.fromX, drag.homeX, drag.w, innerWidth);
+        drag.y = held(e.clientY - drag.fromY, drag.homeY, drag.h, innerHeight);
+        saveWindow.style.transform = "translate(" + Math.round(drag.x) + "px, " + Math.round(drag.y) + "px)";
+    });
+    ["pointerup", "pointercancel"].forEach(t => saveFrame.addEventListener(t, e => {
+        if (drag.id !== e.pointerId) return;
+        drag.id = null;
+        saveFrame.classList.remove("is-dragging");
+    }));
+
+    saveGo.addEventListener("click", async () => {
+        const { moving, grids, box, colours, name } = shot, scale = shotScale;
+        const blob = moving ? makeGif(grids, box, colours, scale, FRAME_MS) : await savePng(grids[0], box, colours, scale);
+        if (!blob) { answer(saveGo, "Couldn't save"); return; }
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = name;
+        a.download = name + "-" + scale + "x" + (moving ? ".gif" : ".png");
         document.body.appendChild(a);
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-        answer(b, moving ? "GIF saved" : "Saved");
+        answer(saveGo, "Saved");
         counted("pets-save");
     });
 
