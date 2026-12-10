@@ -530,26 +530,111 @@
         counted("pets-share");
     });
 
-    $("hp-save").addEventListener("click", e => {
-        const b = e.currentTarget, SCALE = 4;
-        const grid = compose(state.pet, state.pose, state.direction, state.frame, false), box = bounds(grid);
+    /* ---- saving ---- */
+
+    const SAVE_SCALE = 8;
+
+    /* An animated GIF of some frames, looping for ever, see-through behind the
+       pet. Nothing is lost to the format: a pet wears at most 66 colours and a
+       GIF holds 256, so each is kept exactly. `box` is the part of the canvas
+       to keep, the same for every frame so the pet doesn't jitter. */
+    function makeGif(grids, box, colours, scale, ms) {
+        const BITS = 7, CLEAR_PIXEL = 127;      // 128 colours, the last of them see-through
+        const w = box.w * scale, h = box.h * scale, out = [];
+        const u16 = n => out.push(n & 255, n >> 8);
+        const text = t => { for (const c of t) out.push(c.charCodeAt(0)); };
+        text("GIF89a");
+        u16(w); u16(h);
+        out.push(0xf0 | (BITS - 1), CLEAR_PIXEL, 0);
+        for (let i = 0; i < 1 << BITS; i++) out.push(...(colours[i] || [0, 0, 0]));
+        out.push(0x21, 0xff, 11);
+        text("NETSCAPE2.0");
+        out.push(3, 1, 0, 0, 0);                // loop for ever
+        for (const grid of grids) {
+            out.push(0x21, 0xf9, 4, 0x09);      // clear this frame away before the next; has a see-through colour
+            u16(Math.round(ms / 10));
+            out.push(CLEAR_PIXEL, 0, 0x2c);
+            u16(0); u16(0); u16(w); u16(h);
+            out.push(0, BITS);
+            const px = new Uint8Array(w * h);
+            for (let y = 0; y < h; y++) {
+                const row = (box.y + Math.floor(y / scale)) * SIZE + box.x;
+                for (let x = 0; x < w; x++) {
+                    const v = grid[row + Math.floor(x / scale)];
+                    px[y * w + x] = v < 0 ? CLEAR_PIXEL : v;
+                }
+            }
+            const data = lzw(px, BITS);
+            for (let i = 0; i < data.length; i += 255) {
+                const block = data.slice(i, i + 255);
+                out.push(block.length, ...block);
+            }
+            out.push(0);
+        }
+        out.push(0x3b);
+        return new Blob([new Uint8Array(out)], { type: "image/gif" });
+    }
+
+    // GIF's own compression (LZW, codes growing from bits + 1 to 12 bits).
+    function lzw(px, bits) {
+        const CLEAR = 1 << bits, END = CLEAR + 1, out = [];
+        let table = new Map(), next = END + 1, size = bits + 1, hold = 0, held = 0;
+        const emit = code => {
+            hold |= code << held;
+            held += size;
+            while (held >= 8) { out.push(hold & 255); hold >>>= 8; held -= 8; }
+        };
+        emit(CLEAR);
+        let run = px[0];
+        for (let i = 1; i < px.length; i++) {
+            const key = run << 8 | px[i], known = table.get(key);
+            if (known !== undefined) { run = known; continue; }
+            emit(run);
+            if (next === 4096) {
+                emit(CLEAR);
+                table = new Map();
+                next = END + 1;
+                size = bits + 1;
+            } else {
+                if (next >= 1 << size) size++;
+                table.set(key, next++);
+            }
+            run = px[i];
+        }
+        emit(run);
+        emit(END);
+        if (held) out.push(hold & 255);
+        return out;
+    }
+
+    const savePng = (grid, box, colours, scale) => new Promise(done => {
         const cv = document.createElement("canvas");
-        cv.width = box.w * SCALE;
-        cv.height = box.h * SCALE;
-        paint(cv.getContext("2d"), grid, colourTable(PETS[state.pet].shade(picked[state.pet].breed), colour().hex), -box.x, -box.y, SCALE);
-        const name = slug(colour().name + " " + breedName()) + ".png";
-        cv.toBlob(blob => {
-            if (!blob) { answer(b, "Couldn't save"); return; }
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(blob);
-            a.download = name;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-            answer(b, "Saved");
-            counted("pets-save");
-        }, "image/png");
+        cv.width = box.w * scale;
+        cv.height = box.h * scale;
+        paint(cv.getContext("2d"), grid, colours, -box.x, -box.y, scale);
+        cv.toBlob(done, "image/png");
+    });
+
+    // Walk and Jump, the poses that move, as a GIF of all their frames; the rest as a PNG.
+    $("hp-save").addEventListener("click", async e => {
+        const b = e.currentTarget, pose = state.pose, moving = !!pose.frames;
+        const grids = [];
+        for (let f = 0; f < (pose.frames || 1); f++) grids.push(compose(state.pet, pose, state.direction, f, false));
+        const all = grids.map(bounds), x = Math.min(...all.map(o => o.x)), y = Math.min(...all.map(o => o.y));
+        const box = { x, y, w: Math.max(...all.map(o => o.x + o.w)) - x, h: Math.max(...all.map(o => o.y + o.h)) - y };
+        const colours = colourTable(PETS[state.pet].shade(picked[state.pet].breed), colour().hex);
+        const name = slug(colour().name + " " + breedName() + (moving ? " " + pose.name : "")) + (moving ? ".gif" : ".png");
+        const blob = moving ? makeGif(grids, box, colours, SAVE_SCALE, FRAME_MS) : await savePng(grids[0], box, colours, SAVE_SCALE);
+        if (!blob) { answer(b, "Couldn't save"); return; }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        answer(b, moving ? "GIF saved" : "Saved");
+        counted("pets-save");
     });
 
     window.addEventListener("hashchange", () => {
