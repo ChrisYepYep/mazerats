@@ -1,4 +1,5 @@
-/* /habbopets (10 Dec 2026). The window, its tabs and the dark ground are the
+/* Habbo Pets (10 Dec 2026): the page in the homepage's Habbo Pets window
+   (js/habbopets-window.js). The window, its tabs and the dark ground are the
    site's own classes from style.css; this is only what the pet picker adds,
    in the site's own tokens. The page is worn in the classic look only: no
    palette, skin or dark mode reaches it (see habbopets.html). */
@@ -12,12 +13,22 @@
     --hp-tile-edge: #a08c63;
     --hp-tile-left: #a8946b;
     --hp-tile-right: #8c7a55;
+    /* The whole of the frame: the titlebar and the tabs stay put, and what is
+       under them scrolls. */
+    display: flex;
     width: 100%;
-    max-width: 928px;
-    padding: 34px 14px 60px;
+    max-width: none;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    outline: none;
 }
+html, body[data-page="habbopets"] { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body[data-page="habbopets"]::before, body[data-page="habbopets"]::after { display: none; }
 
-.chrome-window.hp-window { width: 100%; }
+.chrome-window.hp-window { display: flex; flex-direction: column; width: 100%; min-height: 0; box-shadow: none; }
+.hp-window > .chrome-titlebar, .hp-window > .chrome-nav { flex: none; }
+.hp-window > .chrome-frame { flex: 1 1 auto; display: flex; min-height: 0; }
 /* clip, not the frame's own hidden, which would be what the pet sticks to. */
 .hp-window .chrome-frame { overflow: clip; }
 
@@ -43,21 +54,28 @@
     grid-template-columns: 322px minmax(0, 1fr);
     gap: 22px 26px;
     align-items: start;
+    align-content: start;
+    /* Never squeezed to the window's height: it scrolls. */
+    grid-auto-rows: max-content;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 22px 22px 18px;
 }
 
 /* ---- the pet ---- */
 
 /* Stays in view beside the breeds, where the window is tall enough to
-   hold it, under the site's header (46px, which sticks too). */
+   hold it. */
 @media (min-width: 861px) {
     /* Both rows of its column, so the note sits under the breeds and the pet
        never slides over it. */
     .hp-pet { grid-row: 1 / span 2; }
     .hp-foot { grid-column: 2; }
 }
-@media (min-width: 861px) and (min-height: 660px) {
-    .hp-pet { position: sticky; top: 58px; }
+@media (min-width: 861px) and (min-height: 700px) {
+    .hp-pet { position: sticky; top: 0; }
 }
 
 .hp-stage-wrap {
@@ -399,7 +417,6 @@
 
 @media (max-width: 860px) {
     .legal-doc.hp-body { grid-template-columns: minmax(0, 1fr); padding: 14px 12px 16px; }
-    .hp-page { padding: 18px 8px 44px; max-width: 560px; }
     .hp-pose { min-height: 38px; }
     .hp-action { min-height: 44px; }
 }
@@ -428,11 +445,11 @@
 @media (max-width: 860px) and (min-height: 600px) {
     .hp-pet { display: contents; }
     .legal-doc.hp-body { gap: 0; }
-    .hp-stage-wrap { position: sticky; top: 42px; z-index: 5; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 14px rgba(0, 0, 0, 0.45); }
+    .hp-stage-wrap { position: sticky; top: -8px; z-index: 5; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 14px rgba(0, 0, 0, 0.45); }
     .hp-pickers { margin-top: 20px; }
     .hp-foot { margin-top: 20px; }
     /* A button reached by keyboard is not left under the picture. */
-    .hp-page button { scroll-margin-top: 310px; }
+    .hp-page button { scroll-margin-top: 330px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1333 rules, 2229 declarations, hues 222 (surfaces) / 36 (accents).
+   1348 rules, 2254 declarations, hues 222 (surfaces) / 36 (accents).
 */
 :root[data-dark] {
     --bg-black: #050607;
@@ -4498,6 +4498,78 @@ html[data-dark] .profile-line strong {
 
 html[data-dark] .profile-hidden-note {
     color: var(--pc-text);
+}
+
+html[data-dark] .pf-pet {
+    background: transparent;
+    border: 1px solid var(--pc-rule);
+}
+
+html[data-dark] button.pf-pet:hover {
+    border-color: var(--pc-text);
+    background: rgba(203, 197, 188, 0.1);
+}
+
+html[data-dark] button.pf-pet[aria-pressed="true"] {
+    border-color: var(--pc-text);
+    background: rgba(203, 197, 188, 0.15);
+}
+
+html[data-dark] .pf-pet.is-add {
+    border-style: dashed;
+    border-color: var(--pc-dim);
+}
+
+html[data-dark] .pf-plus {
+    background: linear-gradient(var(--pc-text), var(--pc-text)) 50% 50% / 17px 3px no-repeat,
+        linear-gradient(var(--pc-text), var(--pc-text)) 50% 50% / 3px 17px no-repeat;
+}
+
+html[data-dark] .pf-pet-first {
+    background: transparent;
+    border: 1px dashed var(--pc-dim);
+}
+
+html[data-dark] .pf-pet-first:hover {
+    border-color: var(--pc-text);
+    background: rgba(203, 197, 188, 0.1);
+}
+
+html[data-dark] .pf-pet-first .pf-plus {
+    background-size: 9px 1px, 1px 9px;
+}
+
+html[data-dark] .pp-stage {
+    border: 1px solid var(--pc-rule);
+}
+
+html[data-dark] #progress-window .profile-console-screen .pp-kinds [aria-pressed="true"],
+html[data-dark] #progress-window .profile-console-screen .pp-breed[aria-checked="true"] span {
+    background: var(--pc-text);
+    color: #2b2b2b;
+}
+
+html[data-dark] .pp-swatch {
+    background: var(--swatch);
+    border: 1px solid #000;
+}
+
+html[data-dark] .pp-swatch[aria-checked="true"] {
+    box-shadow: 0 0 0 2px var(--pc-text);
+}
+
+html[data-dark] .pp-breed {
+    background: transparent;
+    border: 1px solid var(--pc-rule);
+}
+
+html[data-dark] .pp-breed:hover {
+    border-color: var(--pc-text);
+    background: rgba(203, 197, 188, 0.1);
+}
+
+html[data-dark] .pp-breed[aria-checked="true"] {
+    border-color: var(--pc-text);
 }
 
 html[data-dark] .profile-fav {

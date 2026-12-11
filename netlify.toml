@@ -413,11 +413,21 @@
   status = 200
 
 # The Habbo Origins pets (10 Dec 2026): pick a breed and a colour for a dog, a
-# cat or a croc. A page of its own, like /privacy; the pet in view is after the #.
+# cat or a croc. A window on the homepage since 11 Dec 2026
+# (js/habbopets-window.js), through the share function for its own title,
+# description and picture; the pet in view is after the #. What the window
+# frames is /habbopets/view. Forced, as /fallinfurni's is: habbopets.html is a
+# real file, and Netlify would serve /habbopets from it.
 [[redirects]]
-  from = "/habbopets"
+  from = "/habbopets/view"
   to = "/habbopets.html"
   status = 200
+
+[[redirects]]
+  from = "/habbopets"
+  to = "/.netlify/functions/share"
+  status = 200
+  force = true
 
 # The daily game. It is a window on the homepage rather than a page of its
 # own, so this serves home.html and js/guess.js opens the game when it sees
@@ -1194,6 +1204,13 @@
 # good: while the game is Coming Soon this kept the placeholder out too.
 [[headers]]
   for = "/fallinfurni/play"
+  [headers.values]
+    X-Robots-Tag = "noindex"
+
+# The page in the Habbo Pets window (11 Dec 2026), for the same reason:
+# /habbopets is the address to find.
+[[headers]]
+  for = "/habbopets/view"
   [headers.values]
     X-Robots-Tag = "noindex"
 

@@ -178,7 +178,7 @@ function pageKind(path) {
     // connection. Not /purapanic, /scout or /fallinfurni, games whose
     // whole page is the game.
     if (/^\/(?:maze|event|guides|article)\/[^/]+\/?$/.test(path) ||
-        /^\/(?:articles|news|timeline|furni|profiles?|glyphs|guess|odd|guides)\/?$/.test(path)) return "shell";
+        /^\/(?:articles|news|timeline|furni|profiles?|glyphs|guess|odd|guides|habbopets)\/?$/.test(path)) return "shell";
     return null;
 }
 

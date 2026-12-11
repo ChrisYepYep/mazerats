@@ -563,14 +563,13 @@ document.addEventListener("DOMContentLoaded", () => {
     function signedInHtml(me) {
         const d = data;
         const habbo = d && d.habbo;
-        /* The Habbo's head, outlined in the screen's colour as the Your
-           Profile window draws it (netlify/functions/habbo-outline.js; 4 Oct
-           2026); the Discord picture is never shown here. Without a linked
+        /* The Habbo's head, in full colour (11 Dec 2026, the owner's) as the
+           Profiles window draws it (netlify/functions/habbo-outline.js); the Discord picture is never shown here. Without a linked
            Habbo, nothing: the name stands on its own. */
         let figure = "";
         try { figure = habbo && habbo.avatar ? new URL(habbo.avatar).searchParams.get("figure") || "" : ""; } catch (e) { /* not an address */ }
         const face = figure
-            ? `<img class="console-profile-habbo" src="/.netlify/functions/habbo-outline?figure=${esc(encodeURIComponent(figure))}&amp;kind=head&amp;v=2" alt="" aria-hidden="true">`
+            ? `<img class="console-profile-habbo" src="/.netlify/functions/habbo-outline?figure=${esc(encodeURIComponent(figure))}&amp;kind=head-colour&amp;v=2" alt="" aria-hidden="true">`
             : "";
         const who = `
             <div class="console-profile-who" data-crumb-private>

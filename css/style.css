@@ -17653,8 +17653,8 @@ ol.fmt-ol-wide.fmt-ol-wide { padding-left: 3.4em; }
 }
 
 /* ---- who ---- */
-/* The Habbo, outlined in the screen's colour (habbo-outline.js) at its
-   native size, so every line is one pixel. */
+/* The Habbo, in full colour (habbo-outline.js; 11 Dec 2026, the owner's) at
+   its native size, so every pixel is one pixel. */
 .profile-avatar {
     /* A block, or the line it sat on added 7px of descender under it and
        the figure's middle was not the header's. */
@@ -17734,6 +17734,192 @@ ol.fmt-ol-wide.fmt-ol-wide { padding-left: 3.4em; }
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* ---- pets on a profile (11 Dec 2026, the owner's; js/profile-pets.js) ----
+   Up to three in a row, in their own colours, at twice the game's size; on
+   your own profile each is a button, and an empty place a dashed one. */
+.pf-pets {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+}
+.pf-pets > li { display: flex; }
+.pf-pet {
+    flex: 1 1 auto;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 4px 2px 6px;
+    background: transparent;
+    border: 1px solid var(--pc-rule);
+    border-radius: 2px;
+    font: inherit;
+    text-align: center;
+}
+button.pf-pet { cursor: var(--cursor-pointer); }
+button.pf-pet:hover { border-color: var(--pc-text); background: rgba(238, 238, 238, 0.1); }
+button.pf-pet[aria-pressed="true"] { border-color: var(--pc-text); background: rgba(238, 238, 238, 0.15); }
+/* Stood on one line whatever their heights: the tallest, a cat's tail and
+   all, is 42 of the game's pixels. */
+.pf-pet-box { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 86px; margin-bottom: 2px; }
+.pf-pet-pic {
+    flex: 0 0 auto;
+    display: block;
+    width: calc(var(--w, 1) * 2px);
+    height: calc(var(--h, 1) * 2px);
+    image-rendering: pixelated;
+}
+.pf-pet-name {
+    max-width: 100%;
+    font-family: 'Volter Goldfish Bold', 'Volter Goldfish', 'Pixelify Sans', monospace;
+    overflow-wrap: anywhere;
+}
+.pf-pet-breed { line-height: 1.2; min-height: 2.4em; padding: 0 5px; }
+.pf-pet.is-add {
+    justify-content: center;
+    gap: 8px;
+    border-style: dashed;
+    border-color: var(--pc-dim);
+}
+.pf-plus {
+    position: relative;
+    display: block;
+    flex: 0 0 auto;
+    width: 17px;
+    height: 17px;
+    background:
+        linear-gradient(var(--pc-text), var(--pc-text)) 50% 50% / 17px 3px no-repeat,
+        linear-gradient(var(--pc-text), var(--pc-text)) 50% 50% / 3px 17px no-repeat;
+}
+/* Before there are any: one line rather than a row of empty cards. */
+.pf-pet-first {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 36px;
+    background: transparent;
+    border: 1px dashed var(--pc-dim);
+    border-radius: 2px;
+    font: inherit;
+    cursor: var(--cursor-pointer);
+}
+.pf-pet-first:hover { border-color: var(--pc-text); background: rgba(238, 238, 238, 0.1); }
+.pf-pet-first .pf-plus { transform: none; width: 9px; height: 9px; background-size: 9px 1px, 1px 9px; }
+.pf-pet-tools { display: flex; align-items: center; gap: 5px; min-height: 21px; }
+.pf-pet-tools > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.pf-pet-tools .console-btn { flex: 0 0 auto; padding: 4px 9px; }
+
+/* The picker: a page of its own on the window's screen. */
+.profile-console-screen.is-picking > :not(.pp-page):not(.console-screen-shadow) { display: none; }
+.pp-page {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
+    font-size: 0.5625rem;
+    line-height: 1.4;
+}
+.pp-page[hidden] { display: none; }
+.pp-top { flex: 0 0 auto; display: flex; gap: 10px; padding: 10px 14px 0; }
+.pp-stage {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: 108px;
+    height: 100px;
+    border: 1px solid var(--pc-rule);
+    border-radius: 2px;
+}
+.pp-stage canvas { display: block; width: calc(var(--w, 1) * 2px); height: calc(var(--h, 1) * 2px); image-rendering: pixelated; }
+.pp-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.pp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pp-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-head .console-btn { flex: 0 0 auto; padding: 3px 9px; }
+.pp-what { margin: 1px 0 0; height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-label { margin: auto 0 3px; }
+.pp-name { height: 20px; }
+#progress-overlay .pp-name .console-input { height: 20px; margin: 0; padding: 0 6px; }
+.pp-go { margin-top: 5px; height: 21px; padding: 0 8px; }
+.pp-go:disabled, .pf-pet-tools .console-btn:disabled { opacity: 0.5; cursor: default; }
+/* Two lines' room, so nothing jumps when there is something to say. */
+.pp-status { flex: 0 0 auto; margin: 5px 14px 4px; min-height: 1.4em; }
+.pp-scroll { height: 100%; overflow-y: auto; }
+.pp-page > .pp-scroll,
+.pp-page > .custom-scrollbar-wrap--console { flex: 1 1 auto; height: auto; min-height: 0; }
+.pp-body { display: flex; flex-direction: column; gap: 6px; padding: 9px 6px 12px 14px; }
+.pp-body[hidden] { display: none; }
+.pp-body h4 { margin-top: 5px; }
+.pp-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.pp-kinds .console-btn { padding: 5px 4px; text-align: center; }
+#progress-window .profile-console-screen .pp-kinds [aria-pressed="true"],
+#progress-window .profile-console-screen .pp-breed[aria-checked="true"] span { background: var(--pc-text); color: #2b2b2b; }
+/* A family of shades to a column, strongest at the top. */
+.pp-colours {
+    display: grid;
+    grid-template-rows: repeat(3, 19px);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 3px;
+}
+[data-showing="croc"] .pp-colours { grid-template-rows: none; grid-auto-flow: row; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 19px; }
+.pp-swatch {
+    position: relative;
+    min-width: 0;
+    padding: 0;
+    background: var(--swatch);
+    border: 1px solid #000;
+    border-radius: 2px;
+    cursor: var(--cursor-pointer);
+}
+.pp-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--pc-text); z-index: 1; }
+.pp-breeds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.pp-breed {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    background: transparent;
+    border: 1px solid var(--pc-rule);
+    border-radius: 2px;
+    font: inherit;
+    cursor: var(--cursor-pointer);
+}
+.pp-breed:hover { border-color: var(--pc-text); background: rgba(238, 238, 238, 0.1); }
+.pp-breed[aria-checked="true"] { border-color: var(--pc-text); }
+.pp-breed canvas { display: block; margin: 5px auto 3px; image-rendering: pixelated; }
+.pp-breed span {
+    flex: 1 1 auto;
+    display: grid;
+    place-items: center;
+    min-height: 25px;
+    padding: 1px 3px 2px;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+/* Under a finger. */
+@media (pointer: coarse) {
+    .pf-pet-tools .console-btn, .pp-go, .pp-head .console-btn { min-height: 32px; }
+    .pf-pet-first { min-height: 44px; }
+    .pp-kinds .console-btn { min-height: 36px; }
+    .pp-label { margin-top: 5px; }
+    /* Laid out at 16/9 and drawn at 9/16, as the search field is. */
+    .pp-name { height: 28px; }
+    #progress-overlay .pp-name .console-input { height: calc(28px / 0.5625); padding: 0 calc(6px / 0.5625); }
+    .pp-colours, [data-showing="croc"] .pp-colours { grid-template-rows: none; grid-auto-flow: row; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: 34px; gap: 5px; }
 }
 
 /* ---- favourite maze: its picture keeps its colours ---- */

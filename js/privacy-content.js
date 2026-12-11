@@ -73,7 +73,7 @@ const PRIVACY_SECTIONS = [
         heading: "What your account keeps.",
         points: [
             "Mazes you've marked as completed or saved for later, and your daily game progress and scores, so they follow you between devices.",
-            "Your favourite maze, featured badge, whether your profile is hidden, and when the site first showed you your profile.",
+            "Your favourite maze, featured badge, the Habbo pets you've added, whether your profile is hidden, and when the site first showed you your profile.",
             "Which console notifications you've read or deleted.",
             "Your Style pick, and in the Vice City style your street cash and pay slips, so they follow you between devices.",
             "If you're asked to test Fallin' Furni before it opens, a note that you're a tester, with who added you and when. Nobody else sees it.",
@@ -88,7 +88,7 @@ const PRIVACY_SECTIONS = [
             "Leaderboards show your nickname, your scores and the head of your linked Habbo (or a plain circle). The daily games also show your result grid, which gives nothing about the maze away. Signed in without a nickname, you're not on the boards. Guests are shown by their Guest Rat number.",
             "Your Discord avatar, username and ID are never shown anywhere. Each leaderboard row has a scrambled stand-in for your account, so the page can find your own row.",
             "Your profile stays hidden until the site has shown you what a profile is, or you choose to show it. After that, anyone can find it by your nickname or your linked Habbo. Until then, searching for your Habbo only shows the Habbo, the month you joined and that your profile isn't active yet.",
-            "A profile shows your name, the month you joined, the mazes you've completed and what they add up to, your badges, favourite maze and featured badge, daily game streaks and points, your best Fallin' Furni run and Pura Panic game, and how many of your Add Maze Info sends were accepted.",
+            "A profile shows your name, the month you joined, the mazes you've completed and what they add up to, your badges, favourite maze, featured badge and any Habbo pets you've added, daily game streaks and points, your best Fallin' Furni run and Pura Panic game, and how many of your Add Maze Info sends were accepted.",
             "With a Habbo linked, it also shows that Habbo's name, avatar, motto and whether it's online, just as Habbo does. With no Habbo linked, a Habbo with exactly your nickname is shown marked \"Not verified\" (never whether it's online). You can prove it's yours with a code in your motto, or tell us it isn't you.",
             "The Contributor, Maze Owner and Event Host badges are worked out from your Habbo name, and checked again at most every half hour.",
             "A motto with a filtered word in it isn't shown. We keep a note so an admin can approve it or keep it hidden.",
@@ -247,7 +247,7 @@ const PRIVACY_SECTIONS = [
         heading: "Who runs this site.",
         points: [
             "Maze Rats is run by ChrisYepYep, who is responsible for everything in this policy.",
-            "Last updated: 4 December 2026."
+            "Last updated: 11 December 2026."
         ]
     }
 ];

@@ -10962,6 +10962,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /* A Habbo, drawn for the console screen (4 Oct 2026): its outline alone,
        in the screen's text colour, by netlify/functions/habbo-outline.js.
+       In full colour since 11 Dec 2026 (the owner's) wherever `kind` ends
+       in "-colour": this window's. The Mazer Card still takes the outline.
        `url` is the Habbo imaging address profiles.js hands over; only its
        figure is taken from it. `kind` is "body" or "head". "" when there is
        no figure in it, so the caller draws the blank face. */
@@ -11128,7 +11130,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const habbo = d && d.habbo;
         /* The Habbo, never the Discord picture (the owner's call): a
            player without a linked Habbo gets the boards' blank face. */
-        const faceSrc = habbo && habbo.avatar ? outlineSrc(habbo.avatar, "body") : "";
+        const faceSrc = habbo && habbo.avatar ? outlineSrc(habbo.avatar, "body-colour") : "";
         const face = faceSrc
             ? `<img class="profile-avatar" src="${escapeHtml(faceSrc)}" alt="" aria-hidden="true">`
             : `<span class="profile-avatar is-blank" aria-hidden="true"></span>`;
@@ -11178,6 +11180,9 @@ document.addEventListener("DOMContentLoaded", () => {
                     ${mottoText || unverified ? `<p class="profile-motto"${mottoText ? ` title="${escapeHtml(habbo.motto)}"` : ""}>${unverifiedTag}${mottoText}</p>` : ""}
                     ${featured ? `<p class="profile-featured-line"><span class="progress-badge profile-featured" title="${escapeHtml(featured.means)}"><span class="progress-badge-mark" aria-hidden="true"></span><span>${escapeHtml(featured.name)}</span></span></p>` : ""}
                     ${sinceLine}`;
+
+        // ---- pets: up to three, theirs to add (js/profile-pets.js; 11 Dec 2026) ----
+        const pets = d && window.ProfilePets ? ProfilePets.html(d.pets || [], self && !!me) : "";
 
         // ---- favourite maze ----
         const fav = d && d.favourite && list.includes(d.favourite) ? roomById(d.favourite) : null;
@@ -11260,6 +11265,7 @@ document.addEventListener("DOMContentLoaded", () => {
            towards the badges or Latest; the Badges section says so. */
         const body = `
             ${notes}
+            ${pets}
             ${favourite}
 
             <section class="progress-block">
@@ -11334,7 +11340,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function habboOnlyHtml(d) {
         const habbo = d.habbo || {};
         const name = habbo.name || "Someone";
-        const faceSrc = habbo.avatar ? outlineSrc(habbo.avatar, "body") : "";
+        const faceSrc = habbo.avatar ? outlineSrc(habbo.avatar, "body-colour") : "";
         const face = faceSrc
             ? `<img class="profile-avatar" src="${escapeHtml(faceSrc)}" alt="" aria-hidden="true">`
             : `<span class="profile-avatar is-blank" aria-hidden="true"></span>`;
@@ -11360,6 +11366,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const parts = progressHtml();
         body.innerHTML = parts.body;
         drawFavThumbs(body);
+        if (window.ProfilePets) {
+            const shown = viewing ? viewing.data : ownData();
+            // Signed out with the pets' picker open: there is no profile to add to.
+            if (!viewing && !shown) ProfilePets.leave();
+            ProfilePets.paint(body, (shown && shown.pets) || []);
+        }
         const face = document.getElementById("profile-face");
         const who = document.getElementById("profile-who");
         if (face) face.innerHTML = parts.face;
@@ -11389,8 +11401,9 @@ document.addEventListener("DOMContentLoaded", () => {
     function showProfile(pid) {
         const me = window.Account && Account.current;
         const body = document.getElementById("progress-body");
-        // A new profile starts with no badge card up.
+        // A new profile starts with no badge card up, and no pet picked.
         pinnedBadge = null;
+        if (window.ProfilePets) ProfilePets.leave();
         if (!pid || (me && me.publicId && me.publicId === pid)) {
             viewing = null;
             renderProgress();
@@ -11414,6 +11427,7 @@ document.addEventListener("DOMContentLoaded", () => {
        whose player's profile IS public comes back as that profile's id. */
     function showHabbo(name, hotel) {
         pinnedBadge = null;
+        if (window.ProfilePets) ProfilePets.leave();
         const v = { habbo: { name, hotel: hotel || "COM" }, data: null, failed: false };
         viewing = v;
         renderProgress();
@@ -11491,6 +11505,8 @@ document.addEventListener("DOMContentLoaded", () => {
             showBadgeCard(pinnedBadge ? badge : null);
             return;
         }
+        const pet = e.target.closest("[data-pet-act]");
+        if (pet) { ProfilePets.press(pet.dataset.petAct); return; }
         const act = e.target.closest("[data-profile-act]");
         if (act) {
             if (act.dataset.profileAct === "signin" && window.Account) Account.signIn();
@@ -11623,6 +11639,7 @@ document.addEventListener("DOMContentLoaded", () => {
             again = d.badgeKey ? `[data-badge-key="${CSS.escape(d.badgeKey)}"]`
                 : d.openMaze ? `[data-open-maze="${CSS.escape(d.openMaze)}"]`
                 : d.profileAct ? `[data-profile-act="${CSS.escape(d.profileAct)}"]`
+                : d.petAct ? `[data-pet-act="${CSS.escape(d.petAct)}"]`
                 : active.matches(".profile-completed > summary") ? ".profile-completed > summary" : null;
         }
         // Which of the matches it was (18 Nov 2026): one maze can be the
@@ -11651,6 +11668,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!overlay) return;
         overlay.classList.remove("open");
         viewing = null;
+        if (window.ProfilePets) ProfilePets.leave();
         profileSearch.reset();
         leaveProfileAddress();
         const back = progressTriggerEl;
@@ -11663,6 +11681,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const landing = focusLanding(back);
         if (landing && typeof landing.focus === "function") landing.focus({ preventScroll: true });
     }
+
+    if (window.ProfilePets) ProfilePets.connect({ own: ownData, redraw: refreshProgressIfOpen, reload: () => loadOwnProfile(true) });
 
     (function wireProgress() {
         const overlay = document.getElementById("progress-overlay");
@@ -11895,8 +11915,8 @@ document.addEventListener("DOMContentLoaded", () => {
             list.innerHTML = results.map((p, i) => `
                 <li class="profile-search-opt${i === active ? " is-active" : ""}" id="profile-opt-${i}" role="option"
                     aria-selected="${i === active ? "true" : "false"}" data-i="${i}">
-                    ${p.avatar && outlineSrc(p.avatar, "head")
-                        ? `<img class="profile-search-face" src="${escapeHtml(outlineSrc(p.avatar, "head"))}" alt="" aria-hidden="true" loading="lazy">`
+                    ${p.avatar && outlineSrc(p.avatar, "head-colour")
+                        ? `<img class="profile-search-face" src="${escapeHtml(outlineSrc(p.avatar, "head-colour"))}" alt="" aria-hidden="true" loading="lazy">`
                         : `<span class="profile-search-face is-blank" aria-hidden="true"></span>`}
                     ${searchName(p)}
                 </li>`).join("");
@@ -12149,6 +12169,31 @@ document.addEventListener("DOMContentLoaded", () => {
         window.openFallinFurni(true, "route");
     }
 
+    /* HABBO PETS (11 Dec 2026, the owner's): every dog, cat and croc, in a
+       window of its own (js/habbopets-window.js), fetched when it is first
+       wanted. /habbopets is the homepage with it open; the quiet way in is
+       the link in the footer (js/site.js). */
+    let petsLoading = null;
+    window.openHabboPets = function (opts) {
+        if (!petsLoading) {
+            petsLoading = loadPuraScript("js/habbopets-window.js?v=1")
+                .catch(err => { petsLoading = null; throw err; });
+        }
+        petsLoading.then(() => window.HabboPetsWindow.open(opts))
+            .catch(e => {
+                console.warn("Habbo Pets could not be loaded", e);
+                tellNotLoaded("Habbo Pets", "Habbo Pets");
+            });
+    };
+    if (/^\/habbopets\/?$/.test(location.pathname)) window.openHabboPets({ fromAddress: true });
+    document.addEventListener("click", e => {
+        const a = e.target.closest && e.target.closest('.site-footer a[href="/habbopets"]');
+        // A new tab or window, if that is what was asked for.
+        if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        window.openHabboPets();
+    });
+
     /* RAT RACE (11 Oct 2026): loaded the first time it is opened, as Pura
        Panic is; /ratrace is the homepage with it open (netlify.toml), and the
        Games menu offers it, saying "Maintenance" while the Warren has it shut
@@ -12287,6 +12332,8 @@ document.addEventListener("DOMContentLoaded", () => {
             return true;
         }
         if (path === "/glyphs" && window.Glyphs) { Glyphs.open(); return true; }
+        // A link to one pet (/habbopets#cat/...) is left to an ordinary visit.
+        if (path === "/habbopets" && !u.hash) { window.openHabboPets(); return true; }
         if (path === "/guess" && typeof window.openGuessGame === "function") { window.openGuessGame(); return true; }
         if (path === "/odd" && typeof window.openOddOneOut === "function") { window.openOddOneOut(); return true; }
         if (path === "/pura" || path === "/purapanic") { window.openPuraPanic(); return true; }

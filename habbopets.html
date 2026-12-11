@@ -36,44 +36,24 @@
     <link rel="manifest" href="/assets/icons/site.webmanifest">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23120c07'/%3E%3Ctext x='32' y='44' font-family='Georgia, serif' font-size='26' font-weight='700' fill='%23e6b866' text-anchor='middle'%3EMZ%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="css/style.css?v=15">
-    <link rel="stylesheet" href="css/habbopets.css?v=1">
+    <link rel="stylesheet" href="css/habbopets.css?v=2">
     <!-- THE CLASSIC LOOK ONLY (10 Dec 2026, the owner's): no palette, no skin
          (Christmas and the rest) and no dark mode here, whatever the site or
-         the visitor is wearing. So the head scripts that paint a palette or
-         dark mode first, js/palette-wear.js and js/skin-wear.js are all left
-         out of this page on purpose, and data-classic-only on <html> tells
-         js/api.js not to put the site's palette on. -->
-    <!-- Umami, the aggregate visit counts. Loaded by this line rather than a
-         plain <script src>, because a plain tag cannot ask the browser first:
-         with Global Privacy Control on, it is not loaded at all. Do Not Track
-         is honoured by Umami itself (data-do-not-track), and data-exclude-hash
-         keeps the part of an address after # out of it — a palette preview
-         link carries a private token there. The search (?q=) is kept on
-         purpose: the privacy policy says searches are recorded, and why.
-         js/track.js, the site's own record, honours both signals too. -->
-    <script>(function(){try{if(navigator.globalPrivacyControl===true||localStorage.getItem("mazerats_admin_token"))return;var s=document.createElement("script");s.defer=true;s.src="https://cloud.umami.is/script.js";s.setAttribute("data-website-id","8dee5429-29ff-4efb-bec1-c124c8d6fb18");s.setAttribute("data-do-not-track","true");s.setAttribute("data-exclude-hash","true");s.setAttribute("data-domains","mazerats.net");document.head.appendChild(s);}catch(e){}})();</script>
+         the visitor is wearing. So none of the scripts that paint one are on
+         this page, and the homepage's can't reach inside the frame. -->
 </head>
 <body data-page="habbopets">
 
-    <a class="skip-link" href="#hp-main">Skip to the pets</a>
-
-    <header class="site-header">
-        <div class="brand-group">
-            <!-- Names the page, not the site, and the pill names the site and
-                 links to it, as on the Atlas (wizard.html). -->
-            <div class="brand">
-                <span class="brand-text">HABBO PETS</span>
-                <span class="brand-tagline">Every breed. Every colour.</span>
-            </div>
-            <a class="header-badge header-home-link" href="/home">Powered by mazerats.net</a>
-        </div>
-    </header>
-
+    <!-- A window's worth and no more (11 Dec 2026): this is what the homepage's
+         Habbo Pets window frames (js/habbopets-window.js), at /habbopets/view.
+         /habbopets is the homepage with that window open; somebody who comes
+         straight here is sent there (js/habbopets.js). Umami is left out: the
+         homepage around it counts the visit. -->
     <main class="legal-page hp-page" id="hp-main" tabindex="-1">
         <div class="chrome-window hp-window">
         <div class="chrome-titlebar">
             <h1>Habbo Origins Pets</h1>
-            <a class="chrome-close" href="/home" aria-label="Close and go to the archive"><img src="/assets/img/modal_topclose_x.png" alt="" aria-hidden="true"></a>
+            <a class="chrome-close" id="hp-close" href="/home" role="button" aria-label="Close"><img src="/assets/img/modal_topclose_x.png" alt="" aria-hidden="true"></a>
         </div>
         <div class="chrome-nav chrome-nav-top hp-tabs" role="group" aria-label="Which pet">
             <button type="button" class="chrome-nav-btn active" data-pet="dog" aria-pressed="true"><canvas aria-hidden="true" width="38" height="38"></canvas><span class="chrome-nav-btn-label">Dogs</span></button>
@@ -150,17 +130,9 @@
         </div>
     </div>
 
-    <footer class="site-footer">
-        <p>Maze Rats is independent and not affiliated with, sponsored, supported, or endorsed by Sulake Oy or its affiliates. Any Habbo trademarks or intellectual property used here are done so in accordance with the Habbo Fan Site Policy.</p>
-        <p>&copy; 2026 Maze Rats. All rights reserved.</p>
-    </footer>
-
     <script src="js/habbopets-data.js?v=1"></script>
-    <script src="js/habbopets.js?v=1"></script>
-    <script src="js/api.js?v=5"></script>
-    <script src="js/event-status.js?v=2"></script>
-    <script src="js/site.js?v=4"></script>
+    <script src="js/habbopets-art.js?v=1"></script>
+    <script src="js/habbopets.js?v=2"></script>
     <script src="js/track.js?v=3"></script>
-    <script src="/js/presence-live.js?v=3" defer></script>
 </body>
 </html>

@@ -93,7 +93,7 @@ function slugFromPath(event) {
     }
     // A window's own address (1 Oct 2026): see FIXED_PAGES below.
     // /articles: the Articles list (2 Nov 2026).
-    const page = /^\/(guess|odd|guides|profiles?|purapanic|scout|glyphs|fallinfurni|timeline|furni|news|articles|hallway)\/?$/.exec(pathname);      // hallway: 29 Nov 2026
+    const page = /^\/(guess|odd|guides|profiles?|purapanic|scout|glyphs|fallinfurni|timeline|furni|news|articles|hallway|habbopets)\/?$/.exec(pathname);      // hallway: 29 Nov 2026
     // /profiles is /profile by another name (4 Oct 2026).
     if (page) return { page: page[1] === "profiles" ? "profile" : page[1] };
     const m = /^\/(maze|event|guides|article)\/([^/]+)\/?$/.exec(pathname);
@@ -575,6 +575,13 @@ const FIXED_PAGES = {
         description: "All icons in one place.",
         image: "og-glyphs.png",
         alt: "An Alt Codes window reading mazerats.net/glyphs, All icons in one place., beside a heap of Habbo pixel icons: hearts, skulls and notes"
+    },
+    // Habbo Pets (11 Dec 2026), a window on the homepage now; its own page's words and picture.
+    habbopets: {
+        title: "Habbo Origins Pets",
+        description: "See every dog, cat and croc in Habbo Origins: pick a breed and a colour, turn it round, change its pose, then save the picture or share the link.",
+        image: "og-habbopets.png",
+        alt: "HABBO PETS, Every breed. Every colour., in gold letters beside a pixel-art dog, cat and croc standing on floor tiles, on a dark brown maze pattern"
     },
     /* Fallin' Furni (25 Oct 2026), a window on the homepage now: the card
        its own page always had, its words and its picture. Those words

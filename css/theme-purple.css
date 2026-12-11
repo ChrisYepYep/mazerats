@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1331 rules, 2224 declarations, hues 272 (surfaces) / 272 (accents).
+   1346 rules, 2249 declarations, hues 272 (surfaces) / 272 (accents).
 */
 :root[data-theme="purple"] {
     --bg-black: #020104;
@@ -4487,6 +4487,78 @@ html[data-theme="purple"]:not([data-theme]) .guess-board-rank {
 
 [data-theme="purple"] .profile-hidden-note {
     color: var(--pc-text);
+}
+
+[data-theme="purple"] .pf-pet {
+    background: transparent;
+    border: 1px solid var(--pc-rule);
+}
+
+[data-theme="purple"] button.pf-pet:hover {
+    border-color: var(--pc-text);
+    background: rgba(238, 238, 238, 0.1);
+}
+
+[data-theme="purple"] button.pf-pet[aria-pressed="true"] {
+    border-color: var(--pc-text);
+    background: rgba(238, 238, 238, 0.15);
+}
+
+[data-theme="purple"] .pf-pet.is-add {
+    border-style: dashed;
+    border-color: var(--pc-dim);
+}
+
+[data-theme="purple"] .pf-plus {
+    background: linear-gradient(var(--pc-text), var(--pc-text)) 50% 50% / 17px 3px no-repeat,
+        linear-gradient(var(--pc-text), var(--pc-text)) 50% 50% / 3px 17px no-repeat;
+}
+
+[data-theme="purple"] .pf-pet-first {
+    background: transparent;
+    border: 1px dashed var(--pc-dim);
+}
+
+[data-theme="purple"] .pf-pet-first:hover {
+    border-color: var(--pc-text);
+    background: rgba(238, 238, 238, 0.1);
+}
+
+[data-theme="purple"] .pf-pet-first .pf-plus {
+    background-size: 9px 1px, 1px 9px;
+}
+
+[data-theme="purple"] .pp-stage {
+    border: 1px solid var(--pc-rule);
+}
+
+[data-theme="purple"] #progress-window .profile-console-screen .pp-kinds [aria-pressed="true"],
+[data-theme="purple"] #progress-window .profile-console-screen .pp-breed[aria-checked="true"] span {
+    background: var(--pc-text);
+    color: #2b2b2b;
+}
+
+[data-theme="purple"] .pp-swatch {
+    background: var(--swatch);
+    border: 1px solid #000;
+}
+
+[data-theme="purple"] .pp-swatch[aria-checked="true"] {
+    box-shadow: 0 0 0 2px var(--pc-text);
+}
+
+[data-theme="purple"] .pp-breed {
+    background: transparent;
+    border: 1px solid var(--pc-rule);
+}
+
+[data-theme="purple"] .pp-breed:hover {
+    border-color: var(--pc-text);
+    background: rgba(238, 238, 238, 0.1);
+}
+
+[data-theme="purple"] .pp-breed[aria-checked="true"] {
+    border-color: var(--pc-text);
 }
 
 [data-theme="purple"] .profile-fav {

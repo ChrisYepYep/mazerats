@@ -3,7 +3,12 @@
    on nothing. (4 Oct 2026, the owner's: the profile became a console, and a
    full-colour Habbo stood on its screen like a sticker.)
 
-   GET ?figure=<figure string>&kind=body|head
+   GET ?figure=<figure string>&kind=body|head|body-colour|head-colour
+
+   IN COLOUR (11 Dec 2026, the owner's: "amend player's avatars so they're in
+   colour too"): the Profiles window and Edit Profile ask for the -colour
+   kinds, which are Habbo's own picture as it comes. The outlines are still
+   drawn for the Mazer Card, which prints them in ink, and the boards.
 
    Fetches the figure from Habbo's imaging service, keeps every pure black
    pixel — the outline, and the eyes and mouth, which Habbo draws in the
@@ -61,6 +66,7 @@ const KINDS = {
     body: { size: "s" },
     head: { size: "s", headonly: "1" }
 };
+const COLOUR = /-colour$/;
 
 // As habbo.js asks Origins: a browser-shaped agent, or the WAF in front of
 // it answers with an error page instead of the image.
@@ -120,9 +126,12 @@ exports.handler = async (event) => {
        it, an unknown `v` or an inherited `kind` ("constructor" passed a
        plain-object lookup) were all fresh fetches of the same picture. Only
        the exact form the page asks for is answered: the figure as Habbo
-       writes it, `kind` one of the two, `v` the current one. */
+       writes it, `kind` one of the four, `v` the current one. */
     const figure = String(q.figure || "");
-    const kind = q.kind === "head" || q.kind === "body" ? q.kind : null;
+    const asked = String(q.kind || "");
+    const colour = COLOUR.test(asked);
+    const base = asked.replace(COLOUR, "");
+    const kind = base === "head" || base === "body" ? base : null;
     if (!kind) return fail(400, "Unknown kind");
     if (String(q.v || "") !== OUTLINE_V) return fail(400, "Unknown version");
     if (!figure || figure.length > 400 || !FIGURE.test(figure)) return fail(400, "Not a figure");
@@ -143,7 +152,10 @@ exports.handler = async (event) => {
     }
     let png;
     try {
-        png = outline(await askTwice(IMAGING_HOST, ms => askImaging(params, ms), { timeoutMs: FETCH_TIMEOUT_MS, totalMs: TOTAL_ASK_MS }));
+        const asIs = await askTwice(IMAGING_HOST, ms => askImaging(params, ms), { timeoutMs: FETCH_TIMEOUT_MS, totalMs: TOTAL_ASK_MS });
+        // Read through either way: a broken picture is not to be kept for a month.
+        const lines = outline(asIs);
+        png = colour ? asIs : lines;
     } catch (e) {
         // Habbo having a bad minute: the page falls back to its blank face.
         const cause = causeOf(e);

@@ -1174,6 +1174,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ["HabboBase", "https://habbobase.com/"],
         ["HabboFishing", "https://habbofishing.com/"],
         ["HabboGardening", "https://habbogardening.com/"],
+        ["HabboPets", "https://habbopets.com/"],
         ["Leet.show", "https://leet.show/"],
         ["Liminal Labyrinth", "https://liminallabyrinth.quest/"],
         ["RockHabbo", "https://rockhabbo.com/"],
@@ -1345,6 +1346,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const href = (page === "home" || page === "welcome") ? "#privacy" : "/privacy";
     copyrightLine.insertAdjacentHTML(
         "beforeend",
+        // The Habbo Pets window's quiet way in, on the homepage alone, which opens it (js/home.js; 11 Dec 2026, the owner's).
+        (page === "home" ? ` <span class="footer-tail"><span class="footer-dot" aria-hidden="true">&middot;</span>&nbsp;<a href="/habbopets">MazeRats Pets</a></span>` : "") +
         // The dot and the link as one unbreakable piece (.footer-tail): the
         // &nbsp; alone didn't stop a phone ending the line on the dot.
         ` <span class="footer-tail"><span class="footer-dot" aria-hidden="true">&middot;</span>&nbsp;<a href="${href}">Privacy Policy</a></span>`

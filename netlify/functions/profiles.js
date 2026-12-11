@@ -52,6 +52,7 @@ const { figuresFor } = require("./player-profile");
 const { originsProfileFor, cachedOriginsProfiles, creatorMatcher, lookupOriginsName } = require("./habbo");
 const { mottoHit } = require("./player-nick");
 const { guessFor } = require("./_habbo-guess");
+const { petsOf } = require("./_pets");
 
 // The Origins hotels a typed name is looked for on (habbo.js, ORIGINS_HOSTS).
 const HOTELS = ["COM", "ES", "BR"];
@@ -458,6 +459,8 @@ async function profile(db, id, self) {
         walked: (state && Array.isArray(state.walked)) ? state.walked : [],
         favourite: prefs.favourite || null,
         badge: prefs.badge || null,
+        // The pets they have put on it (11 Dec 2026; _pets.js).
+        pets: petsOf(prefs),
         // Their own: whether their motto is being kept off (MOTTOS above).
         ...(self ? { hidden, mottoHidden: motto.hidden } : {}),
         games: { guess: game(figures.games.guess), odd: game(figures.games.odd) },

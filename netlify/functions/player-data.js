@@ -32,6 +32,7 @@ const { SECURITY_HEADERS } = require("./_headers");
 const { today } = require("./_daily");
 const { launchCut, afterLaunch } = require("./daily-scores");
 const { writeRefusal } = require("./_bans");
+const { cleanPets, petsOf } = require("./_pets");
 // notePractised — NO SPEED BONUS AFTER PRACTICE in _speed.js (1 Oct 2026).
 const speed = require("./_speed");
 
@@ -185,6 +186,9 @@ function cleanGuess(g) {
                  by hand gets nobody a badge.
      hidden      true keeps their profile out of search and off anybody
                  else's screen (they always see their own).
+     pets        up to three Habbo pets, the whole list each time (11 Dec
+                 2026; _pets.js). One it won't take comes back as
+                 { error }, in words for the player.
 
    Each is optional in a save, and null clears favourite and badge. Shape
    only, as cleanGuess checks shape; whether the favourite is completed is
@@ -206,6 +210,11 @@ function cleanProfile(p) {
     if ("hidden" in p) {
         if (typeof p.hidden !== "boolean") return null;
         out.hidden = p.hidden;
+    }
+    if ("pets" in p) {
+        const c = cleanPets(p.pets);
+        if (c.error) return { error: c.error };
+        out.pets = c.pets;
     }
     return Object.keys(out).length ? out : null;
 }
@@ -287,7 +296,7 @@ const gtaOf = doc => {
 // As stored, with every field present, for the page.
 const profileOf = doc => {
     const p = (doc && doc.profile) || {};
-    return { favourite: p.favourite || null, badge: p.badge || null, hidden: p.hidden === true };
+    return { favourite: p.favourite || null, badge: p.badge || null, hidden: p.hidden === true, pets: petsOf(p) };
 };
 
 /* A mirrored practice run the launch cut has since passed (30 Sept 2026).
@@ -528,6 +537,7 @@ exports.handler = async (event) => {
         if (body.profile !== undefined) {
             profile = cleanProfile(body.profile);
             if (profile === null) return json(400, { error: "Bad profile" });
+            if (profile.error) return json(400, { error: profile.error });
         }
         let style = null;
         if (body.style !== undefined) {
@@ -630,6 +640,7 @@ exports.handler = async (event) => {
                 }
                 if ("badge" in profile) set["profile.badge"] = profile.badge;
                 if ("hidden" in profile) set["profile.hidden"] = profile.hidden;
+                if ("pets" in profile) set["profile.pets"] = profile.pets;
             }
 
             /* The day's game is never walked BACKWARDS. It used to be

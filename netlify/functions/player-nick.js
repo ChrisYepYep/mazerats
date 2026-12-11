@@ -793,6 +793,8 @@ exports.historyPush = historyPush;
 exports.renameRows = renameRows;
 exports.ensureNickIndex = ensureNickIndex;
 exports.NAMED = NAMED;
+// A pet's name (_pets.js) is held to the same characters.
+exports.ALLOWED = ALLOWED;
 exports.CHANGES_PER_DAY = CHANGES_PER_DAY;
 exports.HISTORY_MAX = HISTORY_MAX;
 exports.LOCKED_MESSAGE = LOCKED_MESSAGE;
