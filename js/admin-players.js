@@ -1820,6 +1820,7 @@
         "contact_messages.from": "Contact messages (name removed, kept)",
         "bans.playerId": "Network bans (player link removed, ban kept)",
         "event_entries.from": "Event entries (account removed, entry kept)",
+        "event_album_drafts.from": "Event submissions on their way (account removed)",
         "event_entries.sender": "Event entries (sender key removed)",
         "notifications.to": "Console notifications sent to them (taken off)",
         // Counted by the preview, and deleted, since 26 Oct 2026.

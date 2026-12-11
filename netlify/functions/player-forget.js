@@ -178,11 +178,11 @@ const PLACES = [
     // _id "p:<id>:<day>". Two-day TTL, but they carry the id till then.
     { label: "dead_end_upload_quotas", collection: "dead_end_upload_quotas", filter: id => ({ _id: { $regex: `^p:${escapeRegex(id)}:` } }) },
     /* event-entries.js: the same kind of day counter for entry pictures
-       (30 Sept 2026), keyed "s:<code>:<day>" where the code is a one-way
+       (30 Sept 2026), keyed "s:<code>:<day>" ("a:" for an album's) where the code is a one-way
        hash of "p:<id>" — but a hash anyone holding the id can make again, so
        it is the player's all the same. Worked out exactly as withinByteQuota
        there works it out; keep the two in step. */
-    { label: "event_entry_quotas", collection: "event_entry_quotas", filter: id => ({ _id: { $regex: `^s:${entryQuotaCode(id)}:` } }) },
+    { label: "event_entry_quotas", collection: "event_entry_quotas", filter: id => ({ _id: { $regex: `^[sa]:${entryQuotaCode(id)}:` } }) },
 
     // ---- unlinked, not deleted
 
@@ -221,6 +221,9 @@ const PLACES = [
        longer says which account sent it, nor keeps the per-account key its
        rate limit and dedupe used. */
     { label: "event_entries.from", collection: "event_entries", filter: id => ({ "from.id": id }),
+        unlink: { $set: { from: null } } },
+    // event-albums.js (11 Dec 2026): an album still on its way; deleted within hours either way.
+    { label: "event_album_drafts.from", collection: "event_album_drafts", filter: id => ({ "from.id": id }),
         unlink: { $set: { from: null } } },
     { label: "event_entries.sender", collection: "event_entries", filter: id => ({ sender: `p:${id}` }),
         unlink: { $unset: { sender: "", clientRef: "" } } },

@@ -622,6 +622,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const thanksMessageEl = document.getElementById("console-thanks-message");
     const THANKS_DEFAULT = thanksMessageEl ? thanksMessageEl.textContent : "";
     const thanksNoteEl = document.getElementById("console-thanks-note");
+    const thanksLinkEl = document.getElementById("console-thanks-link");
     if (thanksOkBtn) thanksOkBtn.addEventListener("click", () => showPage("contact"));
 
     /* The console, for the rest of the page. js/console-info.js fills the
@@ -683,11 +684,13 @@ document.addEventListener("DOMContentLoaded", () => {
         // The thanks page with its own sentence, then its default again for
         // the next time the Contact form uses it.
         // `note`: a second line under it, in the screen's ordinary weight.
-        showThanks(text, note) {
+        // `extra`: an element under those (an album's link).
+        showThanks(text, note, extra) {
             const go = () => {
                 sendingFrom = null;
                 if (thanksMessageEl) thanksMessageEl.textContent = text || THANKS_DEFAULT;
                 if (thanksNoteEl) { thanksNoteEl.textContent = note || ""; thanksNoteEl.hidden = !note; }
+                if (thanksLinkEl) { thanksLinkEl.replaceChildren(...(extra ? [extra] : [])); thanksLinkEl.hidden = !extra; }
                 showPage("thanks");
             };
             // Sending... stays up for a moment at least, so a quick answer
@@ -732,6 +735,7 @@ document.addEventListener("DOMContentLoaded", () => {
         resetThanks() {
             if (thanksMessageEl) thanksMessageEl.textContent = THANKS_DEFAULT;
             if (thanksNoteEl) { thanksNoteEl.textContent = ""; thanksNoteEl.hidden = true; }
+            if (thanksLinkEl) { thanksLinkEl.replaceChildren(); thanksLinkEl.hidden = true; }
         },
         openInfo() { MazeConsole.open("info"); },
         openMissing() { MazeConsole.open("missing"); },
@@ -760,6 +764,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const entrySignedAs = document.getElementById("console-entry-signed-as");
     const entryFormReady = !!(entryUsername && entryImage && entryHp && entryCancel && entrySend && entryStatus);
 
+    /* AN ALBUM (11 Dec 2026, the owner's): the Warren can set an event to take
+       up to forty pictures and give back a link to them. The picture part of
+       the form, and sending it, are then js/console-album.js's (EntryAlbum). */
+    const entrySingle = document.getElementById("console-entry-single");
+    let entryAlbum = false;
+    function setEntryAlbum(max) {
+        entryAlbum = !!(max > 0 && window.EntryAlbum);
+        if (entrySingle) entrySingle.hidden = entryAlbum;
+        if (window.EntryAlbum) EntryAlbum.take(entryAlbum ? max : 0);
+        paintEntryIdentity(window.Account ? Account.current : null);
+    }
+
     const ENTRY_IMAGE_MAX = 4 * 1024 * 1024;
     // PNG and JPG only (30 Sept 2026, the owner's) — the server holds the
     // same line by the file's own bytes; see SIGNATURES in event-entries.js.
@@ -770,6 +786,12 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!entryStatus) return;
         // Shown first, worded a frame later: see liveSay above.
         liveSay(entryStatus, text, isError);
+    }
+
+    /* An album's form can be screens long, with that line at its foot. Once
+       it is worded (liveSay's frame). */
+    function entryStatusInView() {
+        setTimeout(() => entryStatus.scrollIntoView({ block: "nearest" }), 80);
     }
 
     function paintEntryIdentity(player) {
@@ -783,11 +805,15 @@ document.addEventListener("DOMContentLoaded", () => {
         entrySignedAs.hidden = false;
         entrySignedAs.textContent = player
             ? `Sending as ${player.nick || "you"}, signed in with Discord. We'll let you know when it's approved.`
+            : entryAlbum ? "Sign in with Discord to be notified when your entry's approved, and to find your submission's link here again."
             : "Sign in with Discord to be notified when your entry's approved.";
     }
     if (window.Account) {
         paintEntryIdentity(Account.current);
-        Account.onChange(paintEntryIdentity);
+        Account.onChange(player => {
+            paintEntryIdentity(player);
+            if (entryShowing && window.EntryAlbum) EntryAlbum.paintMine();
+        });
     }
 
     /* CLOSED (30 Sept 2026, the owner's): the Warren can shut entries
@@ -808,6 +834,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!entryFormReady) return;
         entryUsername.disabled = entryClosed;
         entryImage.disabled = entryClosed;
+        if (window.EntryAlbum) EntryAlbum.lock(entryClosed);
         entrySend.disabled = entryClosed || entrySending;
         if (entryClosed) entrySay(ENTRY_CLOSED, true);
         else if (was && liveText.get(entryStatus) === wasSaying) entrySay("");
@@ -845,6 +872,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 serverNow,
                 event: data && data.event && typeof data.event === "object" ? data.event : null,
                 closed: Boolean(data && data.closed === true),
+                album: data && Number.isInteger(data.album) ? data.album : 0,
                 message: data && typeof data.message === "string" ? data.message : "",
                 changesAt: data && typeof data.changesAt === "string" ? Date.parse(data.changesAt) : NaN
             };
@@ -864,6 +892,10 @@ document.addEventListener("DOMContentLoaded", () => {
             entryEventEl.hidden = !title;
             entryEventEl.textContent = title ? `Entering: ${title}` : "";
         }
+        // Not under a send: its pictures are the ones the form had.
+        if (answer && !entrySending) setEntryAlbum(answer.album);
+        // Couldn't ask: the ordinary form, as ever, and the server says if not.
+        else if (!answer && entrySingle && !entryAlbum) entrySingle.hidden = false;
         if (answer) setEntryClosed(answer.closed, answer.message);
         /* A picked event opens and shuts at its own times (2 Oct 2026): a
            form left showing asks again just after, so 19:05 opens it without
@@ -945,6 +977,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function clearEntryForm() {
         entryUsername.value = "";
         try { entryImage.value = ""; } catch (e) { /* some browsers refuse; harmless */ }
+        if (window.EntryAlbum) EntryAlbum.clear();
         entryHp.value = "";
         entryRef = null;
         entrySay(entryClosed ? ENTRY_CLOSED : "", entryClosed);
@@ -961,6 +994,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (entryFormReady) {
+        if (window.EntryAlbum) EntryAlbum.onChange(text => {
+            if (entryClosed) return;
+            entrySay(text, Boolean(text));
+            if (text) entryStatusInView();
+        });
         entryUsername.addEventListener("input", entryEdited);
         entryImage.addEventListener("change", () => { entryEdited(); if (!entryClosed) entrySay(""); });
         entryCancel.addEventListener("click", () => {
@@ -977,19 +1015,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 entryUsername.focus();
                 return;
             }
-            const file = entryImage.files && entryImage.files[0];
-            if (!file) {
+            const album = entryAlbum;
+            const file = !album && entryImage.files && entryImage.files[0];
+            const wrong = album ? EntryAlbum.problem() : "";
+            if (wrong) {
+                entrySay(wrong, true);
+                entryStatusInView();
+                return;
+            }
+            if (!album && !file) {
                 entrySay("Add a picture of your entry.", true);
                 return;
             }
             // A 0-byte file: said here, not sent to be refused.
-            if (!file.size) {
+            if (file && !file.size) {
                 entrySay("That file is empty.", true);
                 return;
             }
             // A type the browser gives is taken at its word; with none (some
             // Windows set-ups), the file's own extension decides.
-            if (file.type ? ENTRY_TYPES.indexOf(file.type) === -1 : !ENTRY_EXTENSION.test(file.name || "")) {
+            if (file && (file.type ? ENTRY_TYPES.indexOf(file.type) === -1 : !ENTRY_EXTENSION.test(file.name || ""))) {
                 entrySay("Pictures only: PNG or JPG.", true);
                 return;
             }
@@ -1001,8 +1046,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 // 2026, the owner's); see startSending.
                 entrySay("");
                 MazeConsole.startSending("entry");
-                const dataUrl = file.size > ENTRY_IMAGE_MAX ? await shrinkToFit(file) : await readFileAsDataUrl(file);
-                const sent = await Api.submitEventEntry({ habboName, dataUrl, website: entryHp.value, clientRef: entryRef });
+                const read = async f => (f.size > ENTRY_IMAGE_MAX ? await shrinkToFit(f) : await readFileAsDataUrl(f));
+                const sent = album
+                    ? await EntryAlbum.send({
+                        habboName, website: entryHp.value, read,
+                        say: text => { if (MazeConsole.stillSending("entry")) MazeConsole.sendingSay(text); }
+                    })
+                    : await Api.submitEventEntry({ habboName, dataUrl: await read(file), website: entryHp.value, clientRef: entryRef });
                 // Cleared either way, so a return visit starts fresh.
                 clearEntryForm();
                 /* Two entries an event (2 Oct 2026): the first says one more
@@ -1012,10 +1062,15 @@ document.addEventListener("DOMContentLoaded", () => {
                    the owner's; notifications.js) — to whoever was signed in
                    to send it, so only they are promised one. */
                 const willNotify = !!(window.Account && Account.current);
-                if (MazeConsole.stillSending("entry")) MazeConsole.showThanks(!forEvent ? "Entry Submitted"
+                if (MazeConsole.stillSending("entry")) MazeConsole.showThanks(!forEvent ? (album ? "Pictures Submitted" : "Entry Submitted")
                     : sent.correction ? "Correction Submitted. That's both of your entries for this event."
-                    : "Entry Submitted. If you need to correct it, you can send one more.",
-                    willNotify ? "We'll notify you when your entry has been approved." : "");
+                    : `${album ? "Pictures" : "Entry"} Submitted. If you need to correct it, you can send one more.`,
+                    !album ? (willNotify ? "We'll notify you when your entry has been approved." : "")
+                        : willNotify ? "We'll notify you when it's approved. Your link is kept under Contact, Event Submission."
+                        : "Copy your link now. If you lose it, send us a message and we'll find it for you.",
+                    album ? EntryAlbum.linkBox(sent.token) : null);
+                // Gone elsewhere while it sent: the link is on the form's page.
+                else if (album && entryShowing) EntryAlbum.paintMine();
             } catch (e) {
                 // Back to the form, if the visitor is still waiting on it, to
                 // say what went wrong there (entryShowing follows).
@@ -1024,6 +1079,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (entryEditedWhileSending) entryRef = null;
                 const status = e && e.status;
                 const closedNow = status === 403 && e.data && e.data.closed === true;
+                // The Warren has changed what the event takes: the form follows.
+                if (status === 409 && e.data && typeof e.data.album === "boolean") setTimeout(paintEntryEvent, 0);
                 // A session revoked or forgotten while the tab sat open: the
                 // page is told who it is now, whether or not it is showing.
                 if (status === 401 && window.Account && typeof Account.refresh === "function") Account.refresh();
@@ -1053,7 +1110,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (choiceEntryBtn) choiceEntryBtn.addEventListener("click", () => showPage("entry"));
     document.addEventListener("console:page", e => {
         entryShowing = Boolean(e.detail && e.detail.name === "entry");
-        if (entryShowing) paintEntryEvent();
+        if (entryShowing) {
+            paintEntryEvent();
+            if (window.EntryAlbum) EntryAlbum.paintMine();
+        }
     });
     document.addEventListener("console:close", () => { entryShowing = false; clearTimeout(entryRecheck); });
 

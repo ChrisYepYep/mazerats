@@ -1,0 +1,350 @@
+/* AN ALBUM IN THE CONSOLE'S EVENT SUBMISSION (11 Dec 2026, the owner's): up to
+   forty pictures for the events the Warren sets to take them, and the links of
+   the albums sent before. js/console.js owns the form and calls this for its
+   picture part; netlify/functions/event-albums.js takes them, one a request.
+
+   A picture's little copy, for the grid here and on the album's own page, is
+   made as it is chosen: forty full-size screenshots drawn at once is more than
+   a phone can hold.
+
+   A send that fails part way keeps its draft, so Send again carries on with
+   the pictures that hadn't gone. Any change to the form starts a new one. */
+(function () {
+    "use strict";
+    const box = document.getElementById("console-entry-album");
+    const mineBox = document.getElementById("console-entry-mine");
+    if (!box || !mineBox || typeof Api === "undefined") return;
+
+    const FN = "/.netlify/functions/event-albums";
+    const TYPES = ["image/png", "image/jpeg"];
+    const EXTENSION = /\.(png|jpe?g)$/i;
+    const SMALL_SIDE = 480, SMALL_MAX = 110 * 1024;
+    const AT_ONCE = 3, TRIES = 3;
+    const KEPT = "mazerats_albums_sent";
+
+    const input = box.querySelector("input[type=file]");
+    const addBtn = box.querySelector("#console-entry-add");
+    const countEl = box.querySelector("#console-entry-count");
+    const grid = box.querySelector("#console-entry-grid");
+
+    let max = 0;
+    let pictures = [];              // [{ file, small: Promise<{ blob, url }>, tile }]
+    let draft = null;               // { name, id, secret, sent: Set }
+    let sending = false, closed = false;
+    let changed = () => {};
+
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const plural = n => `${n} picture${n === 1 ? "" : "s"}`;
+    const linkOf = token => `${location.origin}/submission/${token}`;
+
+    // ------------------------------------------------------- choosing them
+
+    async function makeSmall(file) {
+        const url = URL.createObjectURL(file);
+        try {
+            const img = new Image();
+            img.src = url;
+            await img.decode();
+            const scale = Math.min(1, SMALL_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+            const cv = document.createElement("canvas");
+            cv.width = Math.max(1, Math.round(img.naturalWidth * scale));
+            cv.height = Math.max(1, Math.round(img.naturalHeight * scale));
+            const ctx = cv.getContext("2d");
+            ctx.fillStyle = "#ffffff";          // a JPEG has no transparency
+            ctx.fillRect(0, 0, cv.width, cv.height);
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(img, 0, 0, cv.width, cv.height);
+            const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85));
+            return { blob, url: URL.createObjectURL(blob) };
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    let queue = Promise.resolve();
+    function add(files) {
+        const had = new Set(pictures.map(p => [p.file.name, p.file.size, p.file.lastModified].join("|")));
+        let wrong = 0, empty = 0, over = 0;
+        for (const file of files) {
+            if (file.type ? !TYPES.includes(file.type) : !EXTENSION.test(file.name || "")) { wrong++; continue; }
+            if (!file.size) { empty++; continue; }
+            if (had.has([file.name, file.size, file.lastModified].join("|"))) continue;
+            if (pictures.length >= max) { over++; continue; }
+            // One at a time, in the order they were chosen.
+            const small = queue = queue.catch(() => {}).then(() => makeSmall(file));
+            const p = { file, small, tile: tileFor(file) };
+            small.then(s => { p.tile.querySelector("img").src = s.url; }, () => { p.bad = true; p.tile.classList.add("is-bad"); p.tile.title = "This one couldn't be read"; });
+            pictures.push(p);
+            grid.appendChild(p.tile);
+        }
+        draft = null;
+        paint();
+        changed(over ? `You can send up to ${max} pictures, so ${over === 1 ? "the last one was" : `the last ${over} were`} left out.`
+            : wrong ? "Pictures only: PNG or JPG. Anything else was left out."
+            : empty ? "An empty file was left out." : "");
+    }
+
+    function tileFor(file) {
+        const li = document.createElement("li");
+        li.className = "ca-tile";
+        const img = document.createElement("img");
+        img.alt = "";
+        const x = document.createElement("button");
+        x.type = "button";
+        x.className = "ca-remove";
+        x.setAttribute("aria-label", `Remove ${file.name || "this picture"}`);
+        x.addEventListener("click", () => {
+            if (sending) return;
+            const at = pictures.findIndex(p => p.tile === li);
+            if (at < 0) return;
+            const [gone] = pictures.splice(at, 1);
+            gone.small.then(s => URL.revokeObjectURL(s.url), () => {});
+            li.remove();
+            draft = null;
+            paint();
+            changed("");
+            const next = pictures[Math.min(at, pictures.length - 1)];
+            (next ? next.tile.querySelector("button") : addBtn).focus({ preventScroll: true });
+        });
+        li.append(img, x);
+        return li;
+    }
+
+    function paint() {
+        countEl.textContent = `${pictures.length} of ${max}`;
+        addBtn.textContent = pictures.length ? "Add more" : "Choose pictures";
+        addBtn.disabled = closed || sending || pictures.length >= max;
+        grid.hidden = !pictures.length;
+    }
+
+    addBtn.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => {
+        const files = Array.from(input.files || []);
+        input.value = "";           // so the same file can be chosen again after Remove
+        if (files.length && !sending) add(files);
+    });
+
+    function clear() {
+        pictures.forEach(p => p.small.then(s => URL.revokeObjectURL(s.url), () => {}));
+        pictures = [];
+        grid.textContent = "";
+        draft = null;
+        paint();
+    }
+
+    // -------------------------------------------------------- sending them
+
+    async function post(body) {
+        const payload = JSON.stringify(body);
+        const res = await Api._timedFetch(FN, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            credentials: "same-origin",
+            body: payload
+        }, Api.uploadTimeout(payload.length));
+        const data = await Api._body(res, {});
+        if (res.ok) return data;
+        const err = new Error(data.error || "That didn't send. Try again in a minute.");
+        err.status = res.status;
+        err.data = data;
+        throw err;
+    }
+    // A dropped connection or a server's bad moment, asked again; a refusal is not.
+    async function postAgain(body, stopped) {
+        for (let go = 1; ; go++) {
+            try {
+                return await post(body);
+            } catch (e) {
+                if ((e.status && e.status < 500) || go >= TRIES || (stopped && stopped())) throw e;
+                await wait(go * 1500);
+            }
+        }
+    }
+
+    const asDataUrl = blob => new Promise((done, failed) => {
+        const r = new FileReader();
+        r.onload = () => done(r.result);
+        r.onerror = () => failed(new Error("Couldn't read that file."));
+        r.readAsDataURL(blob);
+    });
+
+    // Leaving the page would lose what is on its way.
+    const hold = e => { e.preventDefault(); e.returnValue = ""; };
+
+    /* `read` is js/console.js's: a picture as a data: URL, shrunk if it is over
+       4MB. `say` puts the progress on the Sending... screen. */
+    async function send({ habboName, website, read, say }) {
+        sending = true;
+        paint();
+        window.addEventListener("beforeunload", hold);
+        try {
+            for (let round = 1; ; round++) {
+                try {
+                    return await sendOnce(habboName, website, read, say);
+                } catch (e) {
+                    // The draft has been swept away (a send left for hours): from the start, once.
+                    if (!(e && e.data && e.data.restart) || round > 1) throw e;
+                    draft = null;
+                }
+            }
+        } finally {
+            window.removeEventListener("beforeunload", hold);
+            sending = false;
+            paint();
+        }
+    }
+
+    async function sendOnce(habboName, website, read, say) {
+        const all = pictures.slice();
+        if (!draft || draft.name !== habboName) {
+            const made = await post({ op: "start", habboName, count: all.length, website });
+            draft = { name: habboName, id: made.id, secret: made.secret, sent: new Set() };
+        }
+        const mine = draft;
+        const tell = () => say(`Sending picture ${Math.min(all.length, mine.sent.size + 1)} of ${all.length}…`);
+        tell();
+
+        async function one(n, stopped) {
+            const p = all[n - 1];
+            let dataUrl, small = null;
+            try {
+                const made = await p.small;
+                if (made.blob && made.blob.size <= SMALL_MAX) small = await asDataUrl(made.blob);
+                dataUrl = await read(p.file);
+            } catch (e) {
+                throw new Error(`Picture ${n} (${p.file.name}) couldn't be read. Remove it and send again.`);
+            }
+            await postAgain({ op: "picture", id: mine.id, secret: mine.secret, n, dataUrl, small }, stopped);
+            mine.sent.add(n);
+            tell();
+        }
+        async function sendAll(list) {
+            let failed = null;
+            const todo = list.filter(n => !mine.sent.has(n));
+            const worker = async () => {
+                while (todo.length && !failed) {
+                    const n = todo.shift();
+                    try { await one(n, () => !!failed); } catch (e) { failed = failed || e; }
+                }
+            };
+            await Promise.all(Array.from({ length: AT_ONCE }, worker));
+            if (failed) throw failed;
+        }
+
+        await sendAll(all.map((p, i) => i + 1));
+        const finish = () => postAgain({ op: "finish", id: mine.id, secret: mine.secret });
+        let out;
+        try {
+            out = await finish();
+        } catch (e) {
+            if (!(e.data && Array.isArray(e.data.missing))) throw e;
+            e.data.missing.forEach(n => mine.sent.delete(n));
+            await sendAll(e.data.missing);
+            out = await finish();
+        }
+        remember(out);
+        return out;
+    }
+
+    // ---------------------------------------------------- finding them again
+
+    /* This tab's own, so someone who isn't signed in and went elsewhere while
+       it sent still finds the link here until the tab is closed. */
+    function kept() {
+        try { const k = JSON.parse(sessionStorage.getItem(KEPT) || "[]"); return Array.isArray(k) ? k.filter(a => a && typeof a.token === "string") : []; } catch (e) { return []; }
+    }
+    function remember(out) {
+        const row = { token: out.token, count: out.count, event: out.event ? out.event.title : null, createdAt: new Date().toISOString() };
+        try { sessionStorage.setItem(KEPT, JSON.stringify([row].concat(kept()).slice(0, 10))); } catch (e) { /* the thanks page has it */ }
+    }
+
+    async function copy(text, field) {
+        try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* refused, or an old browser */ }
+        try { field.focus(); field.select(); return document.execCommand("copy"); } catch (e) { return false; }
+    }
+
+    // A link in a box, with Copy Link and Open.
+    function linkBox(token) {
+        const el = document.createElement("div");
+        el.className = "ca-link";
+        const field = document.createElement("input");
+        field.type = "text";
+        field.readOnly = true;
+        field.className = "console-input console-input-line";
+        field.value = linkOf(token);
+        field.setAttribute("aria-label", "Your submission's link");
+        field.addEventListener("focus", () => field.select());
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "console-btn";
+        copyBtn.textContent = "Copy link";
+        let back = 0;
+        copyBtn.addEventListener("click", async () => {
+            copyBtn.textContent = await copy(field.value, field) ? "Copied" : "Press Ctrl+C";
+            clearTimeout(back);
+            back = setTimeout(() => { copyBtn.textContent = "Copy link"; }, 2000);
+        });
+        const open = document.createElement("a");
+        open.className = "console-btn";
+        open.href = field.value;
+        open.target = "_blank";
+        open.rel = "noopener";
+        open.textContent = "Open";
+        const row = document.createElement("div");
+        row.className = "ca-link-btns";
+        row.append(copyBtn, open);
+        el.append(field, row);
+        return el;
+    }
+
+    const day = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : ""; };
+
+    let asked = 0;
+    async function paintMine() {
+        const mine = ++asked;
+        let albums = [];
+        if (window.Account && Account.current) {
+            try {
+                const res = await Api._timedFetch(FN + "?mine=1", { headers: { Accept: "application/json" }, credentials: "same-origin", cache: "no-store" }, 15000);
+                const data = await Api._body(res, {});
+                if (res.ok && Array.isArray(data.albums)) albums = data.albums;
+            } catch (e) { /* only this tab's, then */ }
+        }
+        if (mine !== asked) return;
+        albums = albums.concat(kept().filter(k => !albums.some(a => a.token === k.token)));
+        mineBox.hidden = !albums.length;
+        const list = mineBox.querySelector("ul");
+        list.textContent = "";
+        albums.forEach(a => {
+            const li = document.createElement("li");
+            const name = document.createElement("p");
+            name.className = "ca-mine-name";
+            name.textContent = a.event || "Your submission";
+            const what = document.createElement("p");
+            what.className = "console-note ca-mine-what";
+            what.textContent = `${plural(a.count)}, sent ${day(a.createdAt)}.${a.deletesAt ? ` Kept until ${day(a.deletesAt)}.` : ""}`;
+            li.append(name, what, linkBox(a.token));
+            list.appendChild(li);
+        });
+    }
+
+    window.EntryAlbum = {
+        // How many pictures the event takes; 0 puts the ordinary form back.
+        take(n) {
+            max = n;
+            box.hidden = !n;
+            if (pictures.length > max) clear();
+            paint();
+        },
+        lock(shut) { closed = shut; paint(); },
+        onChange(fn) { changed = fn; },
+        // What's wrong with it as it stands, in words, or "".
+        problem() {
+            if (!pictures.length) return "Choose some pictures of your entry.";
+            const bad = pictures.findIndex(p => p.bad);
+            return bad < 0 ? "" : `Picture ${bad + 1} (${pictures[bad].file.name}) couldn't be read. Remove it and send again.`;
+        },
+        clear, send, linkBox, paintMine
+    };
+    paint();
+})();

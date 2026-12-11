@@ -1,0 +1,55 @@
+/* An event album's page, album.html (11 Dec 2026). After style.css and before
+   the palette's sheet; its colours are that sheet's variables, so every palette
+   and skin reaches it. The window, buttons and viewer are the site's own. */
+.legal-page.album-page { max-width: 1120px; width: 100%; box-sizing: border-box; }
+.album-page .legal-doc h1 { margin: 0 0 8px; overflow-wrap: anywhere; }
+.album-facts, .album-until {
+    margin: 0 0 18px;
+    font-family: 'Roboto', sans-serif;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--parchment-dim);
+    overflow-wrap: anywhere;
+}
+.album-until { margin: 22px 0 0; font-size: 0.875rem; }
+/* The Timeline button (.view-switch-btn), wide enough that "Copied" doesn't
+   shrink it. [hidden] needs saying: the class sets a display. */
+.album-btn { align-self: flex-start; min-width: 66px; justify-content: center; margin: 0 0 18px; }
+.album-btn[hidden] { display: none; }
+.album-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.album-grid button {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.3);
+    color: var(--parchment-dim);
+    font: 400 0.8125rem/1.4 'Roboto', sans-serif;
+    cursor: var(--cursor-pointer);
+}
+.album-grid button:hover { border-color: var(--amber-bright); }
+.album-grid img { display: block; width: 100%; height: 100%; object-fit: cover; }
+html.album-viewing { overflow: hidden; }
+/* Up to its own size, or the window's: a small screenshot isn't blown up. */
+.album-viewer .lightbox-img { cursor: default; animation: none; max-height: calc(100vh - 130px); max-height: calc(100dvh - 130px); }
+.album-viewer .lightbox-img.is-loading { min-width: min(60vw, 480px); opacity: 0.75; }
+.album-viewer .lightbox-counter { white-space: nowrap; }
+@media (max-width: 640px) {
+    .album-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .album-grid button { aspect-ratio: 1; }
+    .album-viewer { padding: 50px 0; }
+    .album-viewer .lightbox-img { max-width: 100vw; border-radius: 0; }
+    .album-viewer .lightbox-prev, .album-viewer .lightbox-next { top: auto; bottom: 14px; transform: none; }
+    .album-viewer .lightbox-prev { left: 14px; }
+    .album-viewer .lightbox-next { right: 14px; }
+}

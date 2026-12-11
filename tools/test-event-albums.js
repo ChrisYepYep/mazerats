@@ -1,0 +1,301 @@
+/* Event albums (11 Dec 2026): the real functions (event-albums, event-entries,
+   image, album-sweep) on an in-memory database and store. Never touches the
+   real ones. Required rather than run, it lends that stand-in to a test page.
+   node tools/test-event-albums.js */
+"use strict";
+const assert = require("assert");
+const path = require("path");
+const Module = require("module");
+process.env.SESSION_SECRET = process.env.SESSION_SECRET || "test-only";
+for (const k of Object.keys(process.env)) if (/MONGO|BLOBS/i.test(k)) delete process.env[k];
+delete process.env.NETLIFY_DEV;
+
+const rows = {};
+const get = (d, k) => k.split(".").reduce((o, p) => (o == null ? undefined : o[p]), d);
+function put(d, k, v, drop) {
+    const parts = k.split("."), last = parts.pop();
+    const o = parts.reduce((x, p) => (x[p] = x[p] || {}), d);
+    if (drop) delete o[last]; else o[last] = v;
+}
+const num = v => (v instanceof Date ? v.getTime() : v);
+const test = (v, c) => {
+    if (c instanceof RegExp) return c.test(v || "");
+    if (c && typeof c === "object" && !Array.isArray(c) && !(c instanceof Date)) {
+        return Object.entries(c).every(([op, x]) => {
+            if (op === "$in") return x.includes(v === undefined ? null : v);
+            if (op === "$nin") return !x.includes(v);
+            if (op === "$exists") return (v !== undefined) === x;
+            if (op === "$ne") return v !== x;
+            if (op === "$gte") return num(v) >= num(x);
+            if (op === "$gt") return num(v) > num(x);
+            if (op === "$lt") return num(v) < num(x);
+            if (op === "$lte") return num(v) <= num(x);
+            if (op === "$regex") return new RegExp(x, c.$options || "").test(v || "");
+            if (op === "$options") return true;
+            throw new Error("the stand-in has no " + op);
+        });
+    }
+    if (c === null) return v === null || v === undefined;
+    return num(v) === num(c);
+};
+const matches = (d, q) => Object.entries(q || {}).every(([k, v]) => (k === "$or" ? v.some(x => matches(d, x)) : test(get(d, k), v)));
+const clone = x => (x instanceof Date ? new Date(x) : Array.isArray(x) ? x.map(clone) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, clone(v)])) : x);
+function cut(d, projection) {
+    const out = clone(d);
+    if (out && projection && !Object.values(projection).some(v => v === 1)) Object.keys(projection).forEach(k => put(out, k, 0, true));
+    return out;
+}
+function coll(name) {
+    const S = () => (rows[name] = rows[name] || []);
+    function change(f, u, o = {}) {
+        let d = S().find(x => matches(x, f));
+        if (!d) {
+            if (!o.upsert) return null;
+            S().push(d = {});
+            Object.entries(f).forEach(([k, v]) => { if (!k.startsWith("$") && (typeof v !== "object" || v === null)) put(d, k, v); });
+            Object.entries(u.$setOnInsert || {}).forEach(([k, v]) => put(d, k, clone(v)));
+        }
+        Object.entries(u.$set || {}).forEach(([k, v]) => put(d, k, clone(v)));
+        Object.keys(u.$unset || {}).forEach(k => put(d, k, 0, true));
+        Object.entries(u.$inc || {}).forEach(([k, v]) => put(d, k, (get(d, k) || 0) + v));
+        Object.entries(u.$addToSet || {}).forEach(([k, v]) => { const l = get(d, k) || []; if (!l.includes(v)) put(d, k, l.concat(v)); });
+        Object.entries(u.$pull || {}).forEach(([k, v]) => put(d, k, (get(d, k) || []).filter(x => x !== v)));
+        return d;
+    }
+    return {
+        find(q, o = {}) {
+            let sort = null, lim = 0, skip = 0;
+            const api = {
+                sort(s) { sort = s; return api; }, limit(n) { lim = n; return api; }, skip(n) { skip = n; return api; }, project() { return api; },
+                async toArray() {
+                    const r = S().filter(d => matches(d, q));
+                    if (sort) r.sort((a, b) => { for (const [k, dir] of Object.entries(sort)) { const x = num(get(a, k)), y = num(get(b, k)); if (x !== y) return (x > y ? 1 : -1) * dir; } return 0; });
+                    return r.slice(skip, lim ? skip + lim : undefined).map(d => cut(d, o.projection));
+                }
+            };
+            return api;
+        },
+        async findOne(q, o = {}) { return cut(S().find(d => matches(d, q)) || null, o.projection); },
+        async countDocuments(q) { return S().filter(d => matches(d, q)).length; },
+        async insertOne(d) {
+            if (d.id && S().some(x => x.id === d.id)) { const e = new Error("duplicate"); e.code = 11000; throw e; }
+            S().push(clone(d));
+        },
+        async updateOne(f, u, o) { return { matchedCount: change(f, u, o) ? 1 : 0, modifiedCount: 1 }; },
+        async updateMany() { return { matchedCount: 0 }; },
+        async findOneAndUpdate(f, u, o) { return clone(change(f, u, o)); },
+        async deleteOne(q) { const i = S().findIndex(d => matches(d, q)); if (i >= 0) S().splice(i, 1); return { deletedCount: i >= 0 ? 1 : 0 }; },
+        async deleteMany() { return { deletedCount: 0 }; },
+        async createIndex() {}
+    };
+}
+const db = { collection: coll };
+const blobs = new Map();
+let storeDown = false;
+const store = {
+    async set(k, v, o) { if (storeDown) throw new Error("store down"); blobs.set(k, { data: Buffer.from(v), metadata: (o && o.metadata) || {} }); },
+    async getWithMetadata(k) { if (storeDown) throw new Error("store down"); return blobs.get(k) || null; },
+    async delete(k) { if (storeDown) throw new Error("store down"); blobs.delete(k); }
+};
+const isAdmin = e => e.headers["x-admin-token"] === "admin";
+const fakes = {
+    "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {}, ensureIndex: async () => {} },
+    "./_images": { imagesStore: () => store },
+    "./_auth": {
+        hasAccount: async e => isAdmin(e), canWrite: async e => isAdmin(e),
+        refuseWrite: async () => ({ statusCode: 403, headers: {}, body: "{}" }), roleOf: async () => "owner", WRITE_SCOPES: { owner: ["site"] },
+        usernameFromToken: () => "tester", isAuthorized: isAdmin,
+        UNAUTHORIZED: { statusCode: 401, headers: {}, body: "{}" }, AUTH_UNAVAILABLE: { statusCode: 503, headers: {}, body: "{}" }, isAuthUnavailable: () => false
+    },
+    "./_errors": { withErrorReporting: (n, f) => f }
+};
+const load0 = Module._load;
+Module._load = function (req, parent, ...r) { if (fakes[req] && parent && /netlify[\\/]functions/.test(parent.filename)) return fakes[req]; return load0.call(this, req, parent, ...r); };
+const FN = path.join(__dirname, "..", "netlify", "functions");
+const fn = name => require(path.join(FN, name + ".js"));
+const { signPlayer, COOKIE } = fn("_player");
+const cookieOf = id => `${COOKIE}=${signPlayer({ id, name: "Discord " + id, nick: "Nick" + id })}`;
+
+async function call(name, method, qs, body, { ip = "203.0.113.5", admin = false, player = null, origin } = {}) {
+    // Two entries a moment apart, as they are in life: the earlier is the entry.
+    if (method === "POST") await new Promise(done => setTimeout(done, 3));
+    const headers = { host: "x.test", "x-nf-client-connection-ip": ip };
+    if (admin) headers["x-admin-token"] = "admin";
+    if (player) headers.cookie = cookieOf(player);
+    if (origin) headers.origin = origin;
+    const r = await fn(name).handler({ httpMethod: method, headers, queryStringParameters: qs || {}, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.statusCode, headers: r.headers, raw: r.isBase64Encoded ? Buffer.from(r.body, "base64") : null, body: r.isBase64Encoded ? null : (() => { try { return JSON.parse(r.body); } catch (e) { return r.body; } })() };
+}
+
+module.exports = { rows, blobs, call, fn, cookieOf };
+if (require.main !== module) return;
+
+// ------------------------------------------------------------- pictures
+
+const seg = (m, body) => { const h = Buffer.from([0xff, m, 0, 0]); h.writeUInt16BE(body.length + 2, 2); return Buffer.concat([h, body]); };
+// An Exif section turned by `turn`, with "SECRETGPS" in it.
+const exif = turn => seg(0xe1, Buffer.concat([Buffer.from("Exif\0\0II*\0", "latin1"), Buffer.from([8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, turn, 0, 0, 0, 0, 0, 0, 0]), Buffer.from("SECRETGPS")]));
+const jpeg = (turn, tail = "pixels") => Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xe0, Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0", "latin1")), exif(turn), seg(0xfe, Buffer.from("SECRETGPS")), seg(0xdb, Buffer.alloc(65)), Buffer.from([0xff, 0xda]), Buffer.from(tail), Buffer.from([0xff, 0xd9])]);
+const chunk = (t, b) => { const h = Buffer.alloc(8); h.writeUInt32BE(b.length); h.write(t, 4, "latin1"); return Buffer.concat([h, b, Buffer.alloc(4)]); };
+const png = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", Buffer.alloc(13)), chunk("tEXt", Buffer.from("SECRETGPS")), chunk("eXIf", Buffer.from("SECRETGPS")), chunk("IDAT", Buffer.from("pixels")), chunk("IEND", Buffer.alloc(0)), Buffer.from("SECRETGPS")]);
+const url = (b, t = "image/jpeg") => `data:${t};base64,${b.toString("base64")}`;
+
+const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
+
+(async () => {
+    const now = Date.now();
+    rows.events = [
+        { id: "ev1", title: "Album Night", date: iso(now - H), endDate: iso(now + H) },
+        { id: "ev2", title: "Old Event", date: iso(now - 40 * D), endDate: iso(now - 39 * D) }
+    ];
+    const A = "event-albums", E = "event-entries";
+    let r;
+
+    // ---- which event takes an album
+    r = await call(E, "GET", { action: "open" });
+    assert.strictEqual(r.body.album, 0); assert.strictEqual(r.body.event.id, "ev1");
+    r = await call(A, "POST", {}, { op: "start", habboName: "Rat", count: 3 });
+    assert.strictEqual(r.status, 409); assert.strictEqual(r.body.album, false);
+    assert.strictEqual((await call(E, "PUT", { action: "album", event: "ev1" }, { album: true })).status, 403, "admins only");
+    r = await call(E, "PUT", { action: "album", event: "ev1" }, { album: true }, { admin: true });
+    assert.deepStrictEqual(r.body.albumEvents, ["ev1"]);
+    assert.strictEqual((await call(E, "PUT", { action: "album", event: "nope" }, { album: true }, { admin: true })).status, 404);
+    r = await call(E, "GET", { action: "open" });
+    assert.strictEqual(r.body.album, 40);
+    r = await call(E, "POST", {}, { habboName: "Rat", dataUrl: url(png(), "image/png") });
+    assert.strictEqual(r.status, 409); assert.strictEqual(r.body.album, true);
+
+    // ---- sending one
+    const start = (o, w) => call(A, "POST", {}, { op: "start", habboName: "Rat", count: 3, ...o }, w);
+    assert.strictEqual((await start({ count: 41 })).status, 400);
+    assert.strictEqual((await start({ count: 0 })).status, 400);
+    assert.strictEqual((await start({ count: "3" })).status, 400);
+    assert.strictEqual((await start({ habboName: "two words" })).status, 400);
+    assert.strictEqual((await start({}, { origin: "https://evil.test" })).status, 403);
+    r = await start();
+    assert.strictEqual(r.status, 201);
+    const d = r.body;
+    const send = (n, dataUrl, o = {}) => call(A, "POST", {}, { op: "picture", id: d.id, secret: d.secret, n, dataUrl, ...o });
+    const finish = x => call(A, "POST", {}, { op: "finish", id: x.id, secret: x.secret });
+    assert.strictEqual((await send(1, url(jpeg(6)), { secret: "0".repeat(48) })).status, 410, "the wrong secret");
+    assert.strictEqual((await send(4, url(jpeg(1)))).status, 400, "past the count");
+    assert.strictEqual((await send(1, url(Buffer.from("<svg>"), "image/png"))).status, 400, "not a picture");
+    assert.strictEqual((await send(1, url(Buffer.concat([jpeg(1), Buffer.alloc(4 * 1024 * 1024)])))).status, 400, "over 4MB");
+    assert.strictEqual((await send(1, url(jpeg(6)), { small: url(jpeg(1, "small")) })).status, 200);
+    assert.strictEqual((await send(2, url(png(), "image/png"))).status, 200);
+    r = await finish(d);
+    assert.strictEqual(r.status, 409); assert.deepStrictEqual(r.body.missing, [3]);
+    storeDown = true;
+    const quiet = console.error; console.error = () => {};
+    assert.strictEqual((await send(3, url(jpeg(1)))).status, 503);
+    console.error = quiet; storeDown = false;
+    assert.strictEqual((await send(3, url(jpeg(1)), { small: "data:image/jpeg;base64,AAAA" })).status, 200);
+    r = await finish(d);
+    assert.strictEqual(r.status, 201); assert.strictEqual(r.body.count, 3); assert.strictEqual(r.body.correction, false); assert.strictEqual(r.body.event.title, "Album Night");
+    const token = r.body.token;
+    assert.ok(/^[A-Za-z0-9]{16}$/.test(token));
+    assert.strictEqual((await finish(d)).body.token, token, "finishing twice is one album");
+    assert.strictEqual(rows.event_entries.length, 1);
+    assert.strictEqual((await send(1, url(jpeg(1)))).status, 409, "final once sent");
+
+    // ---- nothing of where it was taken is kept; which way up is
+    for (const [k, b] of blobs) assert.ok(!b.data.includes("SECRETGPS") || k.endsWith("t"), k + " still has its notes");
+    const first = blobs.get(`entries/albums/${d.id}/01`).data;
+    assert.ok(first.includes("pixels") && first.includes("Exif") && first[first.indexOf("Exif") + 6 + 8 + 2 + 9] === 6, "the turn is kept");
+    assert.ok(!blobs.get(`entries/albums/${d.id}/03`).data.includes("Exif"));
+    assert.ok(!blobs.has(`entries/albums/${d.id}/03t`), "a small copy that isn't a picture is left out");
+
+    // ---- seeing it
+    r = await call(A, "GET", { a: token });
+    assert.deepStrictEqual([r.body.name, r.body.event, r.body.count], ["Rat", "Album Night", 3]);
+    assert.strictEqual(Date.parse(r.body.deletesAt), Date.parse(rows.events[0].endDate) + 60 * D);
+    assert.ok(!("ip" in r.body) && !("from" in r.body));
+    r = await call(A, "GET", { a: token, n: "1" });
+    assert.strictEqual(r.headers["Content-Type"], "image/jpeg"); assert.ok(r.raw.equals(first));
+    r = await call(A, "GET", { a: token, n: "1", small: "1" });
+    assert.ok(r.raw.includes("small"));
+    assert.ok((await call(A, "GET", { a: token, n: "3", small: "1" })).raw.includes("pixels"), "no small copy: the full one");
+    assert.strictEqual((await call(A, "GET", { a: token, n: "2" })).headers["Content-Type"], "image/png");
+    for (const n of ["0", "4", "x", "-1"]) assert.strictEqual((await call(A, "GET", { a: token, n })).status, 404);
+    assert.strictEqual((await call(A, "GET", { a: "a".repeat(16) })).status, 404);
+    assert.strictEqual((await call("image", "GET", { key: `entries/albums/${d.id}/01` })).status === 200, false, "image.js keeps them from the public");
+    assert.strictEqual((await call("image", "GET", { key: rows.event_entries[0].image.key }, undefined, { admin: true })).status, 200, "and shows the Warren its thumbnail");
+
+    // ---- two an event, whoever it is
+    const whole = async (name, w, count = 1) => {
+        const s = await call(A, "POST", {}, { op: "start", habboName: name, count }, w);
+        if (s.status !== 201) return s;
+        for (let n = 1; n <= count; n++) assert.strictEqual((await call(A, "POST", {}, { op: "picture", id: s.body.id, secret: s.body.secret, n, dataUrl: url(jpeg(1)) }, w)).status, 200);
+        return call(A, "POST", {}, { op: "finish", id: s.body.id, secret: s.body.secret }, w);
+    };
+    r = await whole("Rat"); assert.strictEqual(r.status, 201); assert.strictEqual(r.body.correction, true);
+    r = await whole("rat"); assert.strictEqual(r.status, 429); assert.strictEqual(r.body.eventFull, true);
+
+    // ---- signed in: found again, and only by them
+    rows.players = [{ id: "77" }, { id: "88" }];
+    r = await whole("Mouse", { player: "77", ip: "203.0.113.77" }, 40);
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const mouse = r.body.token;
+    r = await call(A, "GET", { mine: "1" }, undefined, { player: "77" });
+    assert.deepStrictEqual(r.body.albums.map(a => [a.token, a.count, a.event]), [[mouse, 40, "Album Night"]]);
+    assert.strictEqual((await call(A, "GET", { mine: "1" }, undefined, { player: "88" })).body.albums.length, 0);
+    assert.strictEqual((await call(A, "GET", { mine: "1" })).body.albums.length, 0);
+
+    // ---- an event that closes while it is on its way
+    const late = (await start({ habboName: "Late", count: 1 }, { ip: "203.0.113.9" })).body;
+    await call(E, "PUT", { action: "open" }, { mode: "closed" }, { admin: true });
+    assert.strictEqual((await start({ habboName: "Later", count: 1 }, { ip: "203.0.113.10" })).status, 403);
+    await call(A, "POST", {}, { op: "picture", id: late.id, secret: late.secret, n: 1, dataUrl: url(jpeg(1)) });
+    assert.strictEqual((await finish(late)).status, 201);
+    await call(E, "PUT", { action: "open" }, { mode: "auto" }, { admin: true });
+
+    // ---- the Warren
+    r = await call(E, "GET", { find: "mous" }, undefined, { admin: true });
+    assert.deepStrictEqual(r.body.entries.map(x => [x.habboName, x.album.token, x.album.count]), [["Mouse", mouse, 40]]);
+    assert.ok(r.body.entries[0].album.deletesAt && !("small" in r.body.entries[0].album));
+    assert.strictEqual((await call(E, "GET", { find: "Discord 77" }, undefined, { admin: true })).body.entries.length, 1);
+    assert.strictEqual((await call(E, "GET", { find: ".*" }, undefined, { admin: true })).body.entries.length, 0, "searched as typed");
+    const mouseRow = rows.event_entries.find(x => x.album.token === mouse);
+    const has = id => [...blobs.keys()].filter(k => k.includes(id)).length;
+    assert.strictEqual(has(mouseRow.id), 40);
+    storeDown = true; console.error = () => {};
+    assert.strictEqual((await call(E, "DELETE", { id: mouseRow.id }, undefined, { admin: true })).status, 503);
+    console.error = quiet; storeDown = false;
+    assert.strictEqual((await call(E, "DELETE", { id: mouseRow.id }, undefined, { admin: true })).status, 200);
+    assert.strictEqual(has(mouseRow.id), 0);
+    assert.strictEqual((await call(A, "GET", { a: mouse })).status, 404, "taken down");
+
+    // ---- sixty days
+    const { sweep } = fn("album-sweep");
+    const left = (await start({ habboName: "Left", count: 2 }, { ip: "203.0.113.11" })).body;
+    await call(A, "POST", {}, { op: "picture", id: left.id, secret: left.secret, n: 1, dataUrl: url(jpeg(1)) });
+    await sweep(db, store);
+    assert.strictEqual(has(left.id), 1, "still being sent");
+    await sweep(db, store, now + 3 * H);
+    assert.strictEqual(has(left.id), 0, "never finished"); assert.strictEqual(rows.event_album_drafts.length, 0);
+    assert.strictEqual(has(d.id), 4, "a finished one is kept");
+    await sweep(db, store, now + 60 * D);
+    assert.strictEqual(has(d.id), 4, "sixty days from the end, not the sending");
+    await sweep(db, store, now + 60 * D + 2 * H);
+    assert.strictEqual(has(d.id), 0);
+    r = await call(A, "GET", { a: token });
+    assert.strictEqual(r.status, 410); assert.strictEqual(r.body.gone, true);
+    assert.strictEqual((await call(A, "GET", { a: token, n: "1" })).status, 404);
+    assert.strictEqual(rows.event_entries.filter(x => x.album.gone).length, 3, "the entries stay");
+    assert.strictEqual((await call(E, "GET", {}, undefined, { admin: true })).status, 200);
+
+    // ---- one picture, as ever
+    await call(E, "PUT", { action: "album", event: "ev1" }, { album: false }, { admin: true });
+    r = await call(E, "POST", {}, { habboName: "Single", dataUrl: url(png(), "image/png") }, { ip: "203.0.113.50" });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body)); assert.strictEqual(r.body.correction, false);
+    r = await call(E, "POST", {}, { habboName: "Single", dataUrl: url(png(), "image/png") }, { ip: "203.0.113.50" });
+    assert.strictEqual(r.status, 201); assert.strictEqual(r.body.correction, true);
+    r = await call(E, "POST", {}, { habboName: "Single", dataUrl: url(png(), "image/png") }, { ip: "203.0.113.50" });
+    assert.strictEqual(r.status, 429);
+    const one = rows.event_entries.find(x => x.habboName === "Single");
+    assert.ok(blobs.has(one.image.key));
+    assert.strictEqual((await call(E, "DELETE", { id: one.id }, undefined, { admin: true })).status, 200);
+    assert.ok(!blobs.has(one.image.key));
+
+    console.log("event albums: all passed");
+})().catch(e => { console.error(e); process.exit(1); });

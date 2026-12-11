@@ -799,10 +799,8 @@ function darkRole(r, g, b, alpha) {
     if (alpha !== undefined && alpha < 0.6) return null;
     const [h, s, l] = rgbToHsl(r, g, b);
     const brown = isBrown(h, s, l);
-    /* The console frame's yellow (#ffcb00, .console-frame, which is also
-       Fallin' Furni's window): its corners and edges are sprites, so its
-       flat fill takes exactly what the sprites take (toPurple then
-       sinkArt), or the frame comes out in two shades. */
+    /* A strong yellow fill: exactly what the sprites beside it take
+       (toPurple then sinkArt), or the two come out in two shades. */
     if (ROLE === "fill" && brown && s > 0.8 && l > 0.4) {
         const px = toPurple(r, g, b);
         return px ? sinkArt(px) : null;
@@ -816,6 +814,50 @@ function darkRole(r, g, b, alpha) {
         return hslToRgb(ACCENT_HUE, Math.min(FADE_SAT_MAX, s * FADE_SAT) * 0.6, CEIL - 0.04 - l * 0.25);
     }
     return null;
+}
+/* THE CONSOLE IS NEVER RECOLOURED (11 Dec 2026, the owner's): "it should
+   always be its flagship yellow", under every palette, skin, dark and light.
+   Every window in the console's frame is one: the Habbo Console, Your
+   Profile, Fallin' Furni's, Pura Panic's, Scout's.
+
+   Everything inside the frame goes back to the site's own colours, not only
+   the rules with "console" in them: the generic ones (.btn-enter-mini, a
+   table, a focus ring) paint in there as well, and .console-blurb and its
+   kin are also worn outside it, by the landing page's privacy window, where
+   a palette still applies. So it is done by place. Each palette rule is told
+   not to match inside a console (outsideConsole), which leaves style.css's
+   own to paint it, in its own order; :where() adds no specificity, so the
+   rule is unchanged everywhere else. The palette's variables still reach in
+   by inheritance, so they are set back on the frame (consoleOwn). */
+const CONSOLES = ".console-frame, .select-list.is-console";
+const NOT_CONSOLE = ":where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))";
+// Parts only ever found inside a console: their rules are left out whole.
+const CONSOLE_PART = /\.(?:console-(?:frame|border|top-pattern|title|close-btn|tabs?|tab-btn|tab-label|screen|screen-shadow|screen-scroll)|profile-console[\w-]*|select-list\.is-console)(?![\w-])/;
+// And places no console is ever in: their rules need no telling.
+const NEVER_CONSOLE = /#search-wrap|#browse-window|\.admin-|\.wiz|\.opening|\.chrome-nav|\.site-header|\.brand-/;
+function outsideConsole(css) {
+    const own = `[data-theme="${THEME}"]`;
+    return css.split("\n").map(line => {
+        const m = /^(\s*)((?:html|:root)?\[data-theme="[a-z]+"\][^{}]*\s[^{}]*?)(,| \{)$/.exec(line);
+        if (!m || !m[2].includes(own) || NEVER_CONSOLE.test(m[2])) return line;
+        // Before the pseudo-element, if it ends in one: nothing but a state may follow those.
+        const last = m[2].search(/::?(?:before|after|placeholder|selection|marker|backdrop|-webkit-|-moz-|file-selector)[^\s>+~]*$/);
+        const at = last === -1 ? m[2].length : last;
+        return m[1] + m[2].slice(0, at) + NOT_CONSOLE + m[2].slice(at) + m[3];
+    }).join("\n");
+}
+function consoleOwn(css) {
+    const root = /:root\s*\{([^}]*)\}/.exec(css)[1];
+    const vars = root.split(";").map(d => d.trim()).filter(d => /^--/.test(d) && !/^--cursor/.test(d));
+    const own = `[data-theme="${THEME}"]`, all = CONSOLES.split(", ");
+    return `
+/* The console keeps the site's own colours (tools/themes.js, CONSOLES). */
+${all.map(c => own + " " + c).join(",\n")} {
+${vars.map(d => "    " + d + ";").join("\n")}
+}
+/* And the type it would inherit from a page in the site's own colours. */
+:where(${all.map(c => own + " " + c).join(", ")}) { color: var(--parchment); }
+`;
 }
 /* The art's light end, for dark mode: the cream sprites (the search drawer,
    the active tab, the spines) are fills too. Squeezed rather than turned,
@@ -930,15 +972,6 @@ function lightExtras() {
 }
 [data-theme="${THEME}"] .guess-option.is-wrong .guess-option-mark {
     color: var(--danger);
-}
-/* The console's dropdowns' own options (1 Nov 2026, the bug scan): their
-   dark grey is a fill, so it turned to ice, while the console's type stays
-   white for its dark screen. Wherever the browser draws the list itself
-   (type-ahead on a closed select, or anywhere js/select-list.js does not
-   open its own) the options read white on ice. The console's grey again. */
-[data-theme="${THEME}"] .console-select option,
-[data-theme="${THEME}"] .console-select optgroup {
-    background: #2b2b2b;
 }
 /* A maze marked Completed, and To Do's "clearing" state (1 Nov 2026, the
    bug scan): their green button is a gradient whose lower stop is dark
@@ -1109,12 +1142,6 @@ function darkExtras() {
 [data-theme="${THEME}"] #opening-search-input:focus-visible {
     outline-color: var(--parchment);
 }
-/* The Console's unread count (2 Nov 2026): a tab of the screen's own white,
-   a fill, so it sank to a graphite under its dark figure. The screen's type
-   colour here (see dimWhite), as it is the type's #eee in classic. */
-[data-theme="${THEME}"] .console-unread-badge {
-    background: ${asHex(...hslToRgb(ACCENT_HUE, 0.12, CONSOLE_CEIL - (1 - 0xee / 255) * 0.5))};
-}
 `;
 }
 function darkCorrections() {
@@ -1126,12 +1153,6 @@ function darkCorrections() {
 [data-theme="${THEME}"] .opening {
     --opening-cream: ${cream};
     --opening-ink: ${ink};
-}
-
-/* The console frame's title (the Habbo Console, Fallin' Furni's window):
-   the frame is graphite here, so its title is the light ink, not black. */
-[data-theme="${THEME}"] .console-title {
-    color: ${ink};
 }
 ` + (INVERT ? lightExtras() : darkExtras());
 }
@@ -1455,7 +1476,7 @@ function recolourAssets() {
     const refs = [...new Set([
         ...[...css.matchAll(/url\('\.\.\/(assets\/img\/[^']+\.png)'\)/g)].map(m => m[1]),
         ...MARKUP_SPRITES
-    ])];
+    ])].filter(rel => !rel.startsWith("assets/img/console/"));   // never recoloured: see CONSOLES
 
     const done = [];
     for (const rel of refs) {
@@ -1491,12 +1512,6 @@ function recolourAssets() {
             // small lit marks, not fills, and sunk with the rest they all but
             // vanished.
             if (LAYER && !INVERT && !/topclose|modal_arrow/.test(rel)) px = sinkArt(px);
-            // The console's close and minimise boxes: the sprite's mark and
-            // outline (#996600) take the bar's title colour. Recoloured with
-            // the fill they came out two near-identical shades, with no X.
-            if (LAYER && /cnsl-top-(x-close|minimise)/.test(rel) && out[i] === 153 && out[i + 1] === 102 && out[i + 2] === 0) {
-                px = INVERT ? [0x19, 0x32, 0x57] : [0xc0, 0xb5, 0xa5];
-            }
             out[i] = px[0]; out[i + 1] = px[1]; out[i + 2] = px[2];
             changed++;
         }
@@ -1701,6 +1716,9 @@ function buildCss(recoloured) {
             }
             continue;
         }
+        // The console's own parts are never recoloured: see CONSOLES.
+        rule.selector = rule.selector.split(",").filter(one => !CONSOLE_PART.test(one)).join(",").trim();
+        if (!rule.selector) continue;
         CUR_SEL = rule.selector;
         IN_CHROME = isChromeRule(rule.selector);
         IN_LOUD = isLoudRule(rule.selector);
@@ -1811,6 +1829,7 @@ function buildCss(recoloured) {
 */
 `;
     let body = header + parts.join("\n\n") + "\n" + keptBlock(kept) + corrections() + (LAYER ? darkCorrections() : "");
+    body = outsideConsole(body) + consoleOwn(css);
     /* THE BAR AND THE FRAME ARE ONE COLOUR (4 Nov 2026, the owner's: frames not
        lining up, "2px thick lines around the edges"). In classic --chrome-fill IS
        window_frame.png's fill, so a titlebar and the panels filled with it melt
@@ -1908,54 +1927,6 @@ function corrections() {
     const subDark = contrast(bridge, hexToRgb(darkLabel))
                   > contrast(bridge, hexToRgb(paleLabel));
     const subLabel = subDark ? darkLabel : paleLabel;
-
-    /* THE CONSOLE'S TWO LABELS, MEASURED THE SAME WAY (27 Oct 2026, the
-       overnight scan).
-
-       The active tab's label was left to the transform, which darkened
-       classic's #996600 along with everything else, onto a tab sprite the
-       transform had darkened too: 1.29:1 in Witching Hour, 1.50:1 in Frost
-       — the selected tab was the one whose name could not be read. Its
-       unselected neighbours were already inverted (the list further down);
-       this one out-specifies that rule (three classes), so it needs its
-       own. And the title, on the frame's own fill, came to 2.1-4.1:1.
-
-       Both are measured, as the sub-nav's label is: the dark label and the
-       pale against what they actually sit on, and the better one taken;
-       short of 4.5:1, pushed to black or white on the same side. The tab
-       is read out of the recoloured sprites themselves — every opaque
-       pixel in the band the label covers, on all four active tabs, and the
-       label has to clear the worst of them. The title sits on the frame's
-       flat fill (.console-frame's #ffcb00, recoloured as the generated rule
-       recolours it), between the grips. */
-    function measuredLabel(grounds) {
-        const worst = label => Math.min(...grounds.map(g => contrast(g, hexToRgb(label))));
-        const darkWins = worst(darkLabel) >= worst(paleLabel);
-        let label = darkWins ? darkLabel : paleLabel;
-        if (worst(label) < 4.5) label = darkWins ? "#000000" : "#ffffff";
-        return { label, ratio: worst(label) };
-    }
-    const tabGrounds = [];
-    for (const tab of ["profile", "contact", "people", "privacy"]) {
-        const file = path.join(ROOT, "assets/img", THEME, "console", "cnsl-tab-site-" + tab + "-active.png");
-        if (!fs.existsSync(file)) continue;
-        const img = decodePng(fs.readFileSync(file));
-        // .console-tab-label: top 27px, 0.4rem (6.4px) type; inset from the tab's bevelled sides.
-        for (let y = 27; y < 35; y++) {
-            for (let x = 6; x < img.width - 6; x++) {
-                const i = (y * img.width + x) * 4;
-                if (img.data[i + 3] < 128) continue;
-                const px = [img.data[i], img.data[i + 1], img.data[i + 2]];
-                if (!tabGrounds.some(g => g[0] === px[0] && g[1] === px[1] && g[2] === px[2])) tabGrounds.push(px);
-            }
-        }
-    }
-    const tabLabel = tabGrounds.length ? measuredLabel(tabGrounds) : { label: paleLabel, ratio: NaN };
-    const consoleFill = toPurple(0xff, 0xcb, 0x00) || [0xff, 0xcb, 0x00];
-    const titleLabel = measuredLabel([consoleFill]);
-    for (const [what, m] of [["console tab label", tabLabel], ["console title", titleLabel]]) {
-        if (!(m.ratio >= 4.5)) console.warn("  !! " + THEME + ": the best " + what + " is " + m.label + " at " + m.ratio.toFixed(2) + ":1");
-    }
 
     /* THE LABELS ON AN --amber FILL, MEASURED THE SAME WAY.
 
@@ -2070,7 +2041,6 @@ function corrections() {
 [data-theme="${THEME}"] .chrome-body .btn,
 [data-theme="${THEME}"] .modal-body .btn,
 [data-theme="${THEME}"] .chrome-nav-btn.active,
-[data-theme="${THEME}"] .console-tab-label,
 [data-theme="${THEME}"] .featured-frame .chrome-nav-btn-recommended {
     color: ${paleLabel};
 }
@@ -2107,18 +2077,6 @@ function corrections() {
 [data-theme="${THEME}"] .chrome-nav-top .chrome-nav-btn.active {
     color: ${darkLabel};
     text-shadow: none;
-}
-
-/* The console's selected tab and its title: measured, not inverted (see
-   tools/themes.js). The tab label ${tabLabel.ratio.toFixed(2)}:1 on its sprite at its
-   worst pixel, the title ${titleLabel.ratio.toFixed(2)}:1 on the frame. Three classes on the
-   tab, as style.css has it, so it beats the generated one. */
-[data-theme="${THEME}"] .console-tab-btn.active .console-tab-label {
-    color: ${tabLabel.label};
-}
-
-[data-theme="${THEME}"] .console-title {
-    color: ${titleLabel.label};
 }
 
 /* ------------------------------------------------ SPRITES IN THE MARKUP

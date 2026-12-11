@@ -1,0 +1,90 @@
+/* EVENT ALBUMS (11 Dec 2026, the owner's): an event entry of up to forty
+   pictures instead of one, for the events the Warren sets to take them, seen
+   by anybody with its link, /submission/<token>.
+   People are told "submission", never "album" (the owner's, 11 Dec 2026).
+
+   An album is an event_entries row like any other, judged, drawn and deleted
+   as one, with `album` beside its `image` (the first picture, for the
+   Warren's thumbnail):
+
+     album: { token, count, bytes, gone? }
+
+   The pictures are in the image store under entries/albums/<entry id>/,
+   numbered from 01, each with a small copy ("01t") for the grid. entries/ is
+   closed to the public in image.js: the only public way to one is
+   event-albums.js, by the album's link, which asks the database first, so a
+   deleted album's link stops working.
+
+   Kept KEEP_DAYS after the event ends, then the pictures go and the row stays
+   with `gone` set: it may have won, and the draw log names it.
+
+   Here: what event-albums.js (sending and viewing), event-entries.js (the
+   Warren) and album-sweep.js (the clean-up) all need. */
+const crypto = require("crypto");
+
+const ALBUM_MAX = 40;
+const KEEP_DAYS = 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// How long an event with no usable end date runs: js/event-status.js's rule.
+const DEFAULT_EVENT_MS = 3 * 60 * 60 * 1000;
+
+const CONFIG = "event_entries_config";
+const DRAFTS = "event_album_drafts";
+const KEY_PREFIX = "entries/albums/";
+
+/* No 0/O, 1/l/I, and no marks: it gets read out, and a link ending in "-"
+   loses it in some apps. 16 of 55 characters is 92 bits. */
+const LETTERS = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const TOKEN = /^[A-Za-z0-9]{16}$/;
+function newToken() {
+    let out = "";
+    while (out.length < 16) out += LETTERS[crypto.randomInt(LETTERS.length)];
+    return out;
+}
+
+const pictureKey = (id, n, small) => `${KEY_PREFIX}${id}/${String(n).padStart(2, "0")}${small ? "t" : ""}`;
+function pictureKeys(id, count) {
+    const keys = [];
+    for (let n = 1; n <= Math.min(ALBUM_MAX, count); n++) keys.push(pictureKey(id, n, false), pictureKey(id, n, true));
+    return keys;
+}
+
+/* Every picture of one album, ten at a time. The store answers a key that is
+   already gone without throwing, so a throw is the store being unreachable,
+   and the caller keeps its row to try again. */
+async function deletePictures(store, id, count) {
+    const keys = pictureKeys(id, count);
+    for (let i = 0; i < keys.length; i += 10) await Promise.all(keys.slice(i, i + 10).map(k => store.delete(k)));
+}
+
+/* An event's running time, [start, end) in ms, or null for an event with no
+   usable start date. */
+function spanOf(ev) {
+    const start = ev && ev.date ? Date.parse(ev.date) : NaN;
+    if (!Number.isFinite(start)) return null;
+    let end = ev.endDate ? Date.parse(ev.endDate) : NaN;
+    if (!Number.isFinite(end) || end <= start) end = start + DEFAULT_EVENT_MS;   // as js/event-status.js
+    return { start, end };
+}
+
+/* When an album's pictures go: KEEP_DAYS after its event ends, as the event's
+   dates stand now. Counted from when it was sent for one with no event, or
+   whose event has no date or has been deleted. */
+function deletesAt(row, ev) {
+    const sent = new Date(row.createdAt).getTime();
+    const span = spanOf(ev);
+    return new Date(Math.max(sent, span ? span.end : 0) + KEEP_DAYS * DAY_MS);
+}
+
+/* Which events take albums: their ids, "none" for entries filed under no
+   event. One row, so reading it is one lookup. */
+async function albumEvents(db) {
+    const row = await db.collection(CONFIG).findOne({ _id: "albums" });
+    return row && Array.isArray(row.events) ? row.events.filter(x => typeof x === "string") : [];
+}
+const takesAlbums = async (db, ev) => (await albumEvents(db)).includes(ev ? ev.id : "none");
+
+module.exports = {
+    ALBUM_MAX, KEEP_DAYS, DAY_MS, CONFIG, DRAFTS, TOKEN,
+    newToken, pictureKey, pictureKeys, deletePictures, spanOf, deletesAt, albumEvents, takesAlbums
+};

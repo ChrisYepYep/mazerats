@@ -150,13 +150,14 @@ const PRIVACY_SECTIONS = [
             "No IP address is kept with any of it. Deleting your account removes all of it."
         ]
     },
-    /* contact.js, dead-end-leads.js, event-entries.js. */
+    /* contact.js, dead-end-leads.js, event-entries.js, event-albums.js and album-sweep.js. */
     {
         heading: "Messages and submissions.",
         points: [
             "Contact Us keeps your message, Habbo name and, if you give one, a Discord handle. If you're signed in it uses your Discord name, username and ID instead.",
             "Add Maze Info keeps what you write, which maze or event it's about, a Habbo name if you give one and, if you're signed in, your Discord name, username and ID. You need to be signed in to send pictures. Accepted pictures go into the archive, and rejected ones are deleted straight away.",
             "Event Submission keeps your Habbo name, your picture, which event it's for and, if you're signed in, your Discord details. Only the admins judging the event see the picture.",
+            "Some events take a submission of up to 40 pictures instead. That gets a link, and anyone who has the link can see the pictures and your Habbo name. We remove details like where a photo was taken. The pictures are deleted 60 days after the event, or sooner if you ask us.",
             "When a prize draw winner is announced in an article, the wheel shown there has the Habbo names of everyone whose entry was approved, so anyone can watch it spin. It stays in the article after the event.",
             "All three keep the IP address they were sent from, only to deal with spam and abuse. It's removed after 30 days. Event entries also keep a scrambled code for two days, to count how many have been sent.",
             "Messages and submissions are kept until an admin deletes them. Ask and we'll delete yours. If a submission of yours is accepted, your name may go on the Contributors list."

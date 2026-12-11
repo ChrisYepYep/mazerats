@@ -1,0 +1,138 @@
+/* An event album's own page, /submission/<token> (11 Dec 2026, the owner's):
+   album.html, filled from netlify/functions/event-albums.js. Everything in it
+   came from a stranger and is set as text, never markup. */
+(function () {
+    "use strict";
+    const FN = "/.netlify/functions/event-albums";
+    const $ = id => document.getElementById(id);
+    const title = $("album-title"), facts = $("album-facts"), grid = $("album-grid"), until = $("album-until"), copyBtn = $("album-copy");
+    const m = /^\/submission\/([A-Za-z0-9]{16})\/?$/.exec(location.pathname);
+    const token = m && m[1];
+    const pic = (n, small) => `${FN}?a=${token}&n=${n}${small ? "&small=1" : ""}`;
+    const day = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : ""; };
+
+    function nothing(head, words, again) {
+        title.textContent = head;
+        facts.textContent = words;
+        $("album-again").hidden = !again;
+        document.title = `${head} | Maze Rats`;
+    }
+
+    async function load() {
+        $("album-again").hidden = true;
+        if (!token) { nothing("No submission here", "Check the link: it should end in sixteen letters and numbers."); return; }
+        let res, data = {};
+        try {
+            res = await fetch(`${FN}?a=${token}`, { headers: { Accept: "application/json" } });
+            data = await res.json().catch(() => ({}));
+        } catch (e) { res = null; }
+        if (res && res.status === 410) { nothing("This submission has been deleted", "Pictures are kept for 60 days after their event ends."); return; }
+        if (res && res.status === 404) { nothing("No submission here", "The link may be wrong, or the submission may have been taken down."); return; }
+        if (!res || !res.ok || !data.count) { nothing("The submission couldn't be opened", "Check your connection and try again in a moment.", true); return; }
+        draw(data);
+    }
+
+    let count = 0, name = "";
+    function draw(a) {
+        count = a.count;
+        name = a.name;
+        title.textContent = `${a.name}'s submission`;
+        document.title = `${a.name}'s submission | Maze Rats`;
+        facts.textContent = [a.event, `${a.count} picture${a.count === 1 ? "" : "s"}`, `Sent ${day(a.createdAt)}`].filter(Boolean).join(" · ");
+        until.textContent = `This submission will be deleted on ${day(a.deletesAt)}. Save anything you'd like to keep before then.`;
+        until.hidden = copyBtn.hidden = false;
+        for (let n = 1; n <= count; n++) {
+            const li = document.createElement("li");
+            const b = document.createElement("button");
+            b.type = "button";
+            b.setAttribute("aria-label", `Picture ${n} of ${count}`);
+            const img = document.createElement("img");
+            img.alt = "";
+            img.loading = n > 12 ? "lazy" : "eager";
+            img.decoding = "async";
+            img.onerror = () => { img.remove(); b.textContent = "Couldn't load"; };
+            img.src = pic(n, true);
+            b.appendChild(img);
+            b.addEventListener("click", () => open(n));
+            li.appendChild(b);
+            grid.appendChild(li);
+        }
+    }
+
+    // ---- one picture, full size ----
+
+    const box = $("album-viewer"), big = $("album-big"), counter = $("album-counter");
+    const prev = $("album-prev"), next = $("album-next"), shut = $("album-shut");
+    let at = 0;
+    const isOpen = () => at > 0;
+
+    function show(n) {
+        at = n;
+        // The little one first, in its place, until the full one has come.
+        const full = new Image();
+        big.classList.add("is-loading");
+        big.src = pic(n, true);
+        big.alt = `Picture ${n} of ${count} from ${name}'s submission`;
+        full.onload = () => { if (at === n) { big.src = full.src; big.classList.remove("is-loading"); } };
+        full.onerror = () => { if (at === n) { big.classList.remove("is-loading"); counter.textContent = `${n} of ${count}: couldn't load this one full size`; } };
+        counter.textContent = `${n} of ${count}`;
+        full.src = pic(n, false);
+        if (n < count) new Image().src = pic(n + 1, false);
+    }
+    const step = by => { if (count > 1) show((at - 1 + by + count) % count + 1); };
+
+    function open(n) {
+        prev.hidden = next.hidden = count < 2;
+        box.classList.add("open");
+        document.documentElement.classList.add("album-viewing");
+        show(n);
+        shut.focus({ preventScroll: true });
+    }
+    function close() {
+        const back = grid.children[at - 1];
+        at = 0;
+        box.classList.remove("open");
+        document.documentElement.classList.remove("album-viewing");
+        big.removeAttribute("src");
+        // At the picture last looked at, not the one first pressed.
+        if (back) { const b = back.querySelector("button"); b.focus({ preventScroll: true }); back.scrollIntoView({ block: "nearest" }); }
+    }
+    prev.addEventListener("click", () => step(-1));
+    next.addEventListener("click", () => step(1));
+    shut.addEventListener("click", close);
+    box.addEventListener("click", e => { if (e.target === box) close(); });
+    document.addEventListener("keydown", e => {
+        if (!isOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === "Escape") close();
+        else if (e.key === "ArrowLeft") step(-1);
+        else if (e.key === "ArrowRight") step(1);
+        else if (e.key === "Tab") {
+            const stops = [shut, prev, next].filter(b => !b.hidden);
+            const i = stops.indexOf(document.activeElement);
+            stops[(i + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+        } else return;
+        e.preventDefault();
+    });
+    // A sideways swipe, one finger only: two are a pinch.
+    let from = null;
+    box.addEventListener("touchstart", e => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+    box.addEventListener("touchend", e => {
+        const to = e.changedTouches[0];
+        if (from && !(window.visualViewport && visualViewport.scale > 1.05)) {
+            const dx = to.clientX - from.clientX, dy = to.clientY - from.clientY;
+            if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+        }
+        from = null;
+    });
+
+    let backTo = 0;
+    copyBtn.addEventListener("click", async () => {
+        let ok = false;
+        try { await navigator.clipboard.writeText(location.origin + "/submission/" + token); ok = true; } catch (e) { /* the address bar has it */ }
+        copyBtn.textContent = ok ? "Copied" : "Copy it from the address bar";
+        clearTimeout(backTo);
+        backTo = setTimeout(() => { copyBtn.textContent = "Copy link"; }, 2500);
+    });
+    $("album-again").addEventListener("click", load);
+    load();
+})();

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- Served at /submission/<token>: everything on it is asked for from the root. -->
+    <base href="/">
+    <!-- Error reporting, first, and the build it was deployed as: see the
+         note on these two lines in home.html's <head> (28 Sept 2026). -->
+    <meta name="mazerats:build" content="dev">
+    <script src="/js/error-report.js?v=6"></script>
+    <!-- Fonts: self-hosted, declared in css/style.css (2 Nov 2026); see home.html. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#120c07">
+    <title>Event Submission | Maze Rats</title>
+    <meta name="description" content="Pictures from a Maze Rats event.">
+    <!-- For whoever has the link, and nobody's search results. The preview a
+         pasted link gets says whose site it is and no more: an album is a
+         stranger's pictures, and nobody has looked at them yet. -->
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <meta property="og:site_name" content="Maze Rats">
+    <meta property="og:title" content="Event Submission | Maze Rats">
+    <meta property="og:description" content="Pictures from a Maze Rats event.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://mazerats.net/assets/img/og-thumbnail.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://mazerats.net/assets/img/og-thumbnail.png">
+    <meta property="og:image:alt" content="MAZE RATS, Every maze. One place., in gold letters beside a pixel-art grey rat, on a dark brown maze pattern">
+    <meta name="twitter:image:alt" content="MAZE RATS, Every maze. One place., in gold letters beside a pixel-art grey rat, on a dark brown maze pattern">
+    <!-- Bitmap copies of the MZ mark below, for the browsers that take no SVG
+         favicon (Safari, until recently) and for a phone's home screen, which
+         asks for a 180px picture of its own and showed a blank tile without
+         one. Absolute paths, so a page served at /maze/x still finds them. -->
+    <link rel="icon" href="/assets/icons/favicon.ico" sizes="32x32">
+    <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+    <!-- The name, picture and colours a phone uses for Add to Home Screen (30 Nov 2026). -->
+    <link rel="manifest" href="/assets/icons/site.webmanifest">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23120c07'/%3E%3Ctext x='32' y='44' font-family='Georgia, serif' font-size='26' font-weight='700' fill='%23e6b866' text-anchor='middle'%3EMZ%3C/text%3E%3C/svg%3E">
+    <!-- The palette. The theme's stylesheet has a fixed slot straight AFTER
+         style.css (the empty link below), and this script only gives it an
+         address. It used to create the link and append it itself, which, run
+         from above style.css, put the theme BEFORE style.css on every repeat
+         visit, while js/api.js appends it after: one page, cascaded two ways
+         depending on which of them got there first.
+
+         A link the parser made also holds up the first paint once it has an
+         href, where one made by script does not, so the theme is in place
+         before anything is drawn and there is no brown frame for a moment
+         first. <html> gets data-theme in the same breath.
+
+         Read from localStorage because the real answer lives in the database and
+         arrives later: js/site.js fetches the site settings, applies whatever they
+         say and writes it here for next time. The cached value is therefore the
+         PREVIOUS visit's answer, which is right almost always and self-corrects
+         within one page load when it is not. A first-ever visitor has nothing
+         cached and gets classic, which is the default anyway. Classic leaves the
+         slot empty — a stylesheet link with no href loads nothing — and
+         js/api.js removes it outright.
+
+         Wrapped in try/catch: localStorage throws outright in some privacy modes,
+         and a colour scheme is not worth a blank page. -->
+    <link rel="stylesheet" href="css/style.css?v=15">
+    <link rel="stylesheet" href="css/album.css?v=1">
+    <link id="theme-css" rel="stylesheet" blocking="render">
+    <script>
+    /* THE FIRST PAINT'S PALETTE. The site's own (mazerats_theme), unless a
+       seasonal skin's palette is remembered for now (mazerats_skin_theme,
+       written by js/skin-wear.js) or, with none remembered, the last
+       settings skin-wear kept (mazerats_skin_cache) put a skin with a
+       palette on at this moment (27 Oct 2026, the bug scan): the first
+       visit to this page since a window opened painted the site's palette,
+       then changed to the skin's once skin-wear ran.
+
+       skinPalette is home.html's skinPaletteAt, which is skin-wear's
+       resolve() and themeOf() for the public: keep the three in step. The
+       same script, character for character, in index.html, privacy.html,
+       404.html, wizard.html and fallinfurni.html; the path is absolute
+       because the 404 page answers at any depth. */
+    (function () {
+        var PAIRED = { halloween: "witch", xmas: "frost", gta: "vice" };
+        function skinPalette(site, t) {
+            if (!site || typeof site !== "object") return null;
+            var mode = site.skin || "auto", i, j, w, s, e, y, years;
+            var list = Object.prototype.toString.call(site.skinSchedule) === "[object Array]" ? site.skinSchedule : [];
+            var isSkin = function (n) { return Object.prototype.hasOwnProperty.call(PAIRED, n); };
+            var themeOf = function (x) { return "theme" in x ? (x.theme || null) : (PAIRED[x.skin] || null); };
+            var instant = function (stamp, zone, year) {
+                var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(stamp || "");
+                if (!m) return NaN;
+                var Y = year != null ? year : Number(m[1]);
+                return zone === "utc" ? Date.UTC(Y, m[2] - 1, +m[3], +m[4], +m[5]) : new Date(Y, m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+            };
+            if (mode === "off") return null;
+            if (isSkin(mode)) {
+                for (i = 0; i < list.length; i++) if (list[i] && list[i].skin === mode) return themeOf(list[i]);
+                return PAIRED[mode];
+            }
+            for (i = 0; i < list.length; i++) {
+                w = list[i];
+                if (!w || !isSkin(w.skin)) continue;
+                y = new Date(t).getFullYear();
+                years = w.yearly ? [y - 1, y, y + 1] : [null];
+                for (j = 0; j < years.length; j++) {
+                    s = instant(w.from, w.zone, years[j]); e = instant(w.to, w.zone, years[j]);
+                    if (w.yearly && e <= s) e = instant(w.to, w.zone, years[j] + 1);      // across New Year
+                    if (s <= t && t < e) return themeOf(w);
+                }
+            }
+            return null;
+        }
+        try {
+            var t = localStorage.getItem("mazerats_theme"), k = JSON.parse(localStorage.getItem("mazerats_skin_theme") || "null"), p;
+            if (k && k.theme && Date.now() < k.until) t = k.theme;
+            else {
+                // Its own try: settings it cannot read still leave the site's palette painted.
+                try { p = skinPalette(JSON.parse(localStorage.getItem("mazerats_skin_cache") || "null"), Date.now()); } catch (e2) { p = null; }
+                if (p) t = p;
+            }
+            if (!t || t === "classic" || !/^[a-z]+$/.test(t)) return;
+            document.documentElement.setAttribute("data-theme", t);
+            document.getElementById("theme-css").href = "/css/theme-" + t + ".css";
+        } catch (e) { /* private mode, or something unreadable: the site's default */ }
+    })();
+    </script>
+    <!-- No visit counts here (no Umami, no js/track.js): the address is the
+         only key to the pictures, so it goes in nobody's statistics. -->
+    <!-- Dark mode (30 Oct 2026): a visitor's own switch, the bulb in the
+         archive window's grab bar, worn over whatever palette or skin is
+         showing. Under Frost, the Christmas palette, which is already dark,
+         the same switch gives LIGHT mode instead (the owner's). Both sheets
+         are built by tools/themes.js (css/theme-dark.css on html[data-dark],
+         css/theme-frostlight.css on html[data-light]), loaded only when worn,
+         and last in the head so they follow every other. Set here, before the
+         first paint, and again whenever the palette changes under the page.
+         And when the switch is pressed in another open tab (31 Oct 2026, the
+         bug scan): the storage event, so every tab follows without a reload. -->
+    <link id="dark-css" rel="stylesheet" blocking="render">
+    <link id="light-css" rel="stylesheet" blocking="render">
+    <script>(function(){var d=document.documentElement,dk=document.getElementById("dark-css"),lt=document.getElementById("light-css"),want=false;function sheet(l,h){if(!l.getAttribute("href"))l.href=h;}function apply(){var light=want&&d.getAttribute("data-theme")==="frost",dark=want&&!light;if(dark){sheet(dk,"/css/theme-dark.css");if(!d.hasAttribute("data-dark"))d.setAttribute("data-dark","");}else if(d.hasAttribute("data-dark"))d.removeAttribute("data-dark");if(light){sheet(lt,"/css/theme-frostlight.css");if(!d.hasAttribute("data-light"))d.setAttribute("data-light","");}else if(d.hasAttribute("data-light"))d.removeAttribute("data-light");}window.__mrDarkOn=function(){return want;};window.__mrDarkIsLight=function(){return d.getAttribute("data-theme")==="frost";};window.__mrSetDark=function(v){want=!!v;apply();try{localStorage.setItem("mazerats_dark",want?"1":"0");}catch(e){}};try{want=localStorage.getItem("mazerats_dark")==="1";}catch(e){}apply();try{new MutationObserver(apply).observe(d,{attributes:true,attributeFilter:["data-theme"]});}catch(e){}addEventListener("storage",function(e){if(e.key==="mazerats_dark"||e.key===null){want=e.newValue==="1";apply();}});})();</script>
+</head>
+<body data-page="album">
+
+    <a class="skip-link" href="#album-main">Skip to the pictures</a>
+
+    <header class="site-header">
+        <div class="brand-group">
+            <a class="brand" href="/home">
+                <span class="brand-text">MAZE RATS</span>
+                <span class="brand-tagline">Every maze. One place.</span>
+            </a>
+        </div>
+    </header>
+
+    <main class="legal-page album-page" id="album-main" tabindex="-1">
+        <div class="chrome-window legal-window">
+        <div class="chrome-titlebar">
+            <h2 aria-hidden="true">Event Submission</h2>
+            <a class="chrome-close" href="/home" aria-label="Close and go to the archive"><img src="/assets/img/modal_topclose_x.png" alt="" aria-hidden="true"></a>
+        </div>
+        <div class="chrome-frame">
+        <article class="legal-doc">
+            <!-- Filled by js/album.js. -->
+            <h1 id="album-title">Opening the submission…</h1>
+            <p class="album-facts" id="album-facts" role="status"></p>
+            <button type="button" class="view-switch-btn album-btn" id="album-copy" hidden>Copy link</button>
+            <button type="button" class="view-switch-btn album-btn" id="album-again" hidden>Try again</button>
+            <ul class="album-grid" id="album-grid"></ul>
+            <p class="album-until" id="album-until" hidden></p>
+            <noscript><p>The pictures need JavaScript to show.</p></noscript>
+        </article>
+        </div>
+        </div>
+    </main>
+
+    <div class="lightbox-overlay album-viewer" id="album-viewer" role="dialog" aria-modal="true" aria-label="Picture, full size">
+        <button type="button" class="lightbox-close" id="album-shut" aria-label="Close">×</button>
+        <button type="button" class="gallery-nav lightbox-prev" id="album-prev" aria-label="Previous picture">‹</button>
+        <img class="lightbox-img" id="album-big" alt="">
+        <button type="button" class="gallery-nav lightbox-next" id="album-next" aria-label="Next picture">›</button>
+        <span class="gallery-counter lightbox-counter" id="album-counter" aria-live="polite"></span>
+    </div>
+
+    <footer class="site-footer">
+        <p>Maze Rats is independent and not affiliated with, sponsored, supported, or endorsed by Sulake Oy or its affiliates. Any Habbo trademarks or intellectual property used here are done so in accordance with the Habbo Fan Site Policy.</p>
+        <p>&copy; 2026 Maze Rats. All rights reserved.</p>
+    </footer>
+
+    <script src="js/api.js?v=5"></script>
+    <script src="js/event-status.js?v=2"></script>
+    <script src="js/palette-wear.js?v=2"></script>
+    <script src="js/skin-wear.js?v=1"></script>
+    <script src="js/site.js?v=4"></script>
+    <script src="js/album.js?v=1"></script>
+    <script src="/js/presence-live.js?v=3" defer></script>
+</body>
+</html>

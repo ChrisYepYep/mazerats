@@ -1,0 +1,332 @@
+/* /.netlify/functions/event-albums: an event entry of many pictures, sent one
+   picture a request, and seen by its link (11 Dec 2026, the owner's). What an
+   album is and where it is kept: _albums.js. Which event takes one, and who
+   may enter it, is event-entries.js's, whose own checks are used here.
+
+   SENDING, from the console's Event Submission (js/console-album.js). Each is
+   a POST of JSON with an `op`:
+
+     start    { habboName, count, website }  ->  201 { id, secret }
+              Every check an entry has: entries open, not banned, the caps,
+              two entries an event. Nothing is an entry yet, only a draft.
+     picture  { id, secret, n, dataUrl, small }  ->  200 { n }
+              Picture n of count, PNG or JPG, 4MB at most, as event-entries
+              takes; `small` is the page's own little copy for the grid, left
+              out if it isn't a fair one. Sent again, it is written again: a
+              retry never does harm.
+     finish   { id, secret }  ->  201 { token, count, event, correction }
+              Or 409 { missing: [n, ...] }. The entry is made here and the
+              link works from now on. It is final: the draft takes no more
+              pictures. Asked again, the same answer.
+
+   An event that closes while an album is on its way still takes it: it was
+   open when the sending started. A draft never finished is deleted, pictures
+   and all, once it is two hours old (album-sweep.js).
+
+   SEEING
+   GET ?mine=1      The signed-in player's own albums, newest first.
+   GET ?a=<token>   { name, event, count, createdAt, deletesAt }
+   GET ?a=<token>&n=<n>[&small=1]   One picture. */
+const crypto = require("crypto");
+const { getDb, ensureUniqueIndex, ensureIndex } = require("./_db");
+const { livePlayerFrom, playerFrom } = require("./_player");
+const { clientIp, clientNet } = require("./_net");
+const { writeRefusal } = require("./_bans");
+const { SECURITY_HEADERS, headersFor } = require("./_headers");
+const { imagesStore } = require("./_images");
+const { strip } = require("./_strip-image");
+const A = require("./_albums");
+const E = require("./event-entries");
+
+const json = (statusCode, data) => ({
+    statusCode,
+    headers: { ...SECURITY_HEADERS, "Cache-Control": "no-store" },
+    body: JSON.stringify(data)
+});
+
+const SMALL_MAX = 120 * 1024;
+const DRAFT_MS = 2 * 60 * 60 * 1000;
+// Albums one sender, and one network, may have on the way at once.
+const DRAFTS_MINE = 4;
+const DRAFTS_NET = 12;
+/* Forty pictures at the 4MB limit is 160MB, and an entrant has two goes at an
+   event. The site's own ceiling is what a whole launch night could send. */
+const QUOTA = { sender: 400 * 1024 * 1024, site: 10 * 1024 * 1024 * 1024, kind: "a" };
+const MINE_MAX = 50;
+const ID = /^[0-9a-f-]{36}$/;
+const UNSAVED = "Your pictures couldn't be saved just now. Try again in a minute.";
+const LOST = "That took too long, so it has to be sent again from the start.";
+
+const same = (a, b) => typeof a === "string" && typeof b === "string" && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+let indexing = null;
+function ensureIndexes(db) {
+    if (!indexing) {
+        const attempt = p => Promise.resolve().then(p).catch(e => console.error("event-albums: index unavailable", e && e.message));
+        indexing = Promise.all([
+            attempt(() => ensureUniqueIndex(db.collection(A.DRAFTS), "id")),
+            attempt(() => ensureIndex(db.collection(A.DRAFTS), { createdAt: 1 })),
+            attempt(() => ensureIndex(db.collection(E.COLLECTION), { "album.token": 1 }))
+        ]);
+    }
+    return indexing;
+}
+
+// ------------------------------------------------------------------ sending
+
+async function start(event, db, body) {
+    const state = await E.entryState(db);
+    if (state.closed) return json(403, { error: state.message, closed: true });
+    if (!state.album) return json(409, { error: "This event takes one picture now. Choose it and send again.", album: false });
+    // A quiet success for the honeypot; its pictures find no draft.
+    if (E.text(body.website).trim()) return json(201, { id: crypto.randomUUID(), secret: crypto.randomBytes(24).toString("hex") });
+
+    const named = E.habboNameOf(body.habboName);
+    if (named.error) return json(400, { error: named.error });
+    const count = body.count;
+    if (!Number.isInteger(count) || count < 1) return json(400, { error: "Add some pictures of your entry." });
+    if (count > A.ALBUM_MAX) return json(400, { error: `You can send up to ${A.ALBUM_MAX} pictures.` });
+
+    const player = playerFrom(event);
+    const refusal = await writeRefusal(db, event, player ? player.id : null, { game: true });
+    if (refusal) return refusal;
+
+    const ip = clientIp(event), net = clientNet(event);
+    const caps = E.capsFor(db, { player, net, ev: state.ev, habboName: named.name });
+    const over = await caps.before();
+    if (over) return over;
+    const drafts = db.collection(A.DRAFTS);
+    const since = { $gte: new Date(Date.now() - DRAFT_MS) };
+    const open = { createdAt: since, done: { $exists: false } };
+    const mine = player ? { ...open, "from.id": player.id } : net ? { ...open, net, from: null } : null;
+    const BUSY = "You have submissions that were started and not finished. Wait a while, then try again.";
+    if (mine && await drafts.countDocuments(mine) >= DRAFTS_MINE) return json(429, { error: BUSY });
+    if (net && await drafts.countDocuments({ ...open, net }) >= DRAFTS_NET) return json(429, { error: BUSY });
+
+    const draft = {
+        id: crypto.randomUUID(),
+        secret: crypto.randomBytes(24).toString("hex"),
+        habboName: named.name,
+        ev: state.ev ? { id: state.ev.id, title: state.ev.title } : null,
+        count,
+        pictures: {},
+        from: player ? { id: player.id, name: player.name, username: player.username || null, nick: player.nick || null, verified: true } : null,
+        ip, net,
+        createdAt: new Date()
+    };
+    await drafts.insertOne(draft);
+    return json(201, { id: draft.id, secret: draft.secret });
+}
+
+async function draftOf(db, body) {
+    if (typeof body.id !== "string" || !ID.test(body.id)) return null;
+    const draft = await db.collection(A.DRAFTS).findOne({ id: body.id });
+    return draft && same(draft.secret, body.secret) ? draft : null;
+}
+
+const DATA_URL = /^data:[^;,]+;base64,([A-Za-z0-9+/=]*)$/;
+const bytesOf = dataUrl => { const m = DATA_URL.exec(E.text(dataUrl)); return m ? Buffer.from(m[1], "base64") : null; };
+
+async function picture(event, db, body) {
+    const draft = await draftOf(db, body);
+    if (!draft) return json(410, { error: LOST, restart: true });
+    if (draft.done) return json(409, { error: "That submission has been sent already." });
+    const n = body.n;
+    if (!Number.isInteger(n) || n < 1 || n > draft.count) return json(400, { error: "Invalid request body" });
+
+    const raw = bytesOf(body.dataUrl);
+    if (!raw || !raw.length) return json(400, { error: `Picture ${n} is empty.`, n });
+    if (raw.length > E.IMAGE_MAX_BYTES) return json(400, { error: `Picture ${n} is too big. Keep each under 4MB.`, n });
+    const kind = E.sniff(raw);
+    const clean = kind && strip(raw, kind.mime);
+    if (!clean) return json(400, { error: `Picture ${n} couldn't be read. Use PNG or JPG.`, n });
+    const little = bytesOf(body.small);
+    const littleKind = little && little.length <= SMALL_MAX ? E.sniff(little) : null;
+
+    const quota = await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, clean.length, QUOTA);
+    if (typeof quota !== "function") {
+        return json(429, { error: quota.over === "site" ? "Lots of pictures have arrived today, so the site is full up for now. Try again later."
+            : "That's as many pictures as can be sent today. Try again tomorrow." });
+    }
+    try {
+        const store = imagesStore();
+        await Promise.all([
+            store.set(A.pictureKey(draft.id, n, false), clean, { metadata: { contentType: kind.mime } }),
+            littleKind ? store.set(A.pictureKey(draft.id, n, true), little, { metadata: { contentType: littleKind.mime } }) : null
+        ]);
+    } catch (e) {
+        await quota();
+        console.error("event-albums: picture store failed", e && e.message);
+        return json(503, { error: UNSAVED });
+    }
+    await db.collection(A.DRAFTS).updateOne({ id: draft.id }, {
+        $set: { [`pictures.${n}`]: { type: kind.mime, bytes: clean.length, small: Boolean(littleKind) } }
+    });
+    return json(200, { n });
+}
+
+async function finish(event, db, body) {
+    const draft = await draftOf(db, body);
+    if (!draft) return json(410, { error: LOST, restart: true });
+    const entries = db.collection(E.COLLECTION);
+    const drafts = db.collection(A.DRAFTS);
+    const answer = row => json(201, {
+        token: row.album.token, count: row.album.count,
+        event: row.eventId ? { id: row.eventId, title: row.eventTitle || row.eventId } : null,
+        ...(row.eventId ? { correction: row.correction === true } : {})
+    });
+    const made = await entries.findOne({ id: draft.id });
+    if (made && made.album) return answer(made);
+    if (draft.done) return json(410, { error: "That submission has been deleted." });
+
+    const missing = [];
+    let bytes = 0;
+    const small = [];
+    for (let n = 1; n <= draft.count; n++) {
+        const p = draft.pictures && draft.pictures[n];
+        if (!p) { missing.push(n); continue; }
+        bytes += p.bytes || 0;
+        if (p.small) small.push(n);
+    }
+    if (missing.length) return json(409, { error: "Some of the pictures didn't arrive.", missing });
+
+    // Banned, or signed out, since it started.
+    const refusal = await writeRefusal(db, event, draft.from ? draft.from.id : null, { game: true });
+    if (refusal) return refusal;
+
+    const caps = E.capsFor(db, { player: draft.from, net: draft.net, ev: draft.ev, habboName: draft.habboName });
+    const entry = {
+        id: draft.id,
+        habboName: draft.habboName,
+        nameKey: caps.nameKey,
+        eventId: draft.ev ? draft.ev.id : null,
+        eventTitle: draft.ev ? draft.ev.title : null,
+        image: { key: A.pictureKey(draft.id, 1, small.includes(1)), contentType: draft.pictures[1].type, bytes: draft.pictures[1].bytes },
+        // `small`: the pictures that have a little copy.
+        album: { token: A.newToken(), count: draft.count, bytes, small },
+        from: draft.from,
+        ip: draft.ip,
+        net: draft.net,
+        status: "new",
+        note: "",
+        createdAt: new Date()
+    };
+    try {
+        await entries.insertOne({ ...entry });
+    } catch (e) {
+        // Pressed twice: the other one made it.
+        const row = e && e.code === 11000 ? await entries.findOne({ id: draft.id }) : null;
+        if (row && row.album) return answer(row);
+        throw e;
+    }
+    let over;
+    try {
+        over = await caps.after(entry);
+    } catch (e) {
+        await entries.deleteOne({ id: entry.id }).catch(() => {});
+        throw e;
+    }
+    // Its pictures go with the draft, at the next sweep.
+    if (over) { await entries.deleteOne({ id: entry.id }); return over; }
+    await drafts.updateOne({ id: draft.id }, { $set: { done: true } }).catch(() => {});
+    return answer(entry);
+}
+
+// ------------------------------------------------------------------- seeing
+
+async function eventsById(db, ids) {
+    const list = ids.length ? await db.collection("events").find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, title: 1, date: 1, endDate: 1 } }).toArray() : [];
+    return new Map(list.map(ev => [ev.id, ev]));
+}
+const titleOf = (row, ev) => (ev && ev.title) || row.eventTitle || null;
+
+async function mine(event, db) {
+    const player = await livePlayerFrom(db, event);
+    if (!player) return json(200, { albums: [], signedIn: false });
+    const rows = await db.collection(E.COLLECTION)
+        .find({ "from.id": player.id, "album.token": { $exists: true }, "album.gone": { $ne: true } }, { projection: { _id: 0, eventId: 1, eventTitle: 1, album: 1, createdAt: 1 } })
+        .sort({ createdAt: -1 }).limit(MINE_MAX).toArray();
+    const events = await eventsById(db, [...new Set(rows.map(r => r.eventId).filter(Boolean))]);
+    return json(200, {
+        signedIn: true,
+        albums: rows.map(r => ({
+            token: r.album.token, count: r.album.count, createdAt: r.createdAt,
+            event: titleOf(r, events.get(r.eventId)), deletesAt: A.deletesAt(r, events.get(r.eventId))
+        }))
+    });
+}
+
+/* Ten minutes at the edge and an hour in a browser, not the archive
+   pictures' day: a taken-down album has to be gone soon. */
+const PICTURE_HEADERS = {
+    "Cache-Control": "public, max-age=3600",
+    "Netlify-CDN-Cache-Control": "public, durable, s-maxage=600",
+    "Netlify-Vary": "query=a|n|small",
+    "X-Robots-Tag": "noindex"
+};
+const noPicture = (code, words) => ({ statusCode: code, headers: headersFor("text/plain; charset=utf-8", { "Cache-Control": "no-store" }), body: words });
+
+async function see(db, q) {
+    const wantsPicture = q.n !== undefined;
+    const no = () => (wantsPicture ? noPicture(404, "Not found") : json(404, { error: "There's no submission here." }));
+    if (!A.TOKEN.test(String(q.a))) return no();
+    const row = await db.collection(E.COLLECTION).findOne({ "album.token": q.a },
+        { projection: { _id: 0, id: 1, habboName: 1, eventId: 1, eventTitle: 1, album: 1, createdAt: 1 } });
+    if (!row || !row.album) return no();
+    if (row.album.gone) return wantsPicture ? no() : json(410, { error: "This submission's pictures have been deleted.", gone: true });
+
+    if (!wantsPicture) {
+        const ev = row.eventId ? (await eventsById(db, [row.eventId])).get(row.eventId) : null;
+        return json(200, {
+            name: row.habboName, event: titleOf(row, ev), count: row.album.count,
+            createdAt: row.createdAt, deletesAt: A.deletesAt(row, ev)
+        });
+    }
+    const n = /^\d{1,2}$/.test(q.n) ? Number(q.n) : 0;
+    if (n < 1 || n > row.album.count) return no();
+    const small = q.small === "1" && (row.album.small || []).includes(n);
+    const read = () => imagesStore().getWithMetadata(A.pictureKey(row.id, n, small), { type: "arrayBuffer" });
+    let found;
+    try {
+        found = await read().catch(() => new Promise(r => setTimeout(r, 150)).then(read));
+    } catch (e) {
+        console.error("event-albums: picture read failed", e && e.message);
+        return json(503, { error: "That picture couldn't be read just now." });
+    }
+    if (!found) return no();
+    const type = found.metadata && found.metadata.contentType === "image/png" ? "image/png" : "image/jpeg";
+    return { statusCode: 200, headers: headersFor(type, PICTURE_HEADERS), body: Buffer.from(found.data).toString("base64"), isBase64Encoded: true };
+}
+
+exports.handler = async (event) => {
+    const method = event.httpMethod;
+    if (method !== "GET" && method !== "POST") return json(405, { error: "Method not allowed" });
+    const q = event.queryStringParameters || {};
+    try {
+        const db = await getDb();
+        if (method === "GET") {
+            if (q.mine === "1") return await mine(event, db);
+            return await see(db, q);
+        }
+        if (!E.sameOrigin(event)) return json(403, { error: "Not from this site" });
+        let raw = event.body || "";
+        if (event.isBase64Encoded) raw = Buffer.from(raw, "base64").toString("utf8");
+        if (raw.length > E.BODY_MAX_CHARS) return json(413, { error: "That picture is too big. Keep each under 4MB." });
+        let body;
+        try { body = JSON.parse(raw || "{}"); } catch (e) { return json(400, { error: "Invalid request body" }); }
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json(400, { error: "Invalid request body" });
+        if (body.op === "picture") return await picture(event, db, body);
+        await Promise.all([ensureIndexes(db), E.ensureIndexes(db)]);
+        if (body.op === "start") return await start(event, db, body);
+        if (body.op === "finish") return await finish(event, db, body);
+        return json(400, { error: "Invalid request body" });
+    } catch (e) {
+        console.error("event-albums: request failed", e);
+        return json(503, { error: method === "GET" ? "The submission couldn't be opened just now. Try again in a minute." : UNSAVED });
+    }
+};
+
+/* Failures reported to /warren's Errors tab: see withErrorReporting in
+   _errors.js. Last, so it wraps the handler as finally defined above. */
+exports.handler = require("./_errors").withErrorReporting("event-albums", exports.handler);
+exports.DRAFT_MS = DRAFT_MS;

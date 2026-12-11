@@ -20929,6 +20929,9 @@ textarea.ctl-input.de-note {
         margin-bottom: calc(8px + 20px - 20px / 0.5625);
     }
 
+    /* An album's link (js/console-album.js), 6px over its buttons. */
+    .ca-link .console-input.console-input-line { margin-bottom: calc(6px + 20px - 20px / 0.5625); }
+
     .console-input.console-input-username,
     .console-input.console-input-discord {
         min-height: 0;
@@ -23132,6 +23135,72 @@ body.is-viewer #bans-add { display: none !important; }
 .console-entry-event[hidden] { display: none; }
 #console-page-entry .console-signed-as[hidden] { display: none; }
 
+/* An album's part of the form, and the links of those sent (11 Dec 2026;
+   js/console-album.js). */
+.ca-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ca-count { font-size: 0.5625rem; color: #eeeeee; }
+.ca-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: 4px;
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+}
+.ca-tile {
+    position: relative;
+    aspect-ratio: 1;
+    border: 1px solid rgba(238, 238, 238, 0.5);
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.25);
+}
+.ca-tile img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 1px; }
+.ca-tile img:not([src]) { visibility: hidden; }
+.ca-tile.is-bad { border-color: #ff8080; }
+.ca-remove {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    border: 0;
+    border-radius: 0 1px 0 2px;
+    background: rgba(0, 0, 0, 0.75);
+    cursor: var(--cursor-pointer);
+}
+/* A pixel X, 7 by 7. */
+.ca-remove::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    width: 1px;
+    height: 1px;
+    background: #eeeeee;
+    box-shadow: 1px 1px #eeeeee, 2px 2px #eeeeee, 3px 3px #eeeeee, -1px -1px #eeeeee, -2px -2px #eeeeee, -3px -3px #eeeeee,
+        1px -1px #eeeeee, 2px -2px #eeeeee, 3px -3px #eeeeee, -1px 1px #eeeeee, -2px 2px #eeeeee, -3px 3px #eeeeee;
+}
+.ca-remove:hover { background: #000000; }
+#console-entry-add { margin-bottom: 12px; }
+.ca-mine { margin-top: 14px; padding-top: 4px; border-top: 1px dashed rgba(238, 238, 238, 0.5); }
+.ca-mine ul { margin: 0; padding: 0; list-style: none; }
+.ca-mine li { margin: 0 0 14px; }
+.ca-mine h4 { font-family: inherit; font-weight: 400; letter-spacing: normal; text-shadow: none; }
+.ca-mine-name { margin: 4px 0 2px; font-size: 0.5625rem; font-weight: 700; line-height: 1.4; color: #eeeeee; overflow-wrap: anywhere; }
+.ca-mine-what { margin: 0 0 5px; }
+.ca-link .console-input { margin-bottom: 6px; }
+.ca-link-btns { display: flex; gap: 8px; }
+/* Open is a link: the same box and line as the button beside it. */
+.ca-link-btns .console-btn { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; line-height: 1; text-decoration: none; }
+#console-thanks-link { margin: 8px 0 12px; }
+#console-thanks-link .ca-link-btns { justify-content: center; }
+@media (pointer: coarse) {
+    .ca-grid { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); }
+    .ca-remove { width: 26px; height: 26px; }
+    .ca-remove::before { top: 12px; left: 13px; }
+}
+
 /* The panel's "Entries go to" line, above the filters. */
 .ee-open {
     flex-wrap: wrap;
@@ -23142,6 +23211,9 @@ body.is-viewer #bans-add { display: none !important; }
 .ee-open:empty { display: none; }
 .ee-open .ctl-label { margin: 0; }
 .ee-open-now { margin: 0; }
+.ctl-input.ee-find { width: 100%; max-width: 320px; margin: 0 0 10px; }
+.ee-album { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; }
+.ee-album .de-lead-who { margin: 0; }
 
 /* A row leads with its picture: the thing being judged. */
 .chrome-list-row.ee-row { align-items: flex-start; gap: 12px; }

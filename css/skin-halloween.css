@@ -86,49 +86,19 @@ html[data-skin="halloween"] #events-archive-note { margin-left: calc(48px - var(
 
 /* A green glow on the words the site already lights. */
 
-/* THE CONSOLE IN WITCHING HOUR'S PURPLE, MUTED, whatever palette the site
-   is wearing (the owner's: "the purple but slightly more muted"). Witching
-   Hour's own console art desaturated by tools/skin-halloween-tabs.js, and
-   the two flat colours it printed, all by the one function: a CSS filter
-   was tried and left a dark ring where the border art met the fill. Each
-   rule outranks every palette's own (html + attribute + the palette's
-   selector), so it holds over Classic, Pumpkin, Purple and Crimson alike. */
-html[data-skin="halloween"] .console-frame { background: #6e438f; box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.22); }
-html[data-skin="halloween"] .console-border {
-    border-image-source: url("../assets/img/skin-halloween/console/witch/cnsl-frame-border.png");
-}
-html[data-skin="halloween"] .console-top-pattern::before,
-html[data-skin="halloween"] .console-top-pattern::after {
-    background-image: url("../assets/img/skin-halloween/console/witch/cnsl-top-pattern.png");
-}
-html[data-skin="halloween"] .console-close-btn {
-    border: none;
-    background-color: transparent;
-    background-image: url("../assets/img/skin-halloween/console/witch/cnsl-top-x-close.png");
-}
-/* Light lilac ink on the purple (26 Oct 2026, the bug scan): the title and
-   the open tab's label were the dark #2b173a, 2.2:1 on the frame and 1.3:1
-   on the pressed tab, so neither could be read. The open tab is the pressed
-   one, darker, and its label the brightest, as the site's own console lights
-   its open tab's label; the others a step dimmer. All over 6.5:1. */
-html[data-skin="halloween"] .console-title { color: #f4e6ff; text-shadow: none; }
-html[data-skin="halloween"] .console-tab-btn { border: none; background-color: transparent; }
-html[data-skin="halloween"] .console-tab-label { color: #d8c2ea; }
-html[data-skin="halloween"] .console-tab-btn.active .console-tab-label { color: #fbf5ff; }
-html[data-skin="halloween"] .console-frame::before { border-color: rgba(0, 0, 0, 0.45) transparent transparent rgba(0, 0, 0, 0.45); }
-html[data-skin="halloween"] .console-frame::after { border-color: transparent rgba(255, 255, 255, 0.5) rgba(255, 255, 255, 0.5) transparent; }
-
 /* Its tabs in costume (tools/skin-halloween-tabs.js): Profile a gravestone,
    Contact a witch, Source a zombie pair, and an eye looking back through
-   Privacy's glass, on the same muted purple. */
-html[data-skin="halloween"] #profile-btn { background-image: url("../assets/img/skin-halloween/console/witch/cnsl-tab-site-profile-inactive.png"); }
-html[data-skin="halloween"] #profile-btn.active { background-image: url("../assets/img/skin-halloween/console/witch/cnsl-tab-site-profile-active.png"); }
-html[data-skin="halloween"] #contact-btn { background-image: url("../assets/img/skin-halloween/console/witch/cnsl-tab-site-contact-inactive.png"); }
-html[data-skin="halloween"] #contact-btn.active { background-image: url("../assets/img/skin-halloween/console/witch/cnsl-tab-site-contact-active.png"); }
-html[data-skin="halloween"] #people-btn { background-image: url("../assets/img/skin-halloween/console/witch/cnsl-tab-site-people-inactive.png"); }
-html[data-skin="halloween"] #people-btn.active { background-image: url("../assets/img/skin-halloween/console/witch/cnsl-tab-site-people-active.png"); }
-html[data-skin="halloween"] #privacy-btn { background-image: url("../assets/img/skin-halloween/console/witch/cnsl-tab-site-privacy-inactive.png"); }
-html[data-skin="halloween"] #privacy-btn.active { background-image: url("../assets/img/skin-halloween/console/witch/cnsl-tab-site-privacy-active.png"); }
+   Privacy's glass, on the console's own yellow. The frame, title and labels
+   are the site's: the console is never recoloured (11 Dec 2026, the owner's;
+   it was a muted Witching Hour purple here). */
+html[data-skin="halloween"] #profile-btn { background-image: url("../assets/img/skin-halloween/console/classic/cnsl-tab-site-profile-inactive.png"); }
+html[data-skin="halloween"] #profile-btn.active { background-image: url("../assets/img/skin-halloween/console/classic/cnsl-tab-site-profile-active.png"); }
+html[data-skin="halloween"] #contact-btn { background-image: url("../assets/img/skin-halloween/console/classic/cnsl-tab-site-contact-inactive.png"); }
+html[data-skin="halloween"] #contact-btn.active { background-image: url("../assets/img/skin-halloween/console/classic/cnsl-tab-site-contact-active.png"); }
+html[data-skin="halloween"] #people-btn { background-image: url("../assets/img/skin-halloween/console/classic/cnsl-tab-site-people-inactive.png"); }
+html[data-skin="halloween"] #people-btn.active { background-image: url("../assets/img/skin-halloween/console/classic/cnsl-tab-site-people-active.png"); }
+html[data-skin="halloween"] #privacy-btn { background-image: url("../assets/img/skin-halloween/console/classic/cnsl-tab-site-privacy-inactive.png"); }
+html[data-skin="halloween"] #privacy-btn.active { background-image: url("../assets/img/skin-halloween/console/classic/cnsl-tab-site-privacy-active.png"); }
 
 /* THE BAT GAME's score (js/skin-halloween.js, decorateBats): appears with
    the first bat shot, under the top bar at the right. Volter at 9px and 18px

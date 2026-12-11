@@ -157,6 +157,8 @@ function budgetOf(name, event) {
        of every game, and no database, so counted with the pictures rather
        than the saves (a school network of players would empty `write`). */
     if (name === "pura-deal") return "media";
+    // An event album, sent and seen a picture a request (11 Dec 2026), forty at a time; event-albums.js has its own limits.
+    if (name === "event-albums") return "media";
     // Sign-in's own budget, sign-out's POST included (see NOT LIMITED AT ALL).
     if (name === "discord-auth") return "signin";
     const method = String((event && event.httpMethod) || "GET").toUpperCase();

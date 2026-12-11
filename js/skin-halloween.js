@@ -21,7 +21,7 @@
      none on the top bar;
      cobwebs only in a TOP corner of an INNER frame, spun inside it: behind
        its content, and cut to the frame's own rounded corner;
-     the console in Witching Hour's purple, but muted (the stylesheet), with
+     the console in its own yellow (never recoloured, 11 Dec 2026), with
        its tab icons in costume (tools/skin-halloween-tabs.js);
      the ghost hung on a string from the top bar, a little left of the main
        content, swaying.

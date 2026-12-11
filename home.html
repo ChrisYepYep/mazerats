@@ -1367,9 +1367,24 @@
                         <p class="console-blurb console-entry-event" id="console-entry-event" hidden></p>
                         <label class="console-field-label console-info-label" for="console-entry-username">YOUR HABBO NAME</label>
                         <input type="text" class="console-input console-input-line" id="console-entry-username" maxlength="60" autocomplete="nickname" required>
-                        <label class="console-field-label console-info-label" for="console-entry-image">YOUR ENTRY</label>
-                        <input type="file" class="console-input console-file" id="console-entry-image" accept="image/png,image/jpeg,.png,.jpg,.jpeg" required>
-                        <p class="console-note">PNG or JPG, up to 4MB.</p>
+                        <!-- One picture or an album, as the Warren has the event
+                             (11 Dec 2026): neither until the server has said. -->
+                        <div id="console-entry-single" hidden>
+                            <label class="console-field-label console-info-label" for="console-entry-image">YOUR ENTRY</label>
+                            <input type="file" class="console-input console-file" id="console-entry-image" accept="image/png,image/jpeg,.png,.jpg,.jpeg" required>
+                            <p class="console-note">PNG or JPG, up to 4MB.</p>
+                        </div>
+                        <!-- js/console-album.js's. -->
+                        <div class="console-album" id="console-entry-album" hidden>
+                            <div class="ca-head">
+                                <span class="console-field-label console-info-label">YOUR PICTURES</span>
+                                <span class="ca-count" id="console-entry-count" aria-live="polite"></span>
+                            </div>
+                            <ul class="ca-grid" id="console-entry-grid" hidden></ul>
+                            <button type="button" class="console-btn" id="console-entry-add">Choose pictures</button>
+                            <input type="file" multiple hidden accept="image/png,image/jpeg,.png,.jpg,.jpeg">
+                            <p class="console-note">PNG or JPG. You'll get a link to share, and anyone who has it can see your pictures. They can't be changed once sent, and they're deleted 60 days after the event.</p>
+                        </div>
                         <p class="console-note console-signed-as" id="console-entry-signed-as" hidden></p>
                         <input type="text" class="console-hp-field" id="console-entry-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
                         <div class="console-contact-actions">
@@ -1377,6 +1392,10 @@
                             <button type="button" class="console-btn console-btn-send" id="console-entry-send">Send</button>
                         </div>
                         <p class="console-form-status" id="console-entry-status" role="status" aria-live="polite" style="display:none;"></p>
+                        <div class="ca-mine" id="console-entry-mine" hidden>
+                            <h4 class="console-field-label console-info-label">YOUR SUBMISSIONS</h4>
+                            <ul></ul>
+                        </div>
                     </div>
                     <!-- The message form itself, reached from the choice above.
                          Not tab-reachable on its own; the CONTACT tab stays lit
@@ -1459,6 +1478,8 @@
                         <p class="console-thanks-message" id="console-thanks-message">We'll be in touch for more details, thanks!</p>
                         <!-- A second, plainer line some sends add (an event entry's). -->
                         <p class="console-thanks-note" id="console-thanks-note" hidden></p>
+                        <!-- And an album's link. -->
+                        <div id="console-thanks-link" hidden></div>
                         <button type="button" class="console-btn console-btn-ok" id="console-thanks-ok">OK</button>
                     </div>
                     <div class="console-page" id="console-page-people" style="display:none;">
@@ -2085,7 +2106,7 @@
     <script src="js/events-data.js?v=2"></script>
     <script src="js/api.js?v=5"></script>
     <script src="js/event-status.js?v=2"></script>
-    <script src="js/privacy-content.js?v=15"></script>
+    <script src="js/privacy-content.js?v=16"></script>
     <script src="js/palette-wear.js?v=2"></script>
     <script src="js/skin-wear.js?v=1"></script>
     <script src="js/site.js?v=4"></script>
@@ -2113,7 +2134,8 @@
     <script src="js/style-tab.js?v=1"></script>
     <script src="js/custom-scrollbar.js?v=4"></script>
     <script src="js/letter-jump.js?v=2"></script>
-    <script src="js/console.js?v=12"></script>
+    <script src="js/console-album.js?v=1"></script>
+    <script src="js/console.js?v=13"></script>
     <!-- The console's Add Maze Info form and Missing Pieces list. After
          console.js, whose page switching it uses (window.MazeConsole). -->
     <script src="js/console-info.js?v=3"></script>

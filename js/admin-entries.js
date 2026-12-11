@@ -13,6 +13,9 @@
                     event running now; of several, the shortest, then the
                     latest started; none while none is live), No event, Closed (none
                     taken at all, and the form says so), or one picked.
+     AN EVENT TAKES One picture an entry, or an album of up to forty, set
+                    an event at a time (11 Dec 2026; _albums.js). An album's
+                    row has its link to copy, for an entrant who lost it.
      THE FILTERS    By status (New, Approved, Winner, Rejected, All) and by
                     event. "Usernames (.txt)" saves every name the filters
                     show, across all pages, one to a line (namesFile).
@@ -39,6 +42,8 @@
     const listEl = panel.querySelector("#entries-list");
     const filtersEl = panel.querySelector("#entries-filters");
     const openEl = panel.querySelector("#entries-open");
+    const kindEl = panel.querySelector("#entries-kind");
+    const findEl = panel.querySelector("#entries-find");
     const pagerEl = panel.querySelector("#entries-pager");
     const updatedEl = panel.querySelector("#entries-updated");
     const refreshBtn = panel.querySelector("#entries-refresh-btn");
@@ -53,6 +58,9 @@
 
     let status = "new";
     let eventFilter = "";           // "" all, "none", or an event id
+    let find = "";
+    let albumEvents = [];           // the events set to take albums; "none" for no event
+    let kindPick = "";              // the event that line is showing, once one is picked
     let page = 0;
     let entries = [];
     let total = 0;
@@ -205,7 +213,7 @@
         }
         try {
             if (!events.length) await loadEvents();
-            const data = await Api.getEventEntries(token(), { status, event: eventFilter, page });
+            const data = await Api.getEventEntries(token(), { status, event: eventFilter, page, find });
             if (gen !== loadGen || mine !== sessionNo) return;
             entries = Array.isArray(data && data.entries) ? data.entries : [];
             total = Number(data && data.total) || 0;
@@ -213,6 +221,7 @@
             counts = (data && data.counts) || {};
             config = (data && data.config) || config;
             open = (data && data.open) || null;
+            albumEvents = (data && data.albumEvents) || [];
             loadedAt = Date.now();
             /* A page emptied by deletes steps back rather than showing nothing.
                Once (26 Oct 2026, the bug scan): a total that disagreed with
@@ -243,6 +252,7 @@
 
     function render() {
         renderOpen();
+        renderKind();
         renderFilters();
         renderList();
         renderPager();
@@ -306,7 +316,67 @@
             if (!sessionGone(err)) flash(`Not changed: ${(err && err.message) || "something went wrong"}`, true);
         }
         renderOpen();
+        renderKind();
     });
+
+    /* What one event takes. The event taking entries now until another is
+       picked here, or the latest when none is. */
+    function renderKind() {
+        const id = kindPick || (open && open.id) || (events[0] && events[0].id) || "none";
+        const album = albumEvents.includes(id);
+        const titled = albumEvents.map(x => (x === "none" ? "entries under no event" : eventTitle(x))).join(", ");
+        kindEl.innerHTML = `
+            <label class="ctl-label" for="entries-kind-event">Each entry for</label>
+            <div class="sort-box">
+                <select id="entries-kind-event">
+                    <option value="none"${id === "none" ? " selected" : ""}>No event</option>
+                    ${eventOptions(id, id === "none" ? [] : [{ id, title: (open && open.id === id && open.title) || id }])}
+                </select>
+            </div>
+            <label class="ctl-label" for="entries-kind-what">is</label>
+            <div class="sort-box">
+                <select id="entries-kind-what"${canWrite() ? "" : " disabled"}>
+                    <option value="one"${album ? "" : " selected"}>One picture</option>
+                    <option value="album"${album ? " selected" : ""}>A submission of up to 40 pictures</option>
+                </select>
+            </div>
+            <span class="admin-hint ee-open-now">${escapeHtml(titled ? `Taking up to 40 pictures: ${titled}.` : "Every event is taking one picture.")}</span>`;
+    }
+    kindEl.addEventListener("change", async e => {
+        if (e.target.id === "entries-kind-event") { kindPick = e.target.value; renderKind(); kindEl.querySelector("#entries-kind-event").focus(); return; }
+        if (e.target.id !== "entries-kind-what" || !canWrite()) return;
+        const id = kindPick = kindEl.querySelector("#entries-kind-event").value;
+        const album = e.target.value === "album";
+        const mine = sessionNo;
+        e.target.disabled = true;
+        try {
+            const out = await Api.setEventEntryAlbum(token(), id, album);
+            if (mine !== sessionNo) return;
+            albumEvents = (out && out.albumEvents) || albumEvents;
+            flash(`${id === "none" ? "Entries under no event" : `Entries for ${eventTitle(id)}`} are now ${album ? "submissions of up to 40 pictures" : "one picture each"}.`);
+        } catch (err) {
+            if (mine !== sessionNo) return;
+            if (!sessionGone(err)) flash(`Not changed: ${(err && err.message) || "something went wrong"}`, true);
+        }
+        renderKind();
+    });
+
+    /* A name looked for is looked for under every status: whoever lost their
+       link may have been judged already. */
+    let findTimer = null;
+    function findNow() {
+        clearTimeout(findTimer);
+        const want = findEl.value.trim();
+        if (want === find) return;
+        if (want && !find) status = "all";
+        find = want;
+        page = 0;
+        load();
+    }
+    if (findEl) {
+        findEl.addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(findNow, 350); });
+        findEl.addEventListener("keydown", e => { if (e.key === "Enter") findNow(); });
+    }
 
     function renderFilters() {
         const seen = entries.filter(x => x.eventId).map(x => ({ id: x.eventId, title: x.eventTitle || x.eventId }));
@@ -349,7 +419,7 @@
         if (!entries.length) {
             const p = document.createElement("p");
             p.className = "admin-empty";
-            p.textContent = status === "new" && !eventFilter ? "No new entries." : "Nothing here.";
+            p.textContent = find ? `No entries from a name with "${find}" in it.` : status === "new" && !eventFilter ? "No new entries." : "Nothing here.";
             listEl.appendChild(p);
             return;
         }
@@ -420,11 +490,16 @@
         // The picture, opened full size in the lightbox (openViewer); the
         // href stays for a middle-click or "open in new tab".
         const key = entry.image && entry.image.key;
+        // An album's opens the album itself, in a tab of its own.
+        const album = entry.album && entry.album.token ? entry.album : null;
+        const albumUrl = album && !album.gone ? `${location.origin}/submission/${album.token}` : "";
         const shot = document.createElement("a");
         shot.className = "de-shot ee-shot";
         shot.rel = "noopener";
-        shot.title = "Open the full picture";
+        shot.title = albumUrl ? "Open the submission" : "Open the full picture";
+        if (albumUrl) { shot.href = albumUrl; shot.target = "_blank"; }
         shot.addEventListener("click", e => {
+            if (albumUrl) return;
             if (!shot.href || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
             openViewer(shot.href, `Entry from ${entry.habboName || "someone"}`, shot);
@@ -435,7 +510,7 @@
             im.loading = "lazy";
             shot.appendChild(im);
             imageUrl(key)
-                .then(url => { im.src = url; shot.href = url; })
+                .then(url => { im.src = url; if (!albumUrl) shot.href = url; })
                 .catch(err => {
                     if (sessionGone(err)) return;
                     shot.classList.add("is-missing");
@@ -443,7 +518,7 @@
                 });
         } else {
             shot.classList.add("is-missing");
-            shot.textContent = "no picture";
+            shot.textContent = album ? "deleted" : "no picture";
         }
         r.appendChild(shot);
 
@@ -478,7 +553,30 @@
             fix.title = "This entrant's second entry for this event, sent to correct their first";
             chips.appendChild(fix);
         }
+        if (album) {
+            const many = document.createElement("span");
+            many.className = "de-chip";
+            many.textContent = `${album.count} picture${album.count === 1 ? "" : "s"}`;
+            chips.appendChild(many);
+        }
         info.appendChild(chips);
+
+        if (album) {
+            const line = document.createElement("div");
+            line.className = "ee-album";
+            const words = document.createElement("span");
+            words.className = "de-lead-who";
+            words.textContent = albumUrl ? `Pictures will be deleted on ${when(album.deletesAt)}` : "Its pictures have been deleted: they are kept for 60 days after the event.";
+            if (albumUrl) {
+                const copy = button("Copy link", async () => {
+                    try { await navigator.clipboard.writeText(albumUrl); flash(`${entry.habboName || "That"}'s submission link is copied.`); }
+                    catch (e) { window.prompt("Copy the submission's link:", albumUrl); }
+                });
+                line.append(copy);
+            }
+            line.append(words);
+            info.appendChild(line);
+        }
 
         const who = document.createElement("p");
         who.className = "de-lead-who";
@@ -580,7 +678,8 @@
 
     async function remove(entry) {
         if (busy || !canWrite()) return;
-        const ok = await ask(`Delete ${escapeHtml(entry.habboName || "this")}'s entry and its picture? This cannot be undone.`, { danger: true });
+        const what = !entry.album ? "its picture" : entry.album.gone ? "its record" : `its ${entry.album.count} picture${entry.album.count === 1 ? "" : "s"}? Its link will stop working`;
+        const ok = await ask(`Delete ${escapeHtml(entry.habboName || "this")}'s entry and ${what}${what.includes("?") ? "." : "?"} This cannot be undone.`, { danger: true });
         if (!ok) return;
         const mine = sessionNo;
         busy = true;
@@ -616,12 +715,12 @@
            gathered mixed pages of two filters into one file under the new
            filter's name. And a different account signing in meanwhile
            (reset) drops the gathering rather than saving the last one's. */
-        const want = { status, event: eventFilter };
+        const want = { status, event: eventFilter, find };
         const mine = sessionNo;
         try {
             const all = [];
             for (let p = 0; p < 200; p++) {
-                const data = await Api.getEventEntries(token(), { status: want.status, event: want.event, page: p });
+                const data = await Api.getEventEntries(token(), { status: want.status, event: want.event, find: want.find, page: p });
                 if (mine !== sessionNo) return;
                 const got = Array.isArray(data && data.entries) ? data.entries : [];
                 all.push(...got);
@@ -909,6 +1008,12 @@
         panelTimer = null;
         status = "new";
         eventFilter = "";
+        clearTimeout(findTimer);
+        find = "";
+        if (findEl) findEl.value = "";
+        albumEvents = [];
+        kindPick = "";
+        kindEl.innerHTML = "";
         page = 0;
         entries = [];
         total = 0;

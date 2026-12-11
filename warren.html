@@ -1646,7 +1646,7 @@
                                 <header class="admin-panel-head">
                                     <div>
                                         <h3 class="admin-panel-title">Event Entries</h3>
-                                        <p class="admin-hint">Entries sent through Event Submission on the console's Contact page, newest first: the Habbo Origins username they entered under, their picture, and their Discord account if they were signed in. Press a picture to open it full size. Nothing here is public. "Entries go to" decides which event a new entry is filed under; on Automatic it is the one event running right now, and none while there are several or none at all.</p>
+                                        <p class="admin-hint">Entries sent through Event Submission on the console's Contact page, newest first: the Habbo Origins username they entered under, their picture, and their Discord account if they were signed in. Press a picture to open it full size. Only admins see these, except a submission of up to 40 pictures: anyone with its link can see them, until you delete it or 60 days after the event. If someone has lost their link, search for their name and press Copy link. "Entries go to" decides which event a new entry is filed under; on Automatic it is the one event running right now, and none while there are several or none at all.</p>
                                     </div>
                                     <div class="admin-activity-controls">
                                         <span class="admin-hint se-updated" id="entries-updated"></span>
@@ -1656,7 +1656,11 @@
                                     </div>
                                 </header>
                                 <div class="ctl-row ee-open" id="entries-open"></div>
+                                <!-- One picture or an album, an event at a time (11 Dec 2026). -->
+                                <div class="ctl-row ee-open" id="entries-kind"></div>
                                 <div class="se-filters" id="entries-filters"></div>
+                                <!-- Out of the filters, which are redrawn: the typing would be lost. -->
+                                <input type="search" class="ctl-input ee-find" id="entries-find" maxlength="60" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Find an entrant by name" aria-label="Find an entrant by name">
                                 <div class="chrome-list admin-list-fill" id="entries-list"></div>
                                 <div class="pl-pager" id="entries-pager"></div>
                             </section>
@@ -1715,7 +1719,7 @@
 
     <script src="js/rooms-data.js?v=2"></script>
     <script src="js/events-data.js?v=2"></script>
-    <script src="js/api.js?v=6"></script>
+    <script src="js/api.js?v=7"></script>
     <script src="js/event-status.js?v=2"></script>
     <script src="js/site.js?v=4"></script>
     <!-- The atlas (js/wizard-map.js, js/admin-wizard.js, and the GIF maker
@@ -1737,7 +1741,7 @@
     <script src="js/admin-players.js?v=4"></script>
     <script src="js/wheel-draw.js?v=1"></script><!-- the wheel's drawing, spin and sound, shared with an article's replay (js/article-wheel.js) -->
     <script src="js/prize-wheel.js?v=7"></script><!-- the Prize Wheel, opened from Event Entries -->
-    <script src="js/admin-entries.js?v=8"></script>
+    <script src="js/admin-entries.js?v=9"></script>
     <script src="js/admin-pura-flags.js?v=3"></script><!-- Pura Panic's "Scores to look at" (netlify/functions/pura-flags.js) -->
     <script src="js/password-field.js?v=3"></script>
     <script src="js/glyph-palette.js?v=3"></script>

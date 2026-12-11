@@ -818,7 +818,7 @@ const Api = {
         }
         return data;
     },
-    // params: { status, event, page }, each optional.
+    // params: { status, event, page, find }, each optional.
     getEventEntries(token, params) {
         const q = new URLSearchParams();
         Object.keys(params || {}).forEach(k => {
@@ -839,6 +839,10 @@ const Api = {
     // entries go to, or none taken at all.
     setEventEntryOpen(token, body) {
         return this._write("/.netlify/functions/event-entries?action=open", "PUT", token, body);
+    },
+    // Whether an event's entries are albums ("none": those under no event).
+    setEventEntryAlbum(token, eventId, album) {
+        return this._write(`/.netlify/functions/event-entries?action=album&event=${encodeURIComponent(eventId)}`, "PUT", token, { album });
     },
 
     /* ---------- the player's nickname (28 Sept 2026) ----------

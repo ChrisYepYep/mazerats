@@ -171,6 +171,12 @@
 [functions."video-sweep"]
   schedule = "17 * * * *"
 
+# Event albums past their time (11 Dec 2026): hourly, at 41 past. One whose
+# event ended sixty days ago loses its pictures; one started and never
+# finished goes after two hours. See netlify/functions/album-sweep.js.
+[functions."album-sweep"]
+  schedule = "41 * * * *"
+
 # Odd One Out's pictures cut and cached just after midnight UTC (16 Nov 2026),
 # so the day's first player doesn't wait on them; again at half past for any
 # the first wake missed. See netlify/functions/odd-warm.js.
@@ -410,6 +416,14 @@
 [[redirects]]
   from = "/privacy"
   to = "/privacy.html"
+  status = 200
+
+# An event album by its link (11 Dec 2026): js/album.js reads the token from
+# the address. A static page for every one, so a link costs nothing until
+# its pictures are asked for.
+[[redirects]]
+  from = "/submission/:token"
+  to = "/album.html"
   status = 200
 
 # The Habbo Origins pets (10 Dec 2026): pick a breed and a colour for a dog, a
@@ -1206,6 +1220,13 @@
   for = "/fallinfurni/play"
   [headers.values]
     X-Robots-Tag = "noindex"
+
+# Event albums are for whoever has the link, not for search engines.
+[[headers]]
+  for = "/submission/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Referrer-Policy = "no-referrer"
 
 # The page in the Habbo Pets window (11 Dec 2026), for the same reason:
 # /habbopets is the address to find.
