@@ -766,7 +766,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 // listed every "Amazement" and "Furni Maze" as well.
                 return asTags(n.tags).some(t => exact ? t.toLowerCase().trim() === value : t.toLowerCase().includes(value));
             case "hotel":
-                return String(n.hotel || "").toLowerCase() === value;
+                // One on ALL hotels is on this one too (11 Dec 2026).
+                return [value, "all"].includes(String(n.hotel || "").toLowerCase());
             case "diff":
                 return diffKey(n.difficulty) === diffKey(value)
                     || diffKey(DIFFICULTY_LABELS[n.difficulty]) === diffKey(value);
@@ -9368,7 +9369,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // The hotel is a filter like the tags below it: pressing it lists
         // everything from the same hotel (see applyFilterChip).
         const hotelHtml = n.hotel
-            ? `<span>Hotel: <button type="button" class="meta-filter" data-filter-key="hotel" data-filter-value="${escapeHtml(n.hotel)}" title="Everything from the ${escapeHtml(n.hotel)} hotel">${escapeHtml(n.hotel)}</button></span>`
+            ? `<span>Hotel: <button type="button" class="meta-filter" data-filter-key="hotel" data-filter-value="${escapeHtml(n.hotel)}" title="${n.hotel === "ALL" ? "Everything that's on all hotels" : `Everything from the ${escapeHtml(n.hotel)} hotel`}">${escapeHtml(n.hotel)}</button></span>`
             : `<span>Hotel: Unknown</span>`;
         modalMeta.innerHTML = `
             ${statusPillsHtml(n)}

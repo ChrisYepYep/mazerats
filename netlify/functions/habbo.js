@@ -147,19 +147,20 @@ function creatorMatcher(name) {
    well; nobody was asking. */
 async function archivedCreditHotel(db, name) {
     const matcher = creatorMatcher(name);
-    const room = await db.collection("rooms").findOne(
-        { creator: matcher },
-        { projection: { _id: 0, hotel: 1 } }
-    );
-    if (room) return (room.hotel || "").toUpperCase();
-
-    const event = await db.collection("events").findOne(
-        { host: matcher },
-        { projection: { _id: 0, hotel: 1 } }
-    );
-    if (event) return (event.hotel || "").toUpperCase();
-
-    return null;
+    /* One credit on ALL hotels (11 Dec 2026) doesn't say which of them is
+       theirs, so any other credit answers first. With nothing else, "ALL"
+       goes back and is looked up on COM, as an unknown hotel is. */
+    let onAll = null;
+    for (const [collection, field] of [["rooms", "creator"], ["events", "host"]]) {
+        const credits = db.collection(collection), projection = { _id: 0, hotel: 1 };
+        const one = await credits.findOne({ [field]: matcher }, { projection });
+        if (!one) continue;
+        if (one.hotel !== "ALL") return (one.hotel || "").toUpperCase();
+        const other = await credits.findOne({ [field]: matcher, hotel: { $ne: "ALL" } }, { projection });
+        if (other) return (other.hotel || "").toUpperCase();
+        onAll = "ALL";
+    }
+    return onAll;
 }
 
 /* Names this instance has recently found NOT credited, remembered in memory

@@ -56,7 +56,7 @@ const JUNK = { evil: "<script>", furniComplete: true, spotlightOrder: 3, created
 (async () => {
     /* a new maze, as submitForm sends it (editId null, so `existing` is {}) */
     const maze = {
-        status: "open", hotel: "COM", tags: ["Classic", "Long"], thumb: IMG(0), description: "A maze.", details: "Some details.",
+        status: "open", hotel: "ALL", tags: ["Classic", "Long"], thumb: IMG(0), description: "A maze.", details: "Some details.",
         collab: false, name: "New Maze", creator: "SomeRat",
         slug: "new-maze", _slugAuto: true,                         // form._address.payload()
         added: "2026-11", difficulty: "hard", linksReferences: "https://example.com/ref",
@@ -95,7 +95,7 @@ const JUNK = { evil: "<script>", furniComplete: true, spotlightOrder: 3, created
 
     /* a new event, as submitForm sends it */
     const ev = {
-        status: "upcoming", hotel: "COM", tags: ["Contest"], thumb: IMG(5), description: "An event.", details: "",
+        status: "upcoming", hotel: "ALL", tags: ["Contest"], thumb: IMG(5), description: "An event.", details: "",
         title: "New Event", host: "SomeRat", slug: "new-event", _slugAuto: true,
         date: "2026-12-20T18:00:00Z", endDate: "2026-12-20T20:00:00Z",
         spotlight: true, spotlightFrom: "2026-12-10T08:00:00Z", spotlightUntil: "2026-12-20T20:00:00Z",

@@ -35,7 +35,7 @@ const DIFFICULTIES = ["", "easy", "medium", "hard", "very-hard", "extreme", "imp
    only moved over as an admin edits each one and chooses its status; the
    Warren no longer offers it. */
 const STATUSES = ["open", "closed", "collab", "unknown"];
-const HOTELS = ["", "COM", "ES", "BR"];
+const HOTELS = ["", "ALL", "COM", "ES", "BR"];
 const CHOICES = { difficulty: DIFFICULTIES, status: STATUSES, hotel: HOTELS };
 
 /* ---- the edit-conflict check (PUT with _baseUpdatedAt) ----

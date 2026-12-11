@@ -22,7 +22,7 @@ const json = (statusCode, data) => ({
 // well — see the same table in rooms.js for why.
 const CHOICES = {
     status: ["upcoming", "past", "archive"],
-    hotel: ["", "COM", "ES", "BR"],
+    hotel: ["", "ALL", "COM", "ES", "BR"],
     ecSeason: ["", "s1", "s2"]
 };
 

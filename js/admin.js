@@ -583,6 +583,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // "Origins" silently cost that maze its builder cards.
     const HOTEL_OPTIONS = [
         ["", "Unknown"],
+        ["ALL", "ALL"],     // on every hotel (11 Dec 2026)
         ["COM", "COM"],
         ["ES", "ES"],
         ["BR", "BR"]
