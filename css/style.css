@@ -7482,8 +7482,11 @@ html:not([data-theme]):not([data-dark]) .timeline-badge.status-archive { color: 
 }
 
 
+/* Relative, not static (11 Dec 2026, the owner's bug): LIVE's pulse ring
+   (.status-live::after) is sized from the nearest positioned box, so with
+   the pill static it pulsed around the whole meta bar. */
 .modal-meta .status-badge {
-    position: static;
+    position: relative;
     display: inline-flex;
 }
 
