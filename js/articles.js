@@ -11,10 +11,11 @@
    js/article-text.js (the guides' format, plus quotes, pictures with
    captions and embed blocks).
 
-   Two views in the one window:
-     READER  one article, at /article/<slug>
-     LIST    every article, newest first, at /articles (the menu's row for
-             it is admin-only for now; see ADMINS_FIRST in js/home.js)
+   The window is the READER, one article, at /article/<slug>. The LIST of
+   every article (/articles, the menu's row) has been drawn in the
+   archive's own frame by js/home.js since 11 Dec 2026 (showArticles);
+   the list markup here is left for a window opened on an article that
+   can't be found ("See all articles" goes to the frame's list).
 
    ADDRESSES and HISTORY are the Guides window's (js/guides.js), step for
    step: opening from the page pushes one entry, so Back closes it; an
@@ -475,7 +476,17 @@
         const p = window.RecordAddress.parse(location.pathname);
         return p && p.kind === "article" ? p.key : null;
     }
-    const onArticlesPath = () => /^\/(?:articles|article\/[^/]+)\/?$/.test(location.pathname);
+    /* Only an article's own address (11 Dec 2026, the owner's): /articles is
+       the list, drawn in the archive's frame by js/home.js (showArticles),
+       not in this window. */
+    const onArticlesPath = () => /^\/article\/[^/]+\/?$/.test(location.pathname);
+    /* The list, in the frame: this window closes and js/home.js shows it
+       (its "mazerats:articles-list" listener). */
+    function showFrameList() {
+        const go = () => document.dispatchEvent(new CustomEvent("mazerats:articles-list"));
+        if (isOpen()) close({ keepFocus: true, then: go });
+        else go();
+    }
 
     function setAddress(id) {
         if (pendingPush !== null) { pendingPush = addressFor(id); return; }
@@ -699,8 +710,7 @@
             else done(false);
             if (window.Track && typeof Track.event === "function") Track.event("share-copy", "article");
         } else if (what === "list") {
-            if (onDeepEntry() && !pendingBack && pendingPush === null) history.back();
-            else { setAddress(null); show(null, { focus: true, toList: true }); }
+            showFrameList();
         } else if (what === "retry") { load(); draw({ focus: true }); }
         // Not resetting retriedFor: draw() would then fire a second fresh load.
         else if (what === "retry-article") { load(true); draw({ focus: true }); }
@@ -759,7 +769,7 @@
     let freshAsked = false;
     try { freshAsked = new URLSearchParams(location.search).has("fresh"); } catch (e) { /* no fresh copy */ }
     load(freshAsked);
-    if (onArticlesPath()) {
+    if (onArticlesPath() && idFromAddress()) {
         if (freshAsked) {
             try { history.replaceState(history.state, "", addressFor(idFromAddress())); } catch (e) { /* fine */ }
         }
@@ -769,7 +779,8 @@
     /* For js/home.js: What's New, the spotlight, the search and the event
        window read the published list from here. */
     window.Articles = {
-        open: id => open(id || null),
+        // With no article named, the list in the archive's frame (11 Dec 2026).
+        open: id => (id ? open(id) : showFrameList()),
         close,
         isOpen,
         list: () => articles.slice(),

@@ -196,6 +196,11 @@ document.addEventListener("DOMContentLoaded", () => {
        archive's story was the piece nobody would find. It belongs in the
        window everything else is read in. */
     let showTimeline = false;
+    /* THE ARTICLES LIST (11 Dec 2026, the owner's): every article, newest
+       first, as rows in the archive's own frame, a view like the Timeline's
+       (the menu's Articles row, /articles). A row opens the article in its
+       window (js/articles.js) over the list, as a maze row opens its maze. */
+    let showArticles = false;
     /* Browsing the archive by furni rather than by maze. What this leads to
        is furniFilter's listing, which predates it — this is only the way in.
        Cleared by the same top-nav and sub-nav clicks the other two are. */
@@ -214,8 +219,8 @@ document.addEventListener("DOMContentLoaded", () => {
        New), /timeline and /furni open the archive on that view, and opening
        one by a click puts its address in the bar (see syncViewAddress).
        Read here, before the first render, as ?q= is below. */
-    const VIEW_PATHS = { news: "/news", timeline: "/timeline", furni: "/furni" };
-    const VIEW_TITLES = { news: "What's New", timeline: "Timeline", furni: "Furni" };
+    const VIEW_PATHS = { news: "/news", timeline: "/timeline", furni: "/furni", articles: "/articles" };
+    const VIEW_TITLES = { news: "What's New", timeline: "Timeline", furni: "Furni", articles: "Articles" };
     // syncViewAddress's state, up here because a render can run before it.
     let viewAddressLive = false;   // its part of the page has run
     let viewBackPending = false;   // our own step back off a view, in flight
@@ -240,6 +245,7 @@ document.addEventListener("DOMContentLoaded", () => {
             showOpening = false;
             showWhatsNew = atLoad === "news";
             showTimeline = atLoad === "timeline";
+            showArticles = atLoad === "articles";
             showFurni = atLoad === "furni";
         }
     }
@@ -1131,7 +1137,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showOpening = false;
         showFeatured = false;
         showWhatsNew = false;
-        showTimeline = false;
+        showTimeline = false; showArticles = false;
         showFurni = false;
         furniFilter = null;
         if (n) {
@@ -1447,7 +1453,7 @@ document.addEventListener("DOMContentLoaded", () => {
            one is "newest first" by definition and the other is the archive
            in its own order. The search box is left alone — narrowing either
            of them by name is a reasonable thing to want. */
-        sortSelect.disabled = showWhatsNew || showTimeline || showFurni || !!furniFilter;
+        sortSelect.disabled = showWhatsNew || showTimeline || showArticles || showFurni || !!furniFilter;
         featuredMazesBtn.classList.toggle("active", showFeatured);
         /* Reshuffles only on the render() that actually flips showFeatured
            to true — the panel opening. This comment used to claim every
@@ -1481,7 +1487,7 @@ document.addEventListener("DOMContentLoaded", () => {
            raised over the tabs, the sub-row and search row tucked under it,
            the frame's own search box at its top; css:
            #browse-window.is-opening). */
-        const raised = showOpening || showWhatsNew || showTimeline || showFurni || !!furniFilter;
+        const raised = showOpening || showWhatsNew || showTimeline || showArticles || showFurni || !!furniFilter;
         topNavBtns.forEach(btn => {
             const on = !raised && btn.dataset.top === topView;
             btn.classList.toggle("active", on);
@@ -1599,6 +1605,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function sortChipState(isEvents) {
         if (showWhatsNew) return { text: "Newest first", why: "What's New always lists the newest change first" };
         if (showTimeline) return { text: "Newest first", why: "The Timeline always runs from the newest to the oldest" };
+        if (showArticles) return { text: "Newest first", why: "The articles are listed newest first" };
         if (furniFilter) return { text: "Most pictures first", why: "The rooms this furni is in, the most pictures of it first" };
         if (showFurni) return { text: "Most mazes first", why: "Furni are listed by how many mazes they are in" };
         const upcoming = isEvents && resolvedEventsSub() === "upcoming";
@@ -2480,7 +2487,7 @@ document.addEventListener("DOMContentLoaded", () => {
            handful of mazes, over which "3 of 28 completed" is a figure
            about the whole archive floating above a list that is not it. */
         const appliesHere = topView === "mazes"
-            && !showWhatsNew && !showTimeline && !showFurni && !furniFilter;
+            && !showWhatsNew && !showTimeline && !showArticles && !showFurni && !furniFilter;
         // The profile's own figure (completionCount).
         const { done, total } = completionCount();
         if (!appliesHere || !done || !total) {
@@ -3034,7 +3041,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     // The articles arrive on their own request too: the log, the opening
     // view (its search) and the side menu's count redraw in place.
-    if (window.Articles) Articles.onLoad(() => { if (showWhatsNew || showOpening) renderInPlace(); });
+    if (window.Articles) Articles.onLoad(() => { if (showWhatsNew || showOpening || showArticles) renderInPlace(); });
 
     // The Guides row's second line in the side menu.
     function guidesState() {
@@ -4085,15 +4092,84 @@ document.addEventListener("DOMContentLoaded", () => {
        as the search reads any record: their words (the text's too) and their
        author as "by:". Hidden from What's New or not: it is still an article. */
     function openingArticleHits() {
+        return articleRowItems().filter(matchesQuery);
+    }
+
+    /* Every published article as a row's record, newest first: the search's
+       hits above and the Articles list (renderArticles) read the same. Its
+       linked event and maze are looked up in the archive for their names. */
+    function articleRowItems() {
         const list = window.Articles && Articles.loaded() ? Articles.list() : [];
-        return list.map(a => ({
-            isArticle: true, id: a.id, name: a.title || "", owner: a.author || "",
-            thumb: Articles.thumbOf(a),
-            sub: [a.author ? `by ${a.author}` : "", (() => { const d = new Date(a.publishedAt); return isNaN(d) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); })()]
-                .filter(Boolean).join(" · "),
-            summary: typeof GuideText !== "undefined" ? GuideText.plain(a.summary || "") : String(a.summary || ""),
-            _haystack: [a.title, a.summary, a.author, "article", articleWords(a)].join(" ").toLowerCase()
-        })).filter(matchesQuery);
+        return list.map(a => {
+            const ev = a.eventId ? EVENTS.find(e => e && e.id === a.eventId) : null;
+            const mz = a.mazeId ? ROOMS.find(r => r && r.id === a.mazeId) : null;
+            const d = new Date(a.publishedAt);
+            return {
+                isArticle: true, id: a.id, name: a.title || "", owner: a.author || "",
+                thumb: Articles.thumbOf(a),
+                author: a.author || "",
+                day: isNaN(d) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }),
+                summary: typeof GuideText !== "undefined" ? GuideText.plain(a.summary || "") : String(a.summary || ""),
+                links: [ev && ev.title ? `Event: ${ev.title}` : "", mz && mz.name ? `Maze: ${mz.name}` : ""].filter(Boolean),
+                _haystack: [a.title, a.summary, a.author, "article", articleWords(a)].join(" ").toLowerCase()
+            };
+        });
+    }
+
+    /* An article as one of the archive's rows: the writer where a maze's
+       builder is, the day it went up where an event's date is, its summary
+       where a description is, and the event or maze it is about where the
+       tags are. `track` is the label js/track.js counts the press under. */
+    function articleRowHtml(n, track) {
+        const dot = n.author && n.day ? `<span class="row-date-dot" aria-hidden="true">•</span>` : "";
+        return `
+                <div class="chrome-list-row featured art-row" data-article-hit="${escapeHtml(n.id)}" data-focus-key="${escapeHtml("article:" + n.id)}" tabindex="0" role="button" aria-label="Read ${escapeHtml(n.name || "the article")}" data-track="${escapeHtml(track)}" data-track-label="article">
+                    <div class="row-thumb">
+                        ${n.thumb ? `<div class="row-thumb-crop"><img class="row-thumb-img" src="${rowThumbUrl(n.thumb)}" alt="" loading="lazy"></div>` : ""}
+                    </div>
+                    <div class="row-info">
+                        <h3>${escapeHtml(n.name)}</h3>
+                        <p class="row-creator">${n.author ? `by ${escapeHtml(n.author)}` : ""}${dot}${n.day ? ` <span class="row-date"><span class="row-date-part">${escapeHtml(n.day)}</span></span>` : ""}</p>
+                        ${n.summary ? `<p class="row-desc">${escapeHtml(n.summary)}</p>` : ""}
+                        ${n.links.length ? `<div class="row-tags">${n.links.map(t => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
+                    </div>
+                    <div class="row-side">
+                        <span class="row-pills"><span class="status-badge art-badge">Article</span></span>
+                        <span class="chrome-go">Go<span class="chrome-go-arrow" aria-hidden="true"></span></span>
+                    </div>
+                </div>`;
+    }
+    // A row opens its article in the article window, over the list.
+    function wireArticleRows(container) {
+        container.querySelectorAll("[data-article-hit]").forEach(row => {
+            const go = () => { if (window.Articles) Articles.open(row.dataset.articleHit); };
+            row.addEventListener("click", go);
+            row.addEventListener("keydown", e => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                go();
+            });
+        });
+    }
+
+    /* The Articles list (11 Dec 2026, the owner's): the rows alone, newest
+       first, in the frame. Its search box searches the whole archive, as on
+       the Timeline (the opening view's box). */
+    function renderArticles() {
+        currentItems = [];
+        const loaded = window.Articles && Articles.loaded();
+        const items = articleRowItems();
+        if (!items.length) {
+            grid.innerHTML = "";
+            emptyEl.textContent = !window.Articles ? "The articles couldn't be loaded. Try refreshing the page."
+                : loaded ? "There are no articles yet. Check back soon." : "Loading the articles…";
+            emptyEl.style.display = "block";
+            return;
+        }
+        emptyEl.style.display = "none";
+        grid.innerHTML = items.map(n => articleRowHtml(n, "articles-list")).join("");
+        wireArticleRows(grid);
+        wireThumbFadeIn(grid);
     }
 
     function renderOpening() {
@@ -4125,30 +4201,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 hall ? "the Hallway" : ""].filter(Boolean);
             const said = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0];
             // In the archive's own row, so they read as more of what was found.
-            grid.innerHTML = `<p class="opening-found">${escapeHtml(said)} found</p>${arts.map(n => `
-                <div class="chrome-list-row featured art-row" data-article-hit="${escapeHtml(n.id)}" data-focus-key="${escapeHtml("article:" + n.id)}" tabindex="0" role="button" aria-label="Read ${escapeHtml(n.name || "the article")}" data-track="opening" data-track-label="article">
-                    <div class="row-thumb">
-                        ${n.thumb ? `<div class="row-thumb-crop"><img class="row-thumb-img" src="${rowThumbUrl(n.thumb)}" alt="" loading="lazy"></div>` : ""}
-                    </div>
-                    <div class="row-info">
-                        <h3>${escapeHtml(n.name)}</h3>
-                        <p class="row-creator">${escapeHtml(n.sub)}</p>
-                        ${n.summary ? `<p class="row-desc">${escapeHtml(n.summary)}</p>` : ""}
-                    </div>
-                    <div class="row-side">
-                        <span class="row-pills"><span class="status-badge art-badge">Article</span></span>
-                        <span class="chrome-go">Go<span class="chrome-go-arrow" aria-hidden="true"></span></span>
-                    </div>
-                </div>`).join("")}${rows.html}`;
-            grid.querySelectorAll("[data-article-hit]").forEach(row => {
-                const go = () => { if (window.Articles) Articles.open(row.dataset.articleHit); };
-                row.addEventListener("click", go);
-                row.addEventListener("keydown", e => {
-                    if (e.key !== "Enter" && e.key !== " ") return;
-                    e.preventDefault();
-                    go();
-                });
-            });
+            grid.innerHTML = `<p class="opening-found">${escapeHtml(said)} found</p>${arts.map(n => articleRowHtml(n, "opening")).join("")}${rows.html}`;
+            wireArticleRows(grid);
             // The archive's rows only: an article's is wired above.
             wireRowActivation(grid, currentItems, ".chrome-list-row:not(.art-row)");
             wireThumbFadeIn(grid);
@@ -4693,7 +4747,7 @@ document.addEventListener("DOMContentLoaded", () => {
         /* Any of the layered views turned on leaves the opening view, from
            wherever it was turned on (a button, the menu, a maze's furni
            card), so no way into one has to remember to say so. */
-        if (showOpening && (showFeatured || showWhatsNew || showTimeline || showFurni || furniFilter)) showOpening = false;
+        if (showOpening && (showFeatured || showWhatsNew || showTimeline || showArticles || showFurni || furniFilter)) showOpening = false;
         updateChrome();
         // The view's own address first, so a search is written onto it.
         syncViewAddress();
@@ -4732,6 +4786,13 @@ document.addEventListener("DOMContentLoaded", () => {
            below. */
         if (showTimeline) {
             renderTimeline();
+            updateWalkedCount();
+            return;
+        }
+
+        // The articles, on the same footing (11 Dec 2026).
+        if (showArticles) {
+            renderArticles();
             updateWalkedCount();
             return;
         }
@@ -4965,7 +5026,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         showFeatured = false;
         showWhatsNew = false;
-        showTimeline = false;
+        showTimeline = false; showArticles = false;
         showFurni = false;
         furniFilter = null;
         render();
@@ -7675,7 +7736,7 @@ document.addEventListener("DOMContentLoaded", () => {
             // what was just set.)
             showFeatured = false;
             showWhatsNew = false;
-            showTimeline = false;
+            showTimeline = false; showArticles = false;
             // And the search goes, as the furni browser's tiles clear it:
             // left in, it narrowed "every maze with this in it" to the ones
             // that also matched a search typed for something else.
@@ -10178,6 +10239,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function currentViewKey() {
         if (showWhatsNew) return "news";
         if (showTimeline) return "timeline";
+        if (showArticles) return "articles";
         if (showFurni || furniFilter) return "furni";
         return null;
     }
@@ -10254,6 +10316,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showFeatured = false;
         showWhatsNew = key === "news";
         showTimeline = key === "timeline";
+        showArticles = key === "articles";
         showFurni = key === "furni";
         furniFilter = null;
         if (backToOpening) showOpening = true;
@@ -10390,8 +10453,8 @@ document.addEventListener("DOMContentLoaded", () => {
             /* The same box over What's New, the Timeline and Furni (3 Nov
                2026): what is typed searches the archive as it does on the
                opening view, so it goes there. */
-            if (query.trim() && (showWhatsNew || showTimeline || showFurni || furniFilter)) {
-                showWhatsNew = showTimeline = showFurni = false;
+            if (query.trim() && (showWhatsNew || showTimeline || showArticles || showFurni || furniFilter)) {
+                showWhatsNew = showTimeline = showArticles = showFurni = false;
                 furniFilter = null;
                 showOpening = true;
             }
@@ -12977,7 +13040,7 @@ document.addEventListener("DOMContentLoaded", () => {
            as the tabs do (see showArchiveView). The sections carry no
            counts (the owner's): just their names. */
         // The opening view counts too: no tab is showing while it is up.
-        const overlay = showOpening || showFeatured || showWhatsNew || showTimeline || showFurni;
+        const overlay = showOpening || showFeatured || showWhatsNew || showTimeline || showArticles || showFurni;
         const sectionRows = top => SUB_OPTIONS[top].map(([value, label]) => ({
             sub: true,
             name: label.charAt(0) + label.slice(1).toLowerCase(),
@@ -13059,17 +13122,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 run: () => { if (window.Guides) Guides.open(); }
             },
             {
-                /* Every article, newest first, in its window (2 Nov 2026,
-                   js/articles.js). For admins only until the Warren places
-                   it (ADMINS_FIRST above). */
+                /* Every article, newest first (2 Nov 2026), as rows in the
+                   archive's frame since 11 Dec (showArticles). For admins
+                   only until the Warren places it (ADMINS_FIRST above). */
                 name: "Articles",
                 state: menuFigure(() => {
                     const n = window.Articles && Articles.loaded() ? Articles.list().length : 0;
                     return n ? `${n} ${n === 1 ? "article" : "articles"} from the archive` : "News from the archive";
                 }, "News from the archive"),
                 badge: "",
-                on: false,
-                run: () => { if (window.Articles) Articles.open(); }
+                on: showArticles,
+                run: toggleArticles
             },
             {
                 /* Walk the archive (6 Nov 2026, js/hallway.js). For admins only until the Warren places it
@@ -13927,7 +13990,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         showFeatured = false;
         showWhatsNew = false;
-        showTimeline = false;
+        showTimeline = false; showArticles = false;
         showFurni = false;
         furniFilter = null;
         searchInput.value = "";
@@ -13948,13 +14011,13 @@ document.addEventListener("DOMContentLoaded", () => {
                opening view (30 Oct 2026, the owner's). From the opening view,
                or from a layer over the list, it goes to the tab as before. */
             const onItsList = !showOpening && btn.dataset.top === topView
-                && !showFeatured && !showWhatsNew && !showTimeline && !showFurni && !furniFilter;
+                && !showFeatured && !showWhatsNew && !showTimeline && !showArticles && !showFurni && !furniFilter;
             if (onItsList) { showOpeningView(); return; }
             showOpening = false;
             topView = btn.dataset.top;
             showFeatured = false;
             showWhatsNew = false;
-            showTimeline = false;
+            showTimeline = false; showArticles = false;
             showFurni = false;
             furniFilter = null;
             searchInput.value = "";
@@ -13970,7 +14033,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showOpening = true;
         showFeatured = false;
         showWhatsNew = false;
-        showTimeline = false;
+        showTimeline = false; showArticles = false;
         showFurni = false;
         furniFilter = null;
         searchInput.value = "";
@@ -14029,7 +14092,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             showFeatured = false;
             showWhatsNew = false;
-            showTimeline = false;
+            showTimeline = false; showArticles = false;
             showFurni = false;
             furniFilter = null;
             searchInput.value = "";
@@ -14051,7 +14114,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // panel covers the list What's New would be writing into. The
         // Timeline too, which was missed: opening Featured from it left the
         // Timeline drawn underneath, waiting when Featured was closed.
-        if (showFeatured) { showWhatsNew = false; showTimeline = false; showFurni = false; furniFilter = null; }
+        if (showFeatured) { showWhatsNew = false; showTimeline = false; showArticles = false; showFurni = false; furniFilter = null; }
         searchInput.value = "";
         query = "";
         render();
@@ -14070,7 +14133,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function toggleWhatsNew() {
         showWhatsNew = !showWhatsNew;
         // One view at a time: all three write into the same panel.
-        if (showWhatsNew) { showFeatured = false; showTimeline = false; showFurni = false; furniFilter = null; }
+        if (showWhatsNew) { showFeatured = false; showTimeline = false; showArticles = false; showFurni = false; furniFilter = null; }
         searchInput.value = "";
         query = "";
         render();
@@ -14085,7 +14148,7 @@ document.addEventListener("DOMContentLoaded", () => {
         timelineBtn.dataset.track = "timeline";
         timelineBtn.addEventListener("click", () => {
             showTimeline = !showTimeline;
-            if (showTimeline) { showFeatured = false; showWhatsNew = false; showFurni = false; furniFilter = null; }
+            if (showTimeline) { showFeatured = false; showWhatsNew = false; showArticles = false; showFurni = false; furniFilter = null; }
             searchInput.value = "";
             query = "";
             render();
@@ -14109,7 +14172,7 @@ document.addEventListener("DOMContentLoaded", () => {
             } else {
                 showFurni = !showFurni;
             }
-            if (showFurni) { showFeatured = false; showWhatsNew = false; showTimeline = false; }
+            if (showFurni) { showFeatured = false; showWhatsNew = false; showTimeline = false; showArticles = false; }
             searchInput.value = "";
             query = "";
             render();
@@ -14117,6 +14180,20 @@ document.addEventListener("DOMContentLoaded", () => {
             if (results) results.scrollTop = 0;
         });
     }
+
+    /* The menu's Articles row (11 Dec 2026, the owner's): the list in the
+       frame, a toggle as the Timeline's row is. */
+    function toggleArticles() {
+        showArticles = !showArticles;
+        if (showArticles) { showFeatured = false; showWhatsNew = false; showTimeline = false; showFurni = false; furniFilter = null; }
+        searchInput.value = "";
+        query = "";
+        render();
+        const results = document.querySelector(".home-results");
+        if (results) results.scrollTop = 0;
+    }
+    // The article window's "See all articles" (js/articles.js, showFrameList): on, never toggled off.
+    document.addEventListener("mazerats:articles-list", () => { if (!showArticles) toggleArticles(); });
 
     // Sits on top of #featured-mazes-btn's own header strip (see its CSS)
     // rather than inside it, so this click is its own event, not a bubble
@@ -14333,7 +14410,7 @@ document.addEventListener("DOMContentLoaded", () => {
            it. The search is left alone — a filter the visitor typed is
            theirs to clear. */
         showWhatsNew = false;
-        showTimeline = false;
+        showTimeline = false; showArticles = false;
         showFurni = false;
         furniFilter = null;
         render();
