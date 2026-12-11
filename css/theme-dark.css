@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1332 rules, 2212 declarations, hues 222 (surfaces) / 36 (accents).
+   1343 rules, 2227 declarations, hues 222 (surfaces) / 36 (accents).
 */
 :root[data-dark] {
     --bg-black: #050607;
@@ -6313,6 +6313,62 @@ html[data-dark] .opening-spot {
 html[data-dark] .opening-spot .spotlight-frame {
     border: 0;
     box-shadow: none;
+}
+
+html[data-dark] .opening-bar {
+    border-top: 1px solid var(--chrome-border);
+    background: rgba(0, 0, 0, 0.42);
+}
+
+html[data-dark] .opening-bar-state {
+    --bar-state: #c1b7a8;
+    color: var(--bar-state);
+}
+
+html[data-dark] .opening-bar-state::before {
+    background: currentColor;
+}
+
+html[data-dark] .opening-bar-what,
+html[data-dark] .opening-bar-by {
+    border-left: 1px solid rgba(210, 205, 198, 0.16);
+}
+
+html[data-dark] .opening-bar-what {
+    color: var(--amber-bright);
+}
+
+html[data-dark] .opening-bar-by {
+    color: var(--amber-text);
+}
+
+html[data-dark][data-light] .opening-bar .opening-bar-text[data-kind="live"] .opening-bar-state {
+    color: #b02a17;
+}
+
+html[data-dark][data-light] .opening-bar .opening-bar-text[data-kind="soon"] .opening-bar-state {
+    color: #35631c;
+}
+
+html[data-dark][data-light] .opening-bar .opening-bar-what,
+html[data-dark][data-light] .opening-bar .opening-bar-by {
+    border-left-color: rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 640px) {
+    html[data-dark] .opening-bar .opening-bar-go,
+    html[data-dark] .opening-bar .opening-bar-go:hover,
+    html[data-dark] .opening-bar .opening-bar-go:focus-visible {
+        border-color: transparent;
+        background: none;
+        box-shadow: none;
+    }
+}
+
+@media (max-width: 640px) {
+    html[data-dark] .opening-bar-what {
+        border-left: 0;
+    }
 }
 
 html[data-dark] .opening-head-title {

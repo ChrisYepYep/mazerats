@@ -3665,8 +3665,10 @@ document.addEventListener("DOMContentLoaded", () => {
        What the archive window opens on: see showOpening. Drawn into the
        results panel like What's New and the Timeline, top to bottom:
 
-         the spotlight     the slides the Spotlight tab holds, turning;
-         on now            live and upcoming events, three at most;
+         the spotlight     the slides the Spotlight tab holds, turning, a
+                           banner under the picture saying what it shows;
+         on now            live and upcoming events, three at most, only
+                           while there is no spotlight (11 Dec 2026);
          recently added    the newest Added entries on What's New, four;
          today's games     Guess the Maze and Odd One Out, and the others;
          featured mazes    two picks, dealt as the Featured panel deals them;
@@ -3694,6 +3696,76 @@ document.addEventListener("DOMContentLoaded", () => {
         el.hidden = true;
         let key = "", index = 0, turn = null, paused = false, pointer = false, focused = false;
         const slides = () => [...el.querySelectorAll(".welcome-promo-slide")];
+        /* THE BANNER UNDER THE PICTURE (11 Dec 2026, the owner's pick, "A"
+           from the mock-ups): what the slide showing is, in one line, with a
+           button to it. It stands under every slide, event or not, at one
+           height, so nothing below the spotlight ever moves. Each slide has
+           its own words (.opening-bar-text) and its own button label, all
+           laid in the same place: the turn fades the old out and then the
+           new in (css), and the button, as wide as its longest label, stays
+           still. A press anywhere on it is a press on the slide. */
+        let known = false;
+        const bar = document.createElement("div");
+        bar.className = "opening-bar";
+        bar.innerHTML = `<span class="opening-bar-texts"></span><a class="view-switch-btn opening-bar-go"><span class="opening-bar-labels"></span></a>`;
+        const barTexts = bar.firstElementChild, barGo = bar.lastElementChild, barLabels = barGo.firstElementChild;
+        // { kind (its colour), state, what, by, label } for one slide.
+        function barWords(ev) {
+            if (ev._link) {
+                const hall = /^\/hallway\/?(?:[?#]|$)/i.test(ev._link);
+                const caption = String(ev.spotlightCaption || "").replace(/\^([^^]*)\^/g, "$1").trim();
+                return { kind: "other", state: hall ? "Explore" : "Spotlight", what: caption || ev.title || "", by: "", label: hall ? "Enter" : "Open" };
+            }
+            if (ev._article) return { kind: "other", state: "Article", what: ev.author ? `by ${ev.author}` : ev.title || "", by: "", label: "Read article" };
+            const status = eventStatus(ev);
+            const host = normalize(ev, true).owner;
+            const by = host ? `by ${host}` : "";
+            if (status !== "live" && status !== "upcoming") {
+                const end = new Date(ev.endDate || ev.date || "");
+                const day = isNaN(end) ? "" : end.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+                return { kind: "other", state: "Past event", what: day ? `Ended ${day}` : "", by, label: "View event" };
+            }
+            return status === "live"
+                ? { kind: "live", state: "Live now", what: openingWhen(ev).replace(/^On now$/, ""), by, label: "View event" }
+                : { kind: "soon", state: "Coming up", what: openingWhen(ev), by, label: "View event" };
+        }
+        /* Written again at every recheck (20 seconds: "Ends in 40 minutes"
+           counts down, an event goes live), and only where the words differ. */
+        function fillBar() {
+            const set = (node, words) => { if (node.textContent !== words) node.textContent = words; node.hidden = !words; };
+            shown.forEach((ev, i) => {
+                const text = barTexts.children[i], label = barLabels.children[i];
+                if (!text || !label) return;
+                const w = barWords(ev);
+                if (text.dataset.kind !== w.kind) text.dataset.kind = w.kind;
+                set(text.children[0], w.state);
+                set(text.children[1], w.what);
+                set(text.children[2], w.by);
+                set(label.firstElementChild, w.label);
+            });
+        }
+        function buildBar() {
+            barTexts.replaceChildren(...shown.map(() => {
+                const t = document.createElement("span");
+                t.className = "opening-bar-text";
+                t.innerHTML = `<span class="opening-bar-state"></span><span class="opening-bar-what"></span><span class="opening-bar-by"></span>`;
+                return t;
+            }));
+            barLabels.replaceChildren(...shown.map(() => {
+                const l = document.createElement("span");
+                l.className = "opening-bar-label";
+                l.innerHTML = `<span></span><span class="chrome-go-arrow" aria-hidden="true"></span>`;
+                return l;
+            }));
+            fillBar();
+        }
+        bar.addEventListener("click", e => {
+            // A new tab, if that is what was asked for: the button is a real link.
+            if (e.target.closest("a") && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
+            e.preventDefault();
+            const a = slides()[index];
+            if (a) a.click();
+        });
         /* WHERE EACH CAPTION SITS (30 Oct 2026, the owner's): on a computer,
            where the landing page puts it (the event's spotlightCaptionAt);
            on a phone, the homepage's own position (spotlightCaptionAtHome,
@@ -3723,6 +3795,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 s.tabIndex = on ? 0 : -1;
                 s.setAttribute("aria-hidden", on ? "false" : "true");
             });
+            [barTexts, barLabels].forEach(box => [...box.children].forEach((t, n) => t.classList.toggle("is-shown", n === index)));
+            const to = all[index], words = barLabels.children[index];
+            barGo.href = to.href;
+            if (to.target) { barGo.target = to.target; barGo.rel = to.rel; }
+            else { barGo.removeAttribute("target"); barGo.removeAttribute("rel"); }
+            barGo.setAttribute("aria-label", `${words ? words.textContent : "Open"}: ${(shown[index] && shown[index].title) || "Spotlight"}${to.target ? " (opens in a new tab)" : ""}`);
             el.querySelectorAll(".welcome-promo-dot").forEach((d, n) => {
                 d.classList.toggle("is-on", n === index);
                 if (n === index) d.setAttribute("aria-current", "true");
@@ -3757,7 +3835,16 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!spotlightSlide) return;
             const next = JSON.stringify(list.map(ev => [ev.id, ev.thumb || ev.thumbnail || ev.image || "", ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAtHome || "", ev.spotlightCaptionAt || "", ev.title || "", ev.slug || "", ev._link || ""]));
             el.hidden = !list.length;
-            if (next === key) return;
+            // Which records it holds decides what is drawn under it (see renderOpening's `now` and `added`).
+            const ids = JSON.stringify(list.map(ev => ev.id));
+            const moved = !known || ids !== JSON.stringify(shown.map(ev => ev.id));
+            known = true;
+            if (next === key) {
+                shown = list;
+                fillBar();
+                if (moved) openingSpotChanged();
+                return;
+            }
             key = next;
             const was = el.querySelector(".welcome-promo-slide.is-shown");
             const wasId = was ? was.dataset.id : "";
@@ -3777,12 +3864,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 });
                 frame.appendChild(dots);
             }
-            el.replaceChildren(frame);
+            // A custom slide's caption is the banner's words: not over the picture as well.
+            list.forEach((ev, i) => { const cta = ev._link && frame.children[i].querySelector(".welcome-promo-cta"); if (cta) cta.remove(); });
+            el.replaceChildren(frame, bar);
             shown = list;
+            buildBar();
             placeCaptions();
             const keep = list.findIndex(ev => ev.id === wasId);
             show(keep >= 0 ? keep : 0);
             schedule();
+            if (moved) openingSpotChanged();
         }
         el.addEventListener("pointerenter", e => { pointer = e.pointerType !== "touch"; });
         el.addEventListener("pointerleave", () => { pointer = false; });
@@ -3801,8 +3892,12 @@ document.addEventListener("DOMContentLoaded", () => {
             if (window.Track) Track.event("opening", "spotlight");
         });
         if (reduced && typeof reduced.addEventListener === "function") reduced.addEventListener("change", schedule);
-        return { el, update };
+        // has: whether a record is among the slides, by its slide's id ("article:" before an article's).
+        return { el, update, known: () => known, any: () => shown.length > 0, has: id => shown.some(ev => ev.id === id) };
     })();
+    function openingSpotChanged() {
+        if (dataLoaded && showOpening && !query.trim()) renderInPlace();
+    }
 
     // "Ends in 3 days" for a live event of more than a day, else its start
     // ("Starts Sat 31 Oct, 17:00 UTC"): the header ticker's rule (endsIn in js/site.js).
@@ -4060,8 +4155,12 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        // ON NOW: live first, then the soonest.
-        const now = EVENTS.filter(e => e && isUpcomingTabEvent(e))
+        /* ON NOW: live first, then the soonest. Only while the spotlight has
+           nothing in it (11 Dec 2026, the owner's): with one, its banner says
+           when and where for the event it shows, and this list said it all
+           over again. Not before the spotlight has been read, either, or the
+           list would come and go as the page opens. */
+        const now = !openingSpot.known() || openingSpot.any() ? [] : EVENTS.filter(e => e && isUpcomingTabEvent(e))
             .sort((a, b) => (eventStatus(a) === "live" ? 0 : 1) - (eventStatus(b) === "live" ? 0 : 1)
                 || String(a.date || "~").localeCompare(String(b.date || "~")))
             .slice(0, 3);
@@ -4069,9 +4168,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
         /* RECENTLY ADDED: the log's own Added entries, so a hidden one stays
            hidden, and its articles among them (4 Dec 2026, the owner's), each
-           on its What's New day, so one hidden there is not here either. */
+           on its What's New day, so one hidden there is not here either. Not
+           what is just above already (11 Dec 2026, the owner's): a new event
+           was in the spotlight, On now and here, the same thing three times.
+           The next newest takes its place. */
+        const nowIds = new Set(now.map(e => e.id));
+        const above = n => openingSpot.has((n.isArticle ? "article:" : "") + n.id) || (n.isEvent && nowIds.has(n.id));
         const added = (() => {
-            try { return whatsNewItems().filter(n => (n.activity === "added" || n.isArticle) && !n.isPost && !n.isNote).slice(0, 4); } catch (e) { return []; }
+            try { return whatsNewItems().filter(n => (n.activity === "added" || n.isArticle) && !n.isPost && !n.isNote && !above(n)).slice(0, 4); } catch (e) { return []; }
         })();
 
         // FEATURED: two, kept until Refresh (or until one has left the archive).

@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1331 rules, 2211 declarations, hues 208 (surfaces) / 216 (accents).
+   1342 rules, 2226 declarations, hues 208 (surfaces) / 216 (accents).
 */
 :root[data-light] {
     --bg-black: #5f91bd;
@@ -6309,6 +6309,62 @@ html[data-light] .opening-spot {
 html[data-light] .opening-spot .spotlight-frame {
     border: 0;
     box-shadow: none;
+}
+
+html[data-light] .opening-bar {
+    border-top: 1px solid var(--chrome-border);
+    background: rgba(243, 248, 252, 0.42);
+}
+
+html[data-light] .opening-bar-state {
+    --bar-state: #172d4f;
+    color: var(--bar-state);
+}
+
+html[data-light] .opening-bar-state::before {
+    background: currentColor;
+}
+
+html[data-light] .opening-bar-what,
+html[data-light] .opening-bar-by {
+    border-left: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+html[data-light] .opening-bar-what {
+    color: #1e3558;
+}
+
+html[data-light] .opening-bar-by {
+    color: #233856;
+}
+
+html[data-light][data-light] .opening-bar .opening-bar-text[data-kind="live"] .opening-bar-state {
+    color: #b02a17;
+}
+
+html[data-light][data-light] .opening-bar .opening-bar-text[data-kind="soon"] .opening-bar-state {
+    color: #35631c;
+}
+
+html[data-light][data-light] .opening-bar .opening-bar-what,
+html[data-light][data-light] .opening-bar .opening-bar-by {
+    border-left-color: rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 640px) {
+    html[data-light] .opening-bar .opening-bar-go,
+    html[data-light] .opening-bar .opening-bar-go:hover,
+    html[data-light] .opening-bar .opening-bar-go:focus-visible {
+        border-color: transparent;
+        background: none;
+        box-shadow: none;
+    }
+}
+
+@media (max-width: 640px) {
+    html[data-light] .opening-bar-what {
+        border-left: 0;
+    }
 }
 
 html[data-light] .opening-head-title {

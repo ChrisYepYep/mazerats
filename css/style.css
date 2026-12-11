@@ -23760,6 +23760,95 @@ body.is-viewer #bans-add { display: none !important; }
     box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
 }
 .opening-spot .spotlight-frame { width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+
+/* THE BANNER UNDER THE PICTURE (11 Dec 2026, the owner's; see barWords in
+   js/home.js). One fixed height whatever it says, so a turn moves nothing
+   below it. */
+.opening-bar {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    padding: 0 8px 0 12px;
+    border-top: 1px solid var(--chrome-border);
+    background: rgba(0, 0, 0, 0.42);
+    font-size: 0.5625rem;
+    line-height: 12px;
+    white-space: nowrap;
+    cursor: var(--cursor-pointer);
+}
+/* Every slide's words in the one place. The old go first, quickly; the new
+   come after them, rising the last few pixels, and settle as the picture's
+   own 0.6s fade does. The two are never on screen together. */
+.opening-bar-texts { flex: 1; min-width: 0; display: grid; align-items: center; }
+.opening-bar-labels { display: grid; text-align: center; }
+.opening-bar-text,
+.opening-bar-label {
+    grid-area: 1 / 1;
+    min-width: 0;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.2s ease-out, visibility 0s linear 0.2s, transform 0s linear 0.2s;
+}
+.opening-bar-text { display: flex; align-items: center; transform: translateY(5px); }
+.opening-bar-text.is-shown,
+.opening-bar-label.is-shown {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition: opacity 0.4s ease-out 0.2s, visibility 0s linear 0.2s, transform 0.4s ease-out 0.2s;
+}
+.opening-bar-state { --bar-state: #dbbf93; display: flex; align-items: center; gap: 7px; flex: none; color: var(--bar-state); }
+.opening-bar-state::before { content: ""; width: 6px; height: 6px; background: currentColor; }
+.opening-bar-text[data-kind="live"] .opening-bar-state { --bar-state: #f0705c; }
+.opening-bar-text[data-kind="soon"] .opening-bar-state { --bar-state: #9cc47a; }
+.opening-bar-what,
+.opening-bar-by {
+    min-width: 0;
+    margin-left: 8px;
+    padding-left: 8px;
+    border-left: 1px solid rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.opening-bar-what { color: var(--amber-bright); }
+/* A long host's name gives way before the date does. */
+.opening-bar-by { flex-shrink: 100; color: var(--amber-text); }
+.opening-bar [hidden] { display: none; }
+/* On Christmas's light mode the banner is pale: deeper inks, and dark dividers. */
+html[data-light] .opening-bar .opening-bar-text[data-kind="live"] .opening-bar-state { color: #b02a17; }
+html[data-light] .opening-bar .opening-bar-text[data-kind="soon"] .opening-bar-state { color: #35631c; }
+html[data-light] .opening-bar .opening-bar-what,
+html[data-light] .opening-bar .opening-bar-by { border-left-color: rgba(0, 0, 0, 0.25); }
+.opening-bar-go { flex: none; text-decoration: none; }
+/* The label and its arrow as a pair, centred in a button as wide as the longest. */
+.opening-bar-label { display: flex; align-items: center; justify-content: center; gap: 5px; }
+@media (max-width: 640px) {
+    /* Two lines under every slide: what it is and whose, then when. */
+    .opening-bar { gap: 0; height: 48px; padding-right: 0; }
+    /* The words need the width, and the whole banner is the button to a
+       finger: the arrow alone, at the size the pages' touch rule gives it. */
+    .opening-bar .opening-bar-go,
+    .opening-bar .opening-bar-go:hover,
+    .opening-bar .opening-bar-go:focus-visible {
+        justify-content: center;
+        width: 36px;
+        min-width: 0;
+        padding: 0;
+        border-color: transparent;
+        background: none;
+        box-shadow: none;
+    }
+    .opening-bar-label > span:first-child { display: none; }
+    .opening-bar-text { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 0; }
+    .opening-bar-what { grid-area: 2 / 1 / 3 / 3; margin-left: 0; padding-left: 0; border-left: 0; }
+    .opening-bar-by { grid-area: 1 / 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .opening-bar-text, .opening-bar-text.is-shown,
+    .opening-bar-label, .opening-bar-label.is-shown { transition: none; }
+}
 .opening-section { margin-top: 18px; }
 .opening-head { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
 /* Each section's name on a banner (30 Oct 2026, the owner's pick, "C" from

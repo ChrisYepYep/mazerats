@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1331 rules, 2211 declarations, hues 350 (surfaces) / 212 (accents).
+   1342 rules, 2226 declarations, hues 350 (surfaces) / 212 (accents).
 */
 :root[data-theme="crimson"] {
     --bg-black: #080506;
@@ -6309,6 +6309,62 @@ html[data-theme="crimson"]:not([data-theme]) .guess-board-rank:where(:not(.conso
 [data-theme="crimson"] .opening-spot .spotlight-frame {
     border: 0;
     box-shadow: none;
+}
+
+[data-theme="crimson"] .opening-bar {
+    border-top: 1px solid var(--chrome-border);
+    background: rgba(0, 0, 0, 0.42);
+}
+
+[data-theme="crimson"] .opening-bar-state {
+    --bar-state: #ced1d5;
+    color: var(--bar-state);
+}
+
+[data-theme="crimson"] .opening-bar-state::before {
+    background: currentColor;
+}
+
+[data-theme="crimson"] .opening-bar-what,
+[data-theme="crimson"] .opening-bar-by {
+    border-left: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+[data-theme="crimson"] .opening-bar-what {
+    color: var(--amber-bright);
+}
+
+[data-theme="crimson"] .opening-bar-by {
+    color: var(--amber-text);
+}
+
+html[data-theme="crimson"][data-light] .opening-bar .opening-bar-text[data-kind="live"] .opening-bar-state {
+    color: #b02a17;
+}
+
+html[data-theme="crimson"][data-light] .opening-bar .opening-bar-text[data-kind="soon"] .opening-bar-state {
+    color: #35631c;
+}
+
+html[data-theme="crimson"][data-light] .opening-bar .opening-bar-what,
+html[data-theme="crimson"][data-light] .opening-bar .opening-bar-by {
+    border-left-color: rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 640px) {
+    [data-theme="crimson"] .opening-bar .opening-bar-go,
+    [data-theme="crimson"] .opening-bar .opening-bar-go:hover,
+    [data-theme="crimson"] .opening-bar .opening-bar-go:focus-visible {
+        border-color: transparent;
+        background: none;
+        box-shadow: none;
+    }
+}
+
+@media (max-width: 640px) {
+    [data-theme="crimson"] .opening-bar-what {
+        border-left: 0;
+    }
 }
 
 [data-theme="crimson"] .opening-head-title {

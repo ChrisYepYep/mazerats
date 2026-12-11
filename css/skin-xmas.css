@@ -68,7 +68,8 @@ html[data-skin="xmas"] .opening-spot { overflow: visible; }
 html[data-skin="xmas"] .home-results { isolation: isolate; }
 html[data-skin="xmas"] .opening-card-pic,
 html[data-skin="xmas"] .opening-game-art { border-radius: 7px 7px 0 0; }
-html[data-skin="xmas"] .opening-spot .spotlight-frame { border-radius: 7px; }
+html[data-skin="xmas"] .opening-spot .spotlight-frame { border-radius: 7px 7px 0 0; }
+html[data-skin="xmas"] .opening-bar { border-radius: 0 0 7px 7px; }
 /* The lights' ambient pool: soft on purpose, and faded in at the top so it
    washes up into the bar rather than starting on a line. */
 html[data-skin="xmas"] .xm-glow {
