@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1381 rules, 2284 declarations, hues 222 (surfaces) / 36 (accents).
+   1384 rules, 2285 declarations, hues 222 (surfaces) / 36 (accents).
 */
 :root[data-dark] {
     --bg-black: #050607;
@@ -3938,16 +3938,11 @@ html[data-dark] .guides-card:focus-visible:where(:not(.console-frame, .console-f
     outline: 2px solid var(--amber-bright);
 }
 
-html[data-dark] .guide-thumb:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
-}
-
 html[data-dark] .guide-thumb:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::after {
-    border: 1px solid var(--chrome-border);
-    box-shadow: inset 0 1px 0 var(--chrome-highlight),
-        inset 1px 0 0 var(--chrome-highlight),
-        inset -1px 0 0 rgba(0, 0, 0, 0.45),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+    box-shadow: inset 0 1px 0 rgba(210, 205, 198, 0.35),
+        inset 1px 0 0 rgba(210, 205, 198, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 
 html[data-dark] .guides-card-title:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -3996,14 +3991,27 @@ html[data-dark] .guide-section-title:focus:where(:not(.console-frame, .console-f
     outline: none;
 }
 
-html[data-dark] .guide-figure:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    border: 1px solid var(--chrome-border);
-    box-shadow: inset 0 1px 0 var(--chrome-highlight),
-        inset 1px 0 0 var(--chrome-highlight),
-        inset -1px 0 0 rgba(0, 0, 0, 0.45),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-        2px 2px 0 rgba(0, 0, 0, 0.45);
-    background: #111419;
+html[data-dark] .guide-figure:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::after {
+    box-shadow: inset 0 1px 0 rgba(210, 205, 198, 0.35),
+        inset 1px 0 0 rgba(210, 205, 198, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+
+html[data-dark] .guide-zoom-shade:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: rgba(0, 0, 0, 0.62);
+}
+
+html[data-dark] .guide-zoom:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: var(--frame-bg);
+    box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55);
+}
+
+html[data-dark] .guide-zoom:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::after {
+    box-shadow: inset 0 1px 0 rgba(210, 205, 198, 0.35),
+        inset 1px 0 0 rgba(210, 205, 198, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 
 html[data-dark] .guide-figure.is-zoomable:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -4013,6 +4021,10 @@ html[data-dark] .guide-figure.is-zoomable:focus-visible:where(:not(.console-fram
 html[data-dark] #guides-title:focus:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 html[data-dark] .guide-title:focus:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     outline: none;
+}
+
+html[data-dark] .guide-figure.guide-reveal:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: #08090c;
 }
 
 html[data-dark] .guide-reveal:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {

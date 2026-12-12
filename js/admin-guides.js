@@ -1211,7 +1211,7 @@
                         <section class="guide-section" id="guide-section-${i}">
                             ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
                             ${GuideText.isReveal(s) ? GuideText.revealFigure(s, pic) : s.image ? `
-                                <figure class="guide-figure is-zoomable" title="Click to see it full size" role="button" tabindex="0" aria-expanded="false">${pic(s.image, s.heading, "guide-img")}</figure>` : ""}
+                                <figure class="guide-figure is-zoomable" title="Click to see it bigger" role="button" tabindex="0" aria-expanded="false">${pic(s.image, s.heading, "guide-img")}</figure>` : ""}
                             <div class="guide-body">${GuideText.render(s.body, { level: 5 })}</div>
                         </section>`).join("")}
                     ${sections.length ? "" : `<p class="guides-note">No sections with anything in them yet.</p>`}
@@ -1272,10 +1272,13 @@
             if (t.closest("a")) { e.preventDefault(); return; }
             const fig = t.closest(".guide-figure.is-zoomable");
             if (fig) {
-                const sec = fig.closest(".guide-section");
-                const big = sec.classList.toggle("is-big");
-                fig.setAttribute("aria-expanded", String(big));
-                fig.title = big ? "Click to see it smaller" : "Click to see it full size";
+                // Over the part of the frame that shows on screen, as the site does it over the window.
+                GuideText.zoomPicture(fig, { view: () => {
+                    const fr = frame.getBoundingClientRect();
+                    const top = Math.max(0, -fr.top);
+                    const bottom = Math.min(fr.height, window.innerHeight - fr.top);
+                    return { left: 0, top, width: fr.width, height: Math.max(120, bottom - top) };
+                } });
                 return;
             }
             const jump = t.closest("[data-jump]");

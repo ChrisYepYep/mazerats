@@ -278,8 +278,8 @@
                 <section class="guide-section" id="guide-section-${i}">
                     ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
                     ${GuideText.isReveal(s) ? GuideText.revealFigure(s, pic) : s.image ? `
-                        <figure class="guide-figure is-zoomable" title="Click to see it full size"
-                            role="button" tabindex="0" aria-expanded="false" aria-label="${esc(s.heading ? `Picture: ${s.heading}, full size` : "Picture, full size")}">
+                        <figure class="guide-figure is-zoomable" title="Click to see it bigger"
+                            role="button" tabindex="0" aria-expanded="false" aria-label="${esc(s.heading ? `Picture: ${s.heading}, bigger` : "Picture, bigger")}">
                             ${pic(s.image, s.heading, "guide-img")}
                         </figure>` : ""}
                     <div class="guide-body">${GuideText.render(s.body, { level: 5 })}</div>
@@ -731,12 +731,9 @@
        it shows it at full size across the section, and back again. The
        figure is a button (see readerHtml), so this works from the keyboard
        too, and says which way it is. */
+    // Brought closer, over the guide (GuideText.zoomPicture in js/guide-text.js).
     function toggleZoom(fig) {
-        const sec = fig && fig.closest(".guide-section");
-        if (!sec) return;
-        const big = sec.classList.toggle("is-big");
-        fig.setAttribute("aria-expanded", String(big));
-        fig.title = big ? "Click to see it smaller" : "Click to see it full size";
+        GuideText.zoomPicture(fig);
     }
 
     body.addEventListener("keydown", e => {

@@ -16551,9 +16551,8 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
     width: fit-content;
     max-width: 100%;
     line-height: 0;
-    border-radius: 4px;
+    border-radius: 8px;
     overflow: hidden;
-    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
 }
 .guide-thumb img {
     display: block;
@@ -16566,13 +16565,12 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
     content: "";
     position: absolute;
     inset: 0;
-    border: 1px solid var(--chrome-border);
     border-radius: inherit;
     box-shadow:
-        inset 0 1px 0 var(--chrome-highlight),
-        inset 1px 0 0 var(--chrome-highlight),
-        inset -1px 0 0 rgba(0, 0, 0, 0.45),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+        inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        inset 1px 0 0 rgba(255, 255, 255, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
     pointer-events: none;
 }
 
@@ -16704,28 +16702,32 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
    screenshots, and scaling them by anything but a whole number smears
    every edge. Centred on a dark plate so the room reads as a picture of
    somewhere rather than a sticker on the page. */
+/* No plate and no outline (12 Dec 2026, the owner's): the picture itself,
+   at the maze gallery viewport's radius (.gallery-viewport), with a 1px
+   highlight on its top and left edges and a 1px lowlight on its right and
+   bottom, drawn over it by ::after (an inset shadow on the figure would be
+   painted under the picture and never seen). */
 .guide-figure {
+    position: relative;
     margin: 0 0 14px;
-    padding: 6px;
-    /* Framed the way the site's own panels are (see .chrome-frame): the
-       black outline, a 1px highlight on the top and left, a 1px inner
-       shadow on the right and bottom, and a solid 2px shadow cast down
-       and to the right. The guide cards' covers wear the same frame. */
-    border: 1px solid var(--chrome-border);
-    /* The maze gallery viewport's radius (.gallery-viewport), so a room
-       in a guide is framed like a room in the archive. */
+    padding: 0;
     border-radius: 8px;
-    box-shadow:
-        inset 0 1px 0 var(--chrome-highlight),
-        inset 1px 0 0 var(--chrome-highlight),
-        inset -1px 0 0 rgba(0, 0, 0, 0.45),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-        2px 2px 0 rgba(0, 0, 0, 0.45);
-    /* A deep brown rather than the panels' near-black, so the plate reads
-       as part of the wooden window instead of a hole in it. The card
-       covers and the /warren previews use the same colour. */
-    background: #3a2715;
+    overflow: hidden;
+    line-height: 0;
     text-align: center;
+}
+.guide-figure::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        inset 1px 0 0 rgba(255, 255, 255, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    z-index: 2;
 }
 /* Shown smaller than the screenshot's own size in the side column, so it
    is scaled smoothly: nearest-neighbour shrinking by an odd amount drops
@@ -16747,13 +16749,49 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
        phone figure is full width (1 Oct 2026). */
     aspect-ratio: auto 398 / 316;
     image-rendering: auto;
-    /* The frame's 8px less its 6px padding, so the picture's corners run
-       parallel to the frame's. */
-    border-radius: 2px;
+    border-radius: inherit;
 }
-/* Clicking the picture shows it at its own pixel size across the section,
-   and clicking again puts it back (js/guides.js toggles .is-big). */
+/* Clicking the picture brings it closer, over the guide (GuideText.zoomPicture
+   in js/guide-text.js): a copy flies from its place to the middle of the
+   view, over a dimmed page, and nothing under it moves. The picture's own
+   place is left empty while it is out. */
 .guide-figure.is-zoomable .guide-img { cursor: zoom-in; }
+.guide-figure.is-zoomed .guide-img { visibility: hidden; }
+.guide-zoom-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    background: rgba(0, 0, 0, 0.62);
+    cursor: zoom-out;
+}
+.guide-zoom {
+    position: fixed;
+    z-index: 10001;
+    border-radius: 8px;
+    overflow: hidden;
+    transform-origin: 0 0;
+    will-change: transform;
+    /* The room shots have see-through corners: the window's own colour
+       behind them, so the page never shows through the picture. */
+    background: var(--frame-bg);
+    box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55);
+    cursor: zoom-out;
+}
+.guide-zoom img { display: block; width: 100%; height: 100%; }
+/* At a whole multiple of its own size: crisp pixels, as the archive shows rooms. */
+.guide-zoom.is-whole img { image-rendering: pixelated; }
+.guide-zoom::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        inset 1px 0 0 rgba(255, 255, 255, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+}
 /* The figure is a tab stop too (Enter or Space zooms), so it shows where
    the keyboard is, as the maze gallery's picture does. */
 .guide-figure.is-zoomable:focus-visible {
@@ -16764,23 +16802,15 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
    reader starts there; that is not a place to draw a ring. */
 #guides-title:focus,
 .guide-title:focus { outline: none; }
-.guide-section.is-big:has(> .guide-figure) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "head" "fig" "body";
-}
-.guide-section.is-big > .guide-figure { padding: 10px; }
-.guide-section.is-big .guide-img {
-    width: auto;
-    max-width: 100%;
-    image-rendering: pixelated;
-    cursor: zoom-out;
-}
 
 /* A Reveal section's picture (12 Dec 2026; js/guide-text.js). The second
    picture lies over the first, fitted into the first one's box so nothing
    on the page moves, on the frame's own plate colour where their shapes
    differ. Hover (or a first tap) dims the first under a big "?". */
 .guide-reveal { cursor: pointer; }
+/* No plate on the figure now (see .guide-figure): where the two pictures'
+   shapes differ, the second lies on this dark instead. */
+.guide-figure.guide-reveal { background: #1d140b; }
 .guide-reveal:focus-visible {
     outline: 2px solid var(--amber-bright);
     outline-offset: 2px;

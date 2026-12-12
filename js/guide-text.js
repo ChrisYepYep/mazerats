@@ -764,7 +764,113 @@
         });
     }
 
-    const GuideText = { render, plain, format, esc, inline, thumbOf, thumbSrc, wasUpdated, isReveal, revealFigure, wireReveals, REVEAL_TEXT };
+    /* A SECTION'S PICTURE, BROUGHT CLOSER (12 Dec 2026, the owner's). Pressed,
+       the picture lifts out of its place and comes towards the reader: a
+       copy of it flies, on one eased move, to the middle of the view as big
+       as fits (a whole multiple of its own pixel size from 2x up, crisp), over a dimmed page. Nothing
+       under it moves. Pressing it, the dimmed page or Escape sends it back
+       to its place. opts.view() gives the visible area in the figure's own
+       document (the Warren preview's frame is taller than what shows). */
+    function zoomPicture(fig, opts) {
+        if (!fig) return;
+        if (fig._zoom) { fig._zoom.close(); return; }
+        const img = fig.querySelector(".guide-img");
+        const doc = fig.ownerDocument, win = doc.defaultView;
+        if (!img || !win) return;
+        const from = img.getBoundingClientRect();
+        if (!from.width) return;
+        const view = (opts && typeof opts.view === "function" && opts.view()) || { left: 0, top: 0, width: win.innerWidth, height: win.innerHeight };
+        const nw = img.naturalWidth || from.width, nh = img.naturalHeight || from.height;
+        const room = Math.min(view.width * 0.92 / nw, view.height * 0.86 / nh);
+        // Whole multiples from 2x up keep the pixels crisp; under that it fills the room smoothly.
+        const whole = room >= 2;
+        const k = whole ? Math.floor(room) : room;
+        const w = Math.round(nw * k), h = Math.round(nh * k);
+        const left = Math.round(view.left + (view.width - w) / 2), top = Math.round(view.top + (view.height - h) / 2);
+        const still = win.matchMedia && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        const shade = doc.createElement("div");
+        shade.className = "guide-zoom-shade";
+        const box = doc.createElement("div");
+        box.className = "guide-zoom" + (whole ? " is-whole" : "");
+        box.setAttribute("aria-hidden", "true");
+        box.style.cssText = `left:${left}px;top:${top}px;width:${w}px;height:${h}px`;
+        const copy = doc.createElement("img");
+        copy.src = img.currentSrc || img.src;
+        copy.alt = "";
+        box.appendChild(copy);
+        doc.body.appendChild(shade);
+        doc.body.appendChild(box);
+        fig.classList.add("is-zoomed");
+        fig.setAttribute("aria-expanded", "true");
+        fig.title = "Click to put it back";
+
+        // The picture's place as a transform of the big box (no layout runs while it flies).
+        const at = r => `translate3d(${r.left - left}px, ${r.top - top}px, 0) scale(${r.width / w}, ${r.height / h})`;
+        const near = "translate3d(0, 0, 0) scale(1, 1)";
+        const flat = "0 2px 4px rgba(0, 0, 0, 0.25)";
+        const raised = "0 26px 60px rgba(0, 0, 0, 0.55)";
+        let running = [];
+        const play = (el, frames, ms, ease) => {
+            if (still || !el.animate) return null;
+            const a = el.animate(frames, { duration: ms, easing: ease, fill: "both" });
+            running.push(a);
+            return a;
+        };
+        play(box, [{ transform: at(from), boxShadow: flat }, { transform: near, boxShadow: raised }], 620, "cubic-bezier(0.33, 0.9, 0.3, 1)");
+        play(shade, [{ opacity: 0 }, { opacity: 1 }], 480, "ease-out");
+
+        let closing = false;
+        function close() {
+            if (closing) return;
+            closing = true;
+            win.removeEventListener("keydown", onKey, true);
+            win.removeEventListener("resize", close);
+            running.forEach(a => a.cancel());
+            running = [];
+            const to = img.getBoundingClientRect();
+            const end = () => {
+                box.remove();
+                shade.remove();
+                fig.classList.remove("is-zoomed");
+                fig.setAttribute("aria-expanded", "false");
+                fig.title = "Click to see it bigger";
+                fig._zoom = null;
+            };
+            const back = to.width ? play(box, [{ transform: near, boxShadow: raised }, { transform: at(to), boxShadow: flat }], 480, "cubic-bezier(0.45, 0, 0.3, 1)") : null;
+            play(shade, [{ opacity: 1 }, { opacity: 0 }], 380, "ease-in");
+            if (back) back.onfinish = end; else end();
+        }
+        function onKey(e) {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            close();
+        }
+        box.addEventListener("click", close);
+        shade.addEventListener("click", close);
+        box._close = close;
+        /* Escape: through the site's EscapeLayers where the page has them, so
+           it takes the picture back and not the Guides window under it too
+           (that handler runs first and closes the front-most layer). The
+           Warren preview's frame has none: a listener of its own there. */
+        const layers = win.EscapeLayers;
+        if (layers && typeof layers.register === "function") {
+            if (!win.__guideZoomLayer) {
+                win.__guideZoomLayer = true;
+                layers.register({
+                    elements: () => [...doc.querySelectorAll(".guide-zoom")],
+                    close: el => { if (el && el._close) el._close(); }
+                });
+            }
+        } else {
+            win.addEventListener("keydown", onKey, true);
+        }
+        win.addEventListener("resize", close);
+        fig._zoom = { close };
+    }
+
+    const GuideText = { render, plain, format, esc, inline, thumbOf, thumbSrc, wasUpdated, isReveal, revealFigure, wireReveals, zoomPicture, REVEAL_TEXT };
     if (typeof module !== "undefined" && module.exports) module.exports = GuideText;
     else root.GuideText = GuideText;
 })(typeof window !== "undefined" ? window : this);

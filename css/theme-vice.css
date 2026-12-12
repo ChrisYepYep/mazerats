@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1380 rules, 2283 declarations, hues 288 (surfaces) / 330 (accents).
+   1383 rules, 2284 declarations, hues 288 (surfaces) / 330 (accents).
 */
 :root[data-theme="vice"] {
     --bg-black: #080209;
@@ -3934,16 +3934,11 @@ html[data-theme="vice"][data-light] .guides-pill.guides-draft-pill:where(:not(.c
     outline: 2px solid var(--amber-bright);
 }
 
-[data-theme="vice"] .guide-thumb:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
-}
-
 [data-theme="vice"] .guide-thumb:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::after {
-    border: 1px solid var(--chrome-border);
-    box-shadow: inset 0 1px 0 var(--chrome-highlight),
-        inset 1px 0 0 var(--chrome-highlight),
-        inset -1px 0 0 rgba(0, 0, 0, 0.45),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        inset 1px 0 0 rgba(255, 255, 255, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 
 [data-theme="vice"] .guides-card-title:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -3992,14 +3987,27 @@ html[data-theme="vice"][data-light] .guides-pill.guides-draft-pill:where(:not(.c
     outline: none;
 }
 
-[data-theme="vice"] .guide-figure:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    border: 1px solid var(--chrome-border);
-    box-shadow: inset 0 1px 0 var(--chrome-highlight),
-        inset 1px 0 0 var(--chrome-highlight),
-        inset -1px 0 0 rgba(0, 0, 0, 0.45),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-        2px 2px 0 rgba(0, 0, 0, 0.45);
-    background: #1d0523;
+[data-theme="vice"] .guide-figure:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::after {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        inset 1px 0 0 rgba(255, 255, 255, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+
+[data-theme="vice"] .guide-zoom-shade:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: rgba(0, 0, 0, 0.62);
+}
+
+[data-theme="vice"] .guide-zoom:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: var(--frame-bg);
+    box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="vice"] .guide-zoom:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::after {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        inset 1px 0 0 rgba(255, 255, 255, 0.35),
+        inset -1px 0 0 rgba(0, 0, 0, 0.5),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.5);
 }
 
 [data-theme="vice"] .guide-figure.is-zoomable:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -4009,6 +4017,10 @@ html[data-theme="vice"][data-light] .guides-pill.guides-draft-pill:where(:not(.c
 [data-theme="vice"] #guides-title:focus:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 [data-theme="vice"] .guide-title:focus:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     outline: none;
+}
+
+[data-theme="vice"] .guide-figure.guide-reveal:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: #0d0310;
 }
 
 [data-theme="vice"] .guide-reveal:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
