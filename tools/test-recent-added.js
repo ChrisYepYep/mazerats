@@ -35,7 +35,7 @@ const call = async (method, body, token = "admin") => {
 
 (async () => {
     let r = await call("GET", undefined, "");
-    assert.deepStrictEqual(r.body.recentAdded, { pins: [], hidden: [] }, "nothing set reads as empty");
+    assert.deepStrictEqual(r.body.recentAdded, { pins: [], hidden: [], shown: [], skipAbove: true, kinds: ["maze", "event", "guide", "article"] }, "nothing set reads as empty");
     assert.strictEqual(r.body.recentAddedAt, "");
 
     assert.strictEqual((await call("PUT", { recentAdded: { pins: [], hidden: [] } }, "")).status, 401, "no token");
@@ -69,7 +69,20 @@ const call = async (method, body, token = "admin") => {
     await call("PUT", { landingState: "enter" });
     r = await call("GET", undefined, "");
     assert.strictEqual(r.body.landingState, "enter");
-    assert.deepStrictEqual(r.body.recentAdded, { pins: [], hidden: [] });
+    assert.deepStrictEqual(r.body.recentAdded, { pins: [], hidden: [], shown: [], skipAbove: true, kinds: ["maze", "event", "guide", "article"] });
     console.log("conflict: ok");
+
+    // Shown anyway, the spotlight rule and the kinds (12 Dec 2026).
+    r = await call("GET", undefined, "");
+    r = await call("PUT", { recentAdded: { pins: [{ key: "maze:p" }], hidden: ["event:h"], shown: ["article:s", "article:s", "event:h"], skipAbove: false, kinds: ["article", "maze"] }, recentAddedBase: r.body.recentAddedAt });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual(r.body.recentAdded.shown, ["article:s"], "once, and not if hidden");
+    assert.strictEqual(r.body.recentAdded.skipAbove, false);
+    assert.deepStrictEqual(r.body.recentAdded.kinds, ["maze", "article"], "kinds in their own order");
+    assert.strictEqual((await call("PUT", { recentAdded: { kinds: ["room"] }, recentAddedBase: r.body.recentAddedAt })).status, 400, "a kind it hasn't");
+    assert.strictEqual((await call("PUT", { recentAdded: { skipAbove: "no" }, recentAddedBase: r.body.recentAddedAt })).status, 400, "skipAbove not a yes/no");
+    r = await call("PUT", { recentAdded: { kinds: [] }, recentAddedBase: r.body.recentAddedAt });
+    assert.deepStrictEqual(r.body.recentAdded.kinds, [], "none: pins only");
+    console.log("options: ok");
     console.log("all ok");
 })().catch(e => { console.error(e); process.exit(1); });

@@ -4039,17 +4039,25 @@ document.addEventListener("DOMContentLoaded", () => {
        ones come first, in their order, whatever their age, and even when the
        spotlight shows them too: pinning is asking for it. The newest fill the
        places left, as before, less any hidden here. */
+    /* And since the same day: shown (in its place even when the spotlight or
+       On now has it), skipAbove (false: skip nothing for that) and kinds
+       (which kinds fill the places by themselves). */
     const RECENT_SLOTS = 4;
-    let recentAdded = { pins: [], hidden: [] };
+    const RECENT_KINDS = ["maze", "event", "guide", "article"];
+    let recentAdded = { pins: [], hidden: [], shown: [], skipAbove: true, kinds: RECENT_KINDS };
     function recentAddedItems(above) {
         const all = whatsNewItems();
         const pinKeys = recentAdded.pins.map(p => p && p.key).filter(Boolean);
         const hidden = new Set(recentAdded.hidden);
+        const shown = new Set(recentAdded.shown || []);
+        const kinds = new Set(Array.isArray(recentAdded.kinds) ? recentAdded.kinds : RECENT_KINDS);
         const pinned = pinKeys.map(k => recentRecord(k, all)).filter(Boolean);
         const seen = new Set(pinned.map(recordKey));
         const auto = all.filter(n => {
-            if (!(n.activity === "added" || n.isArticle) || n.isPost || n.isNote || above(n)) return false;
+            if (!(n.activity === "added" || n.isArticle) || n.isPost || n.isNote) return false;
             const k = recordKey(n);
+            if (!kinds.has(k.slice(0, k.indexOf(":")))) return false;
+            if (recentAdded.skipAbove !== false && !shown.has(k) && above(n)) return false;
             if (hidden.has(k) || seen.has(k)) return false;
             seen.add(k);
             return true;
@@ -12942,7 +12950,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 menuLayout = (s && s.menuLayout && typeof s.menuLayout === "object") ? s.menuLayout : null;
                 // Recently added's pins and hidden (12 Dec 2026): redrawn by the line further down.
                 const ra = s && s.recentAdded;
-                if (ra && Array.isArray(ra.pins) && Array.isArray(ra.hidden)) recentAdded = { pins: ra.pins, hidden: ra.hidden };
+                if (ra && Array.isArray(ra.pins) && Array.isArray(ra.hidden)) recentAdded = { pins: ra.pins, hidden: ra.hidden,
+                    shown: Array.isArray(ra.shown) ? ra.shown : [], skipAbove: ra.skipAbove !== false,
+                    kinds: Array.isArray(ra.kinds) ? ra.kinds : RECENT_KINDS };
                 // A row the Warren keeps to admins: find out now whether this browser's token is good.
                 if (menuLayout && Array.isArray(menuLayout.admins) && menuLayout.admins.length) adminVerified();
                 /* And the rows for admins until placed (ADMINS_FIRST, 2 Nov 2026):

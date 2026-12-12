@@ -1105,7 +1105,7 @@ body.is-viewer #wr-app .wr-ui :is(#spot-custom-add, .spot-custom-actions .ctl-bt
 #wr-app .wr-ui .ctl-board > .ctl-card-wide { flex-direction: column; align-items: stretch; gap: 10px; padding: 0 14px; }
 #wr-app .wr-ui .ctl-board > .ctl-card-wide:not(.is-folded) { padding-bottom: 14px; }
 #wr-app .wr-ui .ctl-board > .ctl-card-wide > :not(.ctl-fold-head) { align-self: flex-start; max-width: 100%; }
-#wr-app .wr-ui .ctl-board > .ctl-card-wide > :is(ol, ul, .spot-custom, .ra-add-box, .ra-hidden, .spd-body, .furni-progress) { align-self: stretch; }
+#wr-app .wr-ui .ctl-board > .ctl-card-wide > :is(ol, ul, .spot-custom, .ra-options, .ra-add-box, .ra-hidden, .spd-body, .furni-progress) { align-self: stretch; }
 #wr-app .wr-ui .ctl-board .ctl-fold-head { gap: 14px; min-height: 50px; padding: 9px 0; }
 #wr-app .wr-ui .ctl-board .ctl-fold-title { flex: 0 0 180px; font: 650 13.5px/1.3 var(--wr-font); }
 #wr-app .wr-ui .ctl-fold-sum,
@@ -1220,13 +1220,23 @@ body.is-viewer #wr-app .wr-ui :is(#spot-custom-add, .spot-custom-actions .ctl-bt
     border-radius: var(--wr-radius);
     font-family: var(--wr-font);
 }
-#wr-app .wr-ui .ra-hit { width: 100%; text-align: left; color: inherit; cursor: var(--cursor-pointer, pointer); }
-#wr-app .wr-ui .ra-hit:hover:not(:disabled) { border-color: var(--wr-gold); }
-#wr-app .wr-ui .ra-hit:disabled { opacity: 0.55; cursor: default; }
-#wr-app .wr-ui .ra-row.is-next { opacity: 0.5; border-style: dashed; }
-/* In the spotlight, so skipped on the homepage: drawn in its place, dimmed. */
+#wr-app .wr-ui .ra-hit { width: 100%; }
+#wr-app .wr-ui .ra-row.is-next { border-style: dashed; }
+#wr-app .wr-ui .ra-row.is-next > :not(.ra-acts) { opacity: 0.5; }
+#wr-app .wr-ui .ra-next-head { margin: 6px 0 0; font: 600 11px/1.4 var(--wr-font); letter-spacing: 0.05em; text-transform: uppercase; color: var(--wr-dim); }
+/* In the spotlight, so skipped on the homepage: drawn in its place, dimmed, its Show anyway lit. */
 #wr-app .wr-ui .ra-row.is-skip { border-style: dashed; }
 #wr-app .wr-ui .ra-row.is-skip :is(.ra-pic, .ra-name, .ra-meta) { opacity: 0.55; }
+#wr-app .wr-ui .ra-acts .ctl-btn.is-go { border-color: var(--wr-gold); color: var(--wr-gold); }
+#wr-app .wr-ui .ra-tag.is-anyway { background: #2b2f4a; color: #b9c4ff; }
+/* The settings above the list: what fills it, the spotlight rule, Undo. */
+#wr-app .wr-ui .ra-options { display: flex; flex-direction: column; gap: 8px; width: 100%; align-self: stretch; padding: 10px 12px; border: 1px solid var(--wr-line); border-radius: var(--wr-radius); background: var(--wr-panel-2); }
+#wr-app .wr-ui .ra-options:empty { display: none; }
+#wr-app .wr-ui .ra-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+#wr-app .wr-ui .ra-opt-name { flex: 0 0 120px; font: 600 12.5px/1.3 var(--wr-font); color: var(--wr-text-2); }
+#wr-app .wr-ui .ra-opt-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+#wr-app .wr-ui .ra-opt-tools .ctl-btn { min-height: 26px; padding: 3px 10px; }
+#wr-app .wr-ui .ra-show-all { min-height: 22px; padding: 1px 9px; font-size: 11.5px; }
 #wr-app .wr-ui .ra-tag.is-spot { background: #2b2f4a; color: #b9c4ff; }
 #wr-app .wr-ui .ra-row.is-gone .ra-name { color: var(--wr-dim); text-decoration: line-through; }
 #wr-app .wr-ui .ra-row.is-dragging { opacity: 0.4; }
@@ -1247,7 +1257,9 @@ body.is-viewer #wr-app .wr-ui :is(#spot-custom-add, .spot-custom-actions .ctl-bt
 #wr-app .wr-ui .ra-add-box { display: flex; flex-direction: column; gap: 4px; width: 100%; margin-top: 6px; }
 #wr-app .wr-ui .ra-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
 #wr-app .wr-ui .ra-hidden:empty { display: none; }
-#wr-app .wr-ui .ra-hidden .ctl-sublabel { flex-basis: 100%; }
+#wr-app .wr-ui .ra-hidden .ctl-sublabel { flex-basis: auto; margin-right: 4px; }
+#wr-app .wr-ui .ra-hidden .ra-show-all { margin-right: auto; }
+#wr-app .wr-ui .ra-hidden .ra-chip:first-of-type { margin-left: 0; }
 #wr-app .wr-ui .ra-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; font-size: 12px; color: var(--wr-text-2); border: 1px solid var(--wr-line); border-radius: 999px; background: var(--wr-panel-2); }
 #wr-app .wr-ui .ra-chip-x { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--wr-line); background: var(--wr-panel); color: var(--wr-text); cursor: var(--cursor-pointer, pointer); }
 #wr-app .wr-ui .ra-chip-x:hover:not(:disabled) { border-color: var(--wr-gold); }

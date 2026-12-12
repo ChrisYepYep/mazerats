@@ -421,6 +421,9 @@ const menuConflict = doc => json(409, {
               automatic ones until unpinned, whatever its age. at is when it
               was pinned, for the card to show.
      hidden   [key]: never on Recently added (still on What's New).
+     shown    [key]: in its place even when the spotlight shows it (12 Dec).
+     skipAbove  false: nothing is skipped for being in the spotlight.
+     kinds    which kinds fill the places by themselves (pins: any).
 
    A key is "maze:<id>", "event:<id>", "guide:<id>" or "article:<id>", as
    recordKey in js/home.js. One the homepage can't find is skipped there. */
@@ -446,11 +449,29 @@ function cleanRecentAdded(value) {
         if (!hidden.includes(key) && !pins.some(x => x.key === key)) hidden.push(key);
     }
     if (hidden.length > 500) return "At most 500 hidden from Recently added";
-    return { pins, hidden };
+    // shown [key]: shown in its place even while the spotlight (or On now) shows it too.
+    if (value.shown !== undefined && !Array.isArray(value.shown)) return "recentAdded.shown must be a list";
+    const shown = [];
+    for (const raw of value.shown || []) {
+        const key = String(raw || "");
+        if (!RECENT_KEY.test(key)) return `Not something Recently added can show: ${key.slice(0, 60)}`;
+        if (!shown.includes(key) && !hidden.includes(key)) shown.push(key);
+    }
+    if (shown.length > 500) return "At most 500 shown anyway";
+    // skipAbove: leave out what the spotlight or On now already shows (the default).
+    if (value.skipAbove !== undefined && typeof value.skipAbove !== "boolean") return "recentAdded.skipAbove must be true or false";
+    // kinds: which kinds fill the places left by themselves (pins are any kind).
+    if (value.kinds !== undefined && !Array.isArray(value.kinds)) return "recentAdded.kinds must be a list";
+    const kinds = value.kinds === undefined ? RECENT_KINDS.slice() : RECENT_KINDS.filter(k => value.kinds.includes(k));
+    if (value.kinds !== undefined && value.kinds.some(k => !RECENT_KINDS.includes(k))) return "recentAdded.kinds: maze, event, guide or article";
+    return { pins, hidden, shown, skipAbove: value.skipAbove !== false, kinds };
 }
+const RECENT_KINDS = ["maze", "event", "guide", "article"];
 const recentOf = doc => {
     const r = doc && doc.recentAdded;
-    return r && Array.isArray(r.pins) && Array.isArray(r.hidden) ? { pins: r.pins, hidden: r.hidden } : { pins: [], hidden: [] };
+    if (!(r && Array.isArray(r.pins) && Array.isArray(r.hidden))) return { pins: [], hidden: [], shown: [], skipAbove: true, kinds: RECENT_KINDS.slice() };
+    return { pins: r.pins, hidden: r.hidden, shown: Array.isArray(r.shown) ? r.shown : [],
+        skipAbove: r.skipAbove !== false, kinds: Array.isArray(r.kinds) ? r.kinds : RECENT_KINDS.slice() };
 };
 const recentStampOf = doc => (doc && typeof doc.recentAddedAt === "string") ? doc.recentAddedAt : "";
 const recentConflict = doc => json(409, {

@@ -63,7 +63,7 @@
          before css/warren.css (2 Nov 2026, see loadFiles there). -->
     <!-- The Warren's workshop dress (25 Oct 2026). data-recolour-skip: it is
          not the site's colours, so the Recolour editor does not catalogue it. -->
-    <link rel="stylesheet" href="css/warren.css?v=18" data-recolour-skip>
+    <link rel="stylesheet" href="css/warren.css?v=19" data-recolour-skip>
     <link rel="stylesheet" href="css/prize-wheel.css?v=5" data-recolour-skip>
     <link rel="stylesheet" href="css/admin-speed.css?v=1" data-recolour-skip>
     <!-- No Umami here. The admin page is not traffic worth counting, and the
@@ -568,11 +568,13 @@
                                  title="The homepage's Recently added: what is pinned there, and what is kept off it.">
                                 <span class="ctl-label">Recently added</span>
                                 <p class="admin-hint" id="ra-summary">Reading the settings…</p>
-                                <ol class="ra-slots" id="ra-slots"></ol>                                <label class="ra-add-box"><span class="ctl-sublabel">Pin anything</span>
+                                <div class="ra-options" id="ra-options"></div>
+                                <ol class="ra-slots" id="ra-slots"></ol>
+                                <label class="ra-add-box"><span class="ctl-sublabel">Find anything to pin or hide</span>
                                     <input type="search" class="ctl-input" id="ra-add" placeholder="Search mazes, events, guides and articles…" autocomplete="off"></label>
                                 <ul class="ra-add-results" id="ra-add-results" hidden></ul>
                                 <div class="ra-hidden" id="ra-hidden"></div>
-                                <p class="admin-hint">Pinned ones come first, in this order, until you unpin them; the newest fill the places left. Drag by &#9776; to reorder, or drag a newest one up to pin it there. Hide keeps something off Recently added only: What's New still lists it. Each press saves straight away. Pin and Hide are on What's New's log too.</p>
+                                <p class="admin-hint">Pinned come first, in order, until unpinned; the newest fill the rest. Drag &#9776; to reorder. Hide is for here only. Every press saves at once; Pin and Hide are on What's New's log too.</p>
                                 <p class="ctl-status" id="ra-status" role="status" style="display:none;"></p>
                             </div>
 
@@ -1787,7 +1789,7 @@
     <script src="js/letter-jump.js?v=2"></script>
     <script src="js/admin-skin.js?v=9"></script><!-- SKINS: the seasonal skins card's script (see SKINS:start) -->
     <script src="js/admin-menu.js?v=5"></script><!-- the homepage menu card (#menu-layout-card) -->
-    <script src="js/admin-recent.js?v=2"></script><!-- Recently added's pins and hidden (#recent-added-card) -->
+    <script src="js/admin-recent.js?v=3"></script><!-- Recently added's pins and hidden (#recent-added-card) -->
     <script src="js/admin-ctl-folds.js?v=2"></script><!-- the Controls' large cards, folded (css/warren.css) -->
     <script src="js/admin-speed.js?v=3"></script><!-- the Speed card (#speed-card) -->
     <!-- The workshop shell's top-bar title and status line (css/warren.css). -->
