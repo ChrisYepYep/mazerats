@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1378 rules, 2280 declarations, hues 208 (surfaces) / 216 (accents).
+   1380 rules, 2283 declarations, hues 208 (surfaces) / 216 (accents).
 */
 :root[data-light] {
     --bg-black: #5f91bd;
@@ -3900,6 +3900,15 @@ html[data-light] .guides-cat.is-on:where(:not(.console-frame, .console-frame *, 
     background: linear-gradient(#b6cde1, #a5c2da);
     border-color: #3f6e97;
     color: #0d1a2d;
+}
+
+html[data-light] .guides-pill.guides-draft-pill:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: #183054;
+    border-color: #355e82;
+}
+
+html[data-light][data-light] .guides-pill.guides-draft-pill:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: #193257;
 }
 
 html[data-light] .guides-pill:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {

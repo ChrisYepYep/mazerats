@@ -869,7 +869,8 @@ exports.handler = async (event) => {
        serves a draft article's page and card to whoever has the key
        (netlify/functions/articles.js), never stored and never indexed. */
     const draftKey = String((event.queryStringParameters || {}).draft || "");
-    const viaDraft = kind === "article" && /^[a-f0-9]{24}$/.test(draftKey);
+    // And a draft guide's, /guides/<slug>?draft=<key> (12 Dec 2026, netlify/functions/guides.js).
+    const viaDraft = (kind === "article" || kind === "guide") && /^[a-f0-9]{24}$/.test(draftKey);
 
     let found, record, gone, movedTo;
     try {

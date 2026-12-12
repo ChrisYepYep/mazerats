@@ -3,6 +3,10 @@
    GET            the published guides, whole (they are small), for the
                   homepage's Guides window. Cached at the edge like the
                   archive.
+   GET ?draft=<key>   one guide by its draft key, drafts included (12 Dec
+                  2026, as articles.js has it): /guides/<slug>?draft=<key>
+                  opens a draft on the site for whoever has the link.
+   PUT { id, resetDraftKey: true }   a new draft key, so old links stop.
    GET ?full=1    every guide, drafts included, for /warren. Admin only,
                   never cached. With &retired=1, { records, retired }: the
                   same list and the deleted guides' addresses.
@@ -53,6 +57,12 @@ const { cachedJson } = require("./_cache");
 const { SECURITY_HEADERS } = require("./_headers");
 const { isSafeKey } = require("./_keys");
 const { assignSlugs, settleSlug, idFor, recheckSlug, loadRetired, retireAddresses, slugify: slugifyAddress, PROJECTION: SLUG_FIELDS } = require("./_slugs");
+const crypto = require("crypto");
+// A draft's secret link (12 Dec 2026): 24 hex characters, unguessable.
+const newDraftKey = () => crypto.randomBytes(12).toString("hex");
+const DRAFT_KEY = /^[a-f0-9]{24}$/;
+// Never in the public copy: who saved what, the save counter, the address book, the draft link.
+const publicGuide = ({ updatedBy, createdBy, rev, publicCopy, slugAliases, slugManual, draftKey, _id, ...g }) => g;
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -201,9 +211,9 @@ exports.handler = async (event) => {
            flood of them costs one read a second per instance. */
         const fresh = Object.prototype.hasOwnProperty.call(params, "fresh");
         const freshRead = fresh && !full && await hasAccount(event).catch(() => false);
-        if (fresh && !full && !freshRead && publicMemo && Date.now() - publicMemo.at < FRESH_LIST_MS) {
+        if (fresh && !full && !freshRead && !Object.prototype.hasOwnProperty.call(params, "draft") && publicMemo && Date.now() - publicMemo.at < FRESH_LIST_MS) {
             const res = cachedJson(event, publicMemo.list, { cache: false });
-            res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh" };
+            res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh|draft" };
             return res;
         }
         const readAt = Date.now();
@@ -231,9 +241,28 @@ exports.handler = async (event) => {
         });
         const slugs = assignSlugs(list, "guide", retired);
         list.forEach(g => { g.slug = slugs.get(g.id) || g.id; });
+        /* ?draft=<key> (12 Dec 2026): that one guide, whatever its status,
+           for a draft's link. No account needed: the key is the permission.
+           Never the edge's, or a reset key would still open it. */
+        if (Object.prototype.hasOwnProperty.call(params, "draft") && !full) {
+            const key = String(params.draft || "");
+            const hit = DRAFT_KEY.test(key) ? list.find(g => g.draftKey === key) : null;
+            const noStore = { ...SECURITY_HEADERS, "Cache-Control": "no-store" };
+            if (!hit) return { statusCode: 404, headers: noStore, body: JSON.stringify({ error: "That draft link doesn't open anything. It may have been reset." }) };
+            return { statusCode: 200, headers: noStore, body: JSON.stringify({ ...publicGuide(hit), draftKey: key }) };
+        }
+        /* Every guide has a draft key for the Warren's Copy link: one saved
+           before keys existed is given one on this read. Not a save: no rev. */
+        if (full) {
+            for (const g of list) {
+                if (g.draftKey) continue;
+                await guides.updateOne({ id: g.id, draftKey: { $exists: false } }, { $set: { draftKey: newDraftKey() } }).catch(() => {});
+                const now = await guides.findOne({ id: g.id }, { projection: { _id: 0, draftKey: 1 } }).catch(() => null);
+                g.draftKey = (now && now.draftKey) || "";
+            }
+        }
         if (!full) {
-            list = list.filter(g => g.status === "published")
-                .map(({ updatedBy, createdBy, rev, publicCopy, slugAliases, slugManual, ...g }) => g);
+            list = list.filter(g => g.status === "published").map(publicGuide);
             // Stamped when the read began, so a save it raced is not counted in it.
             publicMemo = { at: readAt, list };
         }
@@ -251,7 +280,7 @@ exports.handler = async (event) => {
            (2 Oct 2026), so a random one is the cached list rather than a
            fresh read of every guide — see rooms.js. */
         const res = cachedJson(event, list, { cache: !full && !fresh });
-        res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh" };
+        res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh|draft" };
         return res;
     }
 
@@ -284,6 +313,15 @@ exports.handler = async (event) => {
         } catch (e) {
             return json(400, { error: "Invalid request body" });
         }
+        // The editor's Reset link (12 Dec 2026): a new draft key, nothing else.
+        if (event.httpMethod === "PUT" && body && body.resetDraftKey === true && Object.keys(body).every(k => k === "id" || k === "resetDraftKey")) {
+            const id = typeof body.id === "string" ? body.id : "";
+            if (!id) return json(400, { error: "Missing guide id" });
+            const draftKey = newDraftKey();
+            const res = await guides.updateOne({ id }, { $set: { draftKey } });
+            if (!res || !res.matchedCount) return json(404, { error: "That guide has gone - reload the list." });
+            return json(200, { id, draftKey });
+        }
         const guide = shape(body);
         if (typeof guide === "string") return json(400, { error: guide });
         const now = new Date().toISOString();
@@ -308,6 +346,7 @@ exports.handler = async (event) => {
                     updatedAt: now, updatedBy: who,
                     publishedAt: guide.status === "published" ? now : null,
                     changes: [],
+                    draftKey: newDraftKey(),
                     rev: 1
                 };
                 try {
@@ -345,6 +384,7 @@ exports.handler = async (event) => {
             }
 
             const update = { ...guide, updatedAt: now, updatedBy: who, rev: revOf(before) + 1 };
+            if (!before.draftKey) update.draftKey = newDraftKey();
             // Its address, which follows a new title (see _slugs.js).
             update.slug = body.slug;
             update._slugAuto = body._slugAuto;

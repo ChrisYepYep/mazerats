@@ -1758,6 +1758,15 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
     border-radius: 8px;
     background: #0d0a06;
 }
+/* The guide preview (12 Dec 2026): the Guides window in a frame, at
+   desktop width or a phone's 390px; and the guide's link row. */
+#wr-app .wr-ui .guides-preview .guides-preview-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+#wr-app .wr-ui .guides-preview-tools,
+#wr-app .wr-ui .guides-preview-widths { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#wr-app .wr-ui .guides-preview-hint { margin: 0 0 8px; }
+#wr-app .wr-ui .guides-preview.is-phone .guides-preview-frame { width: 390px; max-width: 100%; margin: 0 auto; }
+#wr-app .wr-ui .guides-link-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#wr-app .wr-ui .guides-link-row a.admin-action-pill { text-decoration: none; }
 @media (max-width: 640px) {
     #wr-app .wr-ui .art-admin-head { flex-direction: column; }
     #wr-app .wr-ui .art-body-field textarea { min-height: 240px; }

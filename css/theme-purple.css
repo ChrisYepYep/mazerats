@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1378 rules, 2280 declarations, hues 272 (surfaces) / 272 (accents).
+   1380 rules, 2283 declarations, hues 272 (surfaces) / 272 (accents).
 */
 :root[data-theme="purple"] {
     --bg-black: #020104;
@@ -3900,6 +3900,15 @@ html[data-theme="purple"]:not([data-theme]) .guess-board-rank:where(:not(.consol
     background: linear-gradient(#260e3c, #190927);
     border-color: var(--amber-bright);
     color: #f8f5fa;
+}
+
+html[data-theme="purple"] .guides-pill.guides-draft-pill:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: #bfa7d4;
+    border-color: #572484;
+}
+
+html[data-theme="purple"][data-light] .guides-pill.guides-draft-pill:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: #1d082f;
 }
 
 [data-theme="purple"] .guides-pill:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {

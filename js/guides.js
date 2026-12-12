@@ -127,10 +127,27 @@
         return loading;
     }
 
+    /* A DRAFT'S LINK (12 Dec 2026, the owner's; as js/articles.js has it):
+       /guides/<slug>?draft=<key> opens a draft here for whoever has the link.
+       It is fetched on its own (?draft= on the guides function) and kept
+       apart from `guides`, so no list, What's New or "More guides" shows it. */
+    const draftAsked = (() => { try { return new URLSearchParams(location.search).get("draft") || ""; } catch (e) { return ""; } })();
+    const drafts = new Map();   // id -> the guide its key opened
+    function loadDraft(key) {
+        if (!/^[a-f0-9]{24}$/.test(key)) return;
+        asking++;
+        fetch(`${URL_}?draft=${encodeURIComponent(key)}`, { headers: { Accept: "application/json" } })
+            .then(res => (res.ok ? res.json() : null))
+            .then(g => { if (g && g.id) drafts.set(g.id, g); }, () => {})
+            .then(() => { asking--; if (isOpen()) draw(); });
+    }
+    const isDraft = g => !!(g && g.status !== "published");
+
     const isOpen = () => overlay.classList.contains("open");
     // A guide by its address or its id: view.id is whichever the address
     // named, until the list arrives to say which guide that is.
-    const byId = key => (key ? guides.find(g => window.RecordAddress.matches(g, key)) || servedGuide(key) : null) || null;
+    const byId = key => (key ? guides.find(g => window.RecordAddress.matches(g, key))
+        || [...drafts.values()].find(g => window.RecordAddress.matches(g, key)) || servedGuide(key) : null) || null;
 
     /* The guide the share function served this page for, when the address
        it was served at is the one being asked about (its
@@ -231,7 +248,7 @@
            2026): a section's "## " is an h5 and its "### " an h6, the
            summary's an h4 and h5. They look the same, styled by class. */
         // By the reader's day, as What's New decides it (js/guide-text.js).
-        const updated = GuideText.wasUpdated(g)
+        const updated = isDraft(g) ? "" : GuideText.wasUpdated(g)
             ? `Updated ${longDate(g.updatedAt)}` : (g.publishedAt ? `Added ${longDate(g.publishedAt)}` : "");
         const others = guides.filter(o => o.id !== g.id).slice(0, 3);
         // Beside the summary, framed like the section pictures.
@@ -244,6 +261,7 @@
             <header class="guide-head${thumb ? " has-thumb" : ""}">
                 <div class="guide-head-text">
                     ${g.category ? `<span class="guides-pill">${esc(g.category)}</span>` : ""}
+                    ${isDraft(g) ? `<span class="guides-pill guides-draft-pill">Draft</span>` : ""}
                     <h3 class="guide-title" id="guide-title">${esc(g.title)}</h3>
                     ${g.summary ? `<div class="guide-summary">${GuideText.render(g.summary, { level: 4 })}</div>` : ""}
                     ${updated ? `<p class="guide-date">${esc(updated)}</p>` : ""}
@@ -374,6 +392,8 @@
     function addressFor(key) {
         if (!key) return "/guides";
         const g = byId(key);
+        // A draft keeps its key in the address, so a reload or a copied link still opens it.
+        if (g && isDraft(g) && g.draftKey) return `${window.RecordAddress.of("guide", g)}?draft=${encodeURIComponent(g.draftKey)}`;
         return g ? window.RecordAddress.of("guide", g) : `/guides/${encodeURIComponent(key)}`;
     }
 
@@ -751,6 +771,7 @@
     let freshAsked = false;
     try { freshAsked = new URLSearchParams(location.search).has("fresh"); } catch (e) { /* old browser: no fresh copy */ }
     load(freshAsked);
+    if (draftAsked && onGuidesPath()) loadDraft(draftAsked);
     // A pasted /guides (or /guides?g=...) link opens straight onto it.
     if (onGuidesPath()) {
         if (freshAsked) {

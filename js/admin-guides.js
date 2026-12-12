@@ -246,7 +246,8 @@
                 </div>
                 <div class="admin-row-actions">
                     <button type="button" class="btn admin-edit-btn" data-g-edit aria-label="Edit ${esc(g.title || "this guide")}">Edit</button>
-                    ${g.status === "published" ? `<a class="btn" href="/guides/${esc(encodeURIComponent(g.slug || g.id))}?fresh=1" target="_blank" rel="noopener" aria-label="View ${esc(g.title || "this guide")} on the site">View</a>` : ""}
+                    ${g.status === "published" ? `<a class="btn" href="/guides/${esc(encodeURIComponent(g.slug || g.id))}?fresh=1" target="_blank" rel="noopener" aria-label="View ${esc(g.title || "this guide")} on the site">View</a>`
+                        : g.draftKey ? `<a class="btn" href="/guides/${esc(encodeURIComponent(g.slug || g.id))}?draft=${esc(g.draftKey)}" target="_blank" rel="noopener" aria-label="View the draft of ${esc(g.title || "this guide")} by its link">View draft</a>` : ""}
                     <button type="button" class="btn admin-delete-btn" data-g-delete aria-label="Delete ${esc(g.title || "this guide")}">Delete</button>
                 </div>
             </div>`).join("");
@@ -533,6 +534,7 @@
                     <option value="draft"${g.status === "draft" ? " selected" : ""}>Draft (only visible here)</option>
                     <option value="published"${g.status === "published" ? " selected" : ""}>Published (on the site)</option>
                 </select></label>
+            <div class="admin-field guides-wide guides-link-field" data-guide-link>${linkRowHtml()}</div>
             <label class="admin-field"><span>List position (lower comes first)</span>
                 <input type="number" step="1" data-g="order" value="${esc(g.order)}"></label>
             <label class="admin-field guides-wide"><span>Summary (shown on the guide's card and at the top of the guide)</span>
@@ -555,6 +557,8 @@
                 <span class="admin-hint guides-saved" role="status"></span>
             </div>`;
         if (window.AdminFormatting) window.AdminFormatting.wire(formEl);
+        // A picture, a section added or moved: the open preview follows.
+        schedulePreview();
         /* The address (/guides/<slug>), which follows the title unless set by
            hand (js/admin-address.js). Its state lives in addressState, so
            the redraws this form does as sections come and go keep it. */
@@ -572,6 +576,38 @@
             // A deleted guide's too (28 Sept 2026) — see retiredAddresses.
             retired: slug => window.AddressField.retiredCheck(retiredAddresses)(slug)
         }) : null;
+    }
+
+    /* THE GUIDE'S LINK (12 Dec 2026, the owner's; as js/admin-articles.js
+       has it). A draft's is its secret link, /guides/<slug>?draft=<key>:
+       anybody with it reads the draft on the site, marked Draft, and nothing
+       lists it. Reset link gives it a new key so old copies stop opening it.
+       A published guide's is its plain address. Either shows the last save. */
+    function linkOf(g) {
+        if (!g || !g.id) return "";
+        const base = `${location.origin}/guides/${encodeURIComponent(g.slug || g.id)}`;
+        return g.status === "published" ? base : (g.draftKey ? `${base}?draft=${g.draftKey}` : "");
+    }
+    function linkRowHtml() {
+        if (!stored) return `<span>Link</span><p class="admin-hint">Save the guide once to get a link to it.</p>`;
+        const draft = stored.status !== "published";
+        return `<span>Link</span>
+            <div class="guides-link-row">
+                <button type="button" class="admin-action-pill" data-copy-link>${draft ? "Copy draft link" : "Copy link"}</button>
+                ${linkOf(stored) ? `<a class="admin-action-pill" href="${esc(linkOf(stored))}" target="_blank" rel="noopener">Open${draft ? " draft" : ""}</a>` : ""}
+                ${draft ? `<button type="button" class="admin-action-pill" data-reset-link>Reset link</button>` : ""}
+                <span class="admin-hint guides-link-said" role="status"></span>
+            </div>
+            <p class="admin-hint">${draft
+                ? "Anyone with the draft link can read it on the site, marked Draft. It isn't listed anywhere, and it shows the last save. Reset link stops old copies working."
+                : "Its address on the site, as last saved."}</p>`;
+    }
+    function sayLink(text) {
+        const el = formEl.querySelector(".guides-link-said");
+        if (!el) return;
+        el.textContent = text;
+        clearTimeout(sayLink.t);
+        sayLink.t = setTimeout(() => { el.textContent = ""; }, 4000);
     }
 
     function showError(msg) {
@@ -831,6 +867,29 @@
         } else if (t.closest("[data-unpic]")) {
             setPic(t.closest("[data-unpic]").dataset.unpic, "");
             redrawKeepingScroll();
+        } else if (t.closest("[data-copy-link]")) {
+            const link = linkOf(stored);
+            if (!link) { sayLink("Save it again to get its link."); return; }
+            const unsaved = dirty() ? " It shows the last save: you have unsaved changes." : "";
+            try { await navigator.clipboard.writeText(link); sayLink("Link copied." + unsaved); }
+            catch (err) { sayLink(link); }
+        } else if (t.closest("[data-reset-link]")) {
+            if (!stored || saving) return;
+            if (!await ask("Reset this draft's link? Anyone you've sent the old link to won't be able to open it any more.", { danger: true })) return;
+            if (!stored) return;
+            try {
+                const res = await call(URL_, "PUT", { id: stored.id, resetDraftKey: true });
+                stored.draftKey = res.draftKey;
+                const inList = guides.find(x => x.id === stored.id);
+                if (inList) inList.draftKey = res.draftKey;
+                const row = formEl.querySelector("[data-guide-link]");
+                if (row) row.innerHTML = linkRowHtml();
+                renderList();
+                sayLink("New link made: the old one no longer opens it.");
+            } catch (err) {
+                if (sessionGone(err)) return;
+                sayLink(err.message || "Couldn't reset the link.");
+            }
         } else if (t.closest("[data-preview]")) {
             preview();
         } else if (t.closest(".admin-cancel-btn")) {
@@ -1088,43 +1147,155 @@
 
     // ------------------------------------------------------------ preview
 
-    /* The guide as the homepage will draw it: the same text renderer and the
-       same classes (css/style.css, "guides"), in a box under the form. */
-    function preview() {
-        const g = editing;
-        const sections = g.sections.filter(hasContent);
-        const thumb = GuideText.thumbOf({ thumb: g.thumb, sections });
-        previewEl.innerHTML = `
-            <div class="guides-preview-bar">
-                <span class="admin-subheading">Preview</span>
-                <button type="button" class="admin-action-pill" data-close-preview>Close preview</button>
-            </div>
-            <div class="guides-body">
-                <header class="guide-head${thumb ? " has-thumb" : ""}">
-                    <div class="guide-head-text">
-                        ${g.category ? `<span class="guides-pill">${esc(g.category)}</span>` : ""}
-                        <h3 class="guide-title">${esc(g.title || "Untitled guide")}</h3>
-                        ${g.summary ? `<div class="guide-summary">${GuideText.render(g.summary, { level: 4 })}</div>` : ""}
-                    </div>
-                    ${thumb ? `<span class="guide-thumb guide-head-thumb"><img src="${esc(thumb)}" alt=""></span>` : ""}
-                </header>
-                ${sections.map(s => `
-                    <section class="guide-section">
-                        ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
-                        ${GuideText.isReveal(s) ? GuideText.revealFigure(s, (src, alt, cls) => `<img class="${cls}" src="${esc(src)}" alt="">`) : s.image ? `<figure class="guide-figure"><img class="guide-img" src="${esc(s.image)}" alt=""></figure>` : ""}
-                        <div class="guide-body">${GuideText.render(s.body, { level: 5 })}</div>
-                    </section>`).join("")}
-            </div>`;
-        previewEl.hidden = false;
-        previewEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    /* THE PREVIEW (12 Dec 2026, the owner's: "like articles"). The guide in
+       the homepage's own Guides window, drawn in a frame that loads the
+       site's stylesheets (and the palette, dark mode and skin the Warren is
+       wearing), so the workshop's colours never touch it: what is seen here
+       is what a visitor sees, crumbs, date, contents list and "More guides"
+       included. Desktop or Phone width; it follows the form as you type
+       while it is open, and its Reveal pictures and zoom work as on the site. */
+    let previewWidth = "desktop";
+    let previewTimer = null;
+    function schedulePreview() {
+        if (previewEl.hidden || !editing) return;
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(() => { if (!previewEl.hidden && editing) preview({ quiet: true }); }, 600);
     }
 
-    GuideText.wireReveals(previewEl);
+    function previewDoc(g) {
+        const root = document.documentElement;
+        const theme = root.getAttribute("data-theme");
+        const v = sel => { const l = document.querySelector(sel); return l ? l.getAttribute("href") || "" : ""; };
+        const sections = g.sections.filter(hasContent);
+        const thumb = GuideText.thumbOf({ thumb: g.thumb, sections });
+        const pic = (src, alt, cls) => src ? `<img class="${cls}" src="${esc(src)}" alt="">` : "";
+        const heads = sections.map((s, i) => [s, i]).filter(([s]) => s.heading);
+        const longDate = iso => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); };
+        // As js/guides.js dates it: by the saved copy, nothing on a draft.
+        const live = g.status === "published";
+        const was = stored && stored.status === "published" ? stored : null;
+        const dated = !live ? "" : was && GuideText.wasUpdated(was) ? `Updated ${longDate(was.updatedAt)}`
+            : `Added ${longDate(was && was.publishedAt ? was.publishedAt : new Date().toISOString())}`;
+        const others = guides.filter(o => o.status === "published" && o.id !== g.id).slice(0, 3);
+        return `<!doctype html><html lang="en"${theme ? ` data-theme="${esc(theme)}"` : ""}${root.hasAttribute("data-dark") ? " data-dark" : ""}${root.hasAttribute("data-light") ? " data-light" : ""}><head>
+            <meta charset="utf-8"><base href="${esc(location.origin)}/">
+            <link rel="stylesheet" href="${esc(v('link[href*="css/style.css"]'))}">
+            ${v("#theme-css") ? `<link rel="stylesheet" href="${esc(v("#theme-css"))}">` : ""}
+            ${root.hasAttribute("data-dark") && v("#dark-css") ? `<link rel="stylesheet" href="${esc(v("#dark-css"))}">` : ""}
+            ${root.hasAttribute("data-light") && v("#light-css") ? `<link rel="stylesheet" href="${esc(v("#light-css"))}">` : ""}
+            <style>html,body{height:auto;min-height:0}body{margin:0;padding:18px 12px}.modal.guides-window{max-height:none;animation:none;margin:0 auto;width:100%;max-width:760px}.guides-window .guides-body{max-height:none !important;overflow:visible !important}</style>
+            </head><body class="art-preview-doc">
+            <div class="modal progress-window guides-window" role="presentation">
+                <div class="chrome-titlebar"><h2>Guides</h2><span class="chrome-close" aria-hidden="true"><img src="assets/img/modal_topclose_x.png" alt=""></span></div>
+                <div class="chrome-frame"><div class="guides-body">
+                    <nav class="guides-crumbs">
+                        <button type="button" class="guides-textbtn" tabindex="-1">&lsaquo; All guides</button>
+                        <span class="modal-share-btn"><span class="modal-share-label">Share</span></span>
+                    </nav>
+                    <header class="guide-head${thumb ? " has-thumb" : ""}">
+                        <div class="guide-head-text">
+                            ${g.category ? `<span class="guides-pill">${esc(g.category)}</span>` : ""}
+                            ${live ? "" : `<span class="guides-pill guides-draft-pill">Draft</span>`}
+                            <h3 class="guide-title">${esc(g.title || "Untitled guide")}</h3>
+                            ${g.summary ? `<div class="guide-summary">${GuideText.render(g.summary, { level: 4 })}</div>` : ""}
+                            ${dated ? `<p class="guide-date">${esc(dated)}</p>` : ""}
+                        </div>
+                        ${thumb ? `<span class="guide-thumb guide-head-thumb">${pic(thumb, g.title, "")}</span>` : ""}
+                    </header>
+                    ${heads.length > 2 ? `
+                        <nav class="guide-contents" aria-label="In this guide">
+                            <p class="guide-contents-title">In this guide</p>
+                            <ol>${heads.map(([s, i]) => `<li><button type="button" class="guides-textbtn" data-jump="${i}">${esc(s.heading)}</button></li>`).join("")}</ol>
+                        </nav>` : ""}
+                    ${sections.map((s, i) => `
+                        <section class="guide-section" id="guide-section-${i}">
+                            ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
+                            ${GuideText.isReveal(s) ? GuideText.revealFigure(s, pic) : s.image ? `
+                                <figure class="guide-figure is-zoomable" title="Click to see it full size" role="button" tabindex="0" aria-expanded="false">${pic(s.image, s.heading, "guide-img")}</figure>` : ""}
+                            <div class="guide-body">${GuideText.render(s.body, { level: 5 })}</div>
+                        </section>`).join("")}
+                    ${sections.length ? "" : `<p class="guides-note">No sections with anything in them yet.</p>`}
+                    ${others.length ? `
+                        <aside class="guide-more">
+                            <p class="guide-contents-title">More guides</p>
+                            <ul>${others.map(o => `<li><a class="guide-link" href="#">${esc(o.title)}</a></li>`).join("")}</ul>
+                        </aside>` : ""}
+                </div></div>
+            </div></body></html>`;
+    }
+
+    function preview(opts) {
+        const g = editing;
+        if (!g) return;
+        const quiet = !!(opts && opts.quiet);
+        let frame = previewEl.querySelector("iframe.guides-preview-frame");
+        if (!frame || previewEl.hidden) {
+            previewEl.innerHTML = `
+                <div class="guides-preview-bar art-preview-bar">
+                    <span class="admin-subheading">Preview: the guide as it opens on the site<span data-preview-note></span></span>
+                    <span class="guides-preview-tools">
+                        <span class="guides-preview-widths" role="group" aria-label="Preview width">
+                            <button type="button" class="admin-action-pill" data-preview-width="desktop">Desktop</button>
+                            <button type="button" class="admin-action-pill" data-preview-width="phone">Phone</button>
+                        </span>
+                        <button type="button" class="admin-action-pill" data-close-preview>Close preview</button>
+                    </span>
+                </div>
+                <p class="admin-hint guides-preview-hint">It follows the form as you type. Links are for looking at.</p>
+                <div class="guides-preview-stage"><iframe class="art-preview-frame guides-preview-frame" title="Preview of the guide" loading="eager"></iframe></div>`;
+            frame = previewEl.querySelector("iframe");
+            frame.addEventListener("load", () => wirePreview(frame));
+        }
+        const note = previewEl.querySelector("[data-preview-note]");
+        if (note) note.textContent = g.status === "published" ? "" : " (a draft: only people with its link can see it)";
+        previewEl.querySelectorAll("[data-preview-width]").forEach(b => b.classList.toggle("admin-pill-solid", b.dataset.previewWidth === previewWidth));
+        previewEl.classList.toggle("is-phone", previewWidth === "phone");
+        frame.srcdoc = previewDoc(g);
+        previewEl.hidden = false;
+        if (!quiet) previewEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function wirePreview(frame) {
+        const d = frame.contentDocument;
+        if (!d || !d.body) return;
+        const fit = () => {
+            if (!frame.contentDocument || !frame.contentDocument.documentElement) return;
+            frame.style.height = Math.max(240, frame.contentDocument.documentElement.scrollHeight) + "px";
+        };
+        d.querySelectorAll("img").forEach(i => i.addEventListener("load", fit));
+        if (d.fonts && d.fonts.ready) d.fonts.ready.then(fit);
+        if (d.defaultView && d.defaultView.ResizeObserver) new d.defaultView.ResizeObserver(fit).observe(d.body);
+        const body = d.querySelector(".guides-body");
+        if (body) GuideText.wireReveals(body);
+        d.addEventListener("click", e => {
+            const t = e.target;
+            if (t.closest("a")) { e.preventDefault(); return; }
+            const fig = t.closest(".guide-figure.is-zoomable");
+            if (fig) {
+                const sec = fig.closest(".guide-section");
+                const big = sec.classList.toggle("is-big");
+                fig.setAttribute("aria-expanded", String(big));
+                fig.title = big ? "Click to see it smaller" : "Click to see it full size";
+                return;
+            }
+            const jump = t.closest("[data-jump]");
+            if (jump) {
+                const target = d.getElementById("guide-section-" + jump.dataset.jump);
+                if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+        });
+        fit();
+        setTimeout(fit, 400);
+    }
+
     previewEl.addEventListener("click", e => {
-        if (e.target.closest("[data-close-preview]")) previewEl.hidden = true;
-        // Links in a preview are for reading, not following.
-        if (e.target.closest("a")) e.preventDefault();
+        if (e.target.closest("[data-close-preview]")) { clearTimeout(previewTimer); previewEl.hidden = true; previewEl.innerHTML = ""; return; }
+        const w = e.target.closest("[data-preview-width]");
+        if (w) { previewWidth = w.dataset.previewWidth; preview({ quiet: true }); }
     });
+    // The preview follows the form while it is open.
+    formEl.addEventListener("input", schedulePreview);
+    formEl.addEventListener("change", schedulePreview);
 
     // Leaving /warren with a guide half-written.
     window.addEventListener("beforeunload", e => {
