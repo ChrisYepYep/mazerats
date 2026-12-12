@@ -3973,7 +3973,7 @@ html[data-theme="witch"][data-light] .guides-pill.guides-draft-pill:where(:not(.
 }
 
 [data-theme="witch"] .guide-summary:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: var(--parchment);
+    color: var(--parchment-dim);
 }
 
 [data-theme="witch"] .guide-date:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -4069,19 +4069,19 @@ html[data-theme="witch"][data-light] .guides-pill.guides-draft-pill:where(:not(.
 }
 
 [data-theme="witch"] .guide-body:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: var(--parchment);
+    color: var(--parchment-dim);
 }
 
 [data-theme="witch"] .guide-body strong:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 [data-theme="witch"] .guide-summary strong:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: #ece8f0;
+    color: var(--guide-lift);
 }
 
 [data-theme="witch"] .guide-body .fmt-heading:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 [data-theme="witch"] .guide-body .fmt-subheading:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 [data-theme="witch"] .guide-summary .fmt-heading:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 [data-theme="witch"] .guide-summary .fmt-subheading:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: #ece8f0;
+    color: var(--guide-lift);
     text-shadow: none;
 }
 

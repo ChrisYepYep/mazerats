@@ -3977,7 +3977,7 @@ html[data-dark] .guides-back-btn:where(:not(.console-frame, .console-frame *, .s
 }
 
 html[data-dark] .guide-summary:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: var(--parchment);
+    color: var(--parchment-dim);
 }
 
 html[data-dark] .guide-date:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -4073,19 +4073,19 @@ html[data-dark] .guide-reveal-text:where(:not(.console-frame, .console-frame *, 
 }
 
 html[data-dark] .guide-body:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: var(--parchment);
+    color: var(--parchment-dim);
 }
 
 html[data-dark] .guide-body strong:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 html[data-dark] .guide-summary strong:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: #ccc6bc;
+    color: var(--guide-lift);
 }
 
 html[data-dark] .guide-body .fmt-heading:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 html[data-dark] .guide-body .fmt-subheading:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 html[data-dark] .guide-summary .fmt-heading:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
 html[data-dark] .guide-summary .fmt-subheading:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: #ccc6bc;
+    color: var(--guide-lift);
     text-shadow: none;
 }
 

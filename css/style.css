@@ -16652,7 +16652,7 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
 /* "All guides" as the site's small chrome button, beside Share: a back
    arrow where Share has its link glyph. */
 .guides-back-btn::before { content: "\2039"; font-size: 1.2em; line-height: 1; filter: none; }
-.guide-summary { font-size: 0.9rem; line-height: 1.6; color: var(--parchment); }
+.guide-summary { font-size: 0.9rem; line-height: 1.6; color: var(--parchment-dim); --guide-lift: color-mix(in srgb, var(--parchment-dim) 62%, var(--parchment)); }
 .guide-summary p { margin: 0 0 8px; }
 .guide-date { margin: 6px 0 0; font-size: 0.72rem; color: var(--parchment-dim); }
 
@@ -16905,11 +16905,17 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
     .guide-reveal-cover { transition: none; }
 }
 
+/* One text colour through a guide (12 Dec 2026, the owner's): the site's
+   paragraphs are --parchment-dim (the bare p rule), and lists, tips, bold
+   and the summary were --parchment, near white under Frost, so they stood
+   out from the words around them. Everything is the paragraphs' colour
+   now; bold and the small headings are lifted only a little above it. */
 .guide-body {
     max-width: 62ch;
     font-size: 0.88rem;
     line-height: 1.65;
-    color: var(--parchment);
+    color: var(--parchment-dim);
+    --guide-lift: color-mix(in srgb, var(--parchment-dim) 62%, var(--parchment));
 }
 .guide-body p { margin: 0 0 12px; }
 /* A section's text runs the window's whole width (12 Dec 2026, the
@@ -16932,7 +16938,7 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
 ol.fmt-ol-wide.fmt-ol-wide { padding-left: 3.4em; }
 .guide-body li { margin-bottom: 4px; }
 .guide-body strong,
-.guide-summary strong { color: #efe4cc; }
+.guide-summary strong { color: var(--guide-lift); }
 /* The rest of the toolbar's marks (30 Sept 2026), as .room-desc-full
    draws them: underline and strikethrough, a heading and a subheading a
    little larger than the text and in the bold's lighter colour (still
@@ -16948,7 +16954,7 @@ ol.fmt-ol-wide.fmt-ol-wide { padding-left: 3.4em; }
 .guide-summary .fmt-heading,
 .guide-summary .fmt-subheading {
     margin: 18px 0 4px;
-    color: #efe4cc;
+    color: var(--guide-lift);
     font-family: inherit;
     font-weight: 700;
     letter-spacing: 0;
