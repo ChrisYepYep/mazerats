@@ -1539,6 +1539,19 @@ body.wr-on :is(#login-modal, .modal-overlay.wr-dialog) .confirm-message strong {
 body.wr-on :is(#login-modal, .modal-overlay.wr-dialog) .confirm-actions { justify-content: flex-end; gap: 8px; }
 body.wr-on :is(#login-modal, .modal-overlay.wr-dialog) .confirm-actions > * { min-width: 72px; }
 body.wr-on :is(#login-modal, .modal-overlay.wr-dialog) .confirm-prompt { margin-bottom: 18px; }
+/* The Convert box (js/admin.js, showConvertDialog; 12 Dec 2026). */
+body .modal-overlay .modal.confirm-modal.cv-modal { width: min(500px, 94vw); max-width: min(500px, 94vw); }
+.cv-modal .cv-fields { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 14px; }
+.cv-modal .cv-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 10px; }
+.modal-overlay .cv-modal .cv-row .ctl-input { width: 100%; min-width: 0; max-width: none; box-sizing: border-box; }
+.cv-modal .cv-pair { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 6px; }
+.cv-modal .cv-check { display: flex; align-items: center; gap: 8px; padding-left: 130px; }
+.cv-modal .cv-check input { width: auto; }
+.cv-modal [data-cv-problem] { margin: 0 0 10px; }
+@media (max-width: 560px) {
+    .cv-modal .cv-row { grid-template-columns: 1fr; gap: 4px; }
+    .cv-modal .cv-check { padding-left: 0; }
+}
 body.wr-on .modal-overlay.wr-dialog :focus-visible { outline: 2px solid var(--wr-blue); outline-offset: 1px; }
 body.wr-on .modal-overlay.wr-dialog *, body.wr-on .modal-overlay.wr-dialog *::before, body.wr-on .modal-overlay.wr-dialog *::after { box-sizing: border-box; }
 

@@ -368,6 +368,10 @@ const Api = {
     saveCustomSpotlight(token, item) { return this.updateSiteSettings(token, { spotlightSave: item }); },
     deleteCustomSpotlight(token, id) { return this.updateSiteSettings(token, { spotlightDelete: id }); },
     deleteEvent(token, id) { return this._write(`/.netlify/functions/events?id=${encodeURIComponent(id)}`, "DELETE", token); },
+    /* A maze made an event, or the reverse (12 Dec 2026; netlify/functions/convert.js):
+       what is in the way and what was put aside, then the move itself. */
+    getConvertInfo(token, from, id) { return this._write(`/.netlify/functions/convert?from=${encodeURIComponent(from)}&id=${encodeURIComponent(id)}`, "GET", token); },
+    convertRecord(token, body) { return this._write("/.netlify/functions/convert", "POST", token, body, 30000); },
 
     /* folder decides both where the image is filed in blob storage and who
        is allowed to put it there — "rooms" (the default, the archive) needs

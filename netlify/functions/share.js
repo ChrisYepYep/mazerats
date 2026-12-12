@@ -871,9 +871,9 @@ exports.handler = async (event) => {
     const draftKey = String((event.queryStringParameters || {}).draft || "");
     const viaDraft = kind === "article" && /^[a-f0-9]{24}$/.test(draftKey);
 
-    let found, record, gone;
+    let found, record, gone, movedTo;
     try {
-        ({ found, record, gone } = await withinTime((async () => {
+        ({ found, record, gone, movedTo } = await withinTime((async () => {
             const db = await getDb();
             const coll = db.collection(COLLECTION[kind]);
             /* The deleted records' addresses, read alongside: the addresses
@@ -899,7 +899,20 @@ exports.handler = async (event) => {
                 const d = await coll.findOne({ id: hit.record.id }, { projection: { _id: 0, draftKey: 1 } });
                 if (!d || d.draftKey !== draftKey) hit = null;
             }
-            return { found: hit, record: doc, gone: !hit && isRetired(retired, slug) };
+            /* A CONVERTED RECORD'S OLD ADDRESS (12 Dec 2026): a maze made an
+               event (or the reverse) left its addresses in moved_addresses
+               (netlify/functions/convert.js), retired here so nothing takes
+               them, and forwarding to where it is now. */
+            let movedTo = null;
+            if (!hit && (kind === "maze" || kind === "event") && isRetired(retired, slug)) {
+                const row = await db.collection("moved_addresses").findOne({ kind, slug: String(slug).trim().toLowerCase() });
+                if (row && (row.toKind === "maze" || row.toKind === "event") && typeof row.toId === "string") {
+                    const other = await addressesOf(db, row.toKind, !fresh ? ADDRESSES_MS : FRESH_ADDRESSES_MS);
+                    const there = resolveSlug(other.all, row.toKind, row.toId, other.retired);
+                    if (there) movedTo = { kind: row.toKind, slug: there.slug };
+                }
+            }
+            return { found: hit, record: doc, gone: !hit && !movedTo && isRetired(retired, slug), movedTo };
         })(), LOOKUP_MS));
     } catch (e) {
         /* The database being down (or too slow — see withinTime) is not a
@@ -925,6 +938,10 @@ exports.handler = async (event) => {
        itself says the record is not there when it cannot open it from the
        address. noindex, because to a crawler it is /home under a dead
        address. */
+    // Converted to the other kind: on to where it is now (not kept at the edge, as below).
+    if (!found && movedTo) {
+        return { statusCode: 301, headers: { Location: `/${PREFIX[movedTo.kind]}/${encodeURIComponent(movedTo.slug)}${carriedQuery(event)}`, "Cache-Control": "no-store" }, body: "" };
+    }
     if (!found && gone) return pageResponse(410, null, MISS_CACHE, { "X-Robots-Tag": "noindex" });
     if (!found) return pageResponse(404, notFound, MISS_CACHE);
 

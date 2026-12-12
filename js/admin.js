@@ -6409,6 +6409,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <div class="admin-row-actions">
                         <button type="button" class="btn admin-edit-btn">Edit</button>
                         ${key === "rooms" && canScanFurni() && isLocalSite() ? '<button type="button" class="btn admin-scan-btn">Scan</button>' : ""}
+                        <button type="button" class="btn admin-convert-btn" title="${key === "rooms" ? "Make this maze an event: it moves, and its old link forwards" : "Make this event a maze: it moves, and its old link forwards"}">${key === "rooms" ? "Make event" : "Make maze"}</button>
                         <button type="button" class="btn admin-delete-btn">Delete</button>
                     </div>
                 </div>
@@ -6420,6 +6421,7 @@ document.addEventListener("DOMContentLoaded", () => {
             // actually being edited.
             row.querySelector(".admin-edit-btn").addEventListener("click", e => requestOpenForm(key, item.id, e.currentTarget));
             row.querySelector(".admin-delete-btn").addEventListener("click", () => oneDeleteAtATime(key + ":" + item.id, () => deleteItem(key, item.id)));
+            row.querySelector(".admin-convert-btn").addEventListener("click", () => oneDeleteAtATime(key + ":" + item.id, () => convertItem(key, item.id)));
             const scanBtn = row.querySelector(".admin-scan-btn");
             if (scanBtn) scanBtn.addEventListener("click", () => scanOneItem(key, item.id));
             /* "Furni complete" (2 Oct 2026, the owner's): saved the moment it
@@ -8872,6 +8874,144 @@ document.addEventListener("DOMContentLoaded", () => {
         if (deletesOut.has(what)) return;
         deletesOut.add(what);
         try { await run(); } finally { deletesOut.delete(what); }
+    }
+
+    /* CONVERT (12 Dec 2026, the owner's): a maze made an event, or an event a
+       maze. A move (netlify/functions/convert.js): its pictures, words and
+       What's New day go with it, its old link forwards, and what refers to it
+       follows. The box asks for what the other kind needs, filled in from
+       the record (and from what it had before, if it was that kind once). An
+       event with entries, albums or prize draws stays an event: the box says
+       why before anything is filled in. */
+    async function convertItem(key, id) {
+        const cfg = COLLECTIONS[key];
+        const item = cfg.getAll().find(i => i.id === id);
+        if (!item) return;
+        const from = key === "rooms" ? "maze" : "event", to = key === "rooms" ? "event" : "maze";
+        const title = item[cfg.fieldMap.title] || "this entry";
+        if (cfg.formEl.classList.contains("is-open") && cfg.formEl.dataset.editId === id) {
+            await sayProblem(`"${title}" is open for editing. Save or cancel that first, then convert it.`, "Still Open");
+            return;
+        }
+        let info;
+        try {
+            info = await Api.getConvertInfo(adminToken, from, id);
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            await sayProblem(err.message || "Couldn't read it. Try again.");
+            return;
+        }
+        if (info.blockers && info.blockers.length) {
+            await showInfoDialog(`"${escapeHtml(title)}" has ${escapeHtml(info.blockers.join(", "))}, so it stays an event. Those belong to an event: clear them in Event Entries first if it really should be a maze.`, "Can't Make It a Maze");
+            return;
+        }
+        const fields = await showConvertDialog(from, to, info.record || item, info.kept || {});
+        if (!fields) return;
+        try {
+            const res = await Api.convertRecord(adminToken, { from, id, base: String((info.record || item).updatedAt || ""), fields });
+            const [rooms, events] = await Promise.all([readFullWithRetired("rooms"), readFullWithRetired("events")]);
+            workingRooms = rooms;
+            workingEvents = events;
+            renderList("rooms");
+            renderList("events");
+            document.dispatchEvent(new CustomEvent("mazerats:contributors-changed"));
+            const now = res && res.record;
+            const href = now ? `/${to}/${encodeURIComponent(now.slug || now.id)}` : "";
+            await showInfoDialog(`"${escapeHtml(title)}" is now ${to === "event" ? "an event" : "a maze"}${now && now.slug ? ` at <a href="${href}" target="_blank" rel="noopener">${escapeHtml(href)}</a>` : ""}. Its old link forwards there, and What's New, Recently added, credits and Missing Pieces follow it.`, "Converted");
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            await sayProblem(err.message || "Couldn't convert it. Nothing was changed; try again.");
+        }
+    }
+
+    // The convert box: what the new kind needs. Resolves the fields, or null.
+    function showConvertDialog(from, to, rec, kept) {
+        const dayOf = iso => (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "");
+        const timeOf = iso => (typeof iso === "string" && /T\d{2}:\d{2}/.test(iso) ? iso.slice(11, 16) : "");
+        const name = from === "maze" ? rec.name : rec.title;
+        const who = from === "maze" ? rec.creator : rec.host;
+        let body;
+        if (to === "event") {
+            // Its opening date as the start, where the maze has a whole one.
+            const start = kept.date || (/^\d{4}-\d{2}-\d{2}$/.test(rec.added || "") ? rec.added + "T20:00:00Z" : "");
+            const end = kept.endDate || "";
+            const past = !start || Date.parse(start) < Date.now();
+            const status = kept.status && ["upcoming", "past", "archive"].includes(kept.status) ? kept.status : past ? "past" : "upcoming";
+            body = `
+                <label class="cv-row"><span class="ctl-label">Event title</span><input class="ctl-input" data-cv="title" maxlength="200" value="${escapeHtml(name || "")}"></label>
+                <label class="cv-row"><span class="ctl-label">Host</span><input class="ctl-input" data-cv="who" maxlength="500" value="${escapeHtml(kept.host || who || "")}"></label>
+                <div class="cv-row"><span class="ctl-label">Starts <span class="ctl-hint">(UTC)</span></span><span class="cv-pair"><input type="date" class="ctl-input" data-cv="startDay" value="${dayOf(start)}"><input type="time" class="ctl-input" data-cv="startTime" value="${timeOf(start)}"></span></div>
+                <div class="cv-row"><span class="ctl-label">Ends <span class="ctl-hint">(UTC, optional)</span></span><span class="cv-pair"><input type="date" class="ctl-input" data-cv="endDay" value="${dayOf(end)}"><input type="time" class="ctl-input" data-cv="endTime" value="${timeOf(end)}"></span></div>
+                <label class="cv-row"><span class="ctl-label">Status</span><select class="ctl-input" data-cv="status">${COLLECTIONS.events.statusOptions.map(([v, l]) => `<option value="${v}"${v === status ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+                <p class="admin-hint">Its difficulty, collab box, opening date and furni are put aside, and come back if it is made a maze again.</p>`;
+        } else {
+            const added = kept.added || dayOf(rec.date);
+            const status = kept.status && ["open", "closed", "unknown"].includes(kept.status) ? kept.status : "unknown";
+            const diff = typeof kept.difficulty === "string" ? kept.difficulty : "";
+            const DIFFS = [["", "Not rated"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"], ["very-hard", "Very hard"], ["extreme", "Extreme"], ["impossible", "Impossible"]];
+            body = `
+                <label class="cv-row"><span class="ctl-label">Maze name</span><input class="ctl-input" data-cv="title" maxlength="200" value="${escapeHtml(name || "")}"></label>
+                <label class="cv-row"><span class="ctl-label">Creator</span><input class="ctl-input" data-cv="who" maxlength="500" value="${escapeHtml(kept.creator || who || "")}"></label>
+                <label class="cv-row"><span class="ctl-label">Date opened <span class="ctl-hint">(optional)</span></span><input type="date" class="ctl-input" data-cv="added" value="${/^\d{4}-\d{2}-\d{2}$/.test(added) ? added : ""}"></label>
+                <label class="cv-row"><span class="ctl-label">Status</span><select class="ctl-input" data-cv="status">${COLLECTIONS.rooms.statusOptions.map(([v, l]) => `<option value="${v}"${v === status ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+                <label class="cv-row"><span class="ctl-label">Difficulty</span><select class="ctl-input" data-cv="difficulty">${DIFFS.map(([v, l]) => `<option value="${v}"${v === diff ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+                <label class="cv-row cv-check"><input type="checkbox" data-cv="collab"${kept.collab === true ? " checked" : ""}> Collab maze</label>
+                <p class="admin-hint">Its dates, spotlight and attached article are put aside, and come back if it is made an event again.</p>`;
+        }
+        return new Promise(resolve => {
+            const overlay = document.createElement("div");
+            overlay.className = "modal-overlay open" + dialogDress();
+            overlay.innerHTML = `
+                <div class="modal confirm-modal cv-modal">
+                    <div class="chrome-titlebar">
+                        <h2>Make ${escapeHtml(name || "it")} ${to === "event" ? "an event" : "a maze"}</h2>
+                        <button type="button" class="chrome-close" aria-label="Cancel">&times;</button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="room-desc-full confirm-message">It moves to ${to === "event" ? "Events" : "Mazes"} with its pictures, words, links and What's New day. Its old link forwards to the new one.</p>
+                        <div class="cv-fields">${body}</div>
+                        <p class="ctl-status is-error" data-cv-problem style="display:none;"></p>
+                        <div class="admin-form-actions confirm-actions">
+                            <button type="button" class="admin-action-pill admin-pill-solid" data-choice="yes">Make ${to === "event" ? "event" : "maze"}</button>
+                            <button type="button" class="admin-action-pill" data-choice="no">Cancel</button>
+                        </div>
+                    </div>
+                </div>`;
+            if (dialogShowing) { resolve(null); return; }
+            document.body.appendChild(overlay);
+            const first = overlay.querySelector('[data-cv="title"]');
+            const release = holdDialog(overlay, first, () => finish(false));
+            if (!release) { overlay.remove(); resolve(null); return; }
+            const val = k => { const e = overlay.querySelector(`[data-cv="${k}"]`); return e ? (e.type === "checkbox" ? e.checked : e.value.trim()) : ""; };
+            const problemEl = overlay.querySelector("[data-cv-problem]");
+            let done = false;
+            function finish(yes) {
+                if (done) return;
+                let out = null;
+                if (yes) {
+                    out = { title: val("title"), who: val("who"), status: val("status") };
+                    let problem = out.title ? "" : (to === "event" ? "The event needs a title." : "The maze needs a name.");
+                    if (to === "event") {
+                        problem = problem || dateFault(val("startDay"), val("startTime"), val("endDay"), val("endTime"));
+                        out.date = val("startDay") ? `${val("startDay")}T${val("startTime")}:00Z` : "";
+                        out.endDate = val("endDay") ? `${val("endDay")}T${val("endTime")}:00Z` : "";
+                        if (!problem && out.date && out.endDate && Date.parse(out.endDate) <= Date.parse(out.date)) problem = "The end must be after the start.";
+                    } else {
+                        out.added = val("added");
+                        out.difficulty = val("difficulty");
+                        out.collab = val("collab") === true;
+                    }
+                    if (problem) { problemEl.textContent = problem; problemEl.style.display = ""; return; }
+                }
+                done = true;
+                release();
+                resolve(out);
+            }
+            overlay.querySelector('[data-choice="yes"]').addEventListener("click", () => finish(true));
+            overlay.querySelector('[data-choice="no"]').addEventListener("click", () => finish(false));
+            overlay.querySelector(".chrome-close").addEventListener("click", () => finish(false));
+            overlay.addEventListener("click", e => { if (e.target === overlay) finish(false); });
+        });
     }
 
     async function deleteItem(key, id) {

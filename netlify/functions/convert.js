@@ -1,0 +1,312 @@
+/* ===========================================================
+   Maze Rats — a maze made an event, or an event a maze  (12 Dec 2026,
+   the owner's; the Convert button on a /warren row, js/admin-convert.js)
+
+   A MOVE, not a copy: the record leaves `rooms` and enters `events` (or the
+   reverse) with its pictures, words, links, tags and What's New history
+   (createdAt, updatedAt, changes, pastChanges: it keeps its own day there).
+   What the other kind has no field for is put aside in `converted_stash`,
+   keyed by where the record now is, and given back if it is ever converted
+   back (a maze's furni, difficulty and opening date; an event's dates,
+   spotlight and attached article). The box asks for what the new kind needs.
+
+   ITS OLD ADDRESSES FORWARD. Each address the record answered to (its
+   current one, old ones, and its id) is retired in its old kind, so no new
+   record is ever given it, and written to `moved_addresses` ({ kind, slug,
+   toKind, toId }), which share.js reads before it would answer 410: every
+   link anybody shared to /maze/<it> is a 301 to /event/<it>. Converted back,
+   the record takes back the addresses it had there, as old ones (aliases).
+
+   WHAT REFERS TO IT FOLLOWS: What's New's rows (overrides, notes, Discord
+   rows), Recently added's pins/hidden/shown, the weekly picks, contributor
+   credits, Missing Pieces flags and leads, and articles' maze/event links.
+   Left alone: players' walked/saved/favourite mazes (kept, so they come
+   back with a maze converted back, which keeps its id where it can), the
+   daily games' past deals, and the Hallway's map.
+
+   An event with entries, albums, prize draws or a prize is refused as a
+   maze, with what is in the way (the owner's call): GET ?from=event&id=
+   says so before the box is filled in.
+
+   GET  ?from=maze|event&id=   { blockers: [..], kept: {..}, record }
+   POST { from, id, base, fields }   -> { to, record, moved: [addresses], refs: {..} }
+   =========================================================== */
+"use strict";
+const { getDb, ensureUniqueIndex } = require("./_db");
+const { isAuthorized, canWrite, refuseWrite, UNAUTHORIZED } = require("./_auth");
+const { SECURITY_HEADERS } = require("./_headers");
+const { checkRecord } = require("./_url");
+const { assignSlugs, settleSlug, idFor, loadRetired, retireAddresses, PROJECTION: SLUG_FIELDS } = require("./_slugs");
+const { stampArchive } = require("./_archive-memo");
+const { SPOTLIGHT_FIELDS, SPOTLIGHT_INSTANT } = require("./_spotlight");
+
+const json = (statusCode, data) => ({ statusCode, headers: { ...SECURITY_HEADERS, "Cache-Control": "no-store" }, body: JSON.stringify(data) });
+
+const COLL = { maze: "rooms", event: "events" };
+const OTHER = { maze: "event", event: "maze" };
+const CREDIT = { maze: "mazes", event: "events" };
+// What both kinds hold alike, copied as they are.
+const COMMON = ["hotel", "tags", "thumb", "description", "details", "linksReferences",
+    "gallery", "relatedImages", "entrance", "finish", "createdAt", "updatedAt", "changes", "pastChanges"];
+// What only one kind has: put aside on the way out, given back on the way in.
+const OWN = {
+    maze: ["creator", "added", "status", "collab", "difficulty", "furni", "furniRev", "furniComplete"],
+    event: ["host", "date", "endDate", "status", "ecSeason", "article", ...SPOTLIGHT_FIELDS, "spotlightOrder", "spotlightAt"]
+};
+const CHOICES = {
+    maze: { difficulty: ["", "easy", "medium", "hard", "very-hard", "extreme", "impossible"], status: ["open", "closed", "unknown"], hotel: ["", "ALL", "COM", "ES", "BR"] },
+    event: { status: ["upcoming", "past", "archive"], hotel: ["", "ALL", "COM", "ES", "BR"], ecSeason: ["", "s1", "s2"] }
+};
+const titleField = kind => kind === "maze" ? "name" : "title";
+const MOVED = "moved_addresses";
+const STASH = "converted_stash";
+
+/* The fields the box sends for the new kind, checked; the rest of the new
+   record comes from the old one and the stash. Returns { set } or { error }. */
+function newFields(to, f, kept) {
+    const s = v => (typeof v === "string" ? v.trim() : "");
+    const out = {};
+    const title = s(f.title);
+    if (!title) return { error: to === "maze" ? "A maze needs a name." : "An event needs a title." };
+    if (title.length > 200) return { error: "A title is at most 200 characters." };
+    out[titleField(to)] = title;
+    const who = s(f.who);
+    if (who.length > 500) return { error: "The builder or host line is at most 500 characters." };
+    if (to === "maze") {
+        out.creator = who;
+        const added = s(f.added);
+        if (added && !/^\d{4}-\d{2}(-\d{2})?$/.test(added)) return { error: "The opening date isn't one the site can read." };
+        out.added = added;
+        out.status = s(f.status) || "unknown";
+        out.difficulty = s(f.difficulty);
+        out.collab = f.collab === true;
+    } else {
+        out.host = who;
+        for (const k of ["date", "endDate"]) {
+            const v = s(f[k]);
+            if (v && (!SPOTLIGHT_INSTANT.test(v) || isNaN(Date.parse(v)))) return { error: k === "date" ? "The start isn't a date the site can read." : "The end isn't a date the site can read." };
+            out[k] = v;
+        }
+        if (out.endDate && !out.date) return { error: "An event with an end needs a start as well." };
+        if (out.date && out.endDate && Date.parse(out.endDate) <= Date.parse(out.date)) return { error: "The event's end must be after its start." };
+        out.status = s(f.status) || "past";
+        out.ecSeason = typeof kept.ecSeason === "string" ? kept.ecSeason : "";
+    }
+    const problem = checkRecord(out, CHOICES[to]);
+    if (problem) return { error: problem };
+    return { set: out };
+}
+
+// What would stop an event becoming a maze (the owner's call: refused, with the reason).
+async function blockersOf(db, from, id) {
+    if (from !== "event") return [];
+    const out = [];
+    const count = (c, q) => db.collection(c).countDocuments(q).catch(() => 0);
+    const [entries, albums, draws, prize, open, albumCfg, drafts] = await Promise.all([
+        count("event_entries", { eventId: id }),
+        count("event_entries", { eventId: id, album: { $exists: true } }),
+        count("event_entry_draws", { eventId: id }),
+        db.collection("event_entry_prizes").findOne({ _id: id }).catch(() => null),
+        db.collection("event_entries_config").findOne({ _id: "open", eventId: id }).catch(() => null),
+        db.collection("event_entries_config").findOne({ _id: "albums", events: id }).catch(() => null),
+        count("event_album_drafts", { "ev.id": id })
+    ]);
+    if (entries) out.push(`${entries} ${entries === 1 ? "entry" : "entries"}${albums ? ` (${albums} with albums)` : ""}`);
+    if (draws) out.push(`${draws} prize ${draws === 1 ? "draw" : "draws"}`);
+    if (prize && typeof prize.text === "string" && prize.text.trim()) out.push("a prize set for it");
+    if (open && open.mode === "event") out.push("Event Entries are open for it");
+    if (albumCfg) out.push("its entries are set to be albums");
+    if (drafts) out.push(`${drafts} album ${drafts === 1 ? "draft" : "drafts"} being made`);
+    return out;
+}
+
+async function stashRow(db, kind, id) {
+    return await db.collection(STASH).findOne({ _id: `${kind}:${id}` }).catch(() => null);
+}
+async function stashFor(db, kind, id) {
+    const row = await stashRow(db, kind, id);
+    return row && row.kept && typeof row.kept === "object" ? { ...row.kept } : {};
+}
+
+// Best-effort, each on its own: the record has moved either way.
+async function moveRefs(db, from, oldId, to, newId) {
+    const oldKey = `${from}:${oldId}`, newKey = `${to}:${newId}`;
+    const did = {};
+    const step = async (name, fn) => { try { did[name] = await fn(); } catch (e) { console.error(`convert: ${name}`, e); did[name] = "failed"; } };
+    await step("whatsNew", async () => {
+        const c = db.collection("whats_new");
+        let n = 0;
+        for (const row of await c.find({ $or: [{ target: oldKey }, { key: oldKey }] }).toArray()) {
+            const set = {};
+            if (row.target === oldKey) set.target = newKey;
+            if (row.key === oldKey) set.key = newKey;
+            if (row.id === "o:" + oldKey) set.id = "o:" + newKey;
+            if (row.id === "d:" + oldKey) set.id = "d:" + newKey;
+            if (set.id && await c.findOne({ id: set.id })) delete set.id;
+            await c.updateOne({ _id: row._id }, { $set: set });
+            n++;
+        }
+        return n;
+    });
+    await step("recentAdded", async () => {
+        const s = db.collection("settings");
+        const doc = await s.findOne({ _id: "site" }, { projection: { recentAdded: 1 } });
+        const ra = doc && doc.recentAdded;
+        if (!ra) return 0;
+        const swap = list => Array.isArray(list) ? list.map(k => (k === oldKey ? newKey : k)) : list;
+        const pins = Array.isArray(ra.pins) ? ra.pins.map(p => (p && p.key === oldKey ? { ...p, key: newKey } : p)) : ra.pins;
+        const next = { ...ra, pins, hidden: swap(ra.hidden), shown: swap(ra.shown) };
+        if (JSON.stringify(next) === JSON.stringify(ra)) return 0;
+        await s.updateOne({ _id: "site" }, { $set: { recentAdded: next, recentAddedAt: new Date().toISOString() } });
+        return 1;
+    });
+    await step("picks", async () => (await db.collection("picks").updateMany({ type: from, recordId: oldId }, { $set: { type: to, recordId: newId } })).modifiedCount);
+    await step("credits", async () => {
+        const c = db.collection("contributors");
+        let n = 0;
+        for (const row of await c.find({ [CREDIT[from]]: oldId }).toArray()) {
+            const fromList = (row[CREDIT[from]] || []).filter(x => x !== oldId);
+            const toList = Array.isArray(row[CREDIT[to]]) ? row[CREDIT[to]].slice() : [];
+            if (!toList.includes(newId)) toList.push(newId);
+            await c.updateOne({ _id: row._id }, { $set: { [CREDIT[from]]: fromList, [CREDIT[to]]: toList, updatedAt: new Date().toISOString() } });
+            n++;
+        }
+        return n;
+    });
+    await step("missingPieces", async () => {
+        const d = db.collection("dead_ends");
+        const row = await d.findOne({ key: oldKey });
+        if (row && !(await d.findOne({ key: newKey }))) await d.updateOne({ _id: row._id }, { $set: { key: newKey, type: to, recordId: newId } });
+        const leads = await db.collection("dead_end_leads").updateMany({ type: from, recordId: oldId }, { $set: { type: to, recordId: newId } });
+        return (row ? 1 : 0) + leads.modifiedCount;
+    });
+    await step("articles", async () => {
+        const a = db.collection("articles");
+        const fromF = from === "maze" ? "mazeId" : "eventId", toF = to === "maze" ? "mazeId" : "eventId";
+        let n = 0;
+        for (const row of await a.find({ [fromF]: oldId }).toArray()) {
+            const set = row[toF] ? {} : { [toF]: newId };
+            await a.updateOne({ _id: row._id }, { $set: set, $unset: { [fromF]: "" } });
+            n++;
+        }
+        return n;
+    });
+    return did;
+}
+
+async function handler(event) {
+    if (!isAuthorized(event)) return UNAUTHORIZED;
+    const db = await getDb();
+    const q = event.queryStringParameters || {};
+
+    if (event.httpMethod === "GET") {
+        const from = q.from, id = q.id;
+        if (!COLL[from] || typeof id !== "string" || !id) return json(400, { error: "from (maze or event) and id" });
+        const record = await db.collection(COLL[from]).findOne({ id }, { projection: { _id: 0, furni: 0 } });
+        if (!record) return json(404, { error: `That ${from} isn't in the archive any more.` });
+        const [blockers, kept] = await Promise.all([blockersOf(db, from, id), stashFor(db, from, id)]);
+        delete kept.furni;
+        return json(200, { blockers, kept, record });
+    }
+    if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
+    if (!(await canWrite(event))) return await refuseWrite(event);
+
+    let body;
+    try { body = JSON.parse(event.body || "{}"); } catch (e) { return json(400, { error: "Invalid request body" }); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json(400, { error: "Invalid request body" });
+    const { from, id } = body;
+    if (!COLL[from] || typeof id !== "string" || !id) return json(400, { error: "from (maze or event) and id" });
+    const to = OTHER[from];
+    const src = db.collection(COLL[from]), dst = db.collection(COLL[to]);
+
+    const old = await src.findOne({ id });
+    if (!old) return json(404, { error: `That ${from} isn't in the archive any more.` });
+    // Saved by someone since the Warren read it: their save is not lost under a move.
+    if (typeof body.base === "string" && String(old.updatedAt || "") !== body.base) {
+        return json(409, { error: `Someone saved this ${from} since you opened the list. Reload it, then convert.`, conflict: true });
+    }
+    const blockers = await blockersOf(db, from, id);
+    if (blockers.length) return json(409, { error: `This event has ${blockers.join(", ")}, so it can't become a maze.`, blockers });
+
+    const kept = await stashFor(db, from, id);
+    const fields = newFields(to, body.fields && typeof body.fields === "object" ? body.fields : {}, kept);
+    if (fields.error) return json(400, { error: fields.error });
+
+    // ---- its addresses: what it answered to as a `from`, and what it once had as a `to`
+    const fromAll = await src.find({}, { projection: SLUG_FIELDS }).toArray();
+    const fromRetired = await loadRetired(db, from);
+    const served = assignSlugs(fromAll, from, fromRetired).get(id) || old.slug || id;
+    const moved = db.collection(MOVED);
+    // Converted back: the addresses it had here before are its again.
+    const mineBefore = await moved.find({ kind: to, toKind: from, toId: id }).toArray();
+    const takeBack = mineBefore.map(r => r.slug);
+
+    // ---- the new record
+    const record = {};
+    COMMON.forEach(k => { if (old[k] !== undefined) record[k] = old[k]; });
+    OWN[to].forEach(k => { if (kept[k] !== undefined) record[k] = kept[k]; });
+    Object.assign(record, fields.set);
+    const toAll = await dst.find({}, { projection: SLUG_FIELDS }).toArray();
+    let toRetired = (await loadRetired(db, to)).filter(s => !takeBack.includes(s));
+    // The address it had, where nothing here holds it; else its name's, numbered.
+    const want = { ...record, slug: served };
+    if (settleSlug(toAll, to, null, want, toRetired)) {
+        Object.keys(want).forEach(k => delete want[k]);
+        Object.assign(want, record, { _slugAuto: true });
+        settleSlug(toAll, to, null, want, toRetired);
+    }
+    record.slug = want.slug;
+    record.slugManual = old.slugManual === true && want.slug === served;
+    record.slugAliases = [...new Set(takeBack.filter(s => s !== want.slug && /^[a-z0-9-]+$/.test(s)))];
+    /* Its id: the one it had here before, if it is coming back (players'
+       walked, saved and favourite mazes name it); else its own, where that
+       is free here; else one from its address. */
+    const back = await stashRow(db, from, id);
+    const free = want => typeof want === "string" && want && idFor(toAll, to, want, toRetired) === want;
+    let newId = back && free(back.fromId) ? back.fromId : free(id) ? id : idFor(toAll, to, record.slug, toRetired);
+
+    // ---- write: in, then the old addresses forwarded, then out
+    await ensureUniqueIndex(dst, "id");
+    if (takeBack.length) {
+        await db.collection("retired_addresses").deleteMany({ kind: to, slug: { $in: takeBack } });
+        await moved.deleteMany({ kind: to, slug: { $in: takeBack } });
+    }
+    for (let attempt = 0; ; attempt++) {
+        try {
+            await dst.insertOne({ ...record, id: newId });
+            break;
+        } catch (e) {
+            if (e.code === 11000 && attempt < 20) {
+                newId = idFor(await dst.find({}, { projection: SLUG_FIELDS }).toArray(), to, record.slug, toRetired);
+                continue;
+            }
+            throw e;
+        }
+    }
+    const addresses = await retireAddresses(db, from, old, served);
+    const at = new Date().toISOString();
+    for (const slug of addresses) {
+        const s = slug.toLowerCase();
+        await moved.updateOne({ kind: from, slug: s }, { $set: { kind: from, slug: s, toKind: to, toId: newId, at } }, { upsert: true });
+    }
+    // Links that already forwarded here (an earlier conversion) forward on to where it is now.
+    await moved.updateMany({ toKind: from, toId: id }, { $set: { toKind: to, toId: newId } });
+    await src.deleteOne({ id });
+
+    // ---- what it leaves behind, put aside for a conversion back
+    const leaving = {};
+    OWN[from].forEach(k => { if (old[k] !== undefined) leaving[k] = old[k]; });
+    try {
+        await db.collection(STASH).deleteOne({ _id: `${from}:${id}` });
+        await db.collection(STASH).updateOne({ _id: `${to}:${newId}` }, { $set: { kind: from, fromId: id, kept: leaving, at } }, { upsert: true });
+    } catch (e) { console.error("convert: stash", e); }
+
+    const refs = await moveRefs(db, from, id, to, newId);
+    await stampArchive(db, "rooms");
+    await stampArchive(db, "events");
+    const saved = await dst.findOne({ id: newId }, { projection: { _id: 0 } });
+    return json(200, { to, record: saved, moved: addresses, refs });
+}
+
+exports.handler = require("./_errors").withErrorReporting("convert", handler);
+exports._test = { newFields, blockersOf, OWN, COMMON };
