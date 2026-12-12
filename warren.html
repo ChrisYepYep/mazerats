@@ -63,7 +63,7 @@
          before css/warren.css (2 Nov 2026, see loadFiles there). -->
     <!-- The Warren's workshop dress (25 Oct 2026). data-recolour-skip: it is
          not the site's colours, so the Recolour editor does not catalogue it. -->
-    <link rel="stylesheet" href="css/warren.css?v=16" data-recolour-skip>
+    <link rel="stylesheet" href="css/warren.css?v=17" data-recolour-skip>
     <link rel="stylesheet" href="css/prize-wheel.css?v=5" data-recolour-skip>
     <link rel="stylesheet" href="css/admin-speed.css?v=1" data-recolour-skip>
     <!-- No Umami here. The admin page is not traffic worth counting, and the
@@ -244,25 +244,32 @@
                                 <header class="admin-panel-head">
                                     <div>
                                         <h3 class="admin-panel-title">Controls</h3>
-                                        <p class="admin-hint">The switches for the whole site: whether it is open, its launch date and colours, each game's state, and the tools. Every change is live the moment it saves.</p>
+                                        <p class="admin-hint">Every change is live the moment it saves.</p>
                                     </div>
                                 </header>
-                        <!-- GROUPED (11 Oct 2026, the owner's: the state switches were in no order). The website's own state first, then each game's, then the tools. -->
+                        <!-- THE SWITCHBOARD (12 Dec 2026, the owner's pick, layout A of the
+                             mock-ups): one column, a board per group, one row per switch. The
+                             bigger cards are rows too, shut, each saying what is set, opened by
+                             Edit (js/admin-ctl-folds.js). Every id is as it was: js/admin.js
+                             shows the switch rows with display:flex, which the rows are. -->
                         <div class="ctl-section">
-                        <h3 class="ctl-section-title">Website and games</h3>
-                        <div class="ctl-grid">
-                            <div class="ctl-card" id="landing-toggle" style="display:none;"
+                        <h3 class="ctl-section-title">Site</h3>
+                        <div class="ctl-board">
+                            <div class="ctl-card ctl-board-group" id="landing-toggle" style="display:none;"
                                  title="What the Enter button on mazerats.net does.">
+                                <div class="ctl-line">
+                                <div class="ctl-name">
                                 <span class="ctl-label">Landing page</span>
+                                <!-- How many are on the site right now (14 Nov 2026, his): js/presence-live.js on every page, read by js/admin.js (readUsers).
+                                     Hidden while the switch is on Maint., when the countdown line below is the count to watch (14 Nov 2026, the bug scan). -->
+                                <p class="ctl-status ctl-users" id="landing-users" title="Open tabs on any public page of the site right now, the landing page and other admins' tabs included. Your own aren't counted: not the browser you sign in to the Warren with, nor any tab on your home network. Each tab counts once; a tab in the background for over half an hour, or with Do Not Track on, isn't counted. Updated every 15 seconds; hidden during Maintenance, when the countdown line counts instead.">Users: …</p>
+                                </div>
                                 <div class="ctl-seg">
                                     <button type="button" class="btn-enter-mini" data-state="coming-soon">Soon</button>
                                     <button type="button" class="btn-enter-mini" data-state="maintenance">Maint.</button>
                                     <button type="button" class="btn-enter-mini" data-state="enter">Live</button>
                                 </div>
                                 <p class="ctl-status" id="landing-toggle-status" style="display:none;"></p>
-                                <!-- How many are on the site right now (14 Nov 2026, his): js/presence-live.js on every page, read by js/admin.js (readUsers).
-                                     Hidden while the switch is on Maint., when the countdown line below is the count to watch (14 Nov 2026, the bug scan). -->
-                                <p class="ctl-status ctl-users" id="landing-users" title="Open tabs on any public page of the site right now, the landing page and other admins' tabs included. Your own aren't counted: not the browser you sign in to the Warren with, nor any tab on your home network. Each tab counts once; a tab in the background for over half an hour, or with Do Not Track on, isn't counted. Updated every 15 seconds; hidden during Maintenance, when the countdown line counts instead.">Users: …</p>
                                 <!-- The switch-against-launch-date warning
                                      (1 Oct 2026), on its own line for the
                                      same reason as Fallin' Furni's (in Games):
@@ -279,12 +286,17 @@
                                      scan): only a change in the open tabs or the countdown's stage,
                                      not the seconds it rewrites every second (js/admin.js, sayPresence). -->
                                 <p class="visually-hidden" id="landing-presence-said" aria-live="polite"></p>
+                                </div>
                                 <!-- What the landing page's button says while
                                      the site is in Maint. (4 Oct 2026). Saved
                                      on its own, whatever the switch is on, so
                                      it can be chosen before switching. See
                                      setMaintenanceNote in js/admin.js. -->
-                                <span class="ctl-label ctl-sublabel">Maintenance says</span>
+                                <div class="ctl-line">
+                                <div class="ctl-name">
+                                <span class="ctl-label">Maintenance says</span>
+                                <span class="ctl-sub">while on Maint.</span>
+                                </div>
                                 <div class="ctl-seg" id="maintenance-note-toggle">
                                     <button type="button" class="btn-enter-mini" data-note="5" title="Maintenance, Back in 5!">Back in 5!</button>
                                     <button type="button" class="btn-enter-mini" data-note="soon" title="Maintenance, Back Soon">Back soon</button>
@@ -294,16 +306,27 @@
                                 <!-- The popup in the middle of every open page when the countdown
                                      starts (30 Nov 2026, his). Empty: no popup, only the bar. Saved
                                      on its own, whatever the switch is on. See setMaintenanceMessage
-                                     in js/admin.js and js/maintenance-warn.js. -->
-                                <label class="ctl-label ctl-sublabel" for="maintenance-message">Maintenance popup <span class="ctl-hint">(optional; shown when the countdown starts)</span></label>
-                                <textarea id="maintenance-message" class="ctl-input ctl-textarea" rows="3" maxlength="400"
-                                          placeholder="e.g. We're moving the archive to a new server. Back in about 20 minutes!"></textarea>
-                                <div class="ctl-row">
-                                    <span class="ctl-hint" id="maintenance-message-count">0 / 400</span>
-                                    <button type="button" class="ctl-btn" id="maintenance-message-save">Save popup</button>
-                                </div>
+                                     in js/admin.js and js/maintenance-warn.js. Behind its own
+                                     disclosure since the switchboard (12 Dec 2026). -->
+                                <details class="ctl-more">
+                                    <summary class="ctl-btn">Popup</summary>
+                                    <label class="ctl-label ctl-sublabel" for="maintenance-message">Popup when the countdown starts <span class="ctl-hint">(optional)</span></label>
+                                    <textarea id="maintenance-message" class="ctl-input ctl-textarea" rows="3" maxlength="400"
+                                              placeholder="e.g. We're moving the archive to a new server. Back in about 20 minutes!"></textarea>
+                                    <div class="ctl-row">
+                                        <span class="ctl-hint" id="maintenance-message-count">0 / 400</span>
+                                        <button type="button" class="ctl-btn" id="maintenance-message-save">Save popup</button>
+                                    </div>
+                                </details>
                                 <p class="ctl-status" id="maintenance-message-status" style="display:none;"></p>
+                                </div>
                             </div>
+                        </div>
+                        </div>
+
+                        <div class="ctl-section">
+                        <h3 class="ctl-section-title">Games</h3>
+                        <div class="ctl-board">
 
                             <!-- THE GAMES' CONTROLS (30 Oct 2026, the owner's: "move up the game
                                  controls so they're at the top next to the landing page controls").
@@ -314,14 +337,8 @@
                                  are stored through /.netlify/functions/ff-levels
                                  under this same admin session, so publishing from
                                  there is publishing from here. -->
-                            <div class="ctl-card">
-                                <span class="ctl-label">Fallin' Furni</span>
-                                <!-- Its two controls sit side by side rather than
-                                     stacked. Stacked, this was the only card two rows
-                                     deep, which set the height of the whole panel and
-                                     left every other label hanging above a gap. -->
-                                <div class="ctl-row">
-                                    <a class="ctl-btn" href="/fallinfurni?edit=1" target="_blank" rel="noopener">Level editor</a>
+                            <div class="ctl-card" id="ff-state-card">
+                                <div class="ctl-name"><span class="ctl-label">Fallin' Furni</span></div>
                                 <!-- The GAME's own state, not the site's — it is
                                      public whatever the landing page is doing, so
                                      closing it is a separate decision.
@@ -346,6 +363,8 @@
                                         <button type="button" class="btn-enter-mini ff-state-btn" data-ff-state="live">Live</button>
                                     </div>
                                 </div>
+                                <div class="ctl-go">
+                                    <a class="ctl-btn" href="/fallinfurni?edit=1" target="_blank" rel="noopener">Level editor</a>
                                 </div>
                                 <p class="ctl-status" id="ff-state-status" style="display:none;"></p>
                                 <!-- The switch-against-launch-date warning, on a
@@ -380,14 +399,16 @@
                                  site countdown below. -->
                             <div class="ctl-card" id="ff-launch-at" style="display:none;"
                                  title="When Fallin' Furni's leaderboards start counting and Launch Week begins. It does not open the game.">
-                                <span class="ctl-label">Fallin' Furni launch (UTC)</span>
-                                <div class="ctl-seg">
+                                <div class="ctl-name">
+                                    <span class="ctl-label">Fallin' Furni launch</span>
+                                    <span class="ctl-sub" title="The game still opens only when its switch is set to Live. This date is when its leaderboards start counting and when Launch Week begins.">UTC · the boards, not the game</span>
+                                </div>
+                                <div class="ctl-row">
                                     <input type="datetime-local" id="ff-launch-at-input" class="ctl-input"
                                            aria-label="Fallin' Furni launch date and time, in UTC">
                                     <button type="button" class="ctl-btn" id="ff-launch-at-save">Save</button>
                                     <button type="button" class="ctl-btn" id="ff-launch-at-clear">Clear</button>
                                 </div>
-                                <p class="admin-hint">The game still opens only when its switch is set to Live. This date is when its leaderboards start counting and when Launch Week begins.</p>
                                 <p class="ctl-status" id="ff-launch-at-status" style="display:none;"></p>
                             </div>
 
@@ -399,14 +420,12 @@
                                  scores. See netlify/functions/pura-scores.js. -->
                             <div class="ctl-card" id="pura-state-card" style="display:none;"
                                  title="Maintenance: shown in the Games menu as Maintenance, playable by admins only, scores not kept. Live: open to everyone with its leaderboard.">
-                                <span class="ctl-label">Pura Panic</span>
-                                <div class="ctl-row">
-                                    <a class="ctl-btn" href="/purapanic" target="_blank" rel="noopener">Play</a>
-                                    <div class="ctl-seg">
-                                        <button type="button" class="btn-enter-mini pura-state-btn" data-pura-state="maintenance">Maint.</button>
-                                        <button type="button" class="btn-enter-mini pura-state-btn" data-pura-state="live">Live</button>
-                                    </div>
+                                <div class="ctl-name"><span class="ctl-label">Pura Panic</span></div>
+                                <div class="ctl-seg">
+                                    <button type="button" class="btn-enter-mini pura-state-btn" data-pura-state="maintenance">Maint.</button>
+                                    <button type="button" class="btn-enter-mini pura-state-btn" data-pura-state="live">Live</button>
                                 </div>
+                                <div class="ctl-go"><a class="ctl-btn" href="/purapanic" target="_blank" rel="noopener">Play</a></div>
                                 <p class="ctl-status" id="pura-state-status" style="display:none;"></p>
                             </div>
 
@@ -419,38 +438,34 @@
                                  js/home.js and MAINTENANCE in js/rat-race.js. -->
                             <div class="ctl-card" id="rat-state-card" style="display:none;"
                                  title="Hidden: not in the Games menu at all (admins still see it, and play it). Maintenance: shown in the Games menu as Maintenance, playable by admins only. Live: open to everyone.">
-                                <span class="ctl-label">Scout's Trail</span>
-                                <div class="ctl-row">
-                                    <a class="ctl-btn" href="/scout" target="_blank" rel="noopener">Play</a>
-                                    <div class="ctl-seg">
-                                        <button type="button" class="btn-enter-mini rat-state-btn" data-rat-state="hidden">Hidden</button>
-                                        <button type="button" class="btn-enter-mini rat-state-btn" data-rat-state="maintenance">Maint.</button>
-                                        <button type="button" class="btn-enter-mini rat-state-btn" data-rat-state="live">Live</button>
-                                    </div>
+                                <div class="ctl-name"><span class="ctl-label">Scout's Trail</span></div>
+                                <div class="ctl-seg">
+                                    <button type="button" class="btn-enter-mini rat-state-btn" data-rat-state="hidden">Hidden</button>
+                                    <button type="button" class="btn-enter-mini rat-state-btn" data-rat-state="maintenance">Maint.</button>
+                                    <button type="button" class="btn-enter-mini rat-state-btn" data-rat-state="live">Live</button>
                                 </div>
+                                <div class="ctl-go"><a class="ctl-btn" href="/scout" target="_blank" rel="noopener">Play</a></div>
                                 <p class="ctl-status" id="rat-state-status" style="display:none;"></p>
                             </div>
                             <!-- The Hallway (6 Nov 2026). An admin signed in here can walk it in every state; see js/hallway.js. -->
                             <div class="ctl-card" id="hallway-state-card" style="display:none;"
                                  title="Hidden: not in the menu, and its address goes to the archive. Coming soon and Maintenance: the menu row and address show a screen saying so. Live: open to everyone. Admins can walk it in every state. Who sees its menu row is set in the Menu card below.">
-                                <span class="ctl-label">The Hallway</span>
-                                <div class="ctl-row">
-                                    <a class="ctl-btn" href="/hallway" target="_blank" rel="noopener">Walk</a>
-                                    <a class="ctl-btn" href="/assets/hallway/app/edit.html" target="_blank" rel="noopener">Edit</a>
-                                    <div class="ctl-seg">
-                                        <button type="button" class="btn-enter-mini hallway-state-btn" data-hallway-state="hidden">Hidden</button>
-                                        <button type="button" class="btn-enter-mini hallway-state-btn" data-hallway-state="coming-soon">Soon</button>
-                                        <button type="button" class="btn-enter-mini hallway-state-btn" data-hallway-state="maintenance">Maint.</button>
-                                        <button type="button" class="btn-enter-mini hallway-state-btn" data-hallway-state="live">Live</button>
-                                    </div>
+                                <div class="ctl-name"><span class="ctl-label">The Hallway</span></div>
+                                <div class="ctl-seg">
+                                    <button type="button" class="btn-enter-mini hallway-state-btn" data-hallway-state="hidden">Hidden</button>
+                                    <button type="button" class="btn-enter-mini hallway-state-btn" data-hallway-state="coming-soon">Soon</button>
+                                    <button type="button" class="btn-enter-mini hallway-state-btn" data-hallway-state="maintenance">Maint.</button>
+                                    <button type="button" class="btn-enter-mini hallway-state-btn" data-hallway-state="live">Live</button>
                                 </div>
                                 <!-- the Christmas Hallway (29 Nov 2026): on or off by hand, off by default; it followed the site's skin before -->
-                                <span class="ctl-label ctl-sublabel">Christmas Hallway</span>
-                                <div class="ctl-row">
-                                    <div class="ctl-seg">
-                                        <button type="button" class="btn-enter-mini hallway-xmas-btn" data-hallway-xmas="0">Off</button>
-                                        <button type="button" class="btn-enter-mini hallway-xmas-btn" data-hallway-xmas="1">On</button>
-                                    </div>
+                                <span class="ctl-inline-label">Christmas</span>
+                                <div class="ctl-seg" role="group" aria-label="Christmas Hallway">
+                                    <button type="button" class="btn-enter-mini hallway-xmas-btn" data-hallway-xmas="0">Off</button>
+                                    <button type="button" class="btn-enter-mini hallway-xmas-btn" data-hallway-xmas="1">On</button>
+                                </div>
+                                <div class="ctl-go">
+                                    <a class="ctl-btn" href="/hallway" target="_blank" rel="noopener">Walk</a>
+                                    <a class="ctl-btn" href="/assets/hallway/app/edit.html" target="_blank" rel="noopener">Edit</a>
                                 </div>
                                 <p class="ctl-status" id="hallway-state-status" style="display:none;"></p>
                             </div>
@@ -501,6 +516,12 @@
                                 <p class="ctl-status" id="launch-at-status" style="display:none;"></p>
                             </div>
 
+                        </div>
+                        </div>
+
+                        <div class="ctl-section">
+                        <h3 class="ctl-section-title">Homepage</h3>
+                        <div class="ctl-board">
                             <!-- The spotlight's order (27 Oct 2026, the owner's).
                                  Every event ticked for the landing page
                                  spotlight, in the order they take turns there
@@ -583,7 +604,7 @@
                              between the SKINS markers belongs to js/admin-skin.js. -->
                         <div class="ctl-section">
                         <h3 class="ctl-section-title">Seasonal</h3>
-                        <div class="ctl-grid">
+                        <div class="ctl-board">
                             <!-- SKINS:start
                                  SEASONAL SKINS (25 Oct 2026; redesigned the same evening, the owner's:
                                  "setting seasonal skin dates etc doesn't feel intuitive"). Three
@@ -668,7 +689,7 @@
                         </div>
                         <div class="ctl-section">
                         <h3 class="ctl-section-title">Tools</h3>
-                        <div class="ctl-grid">
+                        <div class="ctl-board">
                             <!-- Furni scanning runs on the owner's OWN MACHINE, as
                                  a separate process started by
                                  netlify/functions/furni-scan-local.js, which only
@@ -1769,7 +1790,7 @@
     <script src="js/admin-skin.js?v=9"></script><!-- SKINS: the seasonal skins card's script (see SKINS:start) -->
     <script src="js/admin-menu.js?v=5"></script><!-- the homepage menu card (#menu-layout-card) -->
     <script src="js/admin-recent.js?v=1"></script><!-- Recently added's pins and hidden (#recent-added-card) -->
-    <script src="js/admin-ctl-folds.js?v=1"></script><!-- the Controls' large cards, folded (css/warren.css) -->
+    <script src="js/admin-ctl-folds.js?v=2"></script><!-- the Controls' large cards, folded (css/warren.css) -->
     <script src="js/admin-speed.js?v=3"></script><!-- the Speed card (#speed-card) -->
     <!-- The workshop shell's top-bar title and status line (css/warren.css). -->
     <script src="js/warren-shell.js?v=2"></script>
