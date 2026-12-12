@@ -1279,6 +1279,13 @@
     window.AdminArticles = {
         list: () => articles.slice(),
         loaded: () => mounted && articles !== null,
+        // Read now, for the Controls' Recently added card (12 Dec 2026, js/admin-recent.js).
+        prime() {
+            if (mounted || !token()) return;
+            mounted = true;
+            if (window.ArticleEmbeds) window.ArticleEmbeds.loadAll().then(() => { if (editing) redraw(); });
+            load(true);
+        },
         onChange(fn) { if (typeof fn === "function") listeners.push(fn); },
         // The panel's Refresh (js/admin-whats-new.js), with the events it has just read.
         refresh(freshEvents) { return mounted ? load(true, freshEvents) : Promise.resolve(); },

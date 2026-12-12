@@ -413,6 +413,52 @@ const menuConflict = doc => json(409, {
     menuLayout: menuLayoutOf(doc),
     menuLayoutAt: menuStampOf(doc)
 });
+/* RECENTLY ADDED, BY HAND (12 Dec 2026, the owner's). The homepage's opening
+   view fills Recently added with the newest four on What's New by itself;
+   this is the Warren's say over it (Controls › Recently added, js/admin-recent.js):
+
+     pins     [{ key, at }] in order: each takes a place ahead of the
+              automatic ones until unpinned, whatever its age. at is when it
+              was pinned, for the card to show.
+     hidden   [key]: never on Recently added (still on What's New).
+
+   A key is "maze:<id>", "event:<id>", "guide:<id>" or "article:<id>", as
+   recordKey in js/home.js. One the homepage can't find is skipped there. */
+const RECENT_SLOTS = 4;
+const RECENT_KEY = /^(maze|event|guide|article):[^\s<>"'`\\]{1,160}$/;
+function cleanRecentAdded(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return "recentAdded must be { pins, hidden }";
+    const pins = [], hidden = [];
+    if (value.pins !== undefined && !Array.isArray(value.pins)) return "recentAdded.pins must be a list";
+    for (const p of value.pins || []) {
+        const key = String((p && p.key) || "");
+        if (!RECENT_KEY.test(key)) return `Not something Recently added can show: ${key.slice(0, 60)}`;
+        if (pins.some(x => x.key === key)) continue;
+        const at = p && typeof p.at === "string" && !isNaN(Date.parse(p.at)) && p.at.length <= 40 ? p.at : new Date().toISOString();
+        pins.push({ key, at });
+    }
+    if (pins.length > RECENT_SLOTS) return `Recently added has ${RECENT_SLOTS} places: unpin one first.`;
+    if (value.hidden !== undefined && !Array.isArray(value.hidden)) return "recentAdded.hidden must be a list";
+    for (const raw of value.hidden || []) {
+        const key = String(raw || "");
+        if (!RECENT_KEY.test(key)) return `Not something Recently added can show: ${key.slice(0, 60)}`;
+        // Pinned wins: a key can't be both.
+        if (!hidden.includes(key) && !pins.some(x => x.key === key)) hidden.push(key);
+    }
+    if (hidden.length > 500) return "At most 500 hidden from Recently added";
+    return { pins, hidden };
+}
+const recentOf = doc => {
+    const r = doc && doc.recentAdded;
+    return r && Array.isArray(r.pins) && Array.isArray(r.hidden) ? { pins: r.pins, hidden: r.hidden } : { pins: [], hidden: [] };
+};
+const recentStampOf = doc => (doc && typeof doc.recentAddedAt === "string") ? doc.recentAddedAt : "";
+const recentConflict = doc => json(409, {
+    error: "Someone else has changed Recently added since this page read it.",
+    conflict: true,
+    recentAdded: recentOf(doc),
+    recentAddedAt: recentStampOf(doc)
+});
 // And the skins' dates, the same way (see skinScheduleBase in write).
 const skinStampOf = doc => (doc && typeof doc.skinScheduleAt === "string") ? doc.skinScheduleAt : "";
 const skinConflict = doc => json(409, {
@@ -475,6 +521,9 @@ function settingsReply(event, doc, admin = false) {
         menuLayout: menuLayoutOf(doc),
         // When it was last saved (31 Oct 2026): the Warren's card sends it back as menuLayoutBase.
         menuLayoutAt: menuStampOf(doc),
+        // Recently added's pins and hidden (12 Dec 2026), and when last saved.
+        recentAdded: recentOf(doc),
+        recentAddedAt: recentStampOf(doc),
         /* The landing page's custom spotlights (29 Nov 2026; _custom-spotlights.js): to a visitor only the ones showing now
            (30 Nov 2026, the bug scan), to the Warren every one, on or off (asked with its token, see allSpotlightsFor). */
         spotlights: admin ? publicSpotlights(doc) : showingSpotlights(doc)
@@ -573,6 +622,32 @@ async function write(event, settings, db) {
            else in it, answered with the whole list as now stored and the
            one item. Its own write too (over the list it read), never a
            part of the $set below. */
+        /* RECENTLY ADDED saved (12 Dec 2026): on its own, over the copy it
+           was read with when it sends recentAddedBase, as the menu is. */
+        if (Object.prototype.hasOwnProperty.call(body, "recentAdded")) {
+            if (Object.keys(body).some(k => k !== "recentAdded" && k !== "recentAddedBase")) {
+                return json(400, { error: "Send a Recently added change on its own." });
+            }
+            const cleaned = cleanRecentAdded(body.recentAdded);
+            if (typeof cleaned === "string") return json(400, { error: cleaned });
+            const base = body.recentAddedBase;
+            if (base !== undefined && (typeof base !== "string" || base.length > 40)) {
+                return json(400, { error: "recentAddedBase must be the recentAddedAt it was read with" });
+            }
+            const set = { recentAdded: cleaned, recentAddedAt: new Date().toISOString() };
+            const was = base === undefined ? null : await settings.findOne({ _id: "site" }, { projection: { recentAdded: 1, recentAddedAt: 1 } });
+            if (base !== undefined && recentStampOf(was) !== base) return recentConflict(was);
+            if (was) {
+                // Only over the copy it was checked against; null matches one never saved.
+                const done = await settings.updateOne({ _id: "site", recentAddedAt: base || null }, { $set: set });
+                if (done && done.matchedCount === 0) {
+                    return recentConflict(await settings.findOne({ _id: "site" }, { projection: { recentAdded: 1, recentAddedAt: 1 } }));
+                }
+            } else {
+                await settings.updateOne({ _id: "site" }, { $set: set }, { upsert: true });
+            }
+            return json(200, { recentAdded: set.recentAdded, recentAddedAt: set.recentAddedAt });
+        }
         const spotSave = Object.prototype.hasOwnProperty.call(body, "spotlightSave");
         const spotDelete = Object.prototype.hasOwnProperty.call(body, "spotlightDelete");
         if (spotSave || spotDelete) {
@@ -845,6 +920,8 @@ async function write(event, settings, db) {
             skinPicks: skinPicksOf(doc),
             menuLayout: menuLayoutOf(doc),
             menuLayoutAt: menuStampOf(doc),
+            recentAdded: recentOf(doc),
+            recentAddedAt: recentStampOf(doc),
             spotlights: publicSpotlights(doc)
         });
     }

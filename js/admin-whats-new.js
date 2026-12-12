@@ -207,6 +207,8 @@
         listEl.innerHTML = days.map(g => `
             <h4 class="wn-day">${esc(dayLabel(g.day))}</h4>
             ${g.items.map(rowHtml).join("")}`).join("");
+        // Controls' Recently added card reads the same records (js/admin-recent.js).
+        document.dispatchEvent(new CustomEvent("admin:wn-render"));
         if (focusKey) {
             const box = listEl.querySelector(`.wn-override [data-ov="${focusKey}"]`);
             if (box) {
@@ -242,6 +244,7 @@
                     <h3><span class="wn-verb is-${esc(e.activity)}">${esc(e.verb || VERBS[e.activity] || "Added")}</span> ${esc(e.name || "(untitled)")}</h3>
                     <p class="row-creator">${esc(e.meta)}${flags.length ? ` <span class="wn-flags">Changed here: ${esc(flags.join(", "))}</span>` : ""}${posted ? ` <span class="wn-flags">Posted to Discord ${esc(shortDay(posted.postedAt))}</span>` : ""}</p>
                     ${e.line ? `<p class="row-creator wn-line">${esc(e.line)}</p>` : ""}
+                    ${recentHtml(e)}
                 </div>
                 <div class="admin-row-actions">
                     ${e.article
@@ -263,6 +266,27 @@
             </div>
             ${!e.post && !e.article && openOverride === e.target ? overrideHtml(e) : ""}`;
     }
+
+    /* RECENTLY ADDED from the log (12 Dec 2026, the owner's): Pin and Hide
+       for the homepage's Recently added, beside the What's New buttons.
+       Kept by js/admin-recent.js, which also has the Controls card. Not on
+       news or notes, which Recently added never shows. */
+    function recentHtml(e) {
+        const ra = window.AdminRecent;
+        if (e.post || !ra || !ra.loaded()) return "";
+        const key = e.article ? `article:${e.article.id}` : e.target;
+        const pinned = ra.isPinned(key), hidden = ra.isHidden(key), off = !ra.canWrite() || ra.busy();
+        return `<p class="row-creator wn-ra"><span class="wn-ra-label">Recently added:</span>
+            <button type="button" class="wn-ra-btn${pinned ? " is-on" : ""}" data-wn-ra="pin" data-ra-key="${esc(key)}" aria-pressed="${pinned}"${off ? " disabled" : ""}>${pinned ? "Pinned" : "Pin"}</button>
+            <button type="button" class="wn-ra-btn${hidden ? " is-on" : ""}" data-wn-ra="hide" data-ra-key="${esc(key)}" aria-pressed="${hidden}"${off ? " disabled" : ""}>${hidden ? "Hidden there" : "Hide there"}</button></p>`;
+    }
+    listEl.addEventListener("click", e => {
+        const b = e.target.closest("[data-wn-ra]");
+        if (!b || !window.AdminRecent) return;
+        e.stopPropagation();
+        window.AdminRecent.toggle(b.dataset.raKey, b.dataset.wnRa);
+    });
+    document.addEventListener("admin:recent-changed", () => { if (logReady) render(); });
 
     // The editor for one automatic entry's override, under its row.
     function overrideHtml(e) {
@@ -917,6 +941,16 @@
        an article half-written is asked about, closed and reset with the post. */
     const articlesEd = () => window.AdminArticles || null;
     window.AdminWhatsNew = {
+        /* For the Controls' Recently added card (12 Dec 2026, js/admin-recent.js):
+           the log's records, read now if this panel hasn't been opened yet. */
+        prime() {
+            if (!token()) return;
+            if (!mounted) { mounted = true; load(true); }
+        },
+        pool() {
+            if (!logReady) return null;
+            return { rooms, events, guides, overrides, articles: window.AdminArticles ? window.AdminArticles.list() : [] };
+        },
         isDirty() {
             if (articlesEd() && articlesEd().isDirty()) return true;
             return postDirty() || overrideDirty();

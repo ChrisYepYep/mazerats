@@ -4034,6 +4034,56 @@ document.addEventListener("DOMContentLoaded", () => {
         return (g && (typeof g === "string" ? g : g.image)) || "";
     }
 
+    /* RECENTLY ADDED, BY HAND (12 Dec 2026, the owner's): the Warren's pins
+       and hidden (settings.recentAdded; Controls › Recently added). Pinned
+       ones come first, in their order, whatever their age, and even when the
+       spotlight shows them too: pinning is asking for it. The newest fill the
+       places left, as before, less any hidden here. */
+    const RECENT_SLOTS = 4;
+    let recentAdded = { pins: [], hidden: [] };
+    function recentAddedItems(above) {
+        const all = whatsNewItems();
+        const pinKeys = recentAdded.pins.map(p => p && p.key).filter(Boolean);
+        const hidden = new Set(recentAdded.hidden);
+        const pinned = pinKeys.map(k => recentRecord(k, all)).filter(Boolean);
+        const seen = new Set(pinned.map(recordKey));
+        const auto = all.filter(n => {
+            if (!(n.activity === "added" || n.isArticle) || n.isPost || n.isNote || above(n)) return false;
+            const k = recordKey(n);
+            if (hidden.has(k) || seen.has(k)) return false;
+            seen.add(k);
+            return true;
+        });
+        return pinned.concat(auto).slice(0, RECENT_SLOTS);
+    }
+    /* A pinned key as a card. A maze or event on the day it was added, as its
+       Added entry reads, even when its latest entry is an update or What's
+       New hides it; a guide or an article as its log entry, else as built
+       from the record itself. Gone from the archive: nothing, and it is
+       skipped. */
+    function recentRecord(key, all) {
+        const [kind, ...rest] = String(key).split(":");
+        const id = rest.join(":");
+        if (kind === "maze" || kind === "event") {
+            const isEvent = kind === "event";
+            const raw = (isEvent ? EVENTS : ROOMS).find(r => r && r.id === id);
+            if (!raw || (!isEvent && isHallway(raw))) return null;
+            return Object.assign(normalize(raw, isEvent), { activityAt: archivedAt(raw, isEvent), activity: "added" });
+        }
+        const hit = all.find(n => recordKey(n) === key);
+        if (hit) return hit;
+        if (kind === "guide") {
+            const g = guideLogItems().find(x => x.n.id === id);
+            return g ? g.n : null;
+        }
+        if (kind === "article" && window.Articles && Articles.loaded()) {
+            const a = Articles.list().find(x => x && x.id === id);
+            if (!a) return null;
+            return { isArticle: true, id: a.id, name: a.title || "", thumb: Articles.thumbOf(a), author: a.author || "", activityAt: String(a.publishedAt || ""), activity: "article" };
+        }
+        return null;
+    }
+
     /* A Recently added card's two dates, each named (30 Oct 2026, the
        owner's): when the thing itself was, as the archive's rows word it,
        and when it reached the archive: ["Event 31 Oct 2026", "Added 28 Oct"],
@@ -4229,7 +4279,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const nowIds = new Set(now.map(e => e.id));
         const above = n => openingSpot.has((n.isArticle ? "article:" : "") + n.id) || (n.isEvent && nowIds.has(n.id));
         const added = (() => {
-            try { return whatsNewItems().filter(n => (n.activity === "added" || n.isArticle) && !n.isPost && !n.isNote && !above(n)).slice(0, 4); } catch (e) { return []; }
+            try { return recentAddedItems(above); } catch (e) { return []; }
         })();
 
         // FEATURED: two, kept until Refresh (or until one has left the archive).
@@ -12890,6 +12940,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (ratState === "hidden") adminVerified();
                 if (s && !s.fromCache && ["coming-soon", "maintenance", "live"].includes(s.hallwayState)) hallwayState = s.hallwayState;
                 menuLayout = (s && s.menuLayout && typeof s.menuLayout === "object") ? s.menuLayout : null;
+                // Recently added's pins and hidden (12 Dec 2026): redrawn by the line further down.
+                const ra = s && s.recentAdded;
+                if (ra && Array.isArray(ra.pins) && Array.isArray(ra.hidden)) recentAdded = { pins: ra.pins, hidden: ra.hidden };
                 // A row the Warren keeps to admins: find out now whether this browser's token is good.
                 if (menuLayout && Array.isArray(menuLayout.admins) && menuLayout.admins.length) adminVerified();
                 /* And the rows for admins until placed (ADMINS_FIRST, 2 Nov 2026):

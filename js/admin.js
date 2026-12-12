@@ -3416,9 +3416,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const PANEL_FILES = {
         guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=4"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=11", "js/admin-articles.js?v=16", "js/admin-whats-new.js?v=4"],
+        whatsnew: ["js/article-text.js?v=11", "js/admin-articles.js?v=17", "js/admin-whats-new.js?v=5"],
         notifications: ["js/admin-notifications.js?v=2"]
     };
+    // A section's files without opening it (12 Dec 2026: Controls' Recently added reads What's New's records).
+    window.AdminLoadPanelFiles = name => (PANEL_FILES[name] ? loadFiles(PANEL_FILES[name]) : Promise.resolve());
     function openFilesPanel(name) {
         const host = document.querySelector(`.admin-panel[data-panel="${name}"]`);
         const note = document.createElement("p");
