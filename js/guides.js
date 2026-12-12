@@ -521,6 +521,8 @@
            loading while it is. */
         load();
         show(id);
+        // Back where the reader was, given back after a maze (see onClose).
+        if (typeof o.scroll === "number") body.scrollTop = o.scroll;
         win.focus();
     }
 
@@ -672,10 +674,15 @@
             e.preventDefault();
             const kind = record.dataset.guideMaze ? "maze" : "event";
             const id = record.dataset.guideMaze || record.dataset.guideEvent;
+            /* Where the reader was, so closing the maze or event gives the
+               guide back there (12 Dec 2026, the owner's: a click outside
+               it closed the guide "behind" it too). */
+            const back = { id: view.id, scroll: body.scrollTop };
+            const onClose = () => { if (!isOpen()) open(back.id, { scroll: back.scroll }); };
             // Run by close(): at once, or once its Back off a guide pushed
             // from the list has landed (1 Oct 2026).
             close({ handOff: true, keepFocus: true, then: () => {
-                if (!(window.ArchiveRecords && window.ArchiveRecords.open(kind, id, { fromGuides: true }))) {
+                if (!(window.ArchiveRecords && window.ArchiveRecords.open(kind, id, { fromGuides: true, onClose }))) {
                     const to = window.RecordAddress.of(kind, { id });
                     // Leaving: what fails as the page goes is not a site error (26 Oct 2026; js/error-report.js).
                     if (window.MazeErrors && typeof MazeErrors.leaving === "function") MazeErrors.leaving(to);
@@ -800,7 +807,7 @@
     }
 
     window.Guides = {
-        open: id => open(id || null),
+        open: (id, opts) => open(id || null, opts),
         close,
         list: () => guides.slice(),
         loaded: () => loaded,

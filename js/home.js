@@ -10007,6 +10007,25 @@ document.addEventListener("DOMContentLoaded", () => {
        opts.keepFocus: something else is about to take focus (the saved
        note's "Take me there" opens Your Progress), and handing it back to
        the row that opened this modal 300ms later would steal it. */
+    /* Run once the window has closed (12 Dec 2026, the owner's): a maze or
+       event opened from a guide gives the guide back, where the reader was,
+       however the window is closed (the X, a click outside, Escape, Back).
+       Set by ArchiveRecords.open; waits for this window's own step back to
+       land, so the guide's new entry is not the one that Back pops. */
+    let afterModalClose = null;
+    function runAfterModalClose() {
+        const fn = afterModalClose;
+        afterModalClose = null;
+        if (typeof fn !== "function") return;
+        let tries = 0;
+        const go = () => {
+            if (modalOverlay.classList.contains("open")) return; // opened again meanwhile
+            if (pendingBack && tries++ < 40) { setTimeout(go, 25); return; }
+            fn();
+        };
+        go();
+    }
+
     function closeModal(opts = {}) {
         if (!modalOverlay.classList.contains("open") || modalOverlay.classList.contains("closing")) return;
 
@@ -10092,6 +10111,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 else if (rendered(fallback)) fallback.focus({ preventScroll: true });
             }
             modalTriggerEl = null;
+            runAfterModalClose();
         };
         modalCard.addEventListener("animationend", onAnimationEnd);
         // Fallback in case animationend never fires (e.g. the tab was
@@ -14755,6 +14775,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const match = dataLoaded && findRecord(kind, key);
             if (!match) return false;
             openRecord(kind, match, opts && opts.fromGuides ? { fromAddress: "guides" } : {});
+            afterModalClose = opts && typeof opts.onClose === "function" ? opts.onClose : null;
             return true;
         },
         // The record itself, once the archive is here (2 Nov 2026: an article's event button).
