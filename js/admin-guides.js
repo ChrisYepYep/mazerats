@@ -297,8 +297,52 @@
 
     // ------------------------------------------------------------ the form
 
-    const blankSection = () => ({ heading: "", body: "", image: "", plain: false, reveal: false, revealImage: "", revealText: "" });
+    const blankSection = () => ({ heading: "", body: "", image: "", plain: false, justify: false, reveal: false, revealImage: "", revealText: "" });
     const hasContent = s => !!(s.heading.trim() || s.body.trim() || s.image || s.revealImage);
+
+    /* THE ARCHIVE, for the Linked maze or event picker (12 Dec 2026, the
+       owner's): admin.js's copy, else a read of our own, as js/admin-articles.js
+       takes it. Mazes by name, events newest first. */
+    let archive = { rooms: [], events: [], ready: false };
+    let archiveAsk = null;
+    const sortName = r => String(r.name || r.id).replace(/[^A-Za-z0-9]+/g, " ").trim() || String(r.id);
+    function loadArchive() {
+        if (archiveAsk) return archiveAsk;
+        archiveAsk = (async () => {
+            let c = null;
+            try { if (typeof window.AdminArchiveCopy === "function") c = await window.AdminArchiveCopy(); } catch (e) { /* read below */ }
+            let rooms = c && Array.isArray(c.rooms) ? c.rooms : null;
+            let events = c && Array.isArray(c.events) ? c.events : null;
+            if (!rooms) rooms = await Api.getRoomsFull(token()).catch(() => []);
+            if (!events) events = await Api.getEventsFull(token()).catch(() => []);
+            archive = {
+                rooms: (Array.isArray(rooms) ? rooms : []).filter(r => r && r.id).sort((a, b) => sortName(a).localeCompare(sortName(b), "en", { sensitivity: "base" })),
+                events: (Array.isArray(events) ? events : []).filter(e => e && e.id).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))),
+                ready: true
+            };
+            const sel = formEl.querySelector('[data-g="link"]');
+            if (sel && editing) sel.innerHTML = linkOptions(editing.link);
+        })();
+        return archiveAsk;
+    }
+    const linkName = link => {
+        const [kind, id] = splitLink(link);
+        if (!id) return "";
+        const rec = (kind === "maze" ? archive.rooms : archive.events).find(r => r.id === id);
+        return rec ? rec.name || rec.title || id : (stored && stored.linkId === id ? stored.linkTitle || id : id);
+    };
+    function splitLink(link) {
+        const i = String(link || "").indexOf(":");
+        return i > 0 ? [link.slice(0, i), link.slice(i + 1)] : ["", ""];
+    }
+    function linkOptions(cur) {
+        const opt = (value, label) => `<option value="${esc(value)}"${value === cur ? " selected" : ""}>${esc(label)}</option>`;
+        const known = archive.rooms.some(r => "maze:" + r.id === cur) || archive.events.some(e => "event:" + e.id === cur);
+        return opt("", "Nothing")
+            + (cur && !known ? opt(cur, linkName(cur) + (archive.ready ? " (not in the archive now)" : "")) : "")
+            + (archive.rooms.length ? `<optgroup label="Mazes">${archive.rooms.map(r => opt("maze:" + r.id, r.name || r.id)).join("")}</optgroup>` : "")
+            + (archive.events.length ? `<optgroup label="Events">${archive.events.map(e => opt("event:" + e.id, e.title || e.id)).join("")}</optgroup>` : "");
+    }
 
     // The Address field's handle and the state it keeps across redraws.
     let address = null;
@@ -313,9 +357,11 @@
             thumb: g ? g.thumb || "" : "",
             status: g ? g.status || "draft" : "draft",
             order: g ? g.order || 0 : 0,
+            look: g ? g.look || "" : "",
+            link: g && g.linkKind && g.linkId ? `${g.linkKind}:${g.linkId}` : "",
             sections: g && Array.isArray(g.sections) && g.sections.length
                 ? g.sections.map(s => ({
-                    heading: s.heading || "", body: s.body || "", image: s.image || "", plain: s.plain === true,
+                    heading: s.heading || "", body: s.body || "", image: s.image || "", plain: s.plain === true, justify: s.justify === true,
                     reveal: s.reveal === true, revealImage: s.revealImage || "", revealText: s.revealText || ""
                 }))
                 : [blankSection()]
@@ -505,6 +551,8 @@
                     </div>
                 </div>
                 <div class="admin-field"><span>Picture (shown beside the text)</span>${picHtml(`s${i}`, s.image)}</div>
+                <label class="guides-reveal-switch"><input type="checkbox" data-justify ${s.justify ? "checked" : ""}>
+                    <span><b>Justify text</b>: the lines run edge to edge, both sides straight</span></label>
                 <label class="guides-reveal-switch"><input type="checkbox" data-plain ${s.plain ? "checked" : ""}>
                     <span><b>Plain picture</b>: shown just as it is, with no rounded corners or edges</span></label>
                 <label class="guides-reveal-switch"><input type="checkbox" data-reveal ${s.reveal ? "checked" : ""}>
@@ -531,6 +579,13 @@
             <label class="admin-field"><span>Category</span>
                 <input type="text" maxlength="40" data-g="category" value="${esc(g.category)}" list="guides-cat-list" placeholder="e.g. Getting Started">
                 <datalist id="guides-cat-list">${cats.map(c => `<option value="${esc(c)}">`).join("")}</datalist></label>
+            <label class="admin-field"><span>Look (the guide's window wears it while open)</span>
+                <select data-g="look">
+                    <option value=""${g.look ? "" : " selected"}>The site's own</option>
+                    ${GuideText.LOOKS.map(([v, label]) => `<option value="${v}"${g.look === v ? " selected" : ""}>${esc(label)}</option>`).join("")}
+                </select></label>
+            <label class="admin-field"><span>Linked maze or event (a button under the title)</span>
+                <select data-g="link">${linkOptions(g.link)}</select></label>
             <label class="admin-field"><span>Status</span>
                 <select data-g="status">
                     <option value="draft"${g.status === "draft" ? " selected" : ""}>Draft (only visible here)</option>
@@ -559,6 +614,7 @@
                 <span class="admin-hint guides-saved" role="status"></span>
             </div>`;
         if (window.AdminFormatting) window.AdminFormatting.wire(formEl);
+        loadArchive();
         // A picture, a section added or moved: the open preview follows.
         schedulePreview();
         /* The address (/guides/<slug>), which follows the title unless set by
@@ -666,6 +722,10 @@
     formEl.addEventListener("change", e => {
         const t = e.target;
         if (t.dataset.g === "status" && editing) editing.status = t.value;
+        if (t.hasAttribute("data-justify") && editing) {
+            const sec = t.closest("[data-section]");
+            if (sec) editing.sections[Number(sec.dataset.section)].justify = t.checked;
+        }
         if (t.hasAttribute("data-plain") && editing) {
             const sec = t.closest("[data-section]");
             if (sec) editing.sections[Number(sec.dataset.section)].plain = t.checked;
@@ -746,7 +806,7 @@
        which a move changes), with the caret where it was; a control the
        redraw took away hands focus to the nearest one left. `fallback`
        (a section index) is for a section that has gone. */
-    const FOCUS_KEYS = ["data-toggle-section", "data-jump-section", "data-dup-section", "data-open-all", "data-close-all", "data-plain", "data-reveal", "data-g", "data-f", "data-address-input", "data-move", "data-remove-section", "data-upload", "data-unpic", "data-add-section", "data-preview"];
+    const FOCUS_KEYS = ["data-toggle-section", "data-jump-section", "data-dup-section", "data-open-all", "data-close-all", "data-plain", "data-justify", "data-reveal", "data-g", "data-f", "data-address-input", "data-move", "data-remove-section", "data-upload", "data-unpic", "data-add-section", "data-preview"];
     function focusSpot() {
         const a = document.activeElement;
         if (!a || !formEl.contains(a) || a === formEl) return null;
@@ -927,6 +987,9 @@
         saving = true;
         showError("");
         const body = { ...editing, sections: editing.sections.filter(hasContent) };
+        const [linkKind, linkId] = splitLink(editing.link);
+        Object.assign(body, { linkKind, linkId, linkTitle: linkId ? linkName(editing.link) : "" });
+        delete body.link;
         const wasOpen = body.sections.map(s => openSecs.has(s));
         if (address) Object.assign(body, address.payload());
         try {
@@ -1183,6 +1246,13 @@
         const dated = !live ? "" : was && GuideText.wasUpdated(was) ? `Updated ${longDate(was.updatedAt)}`
             : `Added ${longDate(was && was.publishedAt ? was.publishedAt : new Date().toISOString())}`;
         const others = guides.filter(o => o.status === "published" && o.id !== g.id).slice(0, 3);
+        // Under the title, as js/guides.js draws them (pillsHtml there).
+        const [linkKind, linkId] = splitLink(g.link);
+        const pills = [
+            g.category ? `<span class="guides-pill">${esc(g.category)}</span>` : "",
+            linkId ? `<button type="button" class="tag tag-filter tag-by guide-linked-pill" tabindex="-1" title="Opens the linked ${linkKind}">${esc(linkName(g.link))}</button>` : "",
+            live ? "" : `<span class="guides-pill guides-draft-pill">Draft</span>`
+        ].join("");
         return `<!doctype html><html lang="en"${theme ? ` data-theme="${esc(theme)}"` : ""}${root.hasAttribute("data-dark") ? " data-dark" : ""}${root.hasAttribute("data-light") ? " data-light" : ""}><head>
             <meta charset="utf-8"><base href="${esc(location.origin)}/">
             <link rel="stylesheet" href="${esc(v('link[href*="css/style.css"]'))}">
@@ -1190,19 +1260,18 @@
             ${root.hasAttribute("data-dark") && v("#dark-css") ? `<link rel="stylesheet" href="${esc(v("#dark-css"))}">` : ""}
             ${root.hasAttribute("data-light") && v("#light-css") ? `<link rel="stylesheet" href="${esc(v("#light-css"))}">` : ""}
             <style>html,body{height:auto;min-height:0}body{margin:0;padding:18px 12px}.modal.guides-window{max-height:none;animation:none;margin:0 auto;width:100%;max-width:760px}.guides-window .guides-body{max-height:none !important;overflow:visible !important}</style>
-            </head><body class="art-preview-doc">
+            </head><body class="art-preview-doc"><div class="guide-look-host">
             <div class="modal progress-window guides-window" role="presentation">
                 <div class="chrome-titlebar"><h2>Guides</h2><span class="chrome-close" aria-hidden="true"><img src="assets/img/modal_topclose_x.png" alt=""></span></div>
                 <div class="chrome-frame"><div class="guides-body">
                     <nav class="guides-crumbs">
-                        <button type="button" class="guides-textbtn" tabindex="-1">&lsaquo; All guides</button>
+                        <span class="modal-share-btn guides-back-btn"><span class="modal-share-label">All guides</span></span>
                         <span class="modal-share-btn"><span class="modal-share-label">Share</span></span>
                     </nav>
                     <header class="guide-head${thumb ? " has-thumb" : ""}">
                         <div class="guide-head-text">
-                            ${g.category ? `<span class="guides-pill">${esc(g.category)}</span>` : ""}
-                            ${live ? "" : `<span class="guides-pill guides-draft-pill">Draft</span>`}
                             <h3 class="guide-title">${esc(g.title || "Untitled guide")}</h3>
+                            ${pills ? `<div class="guide-pills">${pills}</div>` : ""}
                             ${g.summary ? `<div class="guide-summary">${GuideText.render(g.summary, { level: 4 })}</div>` : ""}
                             ${dated ? `<p class="guide-date">${esc(dated)}</p>` : ""}
                         </div>
@@ -1218,7 +1287,7 @@
                             ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
                             ${GuideText.isReveal(s) ? GuideText.revealFigure(s, pic) : s.image ? `
                                 <figure class="guide-figure is-zoomable${s.plain ? " is-plain" : ""}" title="Click to see it bigger" role="button" tabindex="0" aria-expanded="false">${pic(s.image, s.heading, "guide-img")}</figure>` : ""}
-                            <div class="guide-body">${GuideText.render(s.body, { level: 5 })}</div>
+                            <div class="guide-body${s.justify ? " is-justified" : ""}">${GuideText.render(s.body, { level: 5 })}</div>
                         </section>`).join("")}
                     ${sections.length ? "" : `<p class="guides-note">No sections with anything in them yet.</p>`}
                     ${others.length ? `
@@ -1227,7 +1296,7 @@
                             <ul>${others.map(o => `<li><a class="guide-link" href="#">${esc(o.title)}</a></li>`).join("")}</ul>
                         </aside>` : ""}
                 </div></div>
-            </div></body></html>`;
+            </div></div></body></html>`;
     }
 
     function preview(opts) {
@@ -1273,6 +1342,8 @@
         if (d.defaultView && d.defaultView.ResizeObserver) new d.defaultView.ResizeObserver(fit).observe(d.body);
         const body = d.querySelector(".guides-body");
         if (body) GuideText.wireReveals(body);
+        // The guide's own look, as the site puts it on the Guides window.
+        GuideText.applyLook(d.querySelector(".guide-look-host"), editing ? editing.look || "" : "");
         d.addEventListener("click", e => {
             const t = e.target;
             if (t.closest("a")) { e.preventDefault(); return; }

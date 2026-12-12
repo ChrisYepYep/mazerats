@@ -236,6 +236,26 @@
             </ul>`;
     }
 
+    /* Under the title, before the summary (12 Dec 2026, the owner's): the
+       category, the maze or event the guide is linked to (in the maze
+       window's dashed "More by" chip, opening it as a maze named in the
+       text does), and Draft on a draft opened by its link. */
+    function linkedOf(g) {
+        if (!g.linkId || (g.linkKind !== "maze" && g.linkKind !== "event")) return null;
+        const rec = window.ArchiveRecords && typeof window.ArchiveRecords.find === "function" ? window.ArchiveRecords.find(g.linkKind, g.linkId) : null;
+        const name = (rec && (rec.name || rec.title)) || g.linkTitle || (g.linkKind === "maze" ? "Linked maze" : "Linked event");
+        return { kind: g.linkKind, id: g.linkId, name };
+    }
+    function pillsHtml(g) {
+        const link = linkedOf(g);
+        const parts = [
+            g.category ? `<span class="guides-pill">${esc(g.category)}</span>` : "",
+            link ? `<button type="button" class="tag tag-filter tag-by guide-linked-pill" data-guide-${link.kind}="${esc(link.id)}" aria-label="Open the linked ${link.kind}: ${esc(link.name)}" title="Open ${esc(link.name)}">${esc(link.name)}</button>` : "",
+            isDraft(g) ? `<span class="guides-pill guides-draft-pill">Draft</span>` : ""
+        ].filter(Boolean);
+        return parts.length ? `<div class="guide-pills">${parts.join("")}</div>` : "";
+    }
+
     function readerHtml(g) {
         const sections = g.sections || [];
         /* "In this guide" lists the sections that have a heading, and is
@@ -255,14 +275,13 @@
         const thumb = GuideText.thumbOf(g);
         return `
             <nav class="guides-crumbs">
-                <button type="button" class="guides-textbtn" data-act="list">&lsaquo; All guides</button>
+                <button type="button" class="modal-share-btn guides-back-btn" data-act="list"><span class="modal-share-label">All guides</span></button>
                 <button type="button" class="modal-share-btn" data-act="copy" aria-label="Copy a link to ${esc(g.title)}"><span class="modal-share-label">Share</span></button>
             </nav>
             <header class="guide-head${thumb ? " has-thumb" : ""}">
                 <div class="guide-head-text">
-                    ${g.category ? `<span class="guides-pill">${esc(g.category)}</span>` : ""}
-                    ${isDraft(g) ? `<span class="guides-pill guides-draft-pill">Draft</span>` : ""}
                     <h3 class="guide-title" id="guide-title">${esc(g.title)}</h3>
+                    ${pillsHtml(g)}
                     ${g.summary ? `<div class="guide-summary">${GuideText.render(g.summary, { level: 4 })}</div>` : ""}
                     ${updated ? `<p class="guide-date">${esc(updated)}</p>` : ""}
                 </div>
@@ -282,7 +301,7 @@
                             role="button" tabindex="0" aria-expanded="false" aria-label="${esc(s.heading ? `Picture: ${s.heading}, bigger` : "Picture, bigger")}">
                             ${pic(s.image, s.heading, "guide-img")}
                         </figure>` : ""}
-                    <div class="guide-body">${GuideText.render(s.body, { level: 5 })}</div>
+                    <div class="guide-body${s.justify ? " is-justified" : ""}">${GuideText.render(s.body, { level: 5 })}</div>
                 </section>`).join("")}
             ${others.length ? `
                 <aside class="guide-more">
@@ -325,6 +344,8 @@
         } else {
             body.innerHTML = g ? readerHtml(g) : listHtml();
         }
+        // The guide's own look, on its window alone (GuideText.applyLook); the list wears the site's.
+        GuideText.applyLook(overlay, g ? g.look || "" : "");
         win.setAttribute("aria-labelledby", g ? "guide-title" : "guides-title");
         if (isOpen()) {
             /* Not while the list that says which guide the address names is
@@ -515,6 +536,7 @@
         if (!isOpen()) return;
         overlay.classList.remove("open");
         document.body.classList.remove("modal-open");
+        GuideText.applyLook(overlay, "");
         restoreMeta();
         listPlace = null;
         listBackPending = false;

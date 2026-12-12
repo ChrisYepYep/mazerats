@@ -72,6 +72,14 @@ const json = (statusCode, data) => ({
 
 const LIMITS = { title: 120, category: 40, summary: 600, heading: 120, body: 8000, sections: 60, revealText: 60 };
 const STATUSES = ["draft", "published"];
+/* A LOOK OF ITS OWN (12 Dec 2026, the owner's): the guide's window wears one
+   of the site's palettes while it is open (GuideText.applyLook), so a
+   Christmas guide can be frosty whatever the site is wearing. "" is the
+   site's own. */
+const LOOKS = ["frost", "crimson", "pumpkin", "purple", "witch", "vice"];
+// A maze or event the guide is about (12 Dec 2026), as an article's are checked.
+const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,99}$/;
+const LINK_KINDS = { maze: "rooms", event: "events" };
 const CONFLICT = "Someone else saved this guide since you opened it - reload it to see their changes.";
 
 /* An asked-for id (the starter guide's) tidied into an address: the one
@@ -129,9 +137,14 @@ function shape(body) {
         revealImage: cleanImage(s && s.revealImage),
         revealText: text(s && s.revealText, LIMITS.revealText).replace(/\n+/g, " "),
         // Plain (12 Dec 2026, the owner's): the picture as it is, with no corners or edges drawn on it.
-        plain: Boolean(s && s.plain === true)
+        plain: Boolean(s && s.plain === true),
+        // Its text justified, both edges straight (12 Dec 2026, the owner's).
+        justify: Boolean(s && s.justify === true)
     })).filter(s => s.heading || s.body || s.image || s.revealImage);
     if (sections.length > LIMITS.sections) return `A guide can have at most ${LIMITS.sections} sections.`;
+    const linkKind = typeof body.linkKind === "string" ? body.linkKind : "";
+    const linkId = typeof body.linkId === "string" ? body.linkId : "";
+    if (linkId && (!LINK_KINDS[linkKind] || !RECORD_ID.test(linkId))) return "That linked maze or event isn't one the archive knows.";
     // The order guides are listed in; lower first, ties by newest.
     const order = Number.isFinite(Number(body.order)) ? Math.max(-9999, Math.min(9999, Math.round(Number(body.order)))) : 0;
     return {
@@ -145,7 +158,12 @@ function shape(body) {
         thumb: cleanImage(body.thumb),
         sections,
         status,
-        order
+        order,
+        look: LOOKS.includes(body.look) ? body.look : "",
+        linkKind: linkId ? linkKind : "",
+        linkId,
+        // Its name when saved, for the pill until the archive has loaded.
+        linkTitle: linkId ? text(body.linkTitle, 160).replace(/\n+/g, " ") : ""
     };
 }
 
@@ -326,6 +344,10 @@ exports.handler = async (event) => {
         }
         const guide = shape(body);
         if (typeof guide === "string") return json(400, { error: guide });
+        if (guide.linkId) {
+            const there = await db.collection(LINK_KINDS[guide.linkKind]).findOne({ id: guide.linkId }, { projection: { _id: 0, id: 1 } });
+            if (!there) return json(400, { error: `That linked ${guide.linkKind} isn't in the archive any more - pick it again.` });
+        }
         const now = new Date().toISOString();
 
         if (event.httpMethod === "POST") {

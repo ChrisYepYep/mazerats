@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1384 rules, 2285 declarations, hues 288 (surfaces) / 330 (accents).
+   1387 rules, 2290 declarations, hues 288 (surfaces) / 330 (accents).
 */
 :root[data-theme="vice"] {
     --bg-black: #080209;
@@ -3955,6 +3955,21 @@ html[data-theme="vice"][data-light] .guides-pill.guides-draft-pill:where(:not(.c
 
 [data-theme="vice"] .guide-title:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: var(--amber-bright);
+}
+
+[data-theme="vice"] .guide-pills .guide-linked-pill:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-color: var(--amber);
+    color: var(--parchment);
+}
+
+[data-theme="vice"] .guide-pills .guide-linked-pill:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
+[data-theme="vice"] .guide-pills .guide-linked-pill:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-color: var(--amber-bright);
+    color: #fff;
+}
+
+[data-theme="vice"] .guides-back-btn:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::before {
+    filter: none;
 }
 
 [data-theme="vice"] .guide-summary:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {

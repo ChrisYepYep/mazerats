@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1384 rules, 2285 declarations, hues 18 (surfaces) / 38 (accents).
+   1387 rules, 2290 declarations, hues 18 (surfaces) / 38 (accents).
 */
 :root[data-theme="pumpkin"] {
     --bg-black: #0a0401;
@@ -3955,6 +3955,21 @@ html[data-theme="pumpkin"][data-light] .guides-pill.guides-draft-pill:where(:not
 
 [data-theme="pumpkin"] .guide-title:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: var(--amber-bright);
+}
+
+[data-theme="pumpkin"] .guide-pills .guide-linked-pill:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-color: var(--amber);
+    color: var(--parchment);
+}
+
+[data-theme="pumpkin"] .guide-pills .guide-linked-pill:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
+[data-theme="pumpkin"] .guide-pills .guide-linked-pill:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-color: var(--amber-bright);
+    color: #fff;
+}
+
+[data-theme="pumpkin"] .guides-back-btn:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::before {
+    filter: none;
 }
 
 [data-theme="pumpkin"] .guide-summary:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {

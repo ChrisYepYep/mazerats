@@ -886,7 +886,44 @@
         fig._zoom = { close };
     }
 
-    const GuideText = { render, plain, format, esc, inline, thumbOf, thumbSrc, wasUpdated, isReveal, revealFigure, wireReveals, zoomPicture, REVEAL_TEXT };
+    /* A GUIDE'S OWN LOOK (12 Dec 2026, the owner's). One of the site's
+       palettes, worn by the guide's window alone while it is open: el (the
+       Guides overlay, or the Warren preview's wrapper) is marked
+       .guide-look[data-look], and the palette's stylesheet is read once and
+       put in the page with every [data-theme="x"] (on <html> or :root)
+       turned into .guide-look[data-look="x"]. So its colours and art reach
+       only what is inside el, and outrank the page's own palette and the
+       dark and light layers there (a class and an attribute against one
+       attribute). "" takes it off. */
+    const LOOKS = [["frost", "Frost"], ["crimson", "Crimson"], ["pumpkin", "Pumpkin"], ["purple", "Deep Purple"], ["witch", "Witching Hour"], ["vice", "Vice"]];
+    function applyLook(el, look) {
+        if (!el) return;
+        const known = LOOKS.some(l => l[0] === look);
+        if (!known) {
+            el.classList.remove("guide-look");
+            el.removeAttribute("data-look");
+            return;
+        }
+        el.classList.add("guide-look");
+        el.setAttribute("data-look", look);
+        const doc = el.ownerDocument;
+        const id = "guide-look-" + look;
+        if (doc.getElementById(id) || typeof fetch !== "function") return;
+        const style = doc.createElement("style");
+        style.id = id;
+        (doc.head || doc.documentElement).appendChild(style);
+        fetch("/css/theme-" + look + ".css")
+            .then(r => (r.ok ? r.text() : ""))
+            .then(css => {
+                style.textContent = css
+                    .replace(/(?::root|html)?\[data-theme="([a-z]+)"\]/g, '.guide-look[data-look="$1"]')
+                    // Its art is written from /css/; from here it is the site's root.
+                    .replace(/url\((['"]?)\.\.\//g, "url($1/");
+            })
+            .catch(() => { style.remove(); });
+    }
+
+    const GuideText = { render, plain, format, esc, inline, thumbOf, thumbSrc, wasUpdated, isReveal, revealFigure, wireReveals, zoomPicture, applyLook, LOOKS, REVEAL_TEXT };
     if (typeof module !== "undefined" && module.exports) module.exports = GuideText;
     else root.GuideText = GuideText;
 })(typeof window !== "undefined" ? window : this);

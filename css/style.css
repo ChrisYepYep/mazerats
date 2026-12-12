@@ -16486,7 +16486,7 @@ html:not([data-theme]) .guess-board-rank { color: var(--amber-text); }
 }
 
 /* A draft opened by its link (12 Dec 2026), as an article's DRAFT badge. */
-html .guides-pill.guides-draft-pill { color: #f0c36a; border-color: #a8873e; margin-left: 4px; }
+html .guides-pill.guides-draft-pill { color: #f0c36a; border-color: #a8873e; }
 html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
 .guides-pill {
     display: inline-block;
@@ -16633,6 +16633,25 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
     line-height: 1.2;
     color: var(--amber-bright);
 }
+/* Under the title, before the summary (12 Dec 2026, the owner's): the
+   category, the linked maze or event (the maze window's dashed "More by"
+   chip, button.tag.tag-by) and Draft, in one row. */
+.guide-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 10px;
+}
+.guide-pills .guides-pill { margin: 0; }
+/* Its dashed edge in the accent: the maze window's chip sits on a darker
+   panel, and on the guide's lighter one the usual edge all but vanished. */
+.guide-pills .guide-linked-pill { max-width: 100%; border-color: var(--amber); color: var(--parchment); }
+.guide-pills .guide-linked-pill:hover,
+.guide-pills .guide-linked-pill:focus-visible { border-color: var(--amber-bright); color: #fff; }
+/* "All guides" as the site's small chrome button, beside Share: a back
+   arrow where Share has its link glyph. */
+.guides-back-btn::before { content: "\2039"; font-size: 1.2em; line-height: 1; filter: none; }
 .guide-summary { font-size: 0.9rem; line-height: 1.6; color: var(--parchment); }
 .guide-summary p { margin: 0 0 8px; }
 .guide-date { margin: 6px 0 0; font-size: 0.72rem; color: var(--parchment-dim); }
@@ -16665,6 +16684,9 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
     line-height: 1.75;
 }
 .guide-contents li { break-inside: avoid; }
+/* No underline in the contents list (12 Dec 2026, the owner's): the list is
+   plainly a list of places to jump to; the colour and hover say "press". */
+.guide-contents .guides-textbtn { text-decoration: none; }
 .guide-more ul { margin: 0; padding-left: 18px; line-height: 1.75; }
 
 .guide-section {
@@ -16890,6 +16912,14 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
     color: var(--parchment);
 }
 .guide-body p { margin: 0 0 12px; }
+/* A section's text runs the window's whole width (12 Dec 2026, the
+   owner's: with no picture beside it, 62ch stopped well short of the
+   edge). Beside a picture the grid's column already sets its width. */
+.guide-section > .guide-body { max-width: none; }
+/* Justify text, a section's own switch: both edges straight, words
+   hyphenated where the language allows so the gaps stay even. The last
+   line of each paragraph stays ragged, as justified text sets it. */
+.guide-body.is-justified { text-align: justify; hyphens: auto; }
 /* Each blank line beyond the first, since 30 Sept 2026 (see render in
    js/guide-text.js): one more paragraph gap's worth. */
 .guide-body .fmt-blank { height: 0; margin: 0 0 12px; }

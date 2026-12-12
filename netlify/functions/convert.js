@@ -191,6 +191,11 @@ async function moveRefs(db, from, oldId, to, newId) {
         }
         return n;
     });
+    // A guide's linked maze or event (12 Dec 2026, netlify/functions/guides.js).
+    await step("guides", async () => {
+        const res = await db.collection("guides").updateMany({ linkKind: from, linkId: oldId }, { $set: { linkKind: to, linkId: newId } });
+        return res.modifiedCount;
+    });
     return did;
 }
 
