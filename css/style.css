@@ -5348,7 +5348,12 @@ html:not([data-theme]):not([data-dark]) .timeline-badge.status-archive { color: 
    here), so a max-height: 100% on the image would be resolving against an
    indefinite height and get dropped, letting the image overflow the panel.
    Kept in step with the mobile frame heights at the bottom of this file. */
-.modal-thumb-full.is-event { --event-thumb-h: 180px; }
+/* FULL WIDTH (12 Dec 2026, the owner's pick, option 3 of the mock-ups):
+   the picture fills the window's width, up to 340px tall, with or without
+   a gallery. It was 180px without one, which showed a 957x487 banner at
+   354x180 with a third of the width empty, and a square poster at 180x180.
+   Still answers to a short window (44vh is 340px at about 775px). */
+.modal-thumb-full.is-event { --event-thumb-h: clamp(180px, 44vh, 340px); }
 /* Viewport-relative rather than a flat 300px, so the panel gives ground on
    a short window instead of pushing the card off the bottom of it. It has
    to be done HERE, in the variable, and not by letting flex squeeze the
@@ -5363,7 +5368,7 @@ html:not([data-theme]):not([data-dark]) .timeline-badge.status-archive { color: 
    the 300px it has always been. The floor is the height a gallery-less
    event's panel already uses. The narrow layout at the bottom of this file
    states its own pair of these, on the same principle. */
-.modal-thumb-full.is-event.has-gallery { --event-thumb-h: clamp(180px, 30vh, 300px); }
+.modal-thumb-full.is-event.has-gallery { --event-thumb-h: clamp(180px, 44vh, 340px); }
 
 /* ... and because of all that, an event's image panel sits out the shrink
    the modal's flex column hands to a maze's. Its height is already a
@@ -5408,8 +5413,14 @@ html:not([data-theme]):not([data-dark]) .timeline-badge.status-archive { color: 
        it. Shrink-wrapping the frame restores the invariant the whole block
        rests on, and every one of those offsets lands on the image exactly
        as it does on a maze's — no second set of event-specific positions
-       to keep in step with the first. */
-    width: fit-content;
+       to keep in step with the first.
+
+       FULL WIDTH SINCE 12 Dec 2026 (the owner's pick): the frame and the
+       viewport both span the window again, so frame and viewport still
+       share one box and the offsets above still hold; it is the picture
+       that is centred inside, on a dark band where it is narrower (a
+       square poster). A wide banner fills it edge to edge. */
+    width: 100%;
     max-width: 100%;
     margin-inline: auto;
 }
@@ -5424,10 +5435,15 @@ html:not([data-theme]):not([data-dark]) .timeline-badge.status-archive { color: 
 /* From the frame's top, where the picture will start, not centred in it. */
 .modal-thumb.modal-thumb-full.is-event.is-pending .gallery-viewport { align-self: stretch; width: 100%; }
 
+/* The width of the window, as tall as the picture; a narrower picture is
+   centred on a dark band (12 Dec 2026, see FULL WIDTH above). */
 .modal-thumb-full.is-event .gallery-viewport {
-    width: fit-content;
+    width: 100%;
     height: fit-content;
     max-width: 100%;
+    display: flex;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.25);
 }
 
 /* Overrides both .modal-gallery-img's absolute fill and the
@@ -10894,7 +10910,9 @@ body[data-page="admin"] .search-box input {
     .modal-thumb-full.has-gallery .modal-thumb-frame { height: min(340px, 28vh); }
     /* Same two caps restated for events, whose image is capped by this
        variable rather than by the frame it sits in — see --event-thumb-h. */
-    .modal-thumb-full.is-event { --event-thumb-h: min(220px, 32vh); }
+    /* Raised with the wide layout's (12 Dec 2026): a square poster at 220px
+       was small on a phone too. */
+    .modal-thumb-full.is-event { --event-thumb-h: min(340px, 40vh); }
     .modal-thumb-full.is-event.has-gallery { --event-thumb-h: min(340px, 28vh); }
     /* 20 Nov 2026, the scan: on a phone the write-up was a 3-4 line slit
        (min(160px, 18vh)) with its own scrollbar, inside a window that
