@@ -3414,7 +3414,7 @@ document.addEventListener("DOMContentLoaded", () => {
        take it from there. guide-text.js stays a <script>: the maze list and
        the formatting bar use it too. */
     const PANEL_FILES = {
-        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=4"],
+        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=6"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
         whatsnew: ["js/article-text.js?v=11", "js/admin-articles.js?v=17", "js/admin-whats-new.js?v=5"],
         notifications: ["js/admin-notifications.js?v=2"]
@@ -6662,6 +6662,18 @@ document.addEventListener("DOMContentLoaded", () => {
             refresh();
         });
     }
+
+    /* For the Guides editor (12 Dec 2026, js/admin-guides.js): the same
+       toolbar and wiring over each section's text. bar(kinds, label) is the
+       toolbar's markup; wire(root) wires every .admin-fmt-field inside root
+       (a field without a preview box just gets the buttons and keys). */
+    window.AdminFormatting = {
+        FULL: FULL_FORMATTING,
+        bar: (kinds, label) => `<div class="admin-fmt-bar" role="toolbar" aria-label="Formatting for ${escapeHtml(label)}">${kinds.map((k, i) => k === "|"
+            ? `<span class="admin-fmt-gap" aria-hidden="true"></span>`
+            : `<button type="button" class="admin-pill-btn admin-fmt-btn" data-fmt="${k}" tabindex="${i === kinds.findIndex(x => x !== "|") ? 0 : -1}" title="${FORMAT_BUTTONS[k][1]}" aria-label="${FORMAT_BUTTONS[k][1]}">${FORMAT_BUTTONS[k][0]}</button>`).join("")}</div>`,
+        wire: root => wireFormatting(root)
+    };
 
     // Keeps the events form's read-only Status in step with whatever is
     // currently in its four date/time boxes, so it answers the question

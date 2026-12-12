@@ -696,7 +696,75 @@
     /* inline (2 Nov 2026): one line's emphasis and links on their own, for
        an article picture's caption (js/article-text.js), which is a line of
        text inside a <figcaption> rather than a paragraph of its own. */
-    const GuideText = { render, plain, format, esc, inline, thumbOf, thumbSrc, wasUpdated };
+    /* A Reveal section (12 Dec 2026): its picture is shown first, and a
+       click lays the second picture (revealImage) over it, fitted to the
+       first one's box; another click puts the first back. Hovering, or a
+       first tap on a touch screen, dims the picture under a big "?" and
+       the label (revealText, or "Click to reveal."). Drawn by the guide
+       (js/guides.js, which does the clicks) and the /warren preview. */
+    const REVEAL_TEXT = "Click to reveal.";
+    const isReveal = s => !!(s && s.reveal && s.image && s.revealImage);
+    function revealFigure(s, img) {
+        const label = (s.revealText || "").trim();
+        return `
+            <figure class="guide-figure guide-reveal" role="button" tabindex="0" aria-pressed="false"
+                aria-label="${esc(s.heading ? `Picture: ${s.heading}. ${label || REVEAL_TEXT}` : `Picture. ${label || REVEAL_TEXT}`)}"
+                ${label ? "" : "data-default-text"}>
+                <span class="guide-reveal-stack">
+                    ${img(s.image, s.heading, "guide-img guide-reveal-first")}
+                    ${img(s.revealImage, s.heading ? `${s.heading}, revealed` : "Revealed", "guide-img guide-reveal-second")}
+                    <span class="guide-reveal-cover" aria-hidden="true">
+                        <span class="guide-reveal-q">?</span>
+                        <span class="guide-reveal-text">${esc(label || REVEAL_TEXT)}</span>
+                    </span>
+                </span>
+            </figure>`;
+    }
+
+    /* The clicks, on whatever holds the guide. A mouse click (or Enter or
+       Space) flips between the two pictures. A touch screen has no hover,
+       so its first tap shows what hovering would (.is-primed: dimmed, "?",
+       and "Tap" for the default "Click") and its second tap reveals; a tap
+       anywhere else takes the "?" away again. */
+    function wireReveals(root) {
+        if (!root || root.__guideReveals) return;
+        root.__guideReveals = true;
+        let pointer = "mouse";
+        const setText = (fig, touch) => {
+            if (!fig.hasAttribute("data-default-text")) return;
+            const t = fig.querySelector(".guide-reveal-text");
+            if (t) t.textContent = touch ? "Tap to reveal." : REVEAL_TEXT;
+        };
+        const set = (fig, revealed, primed) => {
+            fig.classList.toggle("is-revealed", revealed);
+            fig.classList.toggle("is-primed", primed);
+            fig.setAttribute("aria-pressed", String(revealed));
+        };
+        root.addEventListener("pointerdown", e => {
+            pointer = e.pointerType || "mouse";
+            const here = e.target.closest && e.target.closest(".guide-reveal");
+            root.querySelectorAll(".guide-reveal.is-primed").forEach(f => { if (f !== here) set(f, false, false); });
+        }, true);
+        root.addEventListener("click", e => {
+            const fig = e.target.closest && e.target.closest(".guide-reveal");
+            if (!fig || !root.contains(fig)) return;
+            const touch = pointer === "touch" || pointer === "pen";
+            setText(fig, touch);
+            if (fig.classList.contains("is-revealed")) set(fig, false, false);
+            else if (touch && !fig.classList.contains("is-primed")) { setText(fig, true); set(fig, false, true); }
+            else set(fig, true, false);
+        });
+        root.addEventListener("keydown", e => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            const fig = e.target.closest && e.target.closest(".guide-reveal");
+            if (!fig || e.target !== fig) return;
+            e.preventDefault(); // Space would otherwise scroll
+            setText(fig, false);
+            set(fig, !fig.classList.contains("is-revealed"), false);
+        });
+    }
+
+    const GuideText = { render, plain, format, esc, inline, thumbOf, thumbSrc, wasUpdated, isReveal, revealFigure, wireReveals, REVEAL_TEXT };
     if (typeof module !== "undefined" && module.exports) module.exports = GuideText;
     else root.GuideText = GuideText;
 })(typeof window !== "undefined" ? window : this);

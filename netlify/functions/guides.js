@@ -60,7 +60,7 @@ const json = (statusCode, data) => ({
     body: JSON.stringify(data)
 });
 
-const LIMITS = { title: 120, category: 40, summary: 600, heading: 120, body: 8000, sections: 60 };
+const LIMITS = { title: 120, category: 40, summary: 600, heading: 120, body: 8000, sections: 60, revealText: 60 };
 const STATUSES = ["draft", "published"];
 const CONFLICT = "Someone else saved this guide since you opened it - reload it to see their changes.";
 
@@ -108,8 +108,17 @@ function shape(body) {
     const sections = (body.sections || []).map(s => ({
         heading: text(s && s.heading, LIMITS.heading),
         body: text(s && s.body, LIMITS.body),
-        image: cleanImage(s && s.image)
-    })).filter(s => s.heading || s.body || s.image);
+        image: cleanImage(s && s.image),
+        /* A Reveal (12 Dec 2026): the section's picture is shown first, and
+           a click lays revealImage over it. The second picture is kept when
+           the switch is off, so turning it back on loses nothing; the guide
+           page only reveals when both pictures and the switch are there.
+           revealText is the label under the hover "?", blank for the
+           default "Click to reveal." */
+        reveal: Boolean(s && s.reveal === true),
+        revealImage: cleanImage(s && s.revealImage),
+        revealText: text(s && s.revealText, LIMITS.revealText).replace(/\n+/g, " ")
+    })).filter(s => s.heading || s.body || s.image || s.revealImage);
     if (sections.length > LIMITS.sections) return `A guide can have at most ${LIMITS.sections} sections.`;
     // The order guides are listed in; lower first, ties by newest.
     const order = Number.isFinite(Number(body.order)) ? Math.max(-9999, Math.min(9999, Math.round(Number(body.order)))) : 0;
@@ -136,7 +145,7 @@ function describe(before, after) {
     if (["title", "category", "summary"].some(f => (before[f] || "") !== (after[f] || ""))) keys.add("text");
     const bs = before.sections || [], as = after.sections || [];
     const words = list => JSON.stringify(list.map(s => [s.heading || "", s.body || ""]));
-    const pics = (g, list) => JSON.stringify([g.thumb || "", list.map(s => s.image || "")]);
+    const pics = (g, list) => JSON.stringify([g.thumb || "", list.map(s => [s.image || "", s.reveal ? s.revealImage || "" : ""])]);
     if (words(bs) !== words(as)) keys.add("sections");
     if (pics(before, bs) !== pics(after, as)) keys.add("images");
     return [...keys];

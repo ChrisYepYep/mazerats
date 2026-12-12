@@ -259,7 +259,7 @@
             ${sections.map((s, i) => `
                 <section class="guide-section" id="guide-section-${i}">
                     ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
-                    ${s.image ? `
+                    ${GuideText.isReveal(s) ? GuideText.revealFigure(s, pic) : s.image ? `
                         <figure class="guide-figure is-zoomable" title="Click to see it full size"
                             role="button" tabindex="0" aria-expanded="false" aria-label="${esc(s.heading ? `Picture: ${s.heading}, full size` : "Picture, full size")}">
                             ${pic(s.image, s.heading, "guide-img")}
@@ -726,6 +726,9 @@
         e.preventDefault(); // Space would otherwise scroll the window
         toggleZoom(fig);
     });
+
+    // A Reveal section's picture (js/guide-text.js, revealFigure).
+    GuideText.wireReveals(body);
 
     if (closeBtn) closeBtn.addEventListener("click", () => close());
     /* Only a press that began on the backdrop: selecting text and letting go

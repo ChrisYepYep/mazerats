@@ -119,7 +119,7 @@
     // Every uploaded picture a guide points at.
     function keysIn(g) {
         if (!g) return new Set();
-        return new Set([keyOf(g.thumb), ...(g.sections || []).map(s => keyOf(s.image))].filter(Boolean));
+        return new Set([keyOf(g.thumb), ...(g.sections || []).flatMap(s => [keyOf(s.image), keyOf(s.revealImage)])].filter(Boolean));
     }
 
     /* Background clean-up, never a lockOut — see deleteImageSafe in
@@ -296,7 +296,8 @@
 
     // ------------------------------------------------------------ the form
 
-    const blankSection = () => ({ heading: "", body: "", image: "" });
+    const blankSection = () => ({ heading: "", body: "", image: "", reveal: false, revealImage: "", revealText: "" });
+    const hasContent = s => !!(s.heading.trim() || s.body.trim() || s.image || s.revealImage);
 
     // The Address field's handle and the state it keeps across redraws.
     let address = null;
@@ -312,7 +313,10 @@
             status: g ? g.status || "draft" : "draft",
             order: g ? g.order || 0 : 0,
             sections: g && Array.isArray(g.sections) && g.sections.length
-                ? g.sections.map(s => ({ heading: s.heading || "", body: s.body || "", image: s.image || "" }))
+                ? g.sections.map(s => ({
+                    heading: s.heading || "", body: s.body || "", image: s.image || "",
+                    reveal: s.reveal === true, revealImage: s.revealImage || "", revealText: s.revealText || ""
+                }))
                 : [blankSection()]
         };
     }
@@ -349,6 +353,9 @@
         }
         stored = g || null;
         editing = copyOf(g);
+        openSecs.clear();
+        // One section (a new guide's blank one): open. More: all closed, the outline beside them.
+        if (editing.sections.length === 1) openSecs.add(editing.sections[0]);
         addressState = {};
         snapshot = JSON.stringify(editing);
         renderForm();
@@ -383,6 +390,7 @@
         editing = null;
         stored = null;
         address = null;
+        openSecs.clear();
         formEl.classList.remove("is-open");
         formEl.innerHTML = "";
         previewEl.hidden = true;
@@ -392,7 +400,7 @@
     function picHtml(which, src) {
         return `
             <div class="guides-pic" data-pic="${which}">
-                ${src ? `<img src="${esc(src)}" alt="">` : `<span class="guides-pic-empty">No picture</span>`}
+                ${src ? `<img src="${esc(src)}" alt="">` : `<span class="guides-pic-empty">No picture: drop one here</span>`}
                 <div class="guides-pic-actions">
                     <!-- Not [hidden]: a hidden input cannot take focus, so
                          this could only ever be reached with a mouse. The
@@ -412,22 +420,100 @@
     // underline, strike and console links were missing from this.
     const FORMAT_HELP = `Text format: a blank line starts a new paragraph · **bold** · *italic* · __underline__ · ~~crossed out~~ · "## " a heading and "### " a subheading (own line) · "---" a divider · "- " starts a bullet · "1. " a numbered list · "> " a tip box · [words](https://...) links out (https addresses only) · [words](maze:maze-id), [words](event:event-id) or [words](guide:guide-id) link inside the site · [words](console:entry) opens Event Submission.`;
 
-    function sectionHtml(s, i, n) {
+    /* SECTIONS FOLD (12 Dec 2026, the owner's). Each section is a row that
+       opens and closes; closed, it shows its heading, a little copy of its
+       picture and its first words. Several can be open at once, but adding
+       a section closes the open ones, so the new one is the one in front.
+       Which are open is kept here, by the section itself (not its number,
+       which a move changes), and is not part of the guide, so opening one
+       is not an unsaved change. A side outline (outlineHtml) lists them
+       all, to jump to one or drag it into place. */
+    const openSecs = new Set();
+    const firstWords = s => {
+        const t = (GuideText.plain ? GuideText.plain(s.body || "") : s.body || "").replace(/\s+/g, " ").trim();
+        return t.length > 110 ? t.slice(0, 108).trimEnd() + "…" : t;
+    };
+    const liveHtml = body => body.trim() ? GuideText.render(body, { level: 5 }) : "";
+    const isRevealOn = s => s.reveal && s.image && s.revealImage;
+
+    function outlineHtml() {
+        const list = editing.sections;
         return `
-            <div class="guides-edit-section" data-section="${i}">
-                <div class="guides-edit-section-head">
-                    <span class="guides-edit-section-num">Section ${i + 1}</span>
-                    <span class="guides-edit-section-tools">
-                        <button type="button" class="btn" data-move="-1" ${i === 0 ? "disabled" : ""} aria-label="Move section up">&#9650; Up</button>
-                        <button type="button" class="btn" data-move="1" ${i === n - 1 ? "disabled" : ""} aria-label="Move section down">&#9660; Down</button>
-                        <button type="button" class="btn admin-delete-btn" data-remove-section>Remove</button>
+            <nav class="guides-outline" aria-label="The guide's sections">
+                <div class="guides-outline-head"><span>Sections</span><span class="guides-outline-count">${list.length}</span></div>
+                <ol class="guides-outline-list">${list.map((s, i) => `
+                    <li class="guides-outline-item${openSecs.has(s) ? " is-open" : ""}" data-outline="${i}" draggable="true" title="Drag to move it">
+                        <span class="guides-drag" aria-hidden="true">&#9776;</span>
+                        <button type="button" class="guides-outline-go" data-jump-section="${i}">
+                            <span class="guides-outline-num">${i + 1}</span>
+                            <span class="guides-outline-title${s.heading.trim() ? "" : " is-empty"}">${s.heading.trim() ? esc(s.heading) : "No heading"}</span>
+                            ${isRevealOn(s) ? `<span class="guides-tag" title="A Reveal">Reveal</span>` : s.image ? `<span class="guides-tag" title="Has a picture">Pic</span>` : ""}
+                        </button>
+                    </li>`).join("")}
+                </ol>
+                <div class="guides-outline-actions">
+                    <button type="button" class="admin-action-pill" data-add-section>+ Add a section</button>
+                    <span class="guides-outline-folds">
+                        <button type="button" class="guides-textlink" data-open-all>Open all</button>
+                        <button type="button" class="guides-textlink" data-close-all>Close all</button>
                     </span>
                 </div>
+            </nav>`;
+    }
+
+    function sectionHtml(s, i, n) {
+        const open = openSecs.has(s);
+        const words = firstWords(s);
+        const head = `
+                <div class="guides-edit-section-head">
+                    <span class="guides-drag" data-drag-section draggable="true" title="Drag to move this section" aria-hidden="true">&#9776;</span>
+                    <button type="button" class="guides-sec-toggle" data-toggle-section aria-expanded="${open}" aria-controls="guides-sec-body-${i}">
+                        <span class="guides-chev" aria-hidden="true"></span>
+                        <span class="guides-edit-section-num">Section ${i + 1}</span>
+                        <span class="guides-sec-title${s.heading.trim() ? "" : " is-empty"}">${s.heading.trim() ? esc(s.heading) : "No heading"}</span>
+                    </button>
+                    <span class="guides-edit-section-tools">
+                        <button type="button" class="btn" data-move="-1" ${i === 0 ? "disabled" : ""} aria-label="Move section ${i + 1} up">&#9650;</button>
+                        <button type="button" class="btn" data-move="1" ${i === n - 1 ? "disabled" : ""} aria-label="Move section ${i + 1} down">&#9660;</button>
+                        <button type="button" class="btn" data-dup-section title="Copy this section, pictures and all, as the next one">Duplicate</button>
+                        <button type="button" class="btn admin-delete-btn" data-remove-section>Remove</button>
+                    </span>
+                </div>`;
+        if (!open) {
+            return `
+            <div class="guides-edit-section is-closed" data-section="${i}">${head}
+                <div class="guides-sec-summary" data-toggle-section title="Open this section (or drop a picture on it)">
+                    ${s.image ? `<img class="guides-sec-thumb" src="${esc(s.image)}" alt="">` : `<span class="guides-sec-thumb is-empty">No picture</span>`}
+                    <span class="guides-sec-words${words ? "" : " is-empty"}">${words ? esc(words) : "No text yet"}</span>
+                    ${isRevealOn(s) ? `<span class="guides-tag">Reveal</span>` : ""}
+                </div>
+            </div>`;
+        }
+        const fmt = window.AdminFormatting;
+        return `
+            <div class="guides-edit-section is-open" data-section="${i}">${head}
+                <div class="guides-sec-body" id="guides-sec-body-${i}">
                 <label class="admin-field"><span>Heading</span>
                     <input type="text" maxlength="120" data-f="heading" value="${esc(s.heading)}"></label>
-                <label class="admin-field"><span>Text</span>
-                    <textarea rows="7" maxlength="8000" data-f="body">${esc(s.body)}</textarea></label>
+                <div class="admin-field admin-fmt-field"><span>Text</span>
+                    ${fmt ? fmt.bar(fmt.FULL, `section ${i + 1}'s text`) : ""}
+                    <textarea rows="8" maxlength="8000" data-f="body" aria-label="Section ${i + 1}'s text">${esc(s.body)}</textarea>
+                    <div class="guides-live"${s.body.trim() ? "" : " hidden"}>
+                        <span class="admin-fmt-preview-label">How it reads</span>
+                        <div class="guide-body guides-live-text" data-live>${liveHtml(s.body)}</div>
+                    </div>
+                </div>
                 <div class="admin-field"><span>Picture (shown beside the text)</span>${picHtml(`s${i}`, s.image)}</div>
+                <label class="guides-reveal-switch"><input type="checkbox" data-reveal ${s.reveal ? "checked" : ""}>
+                    <span><b>Reveal</b>: show this picture first, and a second one over it when it's clicked</span></label>
+                ${s.reveal ? `
+                    <div class="guides-reveal-fields">
+                        <div class="admin-field"><span>Revealed picture (fitted into the first one's frame)</span>${picHtml(`r${i}`, s.revealImage)}</div>
+                        <label class="admin-field"><span>Text under the "?" (leave empty for "${esc(GuideText.REVEAL_TEXT)}")</span>
+                            <input type="text" maxlength="60" data-f="revealText" value="${esc(s.revealText)}" placeholder="${esc(GuideText.REVEAL_TEXT)}"></label>
+                        ${!s.image || !s.revealImage ? `<p class="admin-hint">${!s.image ? "Upload the first picture above too: " : ""}The reveal shows once both pictures are in.</p>` : ""}
+                    </div>` : ""}
+                </div>
             </div>`;
     }
 
@@ -454,16 +540,21 @@
             <div class="admin-field guides-wide"><span>Thumbnail (on the guide's card and beside its summary; leave empty to use the first section picture)</span>${picHtml("thumb", g.thumb)}</div>
             <div class="guides-wide guides-edit-sections">
                 <p class="admin-subheading">Sections</p>
-                <p class="admin-hint">${esc(FORMAT_HELP)}</p>
-                <div data-sections>${g.sections.map((s, i) => sectionHtml(s, i, g.sections.length)).join("")}</div>
-                <button type="button" class="admin-action-pill" data-add-section>+ Add a section</button>
+                <details class="guides-fmt-help"><summary>Formatting help</summary><p class="admin-hint">${esc(FORMAT_HELP)} The buttons over each section's text write these for you; drop a picture on a section (or on any picture box) to upload it there.</p></details>
+                <div class="guides-sec-layout">
+                    ${outlineHtml()}
+                    <div data-sections>${g.sections.map((s, i) => sectionHtml(s, i, g.sections.length)).join("")}</div>
+                </div>
             </div>
-            <p class="admin-form-error" style="display:none;"></p>
-            <div class="admin-form-actions">
+            <p class="admin-form-error guides-wide" style="display:none;"></p>
+            <div class="admin-form-actions guides-wide guides-form-actions">
                 <button type="submit" class="admin-action-pill admin-pill-solid">Save</button>
+                <button type="submit" class="admin-action-pill" data-save-close>Save &amp; Close</button>
                 <button type="button" class="admin-action-pill" data-preview>Preview</button>
-                <button type="button" class="admin-action-pill admin-cancel-btn">Cancel</button>
+                <button type="button" class="admin-action-pill admin-cancel-btn">${stored ? "Close" : "Cancel"}</button>
+                <span class="admin-hint guides-saved" role="status"></span>
             </div>`;
+        if (window.AdminFormatting) window.AdminFormatting.wire(formEl);
         /* The address (/guides/<slug>), which follows the title unless set by
            hand (js/admin-address.js). Its state lives in addressState, so
            the redraws this form does as sections come and go keep it. */
@@ -513,11 +604,35 @@
         const t = e.target;
         if (t.dataset.g) editing[t.dataset.g] = t.dataset.g === "order" ? Number(t.value) || 0 : t.value;
         const sec = t.closest("[data-section]");
-        if (sec && t.dataset.f) editing.sections[Number(sec.dataset.section)][t.dataset.f] = t.value;
+        if (sec && t.dataset.f) {
+            const i = Number(sec.dataset.section);
+            editing.sections[i][t.dataset.f] = t.value;
+            if (t.dataset.f === "body") {
+                const live = sec.querySelector("[data-live]");
+                if (live) {
+                    clearTimeout(live._t);
+                    live._t = setTimeout(() => {
+                        live.innerHTML = liveHtml(t.value);
+                        live.parentNode.hidden = !t.value.trim();
+                    }, 120);
+                }
+            }
+            if (t.dataset.f === "heading") {
+                const h = t.value.trim();
+                const put = el => { if (el) { el.textContent = h || "No heading"; el.classList.toggle("is-empty", !h); } };
+                put(sec.querySelector(".guides-sec-title"));
+                put(formEl.querySelector(`[data-outline="${i}"] .guides-outline-title`));
+            }
+        }
     });
     formEl.addEventListener("change", e => {
         const t = e.target;
         if (t.dataset.g === "status" && editing) editing.status = t.value;
+        if (t.hasAttribute("data-reveal") && editing) {
+            const sec = t.closest("[data-section]");
+            if (sec) editing.sections[Number(sec.dataset.section)].reveal = t.checked;
+            redrawKeepingScroll();
+        }
         if (t.dataset.upload && t.files && t.files[0]) {
             upload(t.dataset.upload, t.files[0]);
             // So picking the same file again (after a refused try) still counts.
@@ -527,7 +642,7 @@
 
     const setPic = (which, src) => {
         if (which === "thumb") editing.thumb = src;
-        else editing.sections[Number(which.slice(1))].image = src;
+        else editing.sections[Number(which.slice(1))][which[0] === "r" ? "revealImage" : "image"] = src;
     };
 
     /* The picture goes to the slot it was picked for, found again by the
@@ -547,7 +662,7 @@
             if (mine !== session || !editing) return null;
             if (which === "thumb") return "thumb";
             const i = editing.sections.indexOf(section);
-            return i >= 0 ? `s${i}` : null;
+            return i >= 0 ? `${which[0]}${i}` : null;
         };
         const status = formEl.querySelector(`[data-pic-status="${which}"]`);
         if (status) status.textContent = "Uploading…";
@@ -589,7 +704,7 @@
        which a move changes), with the caret where it was; a control the
        redraw took away hands focus to the nearest one left. `fallback`
        (a section index) is for a section that has gone. */
-    const FOCUS_KEYS = ["data-g", "data-f", "data-address-input", "data-move", "data-remove-section", "data-upload", "data-unpic", "data-add-section", "data-preview"];
+    const FOCUS_KEYS = ["data-toggle-section", "data-jump-section", "data-dup-section", "data-open-all", "data-close-all", "data-reveal", "data-g", "data-f", "data-address-input", "data-move", "data-remove-section", "data-upload", "data-unpic", "data-add-section", "data-preview"];
     function focusSpot() {
         const a = document.activeElement;
         if (!a || !formEl.contains(a) || a === formEl) return null;
@@ -597,10 +712,12 @@
         const key = FOCUS_KEYS.find(k => a.hasAttribute(k));
         if (!key) return null;
         // A picture's controls are named by slot ("s3"), which a move renumbers.
-        const value = secEl && (key === "data-upload" || key === "data-unpic") ? null : a.getAttribute(key);
+        const pic = secEl && (key === "data-upload" || key === "data-unpic");
+        const value = pic ? null : a.getAttribute(key);
         return {
             section: secEl ? editing.sections[Number(secEl.getAttribute("data-section"))] : null,
-            inSection: !!secEl, key, value,
+            sectionIndex: secEl ? Number(secEl.getAttribute("data-section")) : -1,
+            inSection: !!secEl, key, value, pre: pic ? (a.getAttribute(key) || "")[0] : "",
             sel: typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null
         };
     }
@@ -610,10 +727,10 @@
         if (spot) {
             const i = spot.inSection ? editing.sections.indexOf(spot.section) : -1;
             const root = spot.inSection ? at(i) : formEl;
-            const sel = spot.value === null ? `[${spot.key}]` : `[${spot.key}="${spot.value}"]`;
+            const sel = spot.value === null ? (spot.pre ? `[${spot.key}^="${spot.pre}"]` : `[${spot.key}]`) : `[${spot.key}="${spot.value}"]`;
             el = root && root.querySelector(sel);
             if (el && el.disabled && spot.key === "data-move") el = root.querySelector(`[data-move="${-Number(spot.value)}"]:not([disabled])`) || root.querySelector('[data-f="heading"]');
-            if (!el && root && spot.key === "data-unpic") el = root.querySelector(spot.value === null ? "[data-upload]" : `[data-upload="${spot.value}"]`);
+            if (!el && root && spot.key === "data-unpic") el = root.querySelector(spot.value === null ? (spot.pre ? `[data-upload^="${spot.pre}"]` : "[data-upload]") : `[data-upload="${spot.value}"]`);
             if (!el && root && root !== formEl) el = root.querySelector('[data-f="heading"]');
         }
         if (!el && typeof fallback === "number") {
@@ -643,16 +760,54 @@
         restoreFocus(spot, fallback);
     }
 
+    /* A section just opened or added, brought into view in the workshop's
+       stage. From the outline or Add, the caret goes to its heading; from
+       its own toggle (keepFocus), the toggle keeps the focus. */
+    function showSection(i, keepFocus) {
+        const el = formEl.querySelector(`[data-section="${i}"]`);
+        if (!el) return;
+        el.scrollIntoView({ behavior: "smooth", block: keepFocus ? "nearest" : "start" });
+        if (keepFocus) return;
+        const h = el.querySelector('[data-f="heading"]');
+        if (h) h.focus({ preventScroll: true });
+    }
+
     formEl.addEventListener("click", async e => {
         if (!editing) return;
         const t = e.target;
         const sec = t.closest("[data-section]");
         const i = sec ? Number(sec.dataset.section) : -1;
         if (t.closest("[data-add-section]")) {
-            editing.sections.push(blankSection());
+            const fresh = blankSection();
+            openSecs.clear();
+            openSecs.add(fresh);
+            editing.sections.push(fresh);
             redrawKeepingScroll();
-            const last = formEl.querySelector(`[data-section="${editing.sections.length - 1}"] [data-f="heading"]`);
-            if (last) last.focus();
+            showSection(editing.sections.length - 1);
+        } else if (t.closest("[data-toggle-section]") && i >= 0) {
+            const s = editing.sections[i];
+            if (openSecs.has(s)) openSecs.delete(s); else openSecs.add(s);
+            redrawKeepingScroll();
+            if (openSecs.has(s)) showSection(i, true);
+        } else if (t.closest("[data-jump-section]")) {
+            const j = Number(t.closest("[data-jump-section]").dataset.jumpSection);
+            openSecs.add(editing.sections[j]);
+            redrawKeepingScroll();
+            showSection(j);
+        } else if (t.closest("[data-open-all]")) {
+            editing.sections.forEach(s => openSecs.add(s));
+            redrawKeepingScroll();
+        } else if (t.closest("[data-close-all]")) {
+            openSecs.clear();
+            redrawKeepingScroll();
+        } else if (t.closest("[data-dup-section]") && i >= 0) {
+            const src = editing.sections[i];
+            const copy = { ...src, heading: src.heading.trim() ? `${src.heading.trim()} (copy)`.slice(0, 120) : "" };
+            openSecs.clear();
+            openSecs.add(copy);
+            editing.sections.splice(i + 1, 0, copy);
+            redrawKeepingScroll();
+            showSection(i + 1);
         } else if (t.closest("[data-move]") && i >= 0) {
             const j = i + Number(t.closest("[data-move]").dataset.move);
             if (j < 0 || j >= editing.sections.length) return;
@@ -663,12 +818,13 @@
         } else if (t.closest("[data-remove-section]") && i >= 0) {
             const s = editing.sections[i];
             const ed = editing;
-            if ((s.heading || s.body || s.image) && !await ask(`Remove section ${i + 1}${s.heading ? ` ("${esc(s.heading)}")` : ""}? Its picture is deleted when you save.`, { danger: true })) return;
+            if (hasContent(s) && !await ask(`Remove section ${i + 1}${s.heading ? ` ("${esc(s.heading)}")` : ""}? ${s.image && s.revealImage ? "Its pictures are" : "Its picture is"} deleted when you save.`, { danger: true })) return;
             // Answered after a wait: still this edit, and still that section.
             if (editing !== ed || editing.sections[i] !== s) return;
             const spot = focusSpot();
             editing.sections.splice(i, 1);
-            if (!editing.sections.length) editing.sections.push(blankSection());
+            openSecs.delete(s);
+            if (!editing.sections.length) { const b = blankSection(); openSecs.add(b); editing.sections.push(b); }
             // Focus to the heading of the section that took its place (see
             // restoreFocus), not to its Remove button.
             redrawKeepingScroll(i, spot);
@@ -697,11 +853,16 @@
         }
         const addressProblem = address && address.problem();
         if (addressProblem) { showError(addressProblem); return; }
-        const btn = formEl.querySelector('button[type="submit"]');
+        /* SAVE STAYS, SAVE & CLOSE CLOSES (12 Dec 2026), as in Articles.
+           Ctrl+S is Save. */
+        const closing = !!(e.submitter && e.submitter.hasAttribute("data-save-close"));
+        const btns = [...formEl.querySelectorAll('button[type="submit"]')];
+        const btn = { set disabled(v) { btns.forEach(b => { b.disabled = v; }); } };
         btn.disabled = true;
         saving = true;
         showError("");
-        const body = { ...editing, sections: editing.sections.filter(s => s.heading.trim() || s.body.trim() || s.image) };
+        const body = { ...editing, sections: editing.sections.filter(hasContent) };
+        const wasOpen = body.sections.map(s => openSecs.has(s));
         if (address) Object.assign(body, address.payload());
         try {
             let saved;
@@ -723,7 +884,12 @@
             const keep = keysIn(saved);
             forget([...new Set([...keysIn(stored), ...uploaded])].filter(k => !keep.has(k)));
             uploaded.clear();
-            closeEditor(true);
+            if (closing) {
+                closeEditor(true);
+                await load();
+                return;
+            }
+            keepEditing(saved, wasOpen);
             await load();
         } catch (err) {
             btn.disabled = false;
@@ -772,6 +938,152 @@
         }
     });
 
+    /* DRAGGING (12 Dec 2026, the owner's).
+
+       A picture FILE dropped on a picture box goes into that box (the
+       thumbnail, a section's picture, or its revealed picture); dropped
+       anywhere else on a section, open or closed, it is that section's
+       picture. Only the first picture of a drop is used; a box that has one
+       already has it replaced, as Replace does.
+
+       A SECTION is dragged by its ☰ handle, in the outline or on its own
+       head, and dropped above or below another. */
+    const PIC_TYPES = /^image\/(png|jpeg|gif|webp)$/;
+    const hasFiles = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
+    function dropSpot(target) {
+        const box = target.closest && target.closest(".guides-pic[data-pic]");
+        if (box && formEl.contains(box)) return { el: box, which: box.dataset.pic };
+        const sec = target.closest && target.closest("[data-section]");
+        if (sec && formEl.contains(sec)) {
+            const own = sec.querySelector('.guides-pic[data-pic^="s"]');
+            return { el: own || sec, which: `s${sec.dataset.section}` };
+        }
+        return null;
+    }
+    let dragFrom = -1;
+    const clearDrag = () => {
+        formEl.querySelectorAll(".is-drop-target, .is-drop-before, .is-drop-after, .is-dragging")
+            .forEach(x => x.classList.remove("is-drop-target", "is-drop-before", "is-drop-after", "is-dragging"));
+    };
+    function sectionSpot(e) {
+        const row = e.target.closest && e.target.closest("[data-outline], [data-section]");
+        if (!row || !formEl.contains(row)) return null;
+        const i = Number(row.dataset.outline !== undefined ? row.dataset.outline : row.dataset.section);
+        const r = row.getBoundingClientRect();
+        return { row, i, after: e.clientY > r.top + r.height / 2 };
+    }
+    formEl.addEventListener("dragstart", e => {
+        const handle = e.target.closest && e.target.closest("[data-drag-section], [data-outline]");
+        if (!editing || !handle) return;
+        const row = handle.closest("[data-outline], [data-section]");
+        dragFrom = Number(row.dataset.outline !== undefined ? row.dataset.outline : row.dataset.section);
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", `section ${dragFrom + 1}`); } catch (err) { /* old browser */ }
+        const sec = formEl.querySelector(`[data-section="${dragFrom}"]`);
+        if (sec && handle.hasAttribute("data-drag-section")) e.dataTransfer.setDragImage(sec, 24, 18);
+        row.classList.add("is-dragging");
+    });
+    formEl.addEventListener("dragover", e => {
+        if (!editing) return;
+        if (hasFiles(e)) {
+            e.preventDefault();
+            const spot = dropSpot(e.target);
+            e.dataTransfer.dropEffect = spot ? "copy" : "none";
+            formEl.querySelectorAll(".is-drop-target").forEach(x => { if (!spot || x !== spot.el) x.classList.remove("is-drop-target"); });
+            if (spot) spot.el.classList.add("is-drop-target");
+            return;
+        }
+        if (dragFrom < 0) return;
+        const spot = sectionSpot(e);
+        formEl.querySelectorAll(".is-drop-before, .is-drop-after").forEach(x => x.classList.remove("is-drop-before", "is-drop-after"));
+        if (!spot) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        spot.row.classList.add(spot.after ? "is-drop-after" : "is-drop-before");
+    });
+    formEl.addEventListener("dragleave", e => {
+        const to = e.relatedTarget;
+        if (!to || !(to instanceof Node) || !formEl.contains(to)) clearDrag();
+    });
+    formEl.addEventListener("dragend", () => { dragFrom = -1; clearDrag(); });
+    formEl.addEventListener("drop", e => {
+        if (!editing) return;
+        if (hasFiles(e)) {
+            e.preventDefault();
+            const spot = dropSpot(e.target);
+            clearDrag();
+            if (!spot) return;
+            const files = Array.from(e.dataTransfer.files || []);
+            const pic = files.find(f => PIC_TYPES.test(f.type));
+            if (!pic) {
+                const st = formEl.querySelector(`[data-pic-status="${spot.which}"]`);
+                if (st) st.textContent = "Only PNG, JPEG, GIF or WebP pictures can go here.";
+                return;
+            }
+            // A closed section opens, so the picture is seen arriving.
+            if (spot.which[0] === "s") {
+                const s = editing.sections[Number(spot.which.slice(1))];
+                if (s && !openSecs.has(s)) { openSecs.add(s); redrawKeepingScroll(); }
+            }
+            upload(spot.which, pic);
+            return;
+        }
+        if (dragFrom < 0) return;
+        e.preventDefault();
+        const spot = sectionSpot(e);
+        const from = dragFrom;
+        dragFrom = -1;
+        clearDrag();
+        if (!spot) return;
+        let to = spot.i + (spot.after ? 1 : 0);
+        if (to > from) to--;
+        if (to === from) return;
+        const [moved] = editing.sections.splice(from, 1);
+        editing.sections.splice(to, 0, moved);
+        redrawKeepingScroll();
+    });
+    /* A picture let go of just outside a box would have the browser open
+       it in place of the Warren, the guide being written with it. While a
+       guide is open, a drop anywhere outside the form does nothing. */
+    window.addEventListener("dragover", e => {
+        if (editing && !panel.hidden && hasFiles(e) && !formEl.contains(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; }
+    });
+    window.addEventListener("drop", e => {
+        if (editing && !panel.hidden && hasFiles(e) && !formEl.contains(e.target)) e.preventDefault();
+    });
+
+    /* After a Save that stays: the form is the saved guide now (a new one
+       becomes an edit, with its rev for the next save), drawn again where it
+       was, with the same sections open and the box being typed in keeping
+       its caret. */
+    function keepEditing(saved, wasOpen) {
+        const spot = focusSpot();
+        const openIdx = (wasOpen || []).map((o, i) => (o ? i : -1)).filter(i => i >= 0);
+        stored = saved;
+        editing = copyOf(saved);
+        openSecs.clear();
+        openIdx.forEach(i => { if (editing.sections[i]) openSecs.add(editing.sections[i]); });
+        if (spot && spot.section) {
+            // The same section in the new copy, by its place among the kept ones.
+            const before = (wasOpen || []).length;
+            spot.section = before ? editing.sections[Math.min(spot.sectionIndex, editing.sections.length - 1)] : null;
+        }
+        addressState = {};
+        redrawKeepingScroll(undefined, spot);
+        snapshot = JSON.stringify(editing);
+        addressSnapshot = addressPayload();
+        const said = formEl.querySelector(".guides-saved");
+        if (said) said.textContent = `Saved at ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`;
+    }
+
+    // Ctrl+S (Cmd+S on a Mac) is Save, not the browser's "save this page".
+    formEl.addEventListener("keydown", e => {
+        if (!editing || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== "s") return;
+        e.preventDefault();
+        const b = formEl.querySelector('button[type="submit"]:not([data-save-close])');
+        if (b && !b.disabled && typeof formEl.requestSubmit === "function") formEl.requestSubmit(b);
+    });
+
     addBtn.addEventListener("click", () => openEditor(null));
 
     // ------------------------------------------------------------ preview
@@ -780,7 +1092,7 @@
        same classes (css/style.css, "guides"), in a box under the form. */
     function preview() {
         const g = editing;
-        const sections = g.sections.filter(s => s.heading || s.body || s.image);
+        const sections = g.sections.filter(hasContent);
         const thumb = GuideText.thumbOf({ thumb: g.thumb, sections });
         previewEl.innerHTML = `
             <div class="guides-preview-bar">
@@ -799,7 +1111,7 @@
                 ${sections.map(s => `
                     <section class="guide-section">
                         ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
-                        ${s.image ? `<figure class="guide-figure"><img class="guide-img" src="${esc(s.image)}" alt=""></figure>` : ""}
+                        ${GuideText.isReveal(s) ? GuideText.revealFigure(s, (src, alt, cls) => `<img class="${cls}" src="${esc(src)}" alt="">`) : s.image ? `<figure class="guide-figure"><img class="guide-img" src="${esc(s.image)}" alt=""></figure>` : ""}
                         <div class="guide-body">${GuideText.render(s.body, { level: 5 })}</div>
                     </section>`).join("")}
             </div>`;
@@ -807,6 +1119,7 @@
         previewEl.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
+    GuideText.wireReveals(previewEl);
     previewEl.addEventListener("click", e => {
         if (e.target.closest("[data-close-preview]")) previewEl.hidden = true;
         // Links in a preview are for reading, not following.

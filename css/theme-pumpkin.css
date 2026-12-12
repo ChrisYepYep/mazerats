@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1342 rules, 2226 declarations, hues 18 (surfaces) / 38 (accents).
+   1378 rules, 2280 declarations, hues 18 (surfaces) / 38 (accents).
 */
 :root[data-theme="pumpkin"] {
     --bg-black: #0a0401;
@@ -1011,6 +1011,10 @@ html[data-theme="pumpkin"]:not([data-theme]):not([data-dark]) .timeline-badge.st
 
 [data-theme="pumpkin"] .modal-gallery-img:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     background: transparent;
+}
+
+[data-theme="pumpkin"] .modal-thumb-full.is-event .gallery-viewport:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: rgba(0, 0, 0, 0.25);
 }
 
 [data-theme="pumpkin"] .gallery-photos:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -3998,6 +4002,31 @@ html[data-theme="pumpkin"]:not([data-theme]) .guess-board-rank:where(:not(.conso
     outline: none;
 }
 
+[data-theme="pumpkin"] .guide-reveal:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    outline: 2px solid var(--amber-bright);
+}
+
+[data-theme="pumpkin"] .guide-reveal-stack:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: inherit;
+}
+
+[data-theme="pumpkin"] .guide-reveal .guide-reveal-second:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: inherit;
+}
+
+[data-theme="pumpkin"] .guide-reveal-cover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: rgba(0, 0, 0, 0.58);
+    color: #fff;
+}
+
+[data-theme="pumpkin"] .guide-reveal-q:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="pumpkin"] .guide-reveal-text:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
 [data-theme="pumpkin"] .guide-body:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: var(--parchment);
 }
@@ -4124,6 +4153,132 @@ html[data-theme="pumpkin"]:not([data-theme]) .guess-board-rank:where(:not(.conso
 
 [data-theme="pumpkin"] .guides-edit-section-num:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: var(--amber-text);
+}
+
+[data-theme="pumpkin"] .guides-outline:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.25);
+}
+
+[data-theme="pumpkin"] .guides-outline-head:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: var(--amber-text);
+}
+
+[data-theme="pumpkin"] .guides-outline-count:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: var(--parchment-dim);
+}
+
+[data-theme="pumpkin"] .guides-outline-item:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-top: 2px solid transparent;
+    border-bottom: 2px solid transparent;
+}
+
+[data-theme="pumpkin"] .guides-outline-item:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+[data-theme="pumpkin"] .guides-outline-item.is-open:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: rgba(233, 209, 165, 0.1);
+}
+
+[data-theme="pumpkin"] .guides-outline-go:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border: 0;
+    background: none;
+    color: var(--parchment);
+}
+
+[data-theme="pumpkin"] .guides-outline-num:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: var(--parchment-dim);
+}
+
+[data-theme="pumpkin"] .guides-outline-title.is-empty:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
+[data-theme="pumpkin"] .guides-sec-title.is-empty:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
+[data-theme="pumpkin"] .guides-sec-words.is-empty:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: var(--parchment-dim);
+}
+
+[data-theme="pumpkin"] .guides-textlink:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border: 0;
+    background: none;
+    color: var(--amber-text);
+}
+
+[data-theme="pumpkin"] .guides-tag:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border: 1px solid var(--border);
+    color: var(--parchment-dim);
+}
+
+[data-theme="pumpkin"] .guides-drag:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: var(--parchment-dim);
+}
+
+[data-theme="pumpkin"] .guides-outline-item.is-drop-before:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-top-color: var(--amber-bright);
+}
+
+[data-theme="pumpkin"] .guides-outline-item.is-drop-after:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-bottom-color: var(--amber-bright);
+}
+
+[data-theme="pumpkin"] .guides-edit-section.is-drop-before:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    box-shadow: 0 -3px 0 var(--amber-bright);
+}
+
+[data-theme="pumpkin"] .guides-edit-section.is-drop-after:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    box-shadow: 0 3px 0 var(--amber-bright);
+}
+
+[data-theme="pumpkin"] .guides-sec-toggle:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border: 0;
+    background: none;
+    color: var(--parchment);
+}
+
+[data-theme="pumpkin"] .guides-chev:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-right: 2px solid var(--amber-text);
+    border-bottom: 2px solid var(--amber-text);
+}
+
+[data-theme="pumpkin"] .guides-sec-thumb:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border: 1px solid var(--border);
+    background: #240e04;
+}
+
+[data-theme="pumpkin"] .guides-sec-thumb.is-empty:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: none;
+    border-style: dashed;
+    color: var(--parchment-dim);
+}
+
+[data-theme="pumpkin"] .guides-sec-words:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: var(--parchment-dim);
+}
+
+[data-theme="pumpkin"] .guides-live:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border: 1px dashed var(--border);
+    background: rgba(0, 0, 0, 0.18);
+}
+
+[data-theme="pumpkin"] .guides-fmt-help > summary:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: var(--amber-text);
+}
+
+[data-theme="pumpkin"] .guides-pic.is-drop-target .guides-pic-empty:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
+[data-theme="pumpkin"] .guides-pic.is-drop-target img:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    outline: 2px dashed var(--amber-bright);
+}
+
+[data-theme="pumpkin"] .guides-edit-section.is-drop-target:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    outline: 2px dashed var(--amber-bright);
+}
+
+[data-theme="pumpkin"] .guides-form-actions:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: var(--frame-bg);
+    box-shadow: 0 -8px 12px -8px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="pumpkin"] .guides-reveal-fields:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    border-left: 2px solid var(--border);
 }
 
 [data-theme="pumpkin"] .guides-pic img:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -6685,6 +6840,16 @@ html[data-theme="pumpkin"][data-light] .chrome-light:where(:not(.console-frame, 
 [data-theme="pumpkin"] .status-badge.art-badge:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: #ecc7d6;
     border-color: #a8708a;
+}
+
+html[data-theme="pumpkin"] .status-badge.art-draft-badge.art-draft-badge:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: #e9d1a7;
+    border-color: #8a5311;
+}
+
+html[data-theme="pumpkin"][data-light] .status-badge.art-draft-badge.art-draft-badge:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    color: #3c1505;
+    border-color: #8a5311;
 }
 
 [data-theme="pumpkin"] .art-text .art-updated:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
