@@ -3044,10 +3044,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (window.Articles) Articles.onLoad(() => { if (showWhatsNew || showOpening || showArticles) renderInPlace(); });
 
     // The Guides row's second line in the side menu.
-    function guidesState() {
-        const n = window.Guides && Guides.loaded() ? Guides.list().length : 0;
-        return n ? `${n} ${n === 1 ? "guide" : "guides"} to how mazes work` : "How furni mazes work";
-    }
+    // The menu row's line (12 Dec 2026, the owner's pick): guides cover events too now.
+    function guidesState() { return "Stuck? Start here"; }
 
     /* ---------- WHAT'S NEW, BY HAND (4 Oct 2026, the owner's) ----------
 
@@ -13199,7 +13197,7 @@ document.addEventListener("DOMContentLoaded", () => {
             {
                 // How-to guides, in a window of their own (js/guides.js).
                 name: "Guides",
-                state: menuFigure(guidesState, "How furni mazes work"),
+                state: menuFigure(guidesState, "Stuck? Start here"),
                 badge: "",
                 on: false,
                 run: () => { if (window.Guides) Guides.open(); }
