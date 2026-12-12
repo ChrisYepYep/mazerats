@@ -128,9 +128,24 @@
         const pinned = state.pins.map(p => ({ ...(byKey.get(p.key) || { key: p.key, kind: "", name: "(gone from the archive)", gone: true }), pinnedAt: p.at, pinned: true }));
         const live = pinned.filter(p => !p.gone);
         const hidden = new Set(state.hidden);
-        const auto = all.filter(r => !r.wnHidden && !r.spot && !hidden.has(r.key) && !pinKeys.includes(r.key));
+        /* Newest first, as the homepage walks them. One the spotlight shows is
+           skipped there, but drawn here in its place, marked (12 Dec 2026,
+           the owner's: it had only a line under the list), so it can be
+           pinned in. */
+        const auto = all.filter(r => !r.wnHidden && !hidden.has(r.key) && !pinKeys.includes(r.key));
         const room = Math.max(0, SLOTS - live.length);
-        return { pinned, shown: live.concat(auto.slice(0, room)), next: auto.slice(room, room + NEXT), skipped: all.filter(r => r.spot && !pinKeys.includes(r.key)).slice(0, 3) };
+        const shown = live.slice(), next = [];
+        let filled = 0;
+        for (const r of auto) {
+            if (filled < room) {
+                shown.push(r.spot ? { ...r, skip: true } : r);
+                if (!r.spot) filled++;
+            } else if (!r.spot) {
+                next.push(r);
+                if (next.length >= NEXT) break;
+            }
+        }
+        return { pinned, shown, next };
     }
 
     // ------------------------------------------------------------ saving
@@ -203,10 +218,12 @@
         const write = loaded && canWrite() && !saving;
         const dis = write ? "" : " disabled";
         const when = r.gone ? "" : r.pinned ? `pinned ${ago(r.pinnedAt)}` : `${r.kind === "Article" ? "published" : "added"} ${shortDay(r.day)}`;
-        const tag = opts.next ? `<span class="ra-tag is-next">Next</span>` : r.pinned ? `<span class="ra-tag is-pin">Pinned</span>` : `<span class="ra-tag">Newest</span>`;
+        const tag = opts.next ? `<span class="ra-tag is-next">Next</span>`
+            : r.skip ? `<span class="ra-tag is-spot" title="The homepage skips it while the spotlight shows it, and takes the next one. Pin it to show it anyway.">In spotlight · skipped</span>`
+            : r.pinned ? `<span class="ra-tag is-pin">Pinned</span>` : `<span class="ra-tag">Newest</span>`;
         const pinCount = state.pins.length;
         return `
-            <li class="ra-row${opts.next ? " is-next" : ""}${r.gone ? " is-gone" : ""}" data-key="${esc(r.key)}" data-place="${i}">
+            <li class="ra-row${opts.next ? " is-next" : ""}${r.skip ? " is-skip" : ""}${r.gone ? " is-gone" : ""}" data-key="${esc(r.key)}" data-place="${i}">
                 <span class="ra-grip"${write && !opts.next ? ` draggable="true" title="Drag to set the order"` : ""} aria-hidden="true">&#9776;</span>
                 <span class="ra-pic"${r.pic ? ` style="background-image:url('${esc(r.pic)}')"` : ""}></span>
                 <span class="ra-what">${tag}<span class="ra-name">${esc(r.name)}</span>
@@ -225,18 +242,16 @@
     function paint() {
         const card = $("recent-added-card");
         if (!card) return;
-        const list = $("ra-slots"), hiddenEl = $("ra-hidden"), addList = $("ra-add-results"), skipEl = $("ra-skipped");
+        const list = $("ra-slots"), hiddenEl = $("ra-hidden"), addList = $("ra-add-results");
         const all = records();
         if (!loaded || !all) {
             list.innerHTML = `<li class="admin-hint">Reading the archive…</li>`;
             return;
         }
-        const { pinned, shown, next, skipped } = lineUp(all);
+        const { pinned, shown, next } = lineUp(all);
         const gone = pinned.filter(p => p.gone);
         list.innerHTML = shown.concat(gone).map((r, i) => rowHtml(r, i, {})).join("")
             + next.map((r, i) => rowHtml(r, i, { next: true })).join("");
-        skipEl.textContent = skipped.length ? `Skipped there because the spotlight shows them: ${skipped.map(s => s.name).join(", ")}.` : "";
-        skipEl.style.display = skipped.length ? "" : "none";
 
         const byKey = new Map(all.map(r => [r.key, r]));
         const write = loaded && canWrite() && !saving;

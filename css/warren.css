@@ -1224,6 +1224,10 @@ body.is-viewer #wr-app .wr-ui :is(#spot-custom-add, .spot-custom-actions .ctl-bt
 #wr-app .wr-ui .ra-hit:hover:not(:disabled) { border-color: var(--wr-gold); }
 #wr-app .wr-ui .ra-hit:disabled { opacity: 0.55; cursor: default; }
 #wr-app .wr-ui .ra-row.is-next { opacity: 0.5; border-style: dashed; }
+/* In the spotlight, so skipped on the homepage: drawn in its place, dimmed. */
+#wr-app .wr-ui .ra-row.is-skip { border-style: dashed; }
+#wr-app .wr-ui .ra-row.is-skip :is(.ra-pic, .ra-name, .ra-meta) { opacity: 0.55; }
+#wr-app .wr-ui .ra-tag.is-spot { background: #2b2f4a; color: #b9c4ff; }
 #wr-app .wr-ui .ra-row.is-gone .ra-name { color: var(--wr-dim); text-decoration: line-through; }
 #wr-app .wr-ui .ra-row.is-dragging { opacity: 0.4; }
 #wr-app .wr-ui .ra-row.is-drop { box-shadow: 0 -3px 0 0 var(--wr-gold); }
