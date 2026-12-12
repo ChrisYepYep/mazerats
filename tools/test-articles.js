@@ -90,6 +90,38 @@ const PIC = "/.netlify/functions/image?key=articles/abc/1700000000000-pic.png";
     for (const k of ["createdBy", "updatedBy", "rev", "slugAliases", "slugManual", "_id"]) assert.ok(!(k in r.body[0]), "public copy leaves out " + k);
     console.log("public list: ok");
 
+    /* DRAFT LINKS (12 Dec 2026): a key per article, never in the public list, opens only its own article */
+    for (const a of r.body) assert.ok(!("draftKey" in a), "public copy leaves out draftKey");
+    const draft = store.articles.find(a => a.title === "Draft one");
+    assert.ok(/^[a-f0-9]{24}$/.test(draft.draftKey), "a new article has a key");
+    r = await call("GET", undefined, "", { draft: draft.draftKey });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.title, "Draft one");
+    assert.strictEqual(r.body.status, "draft");
+    assert.ok(!("rev" in r.body) && !("createdBy" in r.body), "the draft's copy is the public copy");
+    assert.strictEqual((await call("GET", undefined, "", { draft: "0".repeat(24) })).status, 404, "a wrong key");
+    assert.strictEqual((await call("GET", undefined, "", { draft: "nope" })).status, 404, "a malformed key");
+    // Reset: a new key, the old one dead, rev untouched; and for admins only.
+    const revBefore = draft.rev;
+    assert.strictEqual((await call("PUT", { id: draft.id, resetDraftKey: true }, "viewer")).status, 403);
+    const old = draft.draftKey;
+    r = await call("PUT", { id: draft.id, resetDraftKey: true });
+    assert.strictEqual(r.status, 200);
+    const fresh = store.articles.find(a => a.id === draft.id);
+    assert.notStrictEqual(fresh.draftKey, old);
+    assert.strictEqual(r.body.draftKey, fresh.draftKey);
+    assert.strictEqual(fresh.rev, revBefore, "a reset is not a save");
+    assert.strictEqual((await call("GET", undefined, "", { draft: old })).status, 404, "the old key stops working");
+    // An article saved before keys gets one on the Warren's read, and keeps it through a save.
+    delete fresh.draftKey;
+    r = await call("GET", undefined, "admin", { full: "1" });
+    const given = r.body.find(a => a.id === draft.id).draftKey;
+    assert.ok(/^[a-f0-9]{24}$/.test(given), "given a key on the Warren's read");
+    r = await call("PUT", { id: draft.id, title: "Draft one", body: "y", _baseRev: fresh.rev });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(store.articles.find(a => a.id === draft.id).draftKey, given, "a save keeps the key");
+    console.log("draft links: ok");
+
     /* Hide on What's New, and delete */
     r = await call("PUT", { id, whatsNewHidden: true });
     assert.strictEqual(r.body.wn.hidden, true);

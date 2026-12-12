@@ -435,6 +435,7 @@
                     <option value="draft"${a.status === "draft" ? " selected" : ""}>Draft (only seen here)</option>
                     <option value="published"${a.status === "published" ? " selected" : ""}>Published (on the site)</option>
                 </select></label>
+            <div class="admin-field art-wide art-link-field" data-art-link>${linkRowHtml()}</div>
             <label class="admin-field"><span>About this event (its window links here)</span>
                 <select data-a="eventId">${eventOptions(a.eventId)}</select></label>
             <label class="admin-field"><span>About this maze (its window links here)</span>
@@ -480,8 +481,10 @@
             <p class="admin-form-error art-wide" role="alert" style="display:none;"></p>
             <div class="admin-form-actions art-wide">
                 <button type="submit" class="admin-action-pill admin-pill-solid">Save</button>
+                <button type="submit" class="admin-action-pill" data-save-close>Save &amp; Close</button>
                 <button type="button" class="admin-action-pill" data-preview>Preview</button>
-                <button type="button" class="admin-action-pill admin-cancel-btn">Cancel</button>
+                <button type="button" class="admin-action-pill admin-cancel-btn">${stored ? "Close" : "Cancel"}</button>
+                <span class="admin-hint art-saved" role="status"></span>
             </div>`;
         if (window.AdminSpotlight) window.AdminSpotlight.wire(formEl);
         address = window.AddressField ? window.AddressField.wire(formEl, {
@@ -500,6 +503,41 @@
         wireBar();
         wireGallery();
         refreshLive();
+    }
+
+    /* THE ARTICLE'S LINK (12 Dec 2026, the owner's). A draft's is its secret
+       link, /article/<slug>?draft=<key>: anybody with it reads the draft on
+       the site, with a DRAFT pill, and nothing lists it. Reset link gives it a
+       new key so old copies stop opening it. A published article's is its
+       plain address. Either shows the last save, never the form. */
+    function linkOf(a) {
+        if (!a || !a.id) return "";
+        const base = `${location.origin}/article/${encodeURIComponent(a.slug || a.id)}`;
+        return a.status === "published" ? base : (a.draftKey ? `${base}?draft=${a.draftKey}` : "");
+    }
+    function linkRowHtml() {
+        if (!stored) return `<span>Link</span><p class="admin-hint">Save the article once to get a link to it.</p>`;
+        const draft = stored.status !== "published";
+        return `<span>Link</span>
+            <div class="art-link-row">
+                <button type="button" class="admin-action-pill" data-copy-link>${draft ? "Copy draft link" : "Copy link"}</button>
+                ${draft ? `<button type="button" class="admin-action-pill" data-reset-link>Reset link</button>` : ""}
+                <span class="admin-hint art-link-said" role="status"></span>
+            </div>
+            <p class="admin-hint">${draft
+                ? "Anyone with the draft link can read it on the site, marked DRAFT. It isn't listed anywhere, and it shows the last save. Reset link stops old copies working."
+                : "Its address on the site, as last saved."}</p>`;
+    }
+    function drawLinkRow() {
+        const el = formEl.querySelector("[data-art-link]");
+        if (el) el.innerHTML = linkRowHtml();
+    }
+    function sayLink(text) {
+        const el = formEl.querySelector(".art-link-said");
+        if (!el) return;
+        el.textContent = text;
+        clearTimeout(sayLink.t);
+        sayLink.t = setTimeout(() => { el.textContent = ""; }, 4000);
     }
 
     function showError(msg) {
@@ -948,6 +986,30 @@
             redraw();
             return;
         }
+        if (t.closest("[data-copy-link]")) {
+            const link = linkOf(stored);
+            if (!link) { sayLink("Save it again to get its link."); return; }
+            const unsaved = dirty() ? " It shows the last save: you have unsaved changes." : "";
+            try { await navigator.clipboard.writeText(link); sayLink("Link copied." + unsaved); }
+            catch (err) { sayLink(link); }
+            return;
+        }
+        if (t.closest("[data-reset-link]")) {
+            if (!stored || saving) return;
+            if (!await ask("Reset this draft's link? Anyone you've sent the old link to won't be able to open it any more.", { danger: true })) return;
+            if (!stored) return;
+            try {
+                const res = await call(URL_, "PUT", { id: stored.id, resetDraftKey: true });
+                stored.draftKey = res.draftKey;
+                const inList = articles.find(x => x.id === stored.id);
+                if (inList) inList.draftKey = res.draftKey;
+                sayLink("New link made: the old one no longer opens it.");
+            } catch (err) {
+                if (sessionGone(err)) return;
+                sayLink(err.message || "Couldn't reset the link.");
+            }
+            return;
+        }
         if (t.closest("[data-preview]")) { readInto(); preview(); return; }
         if (t.closest(".admin-cancel-btn")) {
             if (saving) return;
@@ -977,7 +1039,11 @@
             ...spot.fields
         };
         if (address) Object.assign(body, address.payload());
-        const btn = formEl.querySelector('button[type="submit"]');
+        /* SAVE STAYS, SAVE & CLOSE CLOSES (12 Dec 2026, the owner's). Enter in
+           a box is Save (the first submit button). */
+        const closing = !!(e.submitter && e.submitter.hasAttribute("data-save-close"));
+        const btns = [...formEl.querySelectorAll('button[type="submit"]')];
+        const btn = { set disabled(v) { btns.forEach(b => { b.disabled = v; }); } };
         btn.disabled = true;
         saving = true;
         showError("");
@@ -993,8 +1059,13 @@
             const keep = keysIn(saved);
             forget([...new Set([...keysIn(stored), ...uploaded])].filter(k => !keep.has(k)));
             uploaded.clear();
-            closeEditor(true);
-            await load();
+            if (closing) {
+                closeEditor(true);
+                await load();
+                return;
+            }
+            keepEditing(saved);
+            await load(true);
         } catch (err) {
             btn.disabled = false;
             if (sessionGone(err)) return;
@@ -1015,6 +1086,34 @@
             saving = false;
         }
     });
+
+    /* After a Save that stays: the form is the saved article now (a new one
+       becomes an edit, with its rev for the next save), drawn again where it
+       was, the box being typed in keeping its caret. */
+    function keepEditing(saved) {
+        const scroller = document.scrollingElement || document.documentElement;
+        const top = scroller.scrollTop;
+        const active = document.activeElement;
+        const field = active && formEl.contains(active) ? (active.dataset.a ? `[data-a="${active.dataset.a}"]` : active.dataset.wn ? `[data-wn="${active.dataset.wn}"]` : "") : "";
+        const caret = field && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd, active.scrollTop] : null;
+        stored = saved;
+        editing = copyOf(saved);
+        addressState = {};
+        renderForm();
+        readSpotlight();
+        snapshot = JSON.stringify(editing);
+        addressSnapshot = addressPayload();
+        scroller.scrollTop = top;
+        const again = field ? formEl.querySelector(field) : formEl.querySelector('button[type="submit"]');
+        if (again) {
+            again.focus({ preventScroll: true });
+            if (caret && typeof again.setSelectionRange === "function") { try { again.setSelectionRange(caret[0], caret[1]); again.scrollTop = caret[2]; } catch (err) { /* not a text box */ } }
+        }
+        const said = formEl.querySelector(".art-saved");
+        if (said) {
+            said.textContent = `Saved at ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`;
+        }
+    }
 
     addBtn.addEventListener("click", () => openEditor(null));
 

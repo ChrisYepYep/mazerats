@@ -117,8 +117,25 @@
         return loading;
     }
 
+    /* A DRAFT'S LINK (12 Dec 2026, the owner's): /article/<slug>?draft=<key>
+       opens a draft here for whoever has the link. It is fetched on its own
+       (?draft= on the articles function) and kept apart from `articles`, so
+       no list, search, What's New or event window ever shows it. */
+    const draftAsked = (() => { try { return new URLSearchParams(location.search).get("draft") || ""; } catch (e) { return ""; } })();
+    const drafts = new Map();   // id -> the article its key opened
+    function loadDraft(key) {
+        if (!/^[a-f0-9]{24}$/.test(key)) return;
+        asking++;
+        fetch(`${URL_}?draft=${encodeURIComponent(key)}`, { headers: { Accept: "application/json" } })
+            .then(res => (res.ok ? res.json() : null))
+            .then(a => { if (a && a.id) drafts.set(a.id, a); }, () => {})
+            .then(() => { asking--; if (isOpen()) draw(); });
+    }
+    const isDraft = a => !!(a && a.status !== "published");
+
     const isOpen = () => overlay.classList.contains("open");
-    const byKey = key => (key ? articles.find(a => window.RecordAddress.matches(a, key)) || servedArticle(key) : null) || null;
+    const byKey = key => (key ? articles.find(a => window.RecordAddress.matches(a, key))
+        || [...drafts.values()].find(a => window.RecordAddress.matches(a, key)) || servedArticle(key) : null) || null;
 
     /* The article the share function served this page for, at the address
        it was served at (its <meta name="mazerats:record">): the list is
@@ -369,12 +386,14 @@
            it went public, and how long it takes to read (the words, at about
            200 a minute). */
         const words = ArticleText.plain(a.body || "").split(/\s+/).filter(Boolean).length;
-        const pub = new Date(a.publishedAt);
+        // None on a draft (12 Dec 2026): new Date(null) read as 1 Jan 1970.
+        const pub = a.publishedAt ? new Date(a.publishedAt) : new Date(NaN);
         const day = isNaN(pub) ? "" : shortDay(pub, true, "UTC");  // the UTC day, as Updated: and Event: are
         const ev = eventOf(a);
         const mz = mazeOf(a);
         const evDays = ev ? eventDays(ev) : "";
-        const metaHtml = `<span class="status-badge art-badge">Article</span>${day ? `<span>Published: ${esc(day)}</span>` : ""}${evDays ? `<span>Event: ${esc(evDays)}</span>` : ""}${words ? `<span>Reading time: ${Math.max(1, Math.round(words / 200))} min</span>` : ""}${pics.length > 1 ? `<span>${pics.length} pictures</span>` : ""}`;
+        // DRAFT beside ARTICLE on a draft opened by its link (12 Dec 2026, the owner's).
+        const metaHtml = `<span class="status-badge art-badge">Article</span>${isDraft(a) ? `<span class="status-badge art-draft-badge">Draft</span>` : ""}${day ? `<span>Published: ${esc(day)}</span>` : ""}${evDays ? `<span>Event: ${esc(evDays)}</span>` : ""}${words ? `<span>Reading time: ${Math.max(1, Math.round(words / 200))} min</span>` : ""}${pics.length > 1 ? `<span>${pics.length} pictures</span>` : ""}`;
         /* Where a maze's tag chips are, and in their look (3 Nov 2026, the
            owner's): the writer on the left, these on the right. */
         const actionsHtml = [
@@ -470,6 +489,8 @@
     function addressFor(key) {
         if (!key) return "/articles";
         const a = byKey(key);
+        // A draft keeps its key in the address, so a reload or a copied link still opens it.
+        if (a && isDraft(a) && a.draftKey) return `${window.RecordAddress.of("article", a)}?draft=${encodeURIComponent(a.draftKey)}`;
         return a ? window.RecordAddress.of("article", a) : `/article/${encodeURIComponent(key)}`;
     }
     function idFromAddress() {
@@ -769,6 +790,7 @@
     let freshAsked = false;
     try { freshAsked = new URLSearchParams(location.search).has("fresh"); } catch (e) { /* no fresh copy */ }
     load(freshAsked);
+    if (draftAsked && onArticlesPath()) loadDraft(draftAsked);
     if (onArticlesPath() && idFromAddress()) {
         if (freshAsked) {
             try { history.replaceState(history.state, "", addressFor(idFromAddress())); } catch (e) { /* fine */ }

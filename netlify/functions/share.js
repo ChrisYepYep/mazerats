@@ -865,6 +865,11 @@ exports.handler = async (event) => {
             fresh ? robots : { "Netlify-CDN-Cache-Control": CDN_CACHE, ...robots });
     }
     const { slug, kind } = asked;
+    /* A DRAFT'S LINK (12 Dec 2026, the owner's): /article/<slug>?draft=<key>
+       serves a draft article's page and card to whoever has the key
+       (netlify/functions/articles.js), never stored and never indexed. */
+    const draftKey = String((event.queryStringParameters || {}).draft || "");
+    const viaDraft = kind === "article" && /^[a-f0-9]{24}$/.test(draftKey);
 
     let found, record, gone;
     try {
@@ -879,14 +884,21 @@ exports.handler = async (event) => {
             const admin = fresh && await hasAccount(event).catch(() => false);
             const { all, retired } = await addressesOf(db, kind, !fresh ? ADDRESSES_MS : admin ? 0 : FRESH_ADDRESSES_MS);
             let hit = resolveSlug(all, kind, slug, retired);
-            if (hit && !isPublic(kind, hit.record)) hit = null;
+            if (hit && !isPublic(kind, hit.record) && !viaDraft) hit = null;
             let doc = hit && hit.current
                 ? await coll.findOne({ id: hit.record.id }, { projection: { _id: 0 } })
                 : null;
             /* The record as read now, not the address book's copy, decides
                (3 Nov 2026, the bug scan): an article unpublished seconds ago
-               still read as public there, and its draft's tags were served. */
-            if (doc && !isPublic(kind, doc)) { doc = null; hit = null; }
+               still read as public there, and its draft's tags were served.
+               A draft whose key is the one asked with is served (above). */
+            if (doc && !isPublic(kind, doc) && !(viaDraft && doc.draftKey === draftKey)) { doc = null; hit = null; }
+            /* A draft's old address, asked with a key, redirects only once the
+               key is checked: the address book alone can't say it opens. */
+            if (hit && !hit.current && !isPublic(kind, hit.record) && viaDraft) {
+                const d = await coll.findOne({ id: hit.record.id }, { projection: { _id: 0, draftKey: 1 } });
+                if (!d || d.draftKey !== draftKey) hit = null;
+            }
             return { found: hit, record: doc, gone: !hit && isRetired(retired, slug) };
         })(), LOOKUP_MS));
     } catch (e) {
@@ -935,6 +947,8 @@ exports.handler = async (event) => {
         };
     }
     if (!record) return pageResponse(404, notFound, MISS_CACHE);
+    // A draft, opened by its key: the card as it will be, kept nowhere, out of search.
+    if (!isPublic(kind, record)) return pageResponse(200, tagsFor(kind, record, origin, found.slug), "no-store", { "X-Robots-Tag": "noindex" });
     return pageResponse(200, tagsFor(kind, record, origin, found.slug), HIT_CACHE,
         fresh ? undefined : { "Netlify-CDN-Cache-Control": CDN_CACHE });
 };

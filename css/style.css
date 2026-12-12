@@ -24396,6 +24396,11 @@ a.modal-share-btn { text-decoration: none; }
 .room-tags a.tag-article { max-width: 100%; }
 /* "Article" in the meta row and on a search result, in the log's rose for an article. */
 .status-badge.art-badge { color: #ecc7d6; border-color: #a8708a; }
+/* DRAFT beside it, on a draft opened by its link (12 Dec 2026, the owner's):
+   amber, one colour under every palette (doubled class: past the themes'
+   own status-badge colours); a deep brown on Frost's light mode. */
+html .status-badge.art-draft-badge.art-draft-badge { color: #f0c36a; border-color: #a8873e; }
+html[data-light] .status-badge.art-draft-badge.art-draft-badge { color: #6a4a10; border-color: #a8873e; }
 /* While a window's list is on its way: about the height it arrives at, so a
    centred window doesn't jump up the page when it does. */
 .guides-note.is-loading { min-height: 180px; }

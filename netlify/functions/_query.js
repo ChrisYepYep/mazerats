@@ -10,6 +10,7 @@ const KEPT_QUERY = new Set([
     "fresh", "maze", "event", "guide", "article",                     // share.js
     "q",                                                              // the archive's search (js/home.js)
     "g",                                                              // one guide (js/guides.js)
+    "draft",                                                          // a draft article's link (js/articles.js, share.js)
     "p",                                                              // one profile (js/home.js)
     "level",                                                          // js/pura-panic.js
     "signin",                                                         // what became of a sign-in (js/account.js)

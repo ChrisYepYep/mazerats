@@ -18,6 +18,13 @@
                   or { id, whatsNewHidden }: the What's New panel's
                   Hide/Show, which changes nothing else
    DELETE ?id=    removes one; its addresses stay reserved (_slugs.js).
+   GET ?draft=<key>   one article by its draft key, drafts included (12 Dec
+                  2026, the owner's): /article/<slug>?draft=<key> opens a
+                  draft on the site for whoever has the link, and nowhere
+                  else lists it. Never cached.
+   PUT { id, resetDraftKey: true }   a new draft key, so old links stop
+                  opening it (the editor's Reset link). Changes nothing else,
+                  and not rev: the key isn't in the form.
 
    AN ARTICLE is
      title, summary          the name, and a line or two under it (cards,
@@ -68,6 +75,10 @@ const { checkSpotlight, SPOTLIGHT_FIELDS } = require("./_spotlight");
 const { checkEmbeds, bindWheels } = require("./_article-embeds");
 const { assignSlugs, settleSlug, idFor, recheckSlug, loadRetired, retireAddresses, PROJECTION: SLUG_FIELDS } = require("./_slugs");
 const ArticleText = require("../../js/article-text.js");
+const crypto = require("crypto");
+// A draft's secret link (12 Dec 2026): 24 hex characters, unguessable.
+const newDraftKey = () => crypto.randomBytes(12).toString("hex");
+const DRAFT_KEY = /^[a-f0-9]{24}$/;
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -84,7 +95,7 @@ const ID = /^[a-z0-9][a-z0-9-]{0,99}$/;
 const CONFLICT = "Someone else saved this article since you opened it - reload it to see their changes.";
 const UPLOADED = "/.netlify/functions/image?key=";
 // Never in the public copy: who saved what, the save counter, the address book.
-const PRIVATE = ["createdBy", "updatedBy", "rev", "slugAliases", "slugManual", "_id"];
+const PRIVATE = ["createdBy", "updatedBy", "rev", "slugAliases", "slugManual", "_id", "draftKey"];
 
 const text = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, max) : "");
 const line = (v, max) => text(v, max).replace(/\s+/g, " ");
@@ -244,13 +255,33 @@ exports.handler = async (event) => {
         });
         const slugs = assignSlugs(list, "article", retired);
         list.forEach(a => { a.slug = slugs.get(a.id) || a.id; });
+        /* ?draft=<key> (12 Dec 2026): that one article, whatever its status,
+           for a draft's link. No account needed: the key is the permission.
+           Not the edge's either way, or a reset key would still open it. */
+        if (Object.prototype.hasOwnProperty.call(params, "draft") && !full) {
+            const key = String(params.draft || "");
+            const hit = DRAFT_KEY.test(key) ? list.find(a => a.draftKey === key) : null;
+            if (!hit) return json(404, { error: "That draft link doesn't open anything. It may have been reset." });
+            return json(200, { ...publicCopy(hit), draftKey: key });
+        }
+        /* Every article has a draft key for the Warren's Copy link: one saved
+           before keys existed is given one on this read. Not a save: no rev. */
+        if (full) {
+            for (const a of list) {
+                if (a.draftKey) continue;
+                const key = newDraftKey();
+                await articles.updateOne({ id: a.id, draftKey: { $exists: false } }, { $set: { draftKey: key } }).catch(() => {});
+                const now = await articles.findOne({ id: a.id }, { projection: { _id: 0, draftKey: 1 } }).catch(() => null);
+                a.draftKey = (now && now.draftKey) || "";
+            }
+        }
         if (!full) {
             list = list.filter(a => a.status === "published").map(publicCopy);
             publicMemo = { at: readAt, list };
         }
         if (full && params.retired === "1") return cachedJson(event, { records: list, retired }, { cache: false });
         const res = cachedJson(event, list, { cache: !full && !fresh });
-        res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh" };
+        res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh|draft" };
         return res;
     }
 
@@ -299,6 +330,16 @@ exports.handler = async (event) => {
             return json(200, saved);
         }
 
+        // The editor's Reset link (12 Dec 2026): a new draft key, nothing else.
+        if (event.httpMethod === "PUT" && body.resetDraftKey === true && Object.keys(body).every(k => k === "id" || k === "resetDraftKey")) {
+            const id = typeof body.id === "string" ? body.id : "";
+            if (!id) return json(400, { error: "Missing article id" });
+            const draftKey = newDraftKey();
+            const res = await articles.updateOne({ id }, { $set: { draftKey } });
+            if (!res || !res.matchedCount) return json(404, { error: "That article has gone - reload the list." });
+            return json(200, { id, draftKey });
+        }
+
         const article = shape(body);
         if (typeof article === "string") return json(400, { error: article });
         if (article.eventId) {
@@ -336,6 +377,7 @@ exports.handler = async (event) => {
                     createdAt: now, createdBy: who,
                     updatedAt: now, updatedBy: who,
                     publishedAt: article.status === "published" ? now : null,
+                    draftKey: newDraftKey(),
                     rev: 1
                 };
                 try {
@@ -362,6 +404,7 @@ exports.handler = async (event) => {
             const drawProblem = await bindDraws(before);
             if (drawProblem) return json(400, { error: drawProblem });
             const update = { ...article, updatedAt: now, updatedBy: who, rev: revOf(before) + 1 };
+            if (!before.draftKey) update.draftKey = newDraftKey();
             update.slug = typeof body.slug === "string" ? body.slug : "";
             update._slugAuto = body._slugAuto === true;
             const retired = await loadRetired(db, "article");
