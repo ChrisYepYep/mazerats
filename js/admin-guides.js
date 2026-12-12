@@ -119,7 +119,7 @@
     // Every uploaded picture a guide points at.
     function keysIn(g) {
         if (!g) return new Set();
-        return new Set([keyOf(g.thumb), ...(g.sections || []).flatMap(s => [keyOf(s.image), keyOf(s.revealImage)])].filter(Boolean));
+        return new Set([keyOf(g.thumb), keyOf(g.spotlightImage), ...(g.sections || []).flatMap(s => [keyOf(s.image), keyOf(s.revealImage)])].filter(Boolean));
     }
 
     /* Background clean-up, never a lockOut — see deleteImageSafe in
@@ -348,6 +348,14 @@
     let address = null;
     let addressState = {};
 
+    const SPOT_KEYS = ["spotlight", "spotlightFrom", "spotlightUntil", "spotlightCaption", "spotlightColour", "spotlightCaptionAt", "spotlightCaptionAtHome"];
+    // The spotlight fields as typed, into editing (they are read off the form, as Articles reads them).
+    function readSpotlight() {
+        if (!editing || !window.AdminSpotlight || !formEl.querySelector('[name="spotlight"]')) return null;
+        const spot = window.AdminSpotlight.read(formEl);
+        Object.assign(editing, spot.fields);
+        return spot;
+    }
     function copyOf(g) {
         return {
             id: g ? g.id : "",
@@ -359,6 +367,9 @@
             order: g ? g.order || 0 : 0,
             look: g ? g.look || "" : "",
             link: g && g.linkKind && g.linkId ? `${g.linkKind}:${g.linkId}` : "",
+            // On the spotlight (12 Dec 2026, as an article is), and its own picture there and in Recently added.
+            spotlightImage: g ? g.spotlightImage || "" : "",
+            ...Object.fromEntries(SPOT_KEYS.map(k => [k, g && g[k] !== undefined ? g[k] : (k === "spotlight" ? false : "")])),
             sections: g && Array.isArray(g.sections) && g.sections.length
                 ? g.sections.map(s => ({
                     heading: s.heading || "", body: s.body || "", image: s.image || "", plain: s.plain === true, justify: s.justify === true,
@@ -597,6 +608,10 @@
             <label class="admin-field guides-wide"><span>Summary (shown on the guide's card and at the top of the guide)</span>
                 <textarea rows="3" maxlength="600" data-g="summary">${esc(g.summary)}</textarea></label>
             <div class="admin-field guides-wide"><span>Thumbnail (on the guide's card and beside its summary; leave empty to use the first section picture)</span>${picHtml("thumb", g.thumb)}</div>
+            <div class="guides-wide guides-spotlight">
+                <div class="admin-field"><span>Spotlight picture (on the spotlight and in Recently added; leave empty to use the thumbnail)</span>${picHtml("banner", g.spotlightImage)}</div>
+                ${window.AdminSpotlight ? window.AdminSpotlight.html(g, "guide") : ""}
+            </div>
             <div class="guides-wide guides-edit-sections">
                 <p class="admin-subheading">Sections</p>
                 <details class="guides-fmt-help"><summary>Formatting help</summary><p class="admin-hint">${esc(FORMAT_HELP)} The buttons over each section's text write these for you; drop a picture on a section (or on any picture box) to upload it there.</p></details>
@@ -614,6 +629,7 @@
                 <span class="admin-hint guides-saved" role="status"></span>
             </div>`;
         if (window.AdminFormatting) window.AdminFormatting.wire(formEl);
+        if (window.AdminSpotlight) window.AdminSpotlight.wire(formEl);
         loadArchive();
         // A picture, a section added or moved: the open preview follows.
         schedulePreview();
@@ -697,6 +713,7 @@
         if (!editing) return;
         const t = e.target;
         if (t.dataset.g) editing[t.dataset.g] = t.dataset.g === "order" ? Number(t.value) || 0 : t.value;
+        if (t.name && t.name.startsWith("spotlight")) readSpotlight();
         const sec = t.closest("[data-section]");
         if (sec && t.dataset.f) {
             const i = Number(sec.dataset.section);
@@ -744,6 +761,7 @@
 
     const setPic = (which, src) => {
         if (which === "thumb") editing.thumb = src;
+        else if (which === "banner") editing.spotlightImage = src;
         else editing.sections[Number(which.slice(1))][which[0] === "r" ? "revealImage" : "image"] = src;
     };
 
@@ -758,11 +776,11 @@
             return;
         }
         const mine = session;
-        const section = which === "thumb" ? null : editing.sections[Number(which.slice(1))];
+        const section = which === "thumb" || which === "banner" ? null : editing.sections[Number(which.slice(1))];
         // Where the picture belongs now, or null if nowhere any more.
         const slotNow = () => {
             if (mine !== session || !editing) return null;
-            if (which === "thumb") return "thumb";
+            if (which === "thumb" || which === "banner") return which;
             const i = editing.sections.indexOf(section);
             return i >= 0 ? `${which[0]}${i}` : null;
         };
@@ -978,6 +996,8 @@
         }
         const addressProblem = address && address.problem();
         if (addressProblem) { showError(addressProblem); return; }
+        const spot = readSpotlight();
+        if (spot && spot.error) { showError(spot.error); return; }
         /* SAVE STAYS, SAVE & CLOSE CLOSES (12 Dec 2026), as in Articles.
            Ctrl+S is Save. */
         const closing = !!(e.submitter && e.submitter.hasAttribute("data-save-close"));

@@ -121,9 +121,10 @@
         pool.guides.forEach(g => {
             if (!g || !g.id || g.status !== "published" || !g.publishedAt) return;
             const key = "guide:" + g.id;
-            out.push({ key, type: "guide", kind: "Guide", name: g.title || g.id, by: "", pic: picOf(g),
+            // Its spotlight picture first (12 Dec 2026), as the homepage's card shows it.
+            out.push({ key, type: "guide", kind: "Guide", name: g.title || g.id, by: "", pic: g.spotlightImage ? small(g.spotlightImage) : picOf(g),
                 day: dayOf(g.publishedAt), stamp: String(g.publishedAt),
-                wnHidden: !!(ov(key) && ov(key).hidden), spot: false });
+                wnHidden: !!(ov(key) && ov(key).hidden), spot: g.spotlight === true && inWindow(g) });
         });
         pool.articles.forEach(a => {
             if (!a || !a.id || a.status !== "published" || !a.publishedAt) return;

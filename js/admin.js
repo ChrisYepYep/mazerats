@@ -213,6 +213,7 @@ document.addEventListener("DOMContentLoaded", () => {
        2026, the owner's), as "article:<id>". Read from the public list when
        the Controls are shown, at most once a minute. */
     let spotArticles = [];
+    let spotGuides = [];        // the guides ticked for the spotlight, for its order (12 Dec 2026)
     let spotArticlesLoaded = false;
     let spotArticlesReadAt = 0;
 
@@ -3414,7 +3415,7 @@ document.addEventListener("DOMContentLoaded", () => {
        take it from there. guide-text.js stays a <script>: the maze list and
        the formatting bar use it too. */
     const PANEL_FILES = {
-        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=11"],
+        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=12"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
         whatsnew: ["js/article-text.js?v=11", "js/admin-articles.js?v=17", "js/admin-whats-new.js?v=5"],
         notifications: ["js/admin-notifications.js?v=2"]
@@ -7712,7 +7713,7 @@ document.addEventListener("DOMContentLoaded", () => {
        of its own (on the homepage too since the same day). */
     function spotlightFieldsHtml(item, splitIso, what) {
         const custom = what === "custom";
-        const thing = what === "article" ? "article" : custom ? "spotlight" : "event";
+        const thing = what === "article" ? "article" : what === "guide" ? "guide" : custom ? "spotlight" : "event";
         const from = splitIso(item.spotlightFrom), until = splitIso(item.spotlightUntil);
         const stored = spotlightHex(item.spotlightColour) || "";
         const colour = stored || SPOTLIGHT_DEFAULT_COLOUR;
@@ -7725,7 +7726,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 <label class="admin-check"><input type="checkbox" name="spotlight" value="1" ${item.spotlight ? "checked" : ""}> ${custom ? "On: show this spotlight on the landing page and the homepage" : `Show this ${thing} in the spotlight on the landing page`}</label>
                 <p class="admin-hint">${custom
                     ? "Its picture goes under the Enter button and in the homepage's Spotlight tab and opening view, with the caption across its foot, and its link is followed when pressed. It takes turns with the spotlighted events, in the order set below. A link to /hallway is left off the homepage for visitors while the Hallway's switch is Hidden."
-                    : `Its thumbnail goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns, in the order set in Controls.`}</p>
+                    : `Its ${thing === "guide" ? "spotlight picture (or else its thumbnail)" : "thumbnail"} goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns, in the order set in Controls.`}</p>
                 ${fieldRow("Spotlight from (UTC, optional)", `<input type="date" name="spotlightFromDate" value="${from.date}">`)}
                 ${fieldRow("Spotlight from time (UTC, 24-hour)", `<input type="time" name="spotlightFromTime" value="${from.time}">`)}
                 ${fieldRow("Spotlight until (UTC, optional)", `<input type="date" name="spotlightUntilDate" value="${until.date}">`)}
@@ -7902,7 +7903,9 @@ document.addEventListener("DOMContentLoaded", () => {
             .map(s => Object.assign({}, s, { id: "spot:" + s.id, title: s.name || "", _custom: true }));
         const arts = spotArticles.filter(a => a && a.spotlight === true && a.status === "published" && a.id)
             .map(a => Object.assign({}, a, { id: "article:" + a.id, thumb: a.thumb || (Array.isArray(a.gallery) && a.gallery[0] && a.gallery[0].image) || "", _articleRow: true }));
-        return workingEvents.filter(ev => ev && ev.spotlight === true && ev.id).concat(custom, arts)
+        const guides = spotGuides.filter(g => g && g.spotlight === true && g.status === "published" && g.id)
+            .map(g => Object.assign({}, g, { id: "guide:" + g.id, thumb: g.spotlightImage || g.thumb || "", _guideRow: true }));
+        return workingEvents.filter(ev => ev && ev.spotlight === true && ev.id).concat(custom, arts, guides)
             .filter(ev => !spotOrderEnded(ev, now))
             .sort((a, b) => (spotOrderPlace(a) - spotOrderPlace(b))
                 || (spotOrderTime(a.spotlightFrom) || 0) - (spotOrderTime(b.spotlightFrom) || 0)
@@ -7946,7 +7949,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const li = document.createElement("li");
             li.className = "spot-order-row";
             li.innerHTML = `<span class="spot-order-place">${i + 1}</span>
-                ${ev._custom ? '<span class="spot-order-kind">Custom</span>' : ev._articleRow ? '<span class="spot-order-kind">Article</span>' : ""}
+                ${ev._custom ? '<span class="spot-order-kind">Custom</span>' : ev._articleRow ? '<span class="spot-order-kind">Article</span>' : ev._guideRow ? '<span class="spot-order-kind">Guide</span>' : ""}
                 <span class="spot-order-title">${escapeHtml(ev.title || id)}</span>
                 <span class="spot-order-when">${escapeHtml(spotOrderWhen(ev, now))}</span>
                 <button type="button" class="ctl-btn" data-move="-1" aria-label="Move ${escapeHtml(ev.title || id)} up" ${i === 0 ? "disabled" : ""}>&#9650; Up</button>
@@ -8000,6 +8003,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 const at = ids.indexOf("article:" + a.id);
                 if (at >= 0) a.spotlightOrder = at;
                 else delete a.spotlightOrder;
+            });
+            spotGuides.forEach(g => {
+                const at = ids.indexOf("guide:" + g.id);
+                if (at >= 0) g.spotlightOrder = at;
+                else delete g.spotlightOrder;
             });
             // Moved again while it saved: that newer order is still a draft.
             if (spotOrderDraft && spotOrderDraft.join("\n") === ids.join("\n")) spotOrderDraft = null;
@@ -8087,18 +8095,24 @@ document.addEventListener("DOMContentLoaded", () => {
            quiet day, was missing or out of place here, and a save then took
            its place away. spotOrderSaved keeps only the published ones. */
         const tokenUsed = adminToken;
-        Api._write("/.netlify/functions/articles?full=1", "GET", tokenUsed)
-            .then(list => {
+        // The guides with them (12 Dec 2026), the Warren's full list ({ records } since slugs).
+        Promise.all([
+            Api._write("/.netlify/functions/articles?full=1", "GET", tokenUsed),
+            Api._write("/.netlify/functions/guides?full=1", "GET", tokenUsed)
+        ])
+            .then(([list, guideAnswer]) => {
+                const guideList = Array.isArray(guideAnswer) ? guideAnswer : guideAnswer && Array.isArray(guideAnswer.records) ? guideAnswer.records : [];
+                spotGuides = guideList.filter(g => g && typeof g.id === "string" && g.id).map(g => Object.assign({}, g));
                 spotArticles = (Array.isArray(list) ? list : []).filter(a => a && typeof a.id === "string" && a.id).map(a => Object.assign({}, a));
                 spotArticlesLoaded = true;
-                if (spotOrderStatus && spotOrderStatus.textContent.startsWith("The articles couldn't be read")) sayOrderStatus("");
+                if (spotOrderStatus && spotOrderStatus.textContent.startsWith("The articles and guides couldn't be read")) sayOrderStatus("");
                 renderSpotlightOrder();
             })
             .catch(err => {
                 spotArticlesReadAt = 0; /* the order waits; Save stays off until a read works */
                 if (err && err.status === 401) { lockOutFor(tokenUsed); return; }
                 // Said (4 Dec 2026, the bug scan): Save sat greyed with no reason given.
-                if (!spotArticlesLoaded) sayOrderStatus("The articles couldn't be read, so the order can't be saved yet. Open the Controls again to try once more.", true);
+                if (!spotArticlesLoaded) sayOrderStatus("The articles and guides couldn't be read, so the order can't be saved yet. Open the Controls again to try once more.", true);
             });
     }
     // The list as the server answered it; the order and the list redrawn.

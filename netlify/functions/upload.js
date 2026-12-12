@@ -93,7 +93,7 @@ function folderOfKey(key) {
                      each as a bare string (the oldest records) or as
                      { image }, and every oldVersions[] under them, again
                      either shape — Mongo's dotted paths reach through arrays;
-     guides          thumb, sections[].image and .revealImage (12 Dec 2026);
+     guides          thumb, spotlightImage, sections[].image and .revealImage (12 Dec 2026);
      daily_deals     today's and yesterday's (the day still being scored),
                      which hold the raw gallery references they were dealt
                      from — Odd One Out's rounds[].tiles[].image, Guess the
@@ -115,7 +115,7 @@ const PICTURE_FIELDS = (() => {
     return {
         rooms: ["thumb", ...either("entrance"), ...either("finish"), ...either("gallery"),
             ...either("relatedImages"), "oldVersions", "oldVersions.image"],
-        guides: ["thumb", "sections.image", "sections.revealImage"],
+        guides: ["thumb", "spotlightImage", "sections.image", "sections.revealImage"],
         dead_end_leads: ["promoted"],
         // The map's footprint bank too (30 Nov 2026), for the day one is uploaded.
         wizard: ["image", "thumb", "labelImage", "background", "backgroundDetail", "footprint", "footprints.src"],

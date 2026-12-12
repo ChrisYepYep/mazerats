@@ -72,6 +72,7 @@ const json = (statusCode, data) => ({
 
 const LIMITS = { title: 120, category: 40, summary: 600, heading: 120, body: 8000, sections: 60, revealText: 60 };
 const STATUSES = ["draft", "published"];
+const { checkSpotlight, SPOTLIGHT_FIELDS } = require("./_spotlight");
 /* A LOOK OF ITS OWN (12 Dec 2026, the owner's): the guide's window wears one
    of the site's palettes while it is open (GuideText.applyLook), so a
    Christmas guide can be frosty whatever the site is wearing. "" is the
@@ -145,6 +146,17 @@ function shape(body) {
     const linkKind = typeof body.linkKind === "string" ? body.linkKind : "";
     const linkId = typeof body.linkId === "string" ? body.linkId : "";
     if (linkId && (!LINK_KINDS[linkKind] || !RECORD_ID.test(linkId))) return "That linked maze or event isn't one the archive knows.";
+    /* ON THE SPOTLIGHT (12 Dec 2026, the owner's), as an article is: the
+       same fields, checked by _spotlight.js, every one sent so unticking
+       clears it. spotlightImage is its own picture there, used for
+       Recently added too; without one both use the thumbnail. Its place in
+       the order is set from the Controls only (events.js), never here. */
+    const spot = {};
+    SPOTLIGHT_FIELDS.forEach(k => { spot[k] = body[k] === undefined ? (k === "spotlight" ? false : "") : body[k]; });
+    spot.spotlightCaptionAt = spot.spotlightCaptionAt || "bottom";
+    spot.spotlightCaptionAtHome = spot.spotlightCaptionAtHome || "bottom";
+    const spotProblem = checkSpotlight(spot);
+    if (spotProblem) return spotProblem;
     // The order guides are listed in; lower first, ties by newest.
     const order = Number.isFinite(Number(body.order)) ? Math.max(-9999, Math.min(9999, Math.round(Number(body.order)))) : 0;
     return {
@@ -163,7 +175,9 @@ function shape(body) {
         linkKind: linkId ? linkKind : "",
         linkId,
         // Its name when saved, for the pill until the archive has loaded.
-        linkTitle: linkId ? text(body.linkTitle, 160).replace(/\n+/g, " ") : ""
+        linkTitle: linkId ? text(body.linkTitle, 160).replace(/\n+/g, " ") : "",
+        ...spot,
+        spotlightImage: cleanImage(body.spotlightImage)
     };
 }
 

@@ -784,6 +784,32 @@ function spotlightArticleList() {
     return spotlightArticles;
 }
 
+/* GUIDES ON THE SPOTLIGHT (12 Dec 2026, the owner's), as articles are: a
+   published guide ticked for it in the Warren, its spotlight picture (or
+   else its thumbnail) as the slide, its id marked "guide:". On an open site
+   only, as an article's: its slide goes to /guides/<slug> on the archive. */
+let spotlightGuides = null;
+let spotlightGuidesGood = [];
+function spotlightGuideList() {
+    if (!spotlightGuides) {
+        spotlightGuides = fetch("/.netlify/functions/guides", { headers: { Accept: "application/json" } })
+            .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+            .then(list => {
+                spotlightGuidesGood = (Array.isArray(list) ? list : [])
+                    .filter(g => g && g.id && g.status === "published" && g.spotlight === true)
+                    .map(g => Object.assign({}, g, {
+                        id: "guide:" + g.id,
+                        thumb: g.spotlightImage || (window.GuideText ? GuideText.thumbOf(g) : g.thumb) || "",
+                        spotlightOrder: Number.isInteger(g.spotlightOrder) ? g.spotlightOrder : undefined,
+                        _guide: g
+                    }));
+                return spotlightGuidesGood;
+            })
+            .catch(() => { spotlightGuides = null; return spotlightGuidesGood; });
+    }
+    return spotlightGuides;
+}
+
 /* CUSTOM SPOTLIGHTS (29 Nov 2026, the owner's): a slide set up in the
    Warren's Controls with a picture and a link of its own — a page on the
    site such as /hallway, or a full https:// address, which opens in a new
@@ -829,7 +855,8 @@ function spotlightSlide(ev) {
     // An article's slide goes to the article on the archive (2 Nov 2026; see spotlightArticleList),
     // a custom one to its own link (29 Nov 2026; see spotlightTakeCustom).
     a.href = ev._link ? ev._link
-        : ev._article ? `/article/${encodeURIComponent(ev._article.slug || ev._article.id)}` : `#event-${encodeURIComponent(ev.id)}`;
+        : ev._article ? `/article/${encodeURIComponent(ev._article.slug || ev._article.id)}`
+        : ev._guide ? `/guides/${encodeURIComponent(ev._guide.slug || ev._guide.id)}` : `#event-${encodeURIComponent(ev.id)}`;
     const outside = !!ev._link && spotlightOutside(ev._link);
     if (outside) {
         a.target = "_blank";
@@ -839,7 +866,7 @@ function spotlightSlide(ev) {
     /* Counted when pressed (29 Nov 2026; "spotlight_open" in netlify/
        functions/track.js), labelled with its kind alone. Track batches and
        sends with sendBeacon, so leaving the page straight after loses nothing. */
-    const kind = ev._link ? "custom" : ev._article ? "article" : "event";
+    const kind = ev._link ? "custom" : ev._article ? "article" : ev._guide ? "guide" : "event";
     a.addEventListener("click", () => {
         try { if (window.Track && typeof Track.event === "function") Track.event("spotlight_open", kind); } catch (e) { /* counting never stops the link */ }
     });
@@ -930,8 +957,9 @@ async function showSpotlight() {
     if (!spotlightEvents) spotlightEvents = Api.getEvents().catch(() => []);
     const events = await spotlightEvents;
     const articles = spotlightArticlesOpen ? await spotlightArticleList() : [];
+    const guides = spotlightArticlesOpen ? await spotlightGuideList() : [];
     const now = Date.now();
-    const live = (Array.isArray(events) ? events : []).concat(articles, spotlightCustomShown())
+    const live = (Array.isArray(events) ? events : []).concat(articles, guides, spotlightCustomShown())
         .filter(ev => spotlightLive(ev, now))
         // The order set in the Warren's Controls first (27 Oct 2026; see
         // THE SPOTLIGHT'S ORDER in netlify/functions/events.js), any not
@@ -1053,6 +1081,7 @@ async function refreshSpotlightEvents() {
     }, () => kept || []);
     // The articles too (2 Nov 2026), asked again with them; a failure keeps the last good list.
     spotlightArticles = null;
+    spotlightGuides = null;
     /* And the custom spotlights (29 Nov 2026), on an open site only: while
        gated, the gate's poll reads the settings already and hands each
        answer over (see watchForOpening below). */

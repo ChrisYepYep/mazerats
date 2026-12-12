@@ -45,6 +45,7 @@ const NEW_EVENT_FIELDS = [
     "slug", "slugAliases", "slugManual"
 ];
 // The landing page's custom spotlights join the order (29 Nov 2026): see THE SPOTLIGHT'S ORDER.
+const GUIDE_PREFIX = "guide:";       // a guide's place in the spotlight order (12 Dec 2026)
 const ARTICLE_PREFIX = "article:";   // an article's place in the spotlight order (4 Dec 2026)
 const { ORDER_PREFIX: SPOT_PREFIX, MAX_CUSTOM_SPOTLIGHTS, storedList: storedSpotlights, orderSpotlights } = require("./_custom-spotlights");
 
@@ -285,7 +286,12 @@ async function handle(event) {
         }
         const isCustom = id => id.startsWith(SPOT_PREFIX);
         const isArticle = id => id.startsWith(ARTICLE_PREFIX);
-        const eventIds = ids.filter(id => !isCustom(id) && !isArticle(id));
+        const isGuide = id => id.startsWith(GUIDE_PREFIX);
+        const eventIds = ids.filter(id => !isCustom(id) && !isArticle(id) && !isGuide(id));
+        // Guides as articles are (12 Dec 2026, the owner's: a guide can be spotlighted now).
+        const guidePlaces = new Map();
+        ids.forEach((id, i) => { if (isGuide(id)) guidePlaces.set(id.slice(GUIDE_PREFIX.length), i); });
+        if (guidePlaces.size > 50) return json(400, { error: "The spotlight order should be a list of different event ids." });
         const articlePlaces = new Map();
         ids.forEach((id, i) => { if (isArticle(id)) articlePlaces.set(id.slice(ARTICLE_PREFIX.length), i); });
         if (articlePlaces.size > 50) return json(400, { error: "The spotlight order should be a list of different event ids." });
@@ -304,6 +310,14 @@ async function handle(event) {
                 return json(409, { error: "One of those articles has been deleted since the list was loaded. Reload the Warren and try again.", conflict: true });
             }
         }
+        const guideCol = db.collection("guides");
+        const guideIds = [...guidePlaces.keys()];
+        if (guideIds.length) {
+            const foundGuides = await guideCol.find({ id: { $in: guideIds } }, { projection: { _id: 0, id: 1 } }).toArray();
+            if (foundGuides.length !== guideIds.length) {
+                return json(409, { error: "One of those guides has been deleted since the list was loaded. Reload the Warren and try again.", conflict: true });
+            }
+        }
         const settings = db.collection("settings");
         const stored = storedSpotlights(await settings.findOne({ _id: "site" }, { projection: { spotlights: 1 } }));
         const known = new Set(stored.map(s => s.id));
@@ -311,7 +325,7 @@ async function handle(event) {
             return json(409, { error: "One of those custom spotlights has been deleted since the list was loaded. Reload the Warren and try again.", conflict: true });
         }
         if (eventIds.length) {
-            await events.bulkWrite(ids.map((id, i) => isCustom(id) || isArticle(id) ? null : ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: i } } } })).filter(Boolean));
+            await events.bulkWrite(ids.map((id, i) => isCustom(id) || isArticle(id) || isGuide(id) ? null : ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: i } } } })).filter(Boolean));
         }
         await events.updateMany({ id: { $nin: eventIds }, spotlightOrder: { $exists: true } }, { $unset: { spotlightOrder: "" } });
         // The articles, the same (no rev or updatedAt change: a place is not an edit).
@@ -319,6 +333,10 @@ async function handle(event) {
             await articleCol.bulkWrite(articleIds.map(id => ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: articlePlaces.get(id) } } } })));
         }
         await articleCol.updateMany({ id: { $nin: articleIds }, spotlightOrder: { $exists: true } }, { $unset: { spotlightOrder: "" } });
+        if (guideIds.length) {
+            await guideCol.bulkWrite(guideIds.map(id => ({ updateOne: { filter: { id }, update: { $set: { spotlightOrder: guidePlaces.get(id) } } } })));
+        }
+        await guideCol.updateMany({ id: { $nin: guideIds }, spotlightOrder: { $exists: true } }, { $unset: { spotlightOrder: "" } });
         // Every custom one placed or unplaced, as the events are just above
         // (and the settings left alone when there is nothing to change).
         if (customPlaces.size || stored.some(s => Number.isInteger(s.spotlightOrder))) {

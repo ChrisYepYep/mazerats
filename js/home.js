@@ -2983,6 +2983,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 name: g.title,
                 // The same fallback the Guides window uses (js/guide-text.js).
                 thumb: typeof GuideText !== "undefined" ? GuideText.thumbOf(g) : (g.thumb || ""),
+                // Its spotlight picture (12 Dec 2026): Recently added's card shows it when there is one.
+                spotPic: g.spotlightImage || "",
                 category: g.category || "",
                 archivedAt: published,
                 updatedAt: edited,
@@ -4283,7 +4285,7 @@ document.addEventListener("DOMContentLoaded", () => {
            was in the spotlight, On now and here, the same thing three times.
            The next newest takes its place. */
         const nowIds = new Set(now.map(e => e.id));
-        const above = n => openingSpot.has((n.isArticle ? "article:" : "") + n.id) || (n.isEvent && nowIds.has(n.id));
+        const above = n => openingSpot.has((n.isArticle ? "article:" : n.isGuide ? "guide:" : "") + n.id) || (n.isEvent && nowIds.has(n.id));
         const added = (() => {
             try { return recentAddedItems(above); } catch (e) { return []; }
         })();
@@ -4350,7 +4352,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <div class="opening-cards">
                         ${added.map((n, i) => `
                         <button type="button" class="opening-card" data-added="${i}" data-focus-key="${escapeHtml("opening-added:" + recordKey(n))}" data-track="opening" data-track-label="added">
-                            <span class="opening-card-pic${n.isGuide ? " is-art" : ""}"${n.thumb ? ` style="background-image:url('${escapeHtml(thumbOf(n, 360, 224))}')"` : ""} aria-hidden="true">
+                            <span class="opening-card-pic${n.isGuide && !n.spotPic ? " is-art" : ""}"${n.spotPic ? ` style="background-image:url('${escapeHtml(imgCdn(n.spotPic, 360, 224, 75))}')"` : n.thumb ? ` style="background-image:url('${escapeHtml(thumbOf(n, 360, 224))}')"` : ""} aria-hidden="true">
                                 ${openingIsOld(n)
                                     ? `<span class="opening-flag is-archived">Archived</span>`
                                     : n.isArticle && openingArticleIsOld(n)
@@ -13741,6 +13743,27 @@ document.addEventListener("DOMContentLoaded", () => {
         const articleSpots = () => (articlesFresh || (window.Articles && Articles.loaded() ? Articles.list() : []))
             .filter(a => a && a.spotlight === true)
             .map(a => Object.assign({}, a, { id: "article:" + a.id, thumb: Articles.thumbOf(a), _article: a, spotlightOrder: Number.isInteger(a.spotlightOrder) ? a.spotlightOrder : undefined }));
+        /* GUIDES ON THE SPOTLIGHT (12 Dec 2026, the owner's), as articles
+           are: a published guide ticked for it, its spotlight picture (or
+           else its thumbnail) as the slide, its id marked "guide:". Pressed,
+           it opens in the Guides window. Read again with the events. */
+        let guidesFresh = null;
+        function refreshGuides() {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 15000);
+            return fetch("/.netlify/functions/guides", { signal: controller.signal, headers: { Accept: "application/json" } })
+                .then(res => (res.ok ? res.json() : null))
+                .then(list => { if (Array.isArray(list)) guidesFresh = list.filter(g => g && g.id && g.status === "published"); }, () => {})
+                .finally(() => clearTimeout(timer));
+        }
+        const guideSpots = () => (guidesFresh || (window.Guides && Guides.loaded() ? Guides.list() : []))
+            .filter(g => g && g.spotlight === true)
+            .map(g => Object.assign({}, g, {
+                id: "guide:" + g.id,
+                thumb: g.spotlightImage || (typeof GuideText !== "undefined" ? GuideText.thumbOf(g) : g.thumb) || "",
+                _guide: g,
+                spotlightOrder: Number.isInteger(g.spotlightOrder) ? g.spotlightOrder : undefined
+            }));
         /* CUSTOM SPOTLIGHTS (29 Nov 2026, the owner's): the Warren's own
            slides, a picture and a link (netlify/functions/_custom-spotlights.js),
            here as on the landing page (spotlightTakeCustom in js/welcome.js),
@@ -13806,7 +13829,8 @@ document.addEventListener("DOMContentLoaded", () => {
             // An article's slide goes to the article (2 Nov 2026; see articleSpots).
             // A custom one to its own link (29 Nov 2026; see takeCustoms): another site in a new tab.
             a.href = ev._link ? ev._link
-                : ev._article ? window.RecordAddress.of("article", ev._article) : window.RecordAddress.of("event", ev);
+                : ev._article ? window.RecordAddress.of("article", ev._article)
+                : ev._guide ? window.RecordAddress.of("guide", ev._guide) : window.RecordAddress.of("event", ev);
             const away = !!ev._link && outside(ev._link);
             if (away) {
                 a.target = "_blank";
@@ -13821,9 +13845,15 @@ document.addEventListener("DOMContentLoaded", () => {
             /* Counted when pressed, by its kind alone, as on the landing page
                ("spotlight_open"; 29 Nov 2026). The Hallway opens here, sliding
                in over the archive as from the menu, not by loading the page again. */
-            const kind = ev._link ? "custom" : ev._article ? "article" : "event";
+            const kind = ev._link ? "custom" : ev._article ? "article" : ev._guide ? "guide" : "event";
             a.addEventListener("click", e => {
                 try { if (window.Track && typeof Track.event === "function") Track.event("spotlight_open", kind); } catch (x) { /* counting never stops the link */ }
+                // A guide opens in its window, over the page, as from the menu.
+                if (ev._guide && window.Guides && !(e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+                    e.preventDefault();
+                    Guides.open(ev._guide.id);
+                    return;
+                }
                 if (!ev._link || !toHallway(ev._link) || !window.Hallway || typeof Hallway.open !== "function") return;
                 if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
@@ -13935,7 +13965,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             const list = await events;
             const now = Date.now();
-            const on = (Array.isArray(list) ? list : []).concat(articleSpots(), customSpots())
+            const on = (Array.isArray(list) ? list : []).concat(articleSpots(), guideSpots(), customSpots())
                 .filter(ev => live(ev, now))
                 // The Warren's order first (27 Oct 2026), as on the landing page.
                 .sort((a, b) => (place(a) - place(b))
@@ -14025,6 +14055,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setInterval(draw, RECHECK_MS);
         // The articles come on their own request (js/articles.js): drawn in when they land.
         if (window.Articles) Articles.onLoad(() => draw());
+        if (window.Guides) Guides.onLoad(() => draw());
         // The custom spotlights with the settings this page reads anyway (29 Nov 2026; see takeCustoms).
         Api.getSiteSettings().then(s => { if (takeCustoms(s)) draw(); }, () => {});
         /* And again every three minutes with the events (below): the plain
@@ -14054,7 +14085,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setInterval(() => {
             if (document.hidden || asking || !events) return;
             events = null;
-            Promise.all([refreshCustoms(), refreshArticles()]).then(draw);
+            Promise.all([refreshCustoms(), refreshArticles(), refreshGuides()]).then(draw);
         }, 3 * 60 * 1000);
     })();
 
