@@ -278,7 +278,7 @@
                 <section class="guide-section" id="guide-section-${i}">
                     ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
                     ${GuideText.isReveal(s) ? GuideText.revealFigure(s, pic) : s.image ? `
-                        <figure class="guide-figure is-zoomable" title="Click to see it bigger"
+                        <figure class="guide-figure is-zoomable${s.plain ? " is-plain" : ""}" title="Click to see it bigger"
                             role="button" tabindex="0" aria-expanded="false" aria-label="${esc(s.heading ? `Picture: ${s.heading}, bigger` : "Picture, bigger")}">
                             ${pic(s.image, s.heading, "guide-img")}
                         </figure>` : ""}

@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1383 rules, 2284 declarations, hues 288 (surfaces) / 330 (accents).
+   1384 rules, 2285 declarations, hues 288 (surfaces) / 330 (accents).
 */
 :root[data-theme="vice"] {
     --bg-black: #080209;
@@ -4001,6 +4001,11 @@ html[data-theme="vice"][data-light] .guides-pill.guides-draft-pill:where(:not(.c
 [data-theme="vice"] .guide-zoom:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     background: var(--frame-bg);
     box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="vice"] .guide-figure.guide-reveal.is-plain:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
+[data-theme="vice"] .guide-zoom.is-plain:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+    background: none;
 }
 
 [data-theme="vice"] .guide-zoom:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))::after {

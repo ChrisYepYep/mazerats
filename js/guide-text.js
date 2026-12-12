@@ -707,7 +707,7 @@
     function revealFigure(s, img) {
         const label = (s.revealText || "").trim();
         return `
-            <figure class="guide-figure guide-reveal" role="button" tabindex="0" aria-pressed="false"
+            <figure class="guide-figure guide-reveal${s.plain ? " is-plain" : ""}" role="button" tabindex="0" aria-pressed="false"
                 aria-label="${esc(s.heading ? `Picture: ${s.heading}. ${label || REVEAL_TEXT}` : `Picture. ${label || REVEAL_TEXT}`)}"
                 ${label ? "" : "data-default-text"}>
                 <span class="guide-reveal-stack">
@@ -722,10 +722,13 @@
     }
 
     /* The clicks, on whatever holds the guide. A mouse click (or Enter or
-       Space) flips between the two pictures. A touch screen has no hover,
+       Space) reveals the second picture, which goes back to the first by
+       itself after REVEAL_MS (12 Dec 2026, the owner's: a click to flip it
+       back felt laggy); clicking a revealed picture does nothing. A touch screen has no hover,
        so its first tap shows what hovering would (.is-primed: dimmed, "?",
        and "Tap" for the default "Click") and its second tap reveals; a tap
        anywhere else takes the "?" away again. */
+    const REVEAL_MS = 10000;
     function wireReveals(root) {
         if (!root || root.__guideReveals) return;
         root.__guideReveals = true;
@@ -739,6 +742,8 @@
             fig.classList.toggle("is-revealed", revealed);
             fig.classList.toggle("is-primed", primed);
             fig.setAttribute("aria-pressed", String(revealed));
+            clearTimeout(fig._revealBack);
+            if (revealed) fig._revealBack = setTimeout(() => { if (fig.isConnected) set(fig, false, false); }, REVEAL_MS);
         };
         root.addEventListener("pointerdown", e => {
             pointer = e.pointerType || "mouse";
@@ -750,8 +755,8 @@
             if (!fig || !root.contains(fig)) return;
             const touch = pointer === "touch" || pointer === "pen";
             setText(fig, touch);
-            if (fig.classList.contains("is-revealed")) set(fig, false, false);
-            else if (touch && !fig.classList.contains("is-primed")) { setText(fig, true); set(fig, false, true); }
+            if (fig.classList.contains("is-revealed")) return;
+            if (touch && !fig.classList.contains("is-primed")) { setText(fig, true); set(fig, false, true); }
             else set(fig, true, false);
         });
         root.addEventListener("keydown", e => {
@@ -759,8 +764,9 @@
             const fig = e.target.closest && e.target.closest(".guide-reveal");
             if (!fig || e.target !== fig) return;
             e.preventDefault(); // Space would otherwise scroll
+            if (fig.classList.contains("is-revealed")) return;
             setText(fig, false);
-            set(fig, !fig.classList.contains("is-revealed"), false);
+            set(fig, true, false);
         });
     }
 
@@ -792,13 +798,19 @@
         const shade = doc.createElement("div");
         shade.className = "guide-zoom-shade";
         const box = doc.createElement("div");
-        box.className = "guide-zoom" + (whole ? " is-whole" : "");
+        box.className = "guide-zoom" + (whole ? " is-whole" : "") + (fig.classList.contains("is-plain") ? " is-plain" : "");
         box.setAttribute("aria-hidden", "true");
         box.style.cssText = `left:${left}px;top:${top}px;width:${w}px;height:${h}px`;
         const copy = doc.createElement("img");
         copy.src = img.currentSrc || img.src;
         copy.alt = "";
         box.appendChild(copy);
+        /* data-trap-keep: the site's FocusTrap (js/site.js) makes everything
+           at the top of <body> outside the open window inert, and these two
+           went in at the top of <body>: they stayed on screen while every
+           click went through them to the page (12 Dec 2026, the owner's). */
+        shade.setAttribute("data-trap-keep", "");
+        box.setAttribute("data-trap-keep", "");
         doc.body.appendChild(shade);
         doc.body.appendChild(box);
         fig.classList.add("is-zoomed");
@@ -808,8 +820,6 @@
         // The picture's place as a transform of the big box (no layout runs while it flies).
         const at = r => `translate3d(${r.left - left}px, ${r.top - top}px, 0) scale(${r.width / w}, ${r.height / h})`;
         const near = "translate3d(0, 0, 0) scale(1, 1)";
-        const flat = "0 2px 4px rgba(0, 0, 0, 0.25)";
-        const raised = "0 26px 60px rgba(0, 0, 0, 0.55)";
         let running = [];
         const play = (el, frames, ms, ease) => {
             if (still || !el.animate) return null;
@@ -817,7 +827,8 @@
             running.push(a);
             return a;
         };
-        play(box, [{ transform: at(from), boxShadow: flat }, { transform: near, boxShadow: raised }], 620, "cubic-bezier(0.33, 0.9, 0.3, 1)");
+        // Transform and opacity only, so it all runs on the compositor (an animated shadow repainted every frame and stuttered).
+        play(box, [{ transform: at(from) }, { transform: near }], 620, "cubic-bezier(0.33, 0.9, 0.3, 1)");
         play(shade, [{ opacity: 0 }, { opacity: 1 }], 480, "ease-out");
 
         let closing = false;
@@ -826,9 +837,13 @@
             closing = true;
             win.removeEventListener("keydown", onKey, true);
             win.removeEventListener("resize", close);
+            const to = img.getBoundingClientRect();
+            /* Pressed while still flying in: it goes back from where it is
+               now, not from a jump to the end. */
+            const mid = running.length ? win.getComputedStyle(box).transform : "";
             running.forEach(a => a.cancel());
             running = [];
-            const to = img.getBoundingClientRect();
+            if (mid && mid !== "none") box.style.transform = mid;
             const end = () => {
                 box.remove();
                 shade.remove();
@@ -837,8 +852,9 @@
                 fig.title = "Click to see it bigger";
                 fig._zoom = null;
             };
-            const back = to.width ? play(box, [{ transform: near, boxShadow: raised }, { transform: at(to), boxShadow: flat }], 480, "cubic-bezier(0.45, 0, 0.3, 1)") : null;
-            play(shade, [{ opacity: 1 }, { opacity: 0 }], 380, "ease-in");
+            // Moving at once and slowing into its place: one that started slowly read as a lag after the click.
+            const back = to.width ? play(box, [{ transform: near }, { transform: at(to) }], 420, "cubic-bezier(0.25, 0.75, 0.3, 1)") : null;
+            play(shade, [{ opacity: 1 }, { opacity: 0 }], 320, "ease-out");
             if (back) back.onfinish = end; else end();
         }
         function onKey(e) {

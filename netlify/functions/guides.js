@@ -127,7 +127,9 @@ function shape(body) {
            default "Click to reveal." */
         reveal: Boolean(s && s.reveal === true),
         revealImage: cleanImage(s && s.revealImage),
-        revealText: text(s && s.revealText, LIMITS.revealText).replace(/\n+/g, " ")
+        revealText: text(s && s.revealText, LIMITS.revealText).replace(/\n+/g, " "),
+        // Plain (12 Dec 2026, the owner's): the picture as it is, with no corners or edges drawn on it.
+        plain: Boolean(s && s.plain === true)
     })).filter(s => s.heading || s.body || s.image || s.revealImage);
     if (sections.length > LIMITS.sections) return `A guide can have at most ${LIMITS.sections} sections.`;
     // The order guides are listed in; lower first, ties by newest.
@@ -155,7 +157,7 @@ function describe(before, after) {
     if (["title", "category", "summary"].some(f => (before[f] || "") !== (after[f] || ""))) keys.add("text");
     const bs = before.sections || [], as = after.sections || [];
     const words = list => JSON.stringify(list.map(s => [s.heading || "", s.body || ""]));
-    const pics = (g, list) => JSON.stringify([g.thumb || "", list.map(s => [s.image || "", s.reveal ? s.revealImage || "" : ""])]);
+    const pics = (g, list) => JSON.stringify([g.thumb || "", list.map(s => [s.image || "", s.reveal ? s.revealImage || "" : "", s.plain ? 1 : 0])]);
     if (words(bs) !== words(as)) keys.add("sections");
     if (pics(before, bs) !== pics(after, as)) keys.add("images");
     return [...keys];

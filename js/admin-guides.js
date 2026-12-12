@@ -297,7 +297,7 @@
 
     // ------------------------------------------------------------ the form
 
-    const blankSection = () => ({ heading: "", body: "", image: "", reveal: false, revealImage: "", revealText: "" });
+    const blankSection = () => ({ heading: "", body: "", image: "", plain: false, reveal: false, revealImage: "", revealText: "" });
     const hasContent = s => !!(s.heading.trim() || s.body.trim() || s.image || s.revealImage);
 
     // The Address field's handle and the state it keeps across redraws.
@@ -315,7 +315,7 @@
             order: g ? g.order || 0 : 0,
             sections: g && Array.isArray(g.sections) && g.sections.length
                 ? g.sections.map(s => ({
-                    heading: s.heading || "", body: s.body || "", image: s.image || "",
+                    heading: s.heading || "", body: s.body || "", image: s.image || "", plain: s.plain === true,
                     reveal: s.reveal === true, revealImage: s.revealImage || "", revealText: s.revealText || ""
                 }))
                 : [blankSection()]
@@ -505,6 +505,8 @@
                     </div>
                 </div>
                 <div class="admin-field"><span>Picture (shown beside the text)</span>${picHtml(`s${i}`, s.image)}</div>
+                <label class="guides-reveal-switch"><input type="checkbox" data-plain ${s.plain ? "checked" : ""}>
+                    <span><b>Plain picture</b>: shown just as it is, with no rounded corners or edges</span></label>
                 <label class="guides-reveal-switch"><input type="checkbox" data-reveal ${s.reveal ? "checked" : ""}>
                     <span><b>Reveal</b>: show this picture first, and a second one over it when it's clicked</span></label>
                 ${s.reveal ? `
@@ -664,6 +666,10 @@
     formEl.addEventListener("change", e => {
         const t = e.target;
         if (t.dataset.g === "status" && editing) editing.status = t.value;
+        if (t.hasAttribute("data-plain") && editing) {
+            const sec = t.closest("[data-section]");
+            if (sec) editing.sections[Number(sec.dataset.section)].plain = t.checked;
+        }
         if (t.hasAttribute("data-reveal") && editing) {
             const sec = t.closest("[data-section]");
             if (sec) editing.sections[Number(sec.dataset.section)].reveal = t.checked;
@@ -740,7 +746,7 @@
        which a move changes), with the caret where it was; a control the
        redraw took away hands focus to the nearest one left. `fallback`
        (a section index) is for a section that has gone. */
-    const FOCUS_KEYS = ["data-toggle-section", "data-jump-section", "data-dup-section", "data-open-all", "data-close-all", "data-reveal", "data-g", "data-f", "data-address-input", "data-move", "data-remove-section", "data-upload", "data-unpic", "data-add-section", "data-preview"];
+    const FOCUS_KEYS = ["data-toggle-section", "data-jump-section", "data-dup-section", "data-open-all", "data-close-all", "data-plain", "data-reveal", "data-g", "data-f", "data-address-input", "data-move", "data-remove-section", "data-upload", "data-unpic", "data-add-section", "data-preview"];
     function focusSpot() {
         const a = document.activeElement;
         if (!a || !formEl.contains(a) || a === formEl) return null;
@@ -1211,7 +1217,7 @@
                         <section class="guide-section" id="guide-section-${i}">
                             ${s.heading ? `<h4 class="guide-section-title">${esc(s.heading)}</h4>` : ""}
                             ${GuideText.isReveal(s) ? GuideText.revealFigure(s, pic) : s.image ? `
-                                <figure class="guide-figure is-zoomable" title="Click to see it bigger" role="button" tabindex="0" aria-expanded="false">${pic(s.image, s.heading, "guide-img")}</figure>` : ""}
+                                <figure class="guide-figure is-zoomable${s.plain ? " is-plain" : ""}" title="Click to see it bigger" role="button" tabindex="0" aria-expanded="false">${pic(s.image, s.heading, "guide-img")}</figure>` : ""}
                             <div class="guide-body">${GuideText.render(s.body, { level: 5 })}</div>
                         </section>`).join("")}
                     ${sections.length ? "" : `<p class="guides-note">No sections with anything in them yet.</p>`}
