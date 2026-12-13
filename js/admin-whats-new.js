@@ -287,6 +287,11 @@
         window.AdminRecent.toggle(b.dataset.raKey, b.dataset.wnRa);
     });
     document.addEventListener("admin:recent-changed", () => { if (logReady) render(); });
+    /* A maze made an event, or the other way (js/admin.js convertItem): the
+       record's key moved, so the log's Pin and Hide buttons held the old
+       one until the next re-read (13 Dec 2026, the bug scan). Read again,
+       quietly, the archive included. */
+    document.addEventListener("admin:converted", () => { if (mounted && logReady && token()) load(false, true); });
 
     // The editor for one automatic entry's override, under its row.
     function overrideHtml(e) {

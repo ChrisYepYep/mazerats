@@ -3408,16 +3408,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
-    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=4"];
+    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=5"];
 
     /* Sections that live in files of their own and mount themselves when
        they find their panel showing: fetched on first opening, and they
        take it from there. guide-text.js stays a <script>: the maze list and
        the formatting bar use it too. */
     const PANEL_FILES = {
-        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=12"],
+        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=13"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=12", "js/admin-articles.js?v=17", "js/admin-whats-new.js?v=5"],
+        whatsnew: ["js/article-text.js?v=12", "js/admin-articles.js?v=18", "js/admin-whats-new.js?v=6"],
         notifications: ["js/admin-notifications.js?v=2"]
     };
     // A section's files without opening it (12 Dec 2026: Controls' Recently added reads What's New's records).
@@ -7941,7 +7941,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!ids.length) {
             const li = document.createElement("li");
             li.className = "ctl-status";
-            li.textContent = "No events are on the spotlight or waiting for it, and no custom spotlight is on.";
+            li.textContent = "Nothing is on the spotlight or waiting for it.";
             spotOrderList.appendChild(li);
         }
         ids.forEach((id, i) => {
@@ -9053,7 +9053,9 @@ document.addEventListener("DOMContentLoaded", () => {
             overlay.querySelector('[data-choice="yes"]').addEventListener("click", () => finish(true));
             overlay.querySelector('[data-choice="no"]').addEventListener("click", () => finish(false));
             overlay.querySelector(".chrome-close").addEventListener("click", () => finish(false));
-            overlay.addEventListener("click", e => { if (e.target === overlay) finish(false); });
+            /* No close on a click outside the box (13 Dec 2026, the bug
+               scan): what was typed in it was lost. Cancel, × and Escape
+               (holdDialog) still close it. */
         });
     }
 

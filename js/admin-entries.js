@@ -204,7 +204,16 @@
         }
     }
 
+    /* How many reads are out, so a change to the "Each entry for" menu
+       knows whether the read it drops needs doing again (see kindEl). */
+    let loadsOut = 0;
+    let kindSaving = 0;             // "Each entry for" changes still saving; the timer waits
     async function load(opts) {
+        if (!token()) return;
+        loadsOut++;
+        try { return await loadOnce(opts); } finally { loadsOut--; }
+    }
+    async function loadOnce(opts) {
         if (!token()) return;
         const gen = ++loadGen;
         const mine = sessionNo;
@@ -348,6 +357,13 @@
         const id = kindPick = kindEl.querySelector("#entries-kind-event").value;
         const album = e.target.value === "album";
         const mine = sessionNo;
+        /* A read already out (the once-a-minute one, say) carries the old
+           choice and could land after this save, showing it again (13 Dec
+           2026, the bug scan). It is dropped, and read again once this is
+           answered. */
+        const dropped = loadsOut > 0;
+        loadGen++;
+        kindSaving++;
         e.target.disabled = true;
         try {
             const out = await Api.setEventEntryAlbum(token(), id, album);
@@ -357,8 +373,12 @@
         } catch (err) {
             if (mine !== sessionNo) return;
             if (!sessionGone(err)) flash(`Not changed: ${(err && err.message) || "something went wrong"}`, true);
+        } finally {
+            kindSaving--;
         }
+        if (mine !== sessionNo) return;
         renderKind();
+        if (dropped && mine === sessionNo && token()) load({ auto: true });
     });
 
     /* A name looked for is looked for under every status: whoever lost their
@@ -951,7 +971,7 @@
         if (!token()) return;
         if (!panelTimer) {
             panelTimer = setInterval(() => {
-                if (panel.hidden || document.hidden || !token() || busy) return;
+                if (panel.hidden || document.hidden || !token() || busy || kindSaving) return;
                 /* Not under the Prize Wheel (1 Nov 2026, the bug scan): the
                    list is out of sight, and a session that ran out mid-draw
                    answered this read 401, whose lock-out closed the wheel on
@@ -968,6 +988,18 @@
         else render();
     }
     new MutationObserver(onShownChange).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+
+    /* A maze made an event, or an event a maze (js/admin.js convertItem):
+       the event menus here were read once, so the new event wasn't listed
+       until the next sign-in (13 Dec 2026, the bug scan). The list of events
+       is read again: now if the panel is showing, else when it is next
+       shown (load fetches events whenever the list is empty). */
+    document.addEventListener("admin:converted", () => {
+        events = [];
+        if (!token()) return;
+        if (!panel.hidden && !busy) load({ auto: true });
+        else loadedAt = 0;
+    });
 
     /* The badge: entries nobody has looked at, read on its own once Warren
        has signed in, as Missing Pieces' is. One small count. */

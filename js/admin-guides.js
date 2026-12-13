@@ -938,7 +938,14 @@
         } else if (t.closest("[data-remove-section]") && i >= 0) {
             const s = editing.sections[i];
             const ed = editing;
-            if (hasContent(s) && !await ask(`Remove section ${i + 1}${s.heading ? ` ("${esc(s.heading)}")` : ""}? ${s.image && s.revealImage ? "Its pictures are" : "Its picture is"} deleted when you save.`, { danger: true })) return;
+            /* Only the pictures the save will really delete: an uploaded one
+               that nothing else in the guide uses. A duplicated section
+               shares its pictures with the copy, and the save keeps them. */
+            const elsewhere = new Set([editing.thumb, editing.spotlightImage,
+                ...editing.sections.filter(o => o !== s).flatMap(o => [o.image, o.revealImage])].filter(Boolean));
+            const doomedPics = [...new Set([s.image, s.revealImage])].filter(src => src && keyOf(src) && !elsewhere.has(src)).length;
+            const picNote = doomedPics ? ` ${doomedPics > 1 ? "Its pictures are" : "Its picture is"} deleted when you save.` : "";
+            if (hasContent(s) && !await ask(`Remove section ${i + 1}${s.heading ? ` ("${esc(s.heading)}")` : ""}?${picNote}`, { danger: true })) return;
             // Answered after a wait: still this edit, and still that section.
             if (editing !== ed || editing.sections[i] !== s) return;
             const spot = focusSpot();

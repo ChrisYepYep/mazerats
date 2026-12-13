@@ -71,6 +71,7 @@
     let stored = null;          // as last saved (null for a new one)
     let snapshot = "";
     const uploaded = new Set(); // keys uploaded during this edit
+    const parked = new Map();   // article id -> uploads of a refused (409) save, see submit
     let session = 0;            // which edit is open (see js/admin-guides.js)
     let uploading = 0;
     let saving = false;
@@ -235,6 +236,12 @@
         try {
             await call(`${URL_}?id=${encodeURIComponent(a.id)}`, "DELETE");
             const doomed = keysIn(a);
+            // A refused save's pictures, waiting for an edit that will
+            // never come now.
+            if (parked.has(a.id)) {
+                parked.get(a.id).forEach(k => doomed.add(k));
+                parked.delete(a.id);
+            }
             if (editing && stored && stored.id === a.id) {
                 uploaded.forEach(k => doomed.add(k));
                 closeEditor(true);
@@ -293,6 +300,11 @@
         if (saving) return;
         if (editing) discardUploads();
         newSession();
+        // A refused save's pictures become this edit's to keep or clear.
+        if (a && parked.has(a.id)) {
+            parked.get(a.id).forEach(k => uploaded.add(k));
+            parked.delete(a.id);
+        }
         stored = a || null;
         editing = copyOf(a);
         addressState = {};
@@ -1070,7 +1082,19 @@
             btn.disabled = false;
             if (sessionGone(err)) return;
             if (err.status === 409) {
-                showError("Someone else saved this article since you opened it. Your edits are still here: copy anything you need, then Cancel and Edit it again to see their version.");
+                /* The pictures this edit uploaded are parked against the
+                   article, as the guides editor does, rather than left in
+                   `uploaded`, where Cancel (the step this message asks for)
+                   deleted them. The next edit of the article takes them on
+                   as its own (openEditor); its Save or Cancel clears
+                   whatever it does not use. */
+                if (stored) {
+                    const p = parked.get(stored.id) || new Set();
+                    uploaded.forEach(k => p.add(k));
+                    parked.set(stored.id, p);
+                    uploaded.clear();
+                }
+                showError("Someone else saved this article since you opened it. Your edits are still here: copy anything you need, then Cancel and Edit it again to see their version. Pictures you uploaded are kept until that next edit is saved or cancelled.");
                 saving = false;
                 await load();
                 return;
@@ -1146,7 +1170,11 @@
         const mz = mazes.find(m => m.id === a.mazeId);
         const words = ArticleText.plain(a.body).split(/\s+/).filter(Boolean).length;
         const author = stored ? stored.author || "" : (typeof window.AdminUsername === "function" ? window.AdminUsername() : "");
-        const day = stored && stored.publishedAt ? new Date(stored.publishedAt) : new Date();
+        /* A draft has no Published day and wears the Draft badge, as its
+           draft link shows it on the site (js/articles.js); a published one
+           shows the day it went public, or today if this save publishes it. */
+        const draft = a.status !== "published";
+        const day = draft ? new Date(NaN) : stored && stored.publishedAt ? new Date(stored.publishedAt) : new Date();
         /* Updated (at the text's foot) and the meta line's Event dates, as js/articles.js gives
            them (editedDay, eventDays there): Updated from the saved copy, so
            it shows once a change after publishing has been saved. */
@@ -1186,7 +1214,7 @@
                                 <div class="room-tags art-actions">${ev ? `<span class="modal-share-btn"><span class="modal-share-label">Linked event</span></span>` : ""}${mz ? `<span class="modal-share-btn"><span class="modal-share-label">Linked maze</span></span>` : ""}<span class="modal-share-btn"><span class="modal-share-label">Share</span></span></div>
                             </div>
                             <div class="modal-meta">
-                                <div class="modal-meta-items art-meta"><span class="status-badge art-badge">Article</span><span>Published: ${esc(shortDay(day, true, "UTC"))}</span>${evDays ? `<span>Event: ${esc(evDays)}</span>` : ""}${words ? `<span>Reading time: ${Math.max(1, Math.round(words / 200))} min</span>` : ""}${pics.length > 1 ? `<span>${pics.length} pictures</span>` : ""}</div>
+                                <div class="modal-meta-items art-meta"><span class="status-badge art-badge">Article</span>${draft ? `<span class="status-badge art-draft-badge">Draft</span>` : ""}${isNaN(day) ? "" : `<span>Published: ${esc(shortDay(day, true, "UTC"))}</span>`}${evDays ? `<span>Event: ${esc(evDays)}</span>` : ""}${words ? `<span>Reading time: ${Math.max(1, Math.round(words / 200))} min</span>` : ""}${pics.length > 1 ? `<span>${pics.length} pictures</span>` : ""}</div>
                                 <div class="room-desc-panel">
                                     <div class="room-desc-box"><div class="room-desc-full art-text${a.justify ? " is-justified" : ""}">${body.innerHTML}${edited ? `<p class="art-updated">Updated: ${esc(edited)}</p>` : ""}</div></div>
                                     ${stripped ? `<div class="gallery-strip">${topHtml ? '<span class="art-strip-draw active"></span>' : ""}${pics.map((g, i) => `<img src="${esc(g.image)}" alt=""${i === 0 && !topHtml ? ' class="active"' : ""}>`).join("")}</div>` : ""}
@@ -1198,7 +1226,7 @@
             </div></body></html>`;
         previewEl.innerHTML = `
             <div class="guides-preview-bar art-preview-bar">
-                <span class="admin-subheading">Preview: the article as it opens on the site${a.status === "draft" ? " (a draft: only you can see it)" : ""}</span>
+                <span class="admin-subheading">Preview: the article as it opens on the site${draft ? " (a draft: only people with its link can see it)" : ""}</span>
                 <button type="button" class="admin-action-pill" data-close-preview>Close preview</button>
             </div>
             <iframe class="art-preview-frame" title="Preview of the article" loading="eager"></iframe>`;
@@ -1337,9 +1365,17 @@
         },
         isDirty: () => !!dirty(),
         isSaving: () => saving,
-        close() { if (editing) closeEditor(); },
+        close() {
+            if (editing) closeEditor();
+            const leftover = [];
+            parked.forEach(set => set.forEach(k => leftover.push(k)));
+            parked.clear();
+            if (leftover.length) forget(leftover);
+        },
         reset() {
             loadGen++;
+            // Another account's pictures: left, not deleted with this one's token.
+            parked.clear();
             uploaded.clear();
             if (editing) closeEditor(true);
             articles = [];

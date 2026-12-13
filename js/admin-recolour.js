@@ -1178,7 +1178,9 @@ window.AdminRecolour = (function () {
        the browser's own CSSOM, so "rgb(107, 83, 39)" on one side is
        "rgb(107, 83, 39)" on the other, and the keys line up. */
     const SCOPED = /\[data-theme=(["']?)[a-z]+\1\]\s?/g;
-    const normSel = (sel) => String(sel).replace(SCOPED, "").replace(/\s+/g, " ").trim();
+    // (13 Dec 2026) the theme sheets also wrap each selector in the console guard,
+    // :where(:not(.console-frame,…)), since 11 Dec; strip it too or almost no rule matches.
+    const normSel = (sel) => String(sel).replace(SCOPED, "").replace(/:where\(:not\(\.console-frame[^)]*\)\)/g, "").replace(/\s+/g, " ").trim();
     const COLOURS = /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/g;
     // The art's brown test, as recolour.js's recolourImage has it.
     const isBrownPx = (h, s) => s >= 0.06 && h >= 12 && h <= 62;
