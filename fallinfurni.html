@@ -22,7 +22,7 @@
     <!-- Error reporting, first, and the build it was deployed as: see the
          note on these two lines in home.html's <head> (28 Sept 2026). -->
     <meta name="mazerats:build" content="dev">
-    <script src="/js/error-report.js?v=6"></script>
+    <script src="/js/error-report.js?v=7"></script>
     <!-- EMBEDDED, in the homepage's window (25 Oct 2026, js/ff-window.js):
          /fallinfurni/play?embed=1 inside a frame shows the game and nothing
          else — no site header, no page around it (css/fallinfurni.css,
@@ -632,7 +632,7 @@
 
          Wrapped in try/catch: localStorage throws outright in some privacy modes,
          and a colour scheme is not worth a blank page. -->
-    <link rel="stylesheet" href="css/style.css?v=15">
+    <link rel="stylesheet" href="css/style.css?v=29">
     <link rel="stylesheet" href="css/maintenance-warn.css?v=3">
     <link id="theme-css" rel="stylesheet" blocking="render">
     <script>
@@ -1817,12 +1817,12 @@
     <!-- The shared chrome's own dependencies, in home.html's order: site.js
          reads EventStatus for the header's ticker and Api for everything, and
          the console reads PrivacyContent for its privacy page. -->
-    <script src="js/api.js?v=5"></script>
+    <script src="js/api.js?v=8"></script>
     <script src="js/event-status.js?v=2"></script>
     <script src="js/privacy-content.js?v=16"></script>
     <script src="js/palette-wear.js?v=2"></script>
-    <script src="js/skin-wear.js?v=1"></script>
-    <script src="js/site.js?v=4"></script>
+    <script src="js/skin-wear.js?v=2"></script>
+    <script src="js/site.js?v=5"></script>
     <!-- Dropdowns open the site's own list, not the browser's. After site.js,
          whose EscapeLayers it registers with. -->
     <script src="js/select-list.js?v=3"></script>
@@ -1833,7 +1833,7 @@
          list from it and does nothing at all without it. -->
     <script src="js/dead-ends.js?v=3"></script>
     <script src="js/custom-scrollbar.js?v=4"></script>
-    <script src="js/console.js?v=12"></script>
+    <script src="js/console.js?v=13"></script>
     <!-- The console's Add Maze Info, Missing Pieces and Profile pages, as on
          home.html. After console.js, whose window.MazeConsole they use. -->
     <script src="js/console-info.js?v=3"></script>

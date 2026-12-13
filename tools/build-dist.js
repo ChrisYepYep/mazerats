@@ -57,6 +57,9 @@ const PRIVATE_PAGES = ["dungeon.html"];
 const SKIP = new Set([
     "assets/ariadne-levels", "assets/console-sounds.mp4", "assets/img/promo",
     "js/rat-race-epic.js", "js/dungeon.js",
+    // the Volter TTFs (13 Dec 2026 scan): only tools/dev-console.ps1 reads them, from the checkout;
+    // every page and the Hallway's font table use the WOFF2s beside them
+    "assets/fonts/VolterGoldfish.ttf", "assets/fonts/VolterGoldfishBold.ttf",
     // what a Hallway publish (tools/hallway-editor/publish.js) builds beside the live
     // app/ and lift/ and swaps in, should one have stopped part way (9 Nov 2026)
     "assets/hallway/app.new", "assets/hallway/app.old", "assets/hallway/lift.new", "assets/hallway/lift.old",

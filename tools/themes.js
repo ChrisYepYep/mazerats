@@ -1643,6 +1643,14 @@ function rules(css) {
             const name = head.split(/[\s(]/)[0];
             if (name === "@font-face" || name === "@keyframes" || name === "@-webkit-keyframes") {
                 i = skipBlock(css, brace);
+                /* An @media holding only @font-face (the Volter size-adjust
+                   pair) closes right after one: leave it here too, or its
+                   "}" was read as the start of the next selector and the
+                   rules after it inherited the @media. */
+                if (at) {
+                    const next = css.slice(i).match(/^\s*\}/);
+                    if (next) { i += next[0].length; at = null; atDepth = 0; }
+                }
                 continue;
             }
             at = head; atDepth = 1; i = brace + 1;
@@ -1693,6 +1701,12 @@ function buildCss(recoloured) {
     let ruleCount = 0, declCount = 0;
 
     for (const rule of rules(css)) {
+        /* Classic-only selectors (html:not([data-theme])) are left out: a copy
+           scoped html[data-theme=…]:not([data-theme]) matched nothing here,
+           but js/guide-text.js applyLook rewrites [data-theme="…"] onto a
+           guide's window, which has no data-theme, and there it matched. */
+        rule.selector = rule.selector.split(",").filter(one => !/^\s*html:not\(\[data-theme\]\)/.test(one)).join(",").trim();
+        if (!rule.selector) continue;
         /* A rule whose colour carries meaning is not recoloured — but it is
            RE-EMITTED, unchanged, at the theme's specificity.
 

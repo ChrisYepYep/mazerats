@@ -22909,7 +22909,6 @@ body[data-page="admin"] .ctl-seg .btn-enter-mini {
 .glyphs-body,
 .guides-body { max-height: min(clamp(380px, 76vh, 760px), calc(100dvh - 110px)); }
 .progress-body { max-height: min(clamp(380px, 70vh, 620px), calc(100dvh - 110px)); }
-.guides-preview .guides-body { max-height: none; }
 /* ...but the line above is unconditional, so it also capped a portrait
    phone at 76vh (617px at 375x812), beating the phone blocks' own
    calc(100dvh - 110px) (702px) by coming later. Restated for phones

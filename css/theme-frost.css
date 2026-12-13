@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1387 rules, 2290 declarations, hues 214 (surfaces) / 196 (accents).
+   1374 rules, 2276 declarations, hues 214 (surfaces) / 196 (accents).
 */
 :root[data-theme="frost"] {
     --bg-black: #02060c;
@@ -596,15 +596,6 @@ html[data-theme="frost"] body a.header-badge.header-home-link:focus-visible:wher
     border-width: 13px;
 }
 
-html[data-theme="frost"]:not([data-theme]) .chrome-nav-top .chrome-nav-btn:not(.active)::before {
-    filter: sepia(0.25) saturate(0.5) brightness(0.95) contrast(1.05);
-}
-
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .chrome-nav-top .chrome-nav-btn:not(.active) {
-    color: #04080d;
-    text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.3);
-}
-
 [data-theme="frost"] .chrome-nav-btn-mazes.active .chrome-nav-icon {
     content: url('../assets/img/frost/mazes_icon_active.png?v=8d8298db');
 }
@@ -757,32 +748,6 @@ html[data-theme="frost"]:not([data-theme]):not([data-dark]) .chrome-nav-top .chr
 
 [data-theme="frost"] .status-archive:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: var(--danger-text);
-}
-
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .opening-card .opening-name,
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .opening-game .opening-name {
-    color: #c2d3da;
-}
-
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .opening-card .opening-sub,
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .opening-game .opening-sub,
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .updatelog-change:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: #cbd6da;
-}
-
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-open:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-upcoming:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: #aac291;
-}
-
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-past:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-unknown:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: #d0d6d8;
-}
-
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-closed:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.status-archive:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: #d7e5eb;
 }
 
 [data-theme="frost"] .status-live:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
@@ -1596,14 +1561,8 @@ html[data-theme="frost"]:not([data-theme]):not([data-dark]) .timeline-badge.stat
     color: var(--amber-bright);
 }
 
-html[data-theme="frost"]:not([data-theme]) .room-links-refs-text a:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: color-mix(in srgb, var(--amber-bright), var(--parchment) 50%);
-}
-
 [data-theme="frost"] .room-links-refs-text a:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-[data-theme="frost"] .room-links-refs-text a:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .room-links-refs-text a:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .room-links-refs-text a:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
+[data-theme="frost"] .room-links-refs-text a:focus-visible:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: #ffffff;
     text-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
 }
@@ -2611,27 +2570,6 @@ html[data-theme="frost"][data-theme="vice"][data-gta-loader] .site-loader .site-
 
 [data-theme="frost"] .modal-article-origin a:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: var(--amber-bright);
-}
-
-html[data-theme="frost"]:not([data-theme]) .modal-article-title:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-body h3:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-body h4:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-body h5:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-body h6:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-body a:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: color-mix(in srgb, var(--amber-bright), var(--parchment) 50%);
-}
-
-html[data-theme="frost"]:not([data-theme]) .modal-article-kicker:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-origin a:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-source a:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: color-mix(in srgb, var(--amber-text), var(--parchment) 60%);
-}
-
-html[data-theme="frost"]:not([data-theme]) .modal-article-body a:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-origin a:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)),
-html[data-theme="frost"]:not([data-theme]) .modal-article-source a:hover:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: var(--parchment);
 }
 
 [data-theme="frost"] .admin-article-status {
@@ -3745,14 +3683,6 @@ html[data-theme="frost"]:not([data-theme]) .modal-article-source a:hover:where(:
 
 [data-theme="frost"] .guess-board-span:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
     color: var(--unknown-text);
-}
-
-html[data-theme="frost"]:not([data-theme]) .guess-board-span:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: var(--parchment-dim);
-}
-
-html[data-theme="frost"]:not([data-theme]) .guess-board-rank:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {
-    color: var(--amber-text);
 }
 
 [data-theme="frost"] .saved-toggle:where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *)) {

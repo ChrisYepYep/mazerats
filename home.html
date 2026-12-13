@@ -28,7 +28,7 @@
          on Netlify, and sent with every report so the Errors tab can say
          which deploy a failure started with. -->
     <meta name="mazerats:build" content="dev">
-    <script src="/js/error-report.js?v=6"></script>
+    <script src="/js/error-report.js?v=7"></script>
     <!-- The charset comes before even the gate. A browser only honours a
          charset declaration inside the first 1024 bytes of the document;
          past that it has already guessed an encoding and may re-parse the
@@ -720,7 +720,7 @@
 
          Wrapped in try/catch: localStorage throws outright in some privacy modes,
          and a colour scheme is not worth a blank page. -->
-    <link rel="stylesheet" href="css/style.css?v=28">
+    <link rel="stylesheet" href="css/style.css?v=29">
     <link rel="stylesheet" href="css/hallway.css?v=1">
     <link rel="stylesheet" href="css/streak.css?v=1">
     <link rel="stylesheet" href="css/maintenance-warn.css?v=3">
@@ -2104,12 +2104,12 @@
 
     <script src="js/rooms-data.js?v=2"></script>
     <script src="js/events-data.js?v=2"></script>
-    <script src="js/api.js?v=5"></script>
+    <script src="js/api.js?v=8"></script>
     <script src="js/event-status.js?v=2"></script>
     <script src="js/privacy-content.js?v=16"></script>
     <script src="js/palette-wear.js?v=2"></script>
-    <script src="js/skin-wear.js?v=1"></script>
-    <script src="js/site.js?v=4"></script>
+    <script src="js/skin-wear.js?v=2"></script>
+    <script src="js/site.js?v=5"></script>
     <!-- Dropdowns open the site's own list, not the browser's. After site.js,
          whose EscapeLayers it registers with. -->
     <script src="js/select-list.js?v=3"></script>
@@ -2130,7 +2130,7 @@
     <script src="js/guide-text.js?v=11"></script>
     <!-- Pets on profiles (11 Dec 2026), before home.js, which draws the Profiles window with it. -->
     <script src="js/profile-pets.js?v=1"></script>
-    <script src="js/home.js?v=26"></script>
+    <script src="js/home.js?v=27"></script>
     <script src="js/style-tab.js?v=1"></script>
     <script src="js/custom-scrollbar.js?v=4"></script>
     <script src="js/letter-jump.js?v=2"></script>
@@ -2142,11 +2142,11 @@
     <script src="js/console-profile.js?v=2"></script>
     <script src="js/mazer-card.js?v=2"></script>
     <!-- The Guides window. guide-text.js is loaded above, before home.js. -->
-    <script src="js/guides.js?v=13"></script>
+    <script src="js/guides.js?v=14"></script>
     <!-- The Articles window (2 Nov 2026): article-text.js reads an article's
          text (the guides' format and its own blocks), articles.js is the window. -->
-    <script src="js/article-text.js?v=11"></script>
-    <script src="js/articles.js?v=14"></script>
+    <script src="js/article-text.js?v=12"></script>
+    <script src="js/articles.js?v=15"></script>
     <script src="js/hallway.js?v=2"></script>
     <!-- The Alt Codes window. Needs nothing but site.js's EscapeLayers. -->
     <script src="js/glyphs.js?v=3"></script>
@@ -2178,7 +2178,7 @@
     <!-- The two-minute warning before Maintenance moves an open page to the landing page (30 Oct 2026). -->
     <script src="js/maintenance-warn.js?v=6"></script>
     <!-- The offline archive (2 Nov 2026): registers /sw.js and says when the page is offline. Last, after every opener it guards. -->
-    <script src="js/offline.js?v=4"></script>
+    <script src="js/offline.js?v=5"></script>
     <script src="/js/presence-live.js?v=3" defer></script>
 </body>
 </html>
