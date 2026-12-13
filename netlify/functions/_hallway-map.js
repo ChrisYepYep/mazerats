@@ -97,7 +97,8 @@ const tilesOf = p => { try { return Parts.tiles(p); } catch (e) { return [[p.x, 
 const seatAt = (l, x, y) => (Array.isArray(l.props) ? l.props : []).find(p => p && SEATS.has(p.k) && tilesOf(p).some(t => t[0] === x && t[1] === y)) || null;
 const facing = p => { const r = Parts.rotOf(p); return p.k === "sofa" || p.k === "ghsofa" || p.k === "ghchair" ? (r ? 2 : 4) : [2, 4, 6, 0][r]; };
 function seatReachable(l, X, Y, f) {
-    const p = seatAt(l, X, Y); if (!p) return false; const [dx, dy] = DIRS[facing(p)];
+    /* a seat whose rot isn't a whole number (1.5, "x") faced nowhere and threw, taking every Lost Property start with it (13 Dec scan) */
+    const p = seatAt(l, X, Y); if (!p) return false; const [dx, dy] = DIRS[facing(p)] || DIRS[2];
     const direct = [[X + dx, Y + dy], ...(dx ? [[X + dx, Y - 1], [X + dx, Y + 1], [X, Y - 1], [X, Y + 1]] : [[X - 1, Y + dy], [X + 1, Y + dy], [X - 1, Y], [X + 1, Y]])], via = [];
     for (const q of [[X - 1, Y], [X + 1, Y], [X, Y - 1], [X, Y + 1]]) if (seatAt(l, q[0], q[1])) via.push([q[0] - 1, q[1]], [q[0] + 1, q[1]], [q[0], q[1] - 1], [q[0], q[1] + 1]);
     return [...direct, ...via].some(([a, b]) => f(a, b));

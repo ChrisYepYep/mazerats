@@ -56,6 +56,7 @@ const ID = /^[\w .:'-]{1,60}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_CLUE_MS = 8000;
 const CLUE = /^c\d{1,3}$/;
+const MAX_FIND = 1430;          // the most one find scores: hallway-lost.js pointsFor (100 + 900 for speed at its 20 s floor, rounded, + 3 x 150)
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -103,6 +104,10 @@ function cleanBody(body) {
     /* a day after tomorrow is a wrong clock, not a day: it would hold the count still for good (8 Nov 2026) */
     const latest = new Date(Date.now() + 36 * 3600e3).toISOString().slice(0, 10);
     if (l && typeof l === "object" && DAY.test(l.day || "") && l.day <= latest && Number.isInteger(l.streak) && l.streak >= 0 && l.streak < 100000) out.lost = { day: l.day, streak: l.streak, shelf: ids(l.shelf), points: num(l.points), best: num(l.best), missed: num(l.missed), coins: coins(l.coins), told: l.told === true };
+    /* (13 Dec scan) what a page's totals can honestly be, as they're taken on an account's first merge: no find is worth more than
+       MAX_FIND (hallway-lost.js pointsFor's most), so no more points than that for each thing handed in, and no more of a coin than were
+       handed in. A new account posting 999,999,999 once had it kept, and the Warren's Hallway figures added it up */
+    if (out.lost) { const o = out.lost; o.best = Math.min(o.best, MAX_FIND); o.points = Math.min(o.points, o.streak * MAX_FIND); for (const k of Object.keys(o.coins)) { o.coins[k] = Math.min(o.coins[k], o.streak); if (!o.coins[k]) delete o.coins[k]; } }
     if (body.hunts && typeof body.hunts === "object" && !Array.isArray(body.hunts)) {
         for (const [id, h] of Object.entries(body.hunts).slice(0, 50)) {
             if (!ID.test(id) || id.includes(".") || !h || typeof h !== "object") continue;

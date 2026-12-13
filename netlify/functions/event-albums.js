@@ -140,8 +140,13 @@ async function picture(event, db, body) {
     const kind = E.sniff(raw);
     const clean = kind && strip(raw, kind.mime);
     if (!clean) return json(400, { error: `Picture ${n} couldn't be read. Use PNG or JPG.`, n });
-    const little = bytesOf(body.small);
-    const littleKind = little && little.length <= SMALL_MAX ? E.sniff(little) : null;
+    const littleRaw = bytesOf(body.small);
+    const littleSniff = littleRaw && littleRaw.length <= SMALL_MAX ? E.sniff(littleRaw) : null;
+    /* Stripped as the full picture is (13 Dec 2026, the bug scan): the small
+       copy is served by the same public link, and went out with whatever
+       notes (a camera's place, say) the sender's file carried. */
+    const little = littleSniff ? strip(littleRaw, littleSniff.mime) : null;
+    const littleKind = little ? littleSniff : null;
 
     const quota = await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, clean.length, QUOTA);
     if (typeof quota !== "function") {

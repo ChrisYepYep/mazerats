@@ -79,6 +79,7 @@ const crypto = require("crypto");
 // A draft's secret link (12 Dec 2026): 24 hex characters, unguessable.
 const newDraftKey = () => crypto.randomBytes(12).toString("hex");
 const DRAFT_KEY = /^[a-f0-9]{24}$/;
+const UNREAD = Symbol("unread");     // a draft lookup the database could not answer
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -233,10 +234,23 @@ exports.handler = async (event) => {
            from a list read in the last second. */
         const fresh = Object.prototype.hasOwnProperty.call(params, "fresh");
         const freshRead = fresh && !full && await hasAccount(event).catch(() => false);
-        if (fresh && !full && !freshRead && publicMemo && Date.now() - publicMemo.at < FRESH_LIST_MS) {
+        const draftAsk = Object.prototype.hasOwnProperty.call(params, "draft") && !full;
+        // Never for a draft's link (13 Dec 2026, the bug scan): ?fresh&draft= was answered with the public list.
+        if (fresh && !full && !freshRead && !draftAsk && publicMemo && Date.now() - publicMemo.at < FRESH_LIST_MS) {
             const res = cachedJson(event, publicMemo.list, { cache: false });
-            res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh" };
+            res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh|draft" };
             return res;
+        }
+        /* A draft link that opens nothing is answered before the whole list
+           is read (13 Dec 2026, the bug scan): ?draft= is never cached, so
+           each made-up key was a read of every article for anybody asking. */
+        if (draftAsk) {
+            const key = String(params.draft || "");
+            const there = DRAFT_KEY.test(key)
+                ? await articles.findOne({ draftKey: key }, { projection: { _id: 0, id: 1 } }).catch(e => { console.error("articles: draft lookup failed", e); return UNREAD; })
+                : null;
+            if (there === UNREAD) return json(503, { error: "The articles couldn't be read just now." });
+            if (!there) return json(404, { error: "That draft link doesn't open anything. It may have been reset." });
         }
         const readAt = Date.now();
         let list;

@@ -130,6 +130,10 @@ const call = async (method, body, headers = {}) => { const r = await handler({ h
       docs.set("p7", { playerId: "p7", rev: 1, lost: { streak: 1, points: 300, best: 300 } }); me = { id: "p7" };
       r = await call("POST", { lost: { day: "2026-11-09", streak: 3, shelf: [], points: 900, best: 250, missed: 0 } }); assert.equal(r.body.lost.points, 900, "guest totals over a desk-made row"); assert.equal(r.body.lost.best, 300, "the larger best"); assert.equal(r.body.lost.streak, 3);
       r = await call("POST", { lost: forged }); assert.equal(r.body.lost.points, 900, "and not again"); assert.equal(r.body.lost.streak, 3);
+      /* (13 Dec scan) a new account's first save held to what its hand-ins could score: 1430 a find at most (pointsFor's own most) */
+      me = { id: "p8" }; r = await call("POST", { lost: { ...forged, streak: 2 } });
+      assert.equal(r.body.lost.best, 1430, "best held to one find's most"); assert.equal(r.body.lost.points, 2 * 1430, "points held to two finds' most"); assert.deepStrictEqual(r.body.lost.coins, { CF_10_coin_gold: 2 }, "no more coins than were handed in");
+      { const lostPath = require("path").join(__dirname, "..", "netlify", "functions", "hallway-lost.js"); const src = require("fs").readFileSync(lostPath, "utf8"); assert.ok(/const MIN_SECS = 20;/.test(src) && /const LIMIT_SECS = 15 \* 60;/.test(src) && /150 \* Math\.max\(0, 3 -/.test(src), "pointsFor unchanged, so 1430 is still its most"); }
       me = { id: "p2" }; }
     /* (10 Nov scan, server finding 7) closed: no writes */
     { siteState = "coming-soon"; require("../netlify/functions/_hallway-open")._reset(); const r2 = await call("POST", { scraps: ["zz"] }); assert.equal(r2.status, 403, "closed: refused"); siteState = "live"; require("../netlify/functions/_hallway-open")._reset(); }

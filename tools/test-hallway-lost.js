@@ -25,7 +25,7 @@ const coll = name => ({
     async updateOne(f, u, o = {}) { let d = store[name].find(x => matches(x, f)); if (!d) { if (!o.upsert) return { matchedCount: 0 }; d = { ...f }; for (const [k, v] of Object.entries(u.$setOnInsert || {})) d[k] = clone(v); store[name].push(d); } upd(d, u); return { matchedCount: 1 }; },
     async insertOne(d) { inserts++; if (name === "hallway_lost_visitors" && store[name].some(x => x.n === d.n)) { const e = new Error("dup"); e.code = 11000; throw e; } store[name].push(clone(d)); },
     async deleteOne(q) { const i = store[name].findIndex(d => matches(d, q)); if (i >= 0) store[name].splice(i, 1); },
-    async createIndex() {}, collectionName: name
+    async createIndex() {}, async indexes() { return []; }, async dropIndex() {}, collectionName: name
 });
 const fakes = {
     "./_db": { getDb: async () => ({ collection: n => n === "players" ? { findOne: async q => players[q.id] || null, find: q => ({ toArray: async () => Object.entries(players).filter(([id]) => !q.id || !q.id.$in || q.id.$in.includes(id)).map(([id, p]) => ({ id, ...p })) }) } : coll(n) }), ensureUniqueIndex: async () => {}, ensureTtlIndex: async () => {} },

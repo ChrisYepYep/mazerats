@@ -168,7 +168,8 @@ async function archivePage() {
         } catch (e) { /* the next place */ }
     }
     const site = String(process.env.DEPLOY_URL || originOf()).replace(/\/+$/, "");
-    const res = await fetch(`${site}/home`, { headers: { "User-Agent": "mazerats-share" } });
+    // Bounded (13 Dec 2026, the bug scan): a hung fetch held the page past the function's own limit.
+    const res = await fetch(`${site}/home`, { headers: { "User-Agent": "mazerats-share" }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw new Error(`share: home.html fetch answered ${res.status}`);
     pageCache = await res.text();
     return pageCache;

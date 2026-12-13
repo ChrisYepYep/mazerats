@@ -23,9 +23,11 @@ const TIMEOUT = 6000, AHEAD_DAYS = 42, MAX = 10;
 const LEET_CDN = "public, durable, s-maxage=60, stale-while-revalidate=120";
 const ONE = { cdn: LEET_CDN, vary: "_" };
 
-async function call(url, opts = {}) {
+/* `read` (13 Dec 2026, the bug scan) runs inside the deadline too: the timer used to be cleared once the headers came, so a calendar
+   whose body then stalled held the function until the platform killed it, with no answer and nothing for the edge to keep. */
+async function call(url, opts = {}, read = r => r) {
     const ac = new AbortController(), t = setTimeout(() => ac.abort(), TIMEOUT);
-    try { return await fetch(url, { ...opts, signal: ac.signal }); } finally { clearTimeout(t); }
+    try { return await read(await fetch(url, { ...opts, signal: ac.signal })); } finally { clearTimeout(t); }
 }
 
 /* ---- the calendar ---- */
@@ -114,7 +116,7 @@ async function handler(event) {
     try {
         const now = Date.now();
         const [cal, live] = await Promise.all([
-            call("https://api.twitch.tv/helix/schedule/icalendar?broadcaster_id=" + ID).then(async r => { if (r.status === 404) return ""; if (!r.ok) throw new Error("calendar " + r.status); return r.text(); }),
+            call("https://api.twitch.tv/helix/schedule/icalendar?broadcaster_id=" + ID, {}, async r => { if (r.status === 404) return ""; if (!r.ok) throw new Error("calendar " + r.status); return r.text(); }),
             isLive().catch(() => false)
         ]);
         const times = schedule(cal, now), on = times.find(t => Date.parse(t.start) <= now && now < Date.parse(t.end));

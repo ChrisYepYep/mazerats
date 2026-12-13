@@ -33,7 +33,7 @@
    =========================================================== */
 "use strict";
 const { getDb, ensureUniqueIndex } = require("./_db");
-const { isAuthorized, canWrite, refuseWrite, UNAUTHORIZED } = require("./_auth");
+const { isAuthorized, canWrite, refuseWrite, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
 const { checkRecord } = require("./_url");
 const { assignSlugs, settleSlug, idFor, loadRetired, retireAddresses, PROJECTION: SLUG_FIELDS } = require("./_slugs");
@@ -185,8 +185,8 @@ async function moveRefs(db, from, oldId, to, newId) {
         const fromF = from === "maze" ? "mazeId" : "eventId", toF = to === "maze" ? "mazeId" : "eventId";
         let n = 0;
         for (const row of await a.find({ [fromF]: oldId }).toArray()) {
-            const set = row[toF] ? {} : { [toF]: newId };
-            await a.updateOne({ _id: row._id }, { $set: set, $unset: { [fromF]: "" } });
+            // No empty $set (13 Dec 2026, the bug scan): a server before 5.0 refuses one, and the link stayed.
+            await a.updateOne({ _id: row._id }, row[toF] ? { $unset: { [fromF]: "" } } : { $set: { [toF]: newId }, $unset: { [fromF]: "" } });
             n++;
         }
         return n;
@@ -313,5 +313,20 @@ async function handler(event) {
     return json(200, { to, record: saved, moved: addresses, refs });
 }
 
-exports.handler = require("./_errors").withErrorReporting("convert", handler);
+/* A failure answers in JSON (13 Dec 2026, the bug scan): a throw (the
+   database dropping, or the account check unable to say who is asking) went
+   out as the platform's bare 502 with a stack trace, which the Warren's box
+   could not show. A move that stopped part-way may have left the record in
+   both lists, so the message says to look before trying again. */
+async function guarded(event) {
+    try {
+        return await handler(event);
+    } catch (e) {
+        if (isAuthUnavailable(e)) return AUTH_UNAVAILABLE;
+        console.error("convert: failed", e);
+        return json(503, { error: "The conversion couldn't finish just now. Reload the Warren and check both lists before trying again." });
+    }
+}
+
+exports.handler = require("./_errors").withErrorReporting("convert", guarded);
 exports._test = { newFields, blockersOf, OWN, COMMON };

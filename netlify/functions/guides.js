@@ -61,6 +61,7 @@ const crypto = require("crypto");
 // A draft's secret link (12 Dec 2026): 24 hex characters, unguessable.
 const newDraftKey = () => crypto.randomBytes(12).toString("hex");
 const DRAFT_KEY = /^[a-f0-9]{24}$/;
+const UNREAD = Symbol("unread");     // a draft lookup the database could not answer
 // Never in the public copy: who saved what, the save counter, the address book, the draft link.
 const publicGuide = ({ updatedBy, createdBy, rev, publicCopy, slugAliases, slugManual, draftKey, _id, ...g }) => g;
 
@@ -249,6 +250,19 @@ exports.handler = async (event) => {
             const res = cachedJson(event, publicMemo.list, { cache: false });
             res.headers = { ...res.headers, "Netlify-Vary": "query=full|fresh|draft" };
             return res;
+        }
+        /* A draft link that opens nothing is answered before the whole list
+           is read (13 Dec 2026, the bug scan): ?draft=<anything> is never
+           cached, so each made-up key was a read of every guide and the
+           retired addresses for anybody asking. */
+        const draftAsk = Object.prototype.hasOwnProperty.call(params, "draft") && !full;
+        if (draftAsk) {
+            const key = String(params.draft || "");
+            const there = DRAFT_KEY.test(key)
+                ? await guides.findOne({ draftKey: key }, { projection: { _id: 0, id: 1 } }).catch(e => { console.error("guides: draft lookup failed", e); return UNREAD; })
+                : null;
+            if (there === UNREAD) return { statusCode: 503, headers: { ...SECURITY_HEADERS, "Cache-Control": "no-store" }, body: JSON.stringify({ error: "The guides couldn't be read just now." }) };
+            if (!there) return { statusCode: 404, headers: { ...SECURITY_HEADERS, "Cache-Control": "no-store" }, body: JSON.stringify({ error: "That draft link doesn't open anything. It may have been reset." }) };
         }
         const readAt = Date.now();
         let list;
