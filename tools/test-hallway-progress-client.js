@@ -22,9 +22,9 @@ const load0 = Module._load; Module._load = function (req, parent, ...r) { if (fa
 const { handler } = require(path.join(__dirname, "..", "netlify", "functions", "hallway-progress.js"));
 
 /* the page: localStorage, fetch to the handler, and timers we run by hand */
-const ls = new Map(), timers = []; let posts = 0;
+const ls = new Map(), timers = []; let posts = 0, failPosts = false;
 const localStorage = { getItem: k => ls.has(k) ? ls.get(k) : null, setItem: (k, v) => ls.set(k, String(v)), removeItem: k => ls.delete(k) };
-const fetch = async (url, o = {}) => { if (o.method === "POST") posts++; const r = await handler({ httpMethod: o.method || "GET", headers: { host: "x.test" }, body: o.body }); return { ok: r.statusCode < 400, status: r.statusCode, json: async () => JSON.parse(r.body) }; };
+const fetch = async (url, o = {}) => { if (o.method === "POST") { posts++; if (failPosts) throw new TypeError("Failed to fetch"); } const r = await handler({ httpMethod: o.method || "GET", headers: { host: "x.test" }, body: o.body }); return { ok: r.statusCode < 400, status: r.statusCode, json: async () => JSON.parse(r.body) }; };
 const win = { localStorage, fetch, setTimeout: (f, ms) => { timers.push({ f, at: clock + ms }); return timers.length; }, clearTimeout: id => { if (timers[id - 1]) timers[id - 1].f = null; }, console };
 win.window = win; vm.createContext(win);
 /* a guest finished the whole hunt in this browser */
@@ -37,6 +37,7 @@ const runTimers = async () => { const due = timers.filter(t => t.f && t.at <= cl
     const P = win.HallwayProgress; await P.load(); for (let i = 0; i < 20; i++) await settle();
     assert.deepStrictEqual(docs.get("p1").hunts.keys.found, [], "the first save starts the hunt's clock (15 Nov scan: clue 0 waits MIN_CLUE_MS from it)");
     assert.ok(ls.has("hallway-progress"), "what's still to go stays in the browser meanwhile");
+    assert.deepStrictEqual(JSON.parse(ls.get("hallway-progress")), { hunts: { keys: { found: ["c0", "c1", "c2"] } } }, "and only the guest's own clues of it, nothing of the account's (13 Dec scan)");
     assert.equal(P.get().hunts.keys.done, true, "the page still shows it found");
     clock += 9000; await runTimers(); assert.deepStrictEqual(docs.get("p1").hunts.keys.found, ["c0"], "sent again: clue 0");
     clock += 9000; await runTimers(); assert.deepStrictEqual(docs.get("p1").hunts.keys.found, ["c0", "c1"], "sent again: the next clue");
@@ -47,9 +48,28 @@ const runTimers = async () => { const due = timers.filter(t => t.f && t.at <= cl
     MAP.hunts.push({ id: "two", clues: [{}, {}] });
     P.save({ hunts: { two: { found: ["c0"] } } }); for (let i = 0; i < 20; i++) await settle(); clock += 3000;
     P.save({ hunts: { two: { found: ["c0", "c1"], done: true } } }); for (let i = 0; i < 20; i++) await settle();
-    assert.deepStrictEqual(docs.get("p1").hunts.two.found, [], "too soon for either");
+    assert.deepStrictEqual(docs.get("p1").hunts.two.found, [], "too soon for either"); assert.ok(!ls.has("hallway-progress"), "waiting in the page, not the browser (13 Dec scan)");
     clock += 9000; await runTimers(); assert.deepStrictEqual(docs.get("p1").hunts.two.found, ["c0"], "the catch-up takes clue 0");
     clock += 9000; await runTimers(); assert.equal(docs.get("p1").hunts.two.done, true, "sent again, it finishes");
+    assert.ok(!ls.has("hallway-progress"), "clues found signed in are caught up from the page, never kept in the browser (13 Dec scan)");
+    /* (13 Dec scan) a signed-in save that fails stays in the page and goes again later in the visit; the browser's guest copy never gets it,
+       so the next guest on this computer doesn't see the account's progress and the next account to sign in doesn't have it merged */
+    failPosts = true; P.save({ scraps: ["s9"] }); for (let i = 0; i < 20; i++) await settle();
+    assert.ok(!ls.has("hallway-progress"), "a failed save signed in isn't written to the browser");
+    assert.ok(!(docs.get("p1").scraps || []).includes("s9") && P.get().scraps.includes("s9"), "not saved yet, still shown");
+    clock += 10000; await runTimers(); assert.ok(!(docs.get("p1").scraps || []).includes("s9"), "still failing: tried again, kept");
+    failPosts = false; clock += 20000; await runTimers();
+    assert.ok(docs.get("p1").scraps.includes("s9"), "the next try lands it"); assert.ok(!ls.has("hallway-progress"), "and the browser still has nothing");
+    let n2 = posts; clock += 200000; await runTimers(); assert.equal(posts, n2, "nothing more once it's saved");
+    failPosts = true; P.save({ scraps: ["s10"] }); for (let i = 0; i < 20; i++) await settle(); failPosts = false;
+    P.save({ scraps: ["s11"] }); for (let i = 0; i < 20; i++) await settle();
+    assert.ok(docs.get("p1").scraps.includes("s10") && docs.get("p1").scraps.includes("s11"), "the next save takes the failed one with it");
+    n2 = posts; clock += 200000; await runTimers(); assert.equal(posts, n2, "and no retry is left waiting");
+    assert.ok(!ls.has("hallway-progress"), "the browser is still clean");
+    /* a guest's save still goes in the browser */
+    const ls2 = new Map(), guest = { ...win, localStorage: { getItem: k => ls2.has(k) ? ls2.get(k) : null, setItem: (k, v) => ls2.set(k, String(v)), removeItem: k => ls2.delete(k) } };
+    guest.window = guest; vm.createContext(guest); vm.runInContext(fs.readFileSync(path.join(__dirname, "hallway-editor", "progress.js"), "utf8"), guest);
+    guest.HallwayProgress.save({ scraps: ["g1"] }); assert.deepStrictEqual(JSON.parse(ls2.get("hallway-progress")).scraps, ["g1"], "a guest's save is kept in the browser");
     /* (15 Nov scan) two clues 40 tiles apart on one floor, found by a real walker 20 s apart: the second waits the walk (19 s), and lands
        on the first catch-up after it */
     MAP.hunts.push({ id: "far", clues: [{ level: "g", x: 0, y: 0, art: "note" }, { level: "g", x: 40, y: 0, art: "note" }] });

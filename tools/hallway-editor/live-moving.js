@@ -126,6 +126,8 @@
         const out = { key, pts: route, seg, len, secs: len / SPEED }; routes.set(l, out); return out;
     }
     const along = (r, d) => { let lo = 0, hi = r.seg.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (r.seg[m] <= d) lo = m; else hi = m; } const k = (d - r.seg[lo]) / Math.max(1e-6, r.seg[hi] - r.seg[lo]), a = r.pts[lo], b = r.pts[hi]; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; };
+    /* the ?ssdebug=1 readout's frame loop, set below: it runs only while the screensaver does (13 Dec scan) */
+    let ssDebug = null;
     function ssStart() {
         const map = LIVE.map; if (!map || screensaver.on || !LIVE.walker) return false;
         /* never inside a maze room (15 Nov scan, rooms R5): the Menu says so itself (play.js) */
@@ -150,11 +152,11 @@
             small.className = "hw-ss-plate"; const plate = document.createElement("img"); const pb = "/assets/img/hallway-plate-" + (tap ? "tap" : "key"); plate.src = pb + ".png"; plate.srcset = pb + ".png 1x, " + pb + "@2x.png 2x"; plate.alt = words; plate.width = tap ? 458 : 710; plate.height = 56;      /* the plates' own sizes (29 Nov: their lettering spaced out, previews/export.html) */
             plate.addEventListener("error", () => { small.className = "hw-ss-hint"; small.textContent = words; }); small.appendChild(plate); t.append(big, small); (document.getElementById("stage") || document.body).appendChild(t); }
         screensaver.title.classList.remove("on"); void screensaver.title.offsetWidth; screensaver.title.classList.add("on");
-        LIVE.wake(); if (screensaver.phase !== "still") screensaver.raf = requestAnimationFrame(dvdTick); return true;
+        LIVE.wake(); if (screensaver.phase !== "still") screensaver.raf = requestAnimationFrame(dvdTick); if (ssDebug) ssDebug.start(); return true;
     }
     const stillSS = matchMedia("(prefers-reduced-motion: reduce)");
     function ssEnd() {
-        if (!screensaver.on) return; screensaver.on = false; cancelAnimationFrame(screensaver.raf); document.body.classList.remove("hw-screensaver"); if (screensaver.title) screensaver.title.classList.remove("on"); const w = screensaver.was;      /* the light is left as it is: the screensaver never holds one, and clearing it turned the Basement's lights back on after its scare (29 Nov scan) */
+        if (!screensaver.on) return; screensaver.on = false; cancelAnimationFrame(screensaver.raf); if (ssDebug) ssDebug.stop(); document.body.classList.remove("hw-screensaver"); if (screensaver.title) screensaver.title.classList.remove("on"); const w = screensaver.was;      /* the light is left as it is: the screensaver never holds one, and clearing it turned the Basement's lights back on after its scare (29 Nov scan) */
         if (w.zoom && LIVE.zoomRaw) LIVE.zoomRaw(w.zoom);      /* your own zoom back */
         LIVE.camera(w.cam.x, w.cam.y); LIVE.holdCamera(false); LIVE.markActive(); LIVE.wake();
     }
@@ -233,9 +235,12 @@
     const SS_DEBUG = (() => { try { return new URLSearchParams(location.search).get("ssdebug") === "1" || localStorage.getItem("hallway-ssdebug") === "1"; } catch (e) { return false; } })();
     if (SS_DEBUG) {
         const box = document.createElement("pre"); box.style.cssText = "position:fixed;left:8px;top:8px;z-index:99999;margin:0;padding:8px 10px;background:rgba(0,0,0,.8);color:#9f9;font:12px/1.35 Consolas,monospace;pointer-events:none;white-space:pre"; box.hidden = true; document.body.appendChild(box);
-        let gaps = [], last = 0, steps = 0, lastXY = "", t0 = performance.now();
-        const loop = now => { requestAnimationFrame(loop); if (!screensaver.on) { box.hidden = true; gaps = []; last = 0; return; } if (last) gaps.push(now - last); last = now; const xy = screensaver.X + "," + screensaver.Y; if (xy !== lastXY) { steps++; lastXY = xy; } };
-        requestAnimationFrame(loop);
+        let gaps = [], last = 0, steps = 0, lastXY = "", t0 = performance.now(), raf = 0;
+        /* started by ssStart and stopped by ssEnd (13 Dec scan: it ran every frame for the whole visit) */
+        const off = () => { cancelAnimationFrame(raf); raf = 0; box.hidden = true; gaps = []; last = 0; };
+        const loop = now => { if (!screensaver.on) { off(); return; } raf = requestAnimationFrame(loop); if (last) gaps.push(now - last); last = now; const xy = screensaver.X + "," + screensaver.Y; if (xy !== lastXY) { steps++; lastXY = xy; } };
+        ssDebug = { start() { if (!raf) { gaps = []; last = 0; steps = 0; t0 = performance.now(); raf = requestAnimationFrame(loop); } }, stop: off };
+        if (screensaver.on) ssDebug.start();
         setInterval(() => { if (!screensaver.on || gaps.length < 10) return; const g = [...gaps].sort((a, b) => a - b), med = g[g.length >> 1], p95 = g[Math.floor(g.length * .95)], drop = gaps.filter(x => x > med * 1.5).length, secs = (performance.now() - t0) / 1000, P = window.__hwPaint || { n: 0, ms: 0, max: 0 };
             const cv = document.getElementById("view"), r = cv && cv.getBoundingClientRect(), frac = v => Math.abs(v - Math.round(v)).toFixed(2);
             box.textContent = [

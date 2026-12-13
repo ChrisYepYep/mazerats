@@ -44,25 +44,35 @@
                spot it lies on now, so a carried one was refused and then lost on the next visit, kept for this one only. Signed in, it's the account's */
             const had = { ...state, key: false }, both = merge(online, had);
             state = both; tell();
-            /* anything found as a guest goes up once, then the browser's copy is done with */
-            if (JSON.stringify(both) !== JSON.stringify(merge(blank(), online))) { try { const v = await post(both); state = merge(state, v); localStorage.removeItem(KEY); tell(); catchUp(v); } catch (e) { /* kept in the browser for next time */ } } else { try { localStorage.removeItem(KEY); } catch (e) { /* fine */ } }
+            /* anything found as a guest goes up once, then the browser's copy is done with. Only the guest's own clues of a hunt the server
+               is still behind on stay in it till they're caught up, so a reload carries on from them; nothing of the account's goes in
+               (13 Dec scan: the next guest on that computer saw it, and the next account to sign in had it merged in) */
+            if (JSON.stringify(both) !== JSON.stringify(merge(blank(), online))) { try { const v = await post(both); state = merge(state, v); keepGuestHunts(had, v); tell(); catchUp(v); } catch (e) { /* kept in the browser for next time */ } } else { try { localStorage.removeItem(KEY); } catch (e) { /* fine */ } }
             return state;
         })();
         return ready;
     }
     /* The server takes a hunt's clues one a save, at least 8 seconds after the one before (9 Nov 2026 scan, finding 4), so a guest's hunt
        merged at sign-in, or two clues found close together, leave it behind what's been found here. While it is, the hunts it's behind on
-       go again every CATCH_UP_MS, and are kept in the browser meanwhile so a reload carries on from them. Done when it has them all. */
+       go again every CATCH_UP_MS. Done when it has them all. A guest's own clues merged at sign-in are kept in the browser meanwhile
+       (keepGuestHunts); ones found signed in are kept in this page only (13 Dec scan: the browser is shared with whoever comes next). */
     const CATCH_UP_MS = 9000, HUNT_CLUE = /^c\d+$/; let catchTimer = 0, idle = 0;
     function behind(v) {
         const out = {};
         for (const [id, h] of Object.entries(state.hunts || {})) { const s = v && v.hunts && v.hunts[id]; if (!s || s.done) continue; const mine = (h.found || []).filter(k => HUNT_CLUE.test(k)); if (mine.some(k => !(s.found || []).includes(k))) out[id] = { found: mine, n: (s.found || []).length }; }
         return out;
     }
+    /* after the sign-in merge: the browser's copy keeps only the hunts the server is behind on, with only the clues the guest found here */
+    function keepGuestHunts(guest, v) {
+        try {
+            const b = behind(v), hunts = {};
+            for (const id of Object.keys(b)) { const g = ((guest.hunts || {})[id] || {}).found || [], mine = g.filter(k => HUNT_CLUE.test(k)); if (mine.length) hunts[id] = { found: mine }; }
+            if (Object.keys(hunts).length) localStorage.setItem(KEY, JSON.stringify({ hunts })); else localStorage.removeItem(KEY);
+        } catch (e) { /* this visit only */ }
+    }
     function catchUp(v) {
         clearTimeout(catchTimer); const b = behind(v), ids = Object.keys(b);
         if (!ids.length) { idle = 0; return; }
-        try { const had = JSON.parse(localStorage.getItem(KEY) || "null") || {}; localStorage.setItem(KEY, JSON.stringify({ ...had, hunts: { ...(had.hunts || {}), ...Object.fromEntries(ids.map(id => [id, { found: b[id].found }])) } })); } catch (e) { /* this visit only */ }
         catchTimer = setTimeout(() => {
             post({ hunts: Object.fromEntries(ids.map(id => [id, { found: b[id].found }])) }).then(r => {
                 state = merge(state, r); tell();
@@ -73,13 +83,25 @@
                    kept from an earlier failed save too) */
                 const still = behind(r), caught = ids.filter(id => !still[id]);
                 if (caught.length) { try { const had = JSON.parse(localStorage.getItem(KEY) || "null"); if (had && typeof had === "object") { const hs = { ...(had.hunts || {}) }; for (const id of caught) delete hs[id]; const rest = { ...had, hunts: hs }; if (!Object.keys(hs).length) delete rest.hunts; if (Object.keys(rest).length) localStorage.setItem(KEY, JSON.stringify(rest)); else localStorage.removeItem(KEY); } } catch (e) { /* fine */ } }
-            }).catch(() => { /* kept in the browser for next time */ });
+            }).catch(unsaved);
         }, CATCH_UP_MS);
     }
+    /* A signed-in save that fails is kept in this page and the whole of it sent again later in the visit (13 Dec scan: it used to go into the
+       browser's guest copy, where the next guest on that computer saw the account's progress and the next account to sign in had it merged).
+       Only a guest's progress is ever written to the browser. Tries again after 10 s, 20 s, 40 s... (up to 2 minutes apart, six times), with
+       the next save, and when the tab comes back into view. */
+    let owed = false, retryTimer = 0, retries = 0;
+    function unsaved() {
+        owed = true; clearTimeout(retryTimer); if (retries >= 6) return;
+        retryTimer = setTimeout(() => { retryTimer = 0; if (owed) { retries++; flush(); } }, Math.min(120000, 10000 * 2 ** retries));
+    }
+    const sent = (v, hunts) => { state = merge(state, v); tell(); if (hunts) catchUp(v); };
+    /* the key goes only with the spot it was picked up from (takeKey), so not here */
+    function flush() { owed = false; clearTimeout(retryTimer); post({ ...state, key: false }).then(v => { if (!owed) retries = 0; sent(v, true); }).catch(unsaved); }
     function save(part) {
         state = merge(state, merge(blank(), { ...state, ...part, hunts: part.hunts || {}, scraps: part.scraps || [], lost: part.lost || state.lost, key: !!part.key }));
         tell();
-        if (signedIn) post(part).then(v => { state = merge(state, v); tell(); if (part.hunts) catchUp(v); }).catch(() => writeLocal(state));
+        if (signedIn) { if (owed) { retries = 0; flush(); } else post(part).then(v => sent(v, !!part.hunts)).catch(unsaved); }
         else writeLocal(state);
         return state;
     }
@@ -106,6 +128,6 @@
         fresh = Promise.race([(async () => { try { const r = await fetch(FN, { credentials: "same-origin", headers: { Accept: "application/json" } }); if (!r.ok) return state; const v = await r.json(); setClock(v); state = merge(state, v); tell(); } catch (e) { /* what's here will do */ } return state; })(), new Promise(res => setTimeout(() => res(state), 4000))]).finally(() => { fresh = null; });
         return fresh;
     }
-    if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (!document.hidden && signedIn) refresh(); });
+    if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (!document.hidden && signedIn) { if (owed) { retries = 0; flush(); } refresh(); } });
     window.HallwayProgress = { load, save, takeKey, refresh, get clockOffset() { return clockOffset; }, get: () => state, get signedIn() { return signedIn; }, onChange(f) { listeners.add(f); return () => listeners.delete(f); }, _merge: merge, _blank: blank };
 })();

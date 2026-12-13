@@ -163,7 +163,9 @@ function score(a, b) {
             if (url && url.startsWith(OLD) && item.className) classByLarge.set(url.slice(OLD.length), item.className);
         }
     }
-    const rainSrc = fs.readFileSync(path.join(ROOT, "js", "furni-rain.js"), "utf8");
+    /* js/furni-rain.js was deleted 13 Dec 2026 (dead since 26 Oct); skip it when it's gone. */
+    const rainPath = path.join(ROOT, "js", "furni-rain.js");
+    const rainSrc = fs.existsSync(rainPath) ? fs.readFileSync(rainPath, "utf8") : "";
     const rainMatch = [...rainSrc.matchAll(/\["([a-z0-9-]+)", \[([^\]]+)\]\]/g)];
     for (const m of rainMatch) {
         // Old-style views only. The new list's single-word classnames

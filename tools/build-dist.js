@@ -57,6 +57,11 @@ const PRIVATE_PAGES = ["dungeon.html"];
 const SKIP = new Set([
     "assets/ariadne-levels", "assets/console-sounds.mp4", "assets/img/promo",
     "js/rat-race-epic.js", "js/dungeon.js",
+    // Quiz Night's cues as WAV (13 Dec 2026): js/quiz-audio.js plays the MP3s beside them; the WAVs stay in git as the masters
+    // (re-encode with tools/quiz-audio-wrap.js then tools/quiz-audio-wav2mp3.ps1)
+    "assets/quiz-audio/correct.wav", "assets/quiz-audio/intro.wav", "assets/quiz-audio/lifeline.wav", "assets/quiz-audio/lock.wav",
+    "assets/quiz-audio/question-in.wav", "assets/quiz-audio/question.wav", "assets/quiz-audio/suspense.wav",
+    "assets/quiz-audio/winner.wav", "assets/quiz-audio/winner-xmas.wav", "assets/quiz-audio/wrong.wav",
     // the Volter TTFs (13 Dec 2026 scan): only tools/dev-console.ps1 reads them, from the checkout;
     // every page and the Hallway's font table use the WOFF2s beside them
     "assets/fonts/VolterGoldfish.ttf", "assets/fonts/VolterGoldfishBold.ttf",
@@ -153,7 +158,9 @@ for (const page of fs.readdirSync(OUT).filter(n => /\.html$/i.test(n))) {
         for (const way of new Set(floors.map(l => (l.colour ? "hex:" + l.colour : l.way)))) for (let f = 0; f < 6; f++) { const file = encodeURIComponent(way).replace(/%/g, "_") + "-" + f + ".png"; if (!fs.existsSync(path.join(HW, "lift", file))) problems.push(`assets/hallway/lift/${file} is not in dist/`); }
         const workerFile = path.join(HW, "app", "renderer-worker.js");
         if (!fs.existsSync(workerFile)) problems.push("assets/hallway/app/renderer-worker.js is not in dist/");
-        else { const art = /const ART_FILES = (\[.*?\]);\r?\n/.exec(fs.readFileSync(workerFile, "utf8")); if (!art) problems.push("assets/hallway/app/renderer-worker.js has no ART_FILES list"); else for (const f of JSON.parse(art[1])) if (!fs.existsSync(path.join(HW, "app", "art", f))) problems.push(`assets/hallway/app/art/${f} is not in dist/`); }
+        /* as written (const ART_FILES = [...];) or as build-minify leaves it (const ART_FILES=[...]; with more after it on the line, 13 Dec
+           2026 scan): the names are plain quoted paths, in either quote */
+        else { const art = /\bconst\s+ART_FILES\s*=\s*\[([^\]]*)\]/.exec(fs.readFileSync(workerFile, "utf8")), names = art && [...art[1].matchAll(/"([^"\\]*)"|'([^'\\]*)'/g)].map(m => m[1] !== undefined ? m[1] : m[2]); if (!art || !names.length) problems.push("assets/hallway/app/renderer-worker.js has no ART_FILES list"); else for (const f of names) if (!fs.existsSync(path.join(HW, "app", "art", f))) problems.push(`assets/hallway/app/art/${f} is not in dist/`); }
         for (const page of ["play.html", "edit.html"]) {
             const file = path.join(HW, "app", page);
             if (!fs.existsSync(file)) { problems.push(`assets/hallway/app/${page} is not in dist/`); continue; }

@@ -51,8 +51,31 @@ const path = require("path");
 const { minify } = require("terser");
 const CleanCSS = require("clean-css");
 
-const ROOT = path.resolve(__dirname, "..");
+const ROOT = process.env.BUILD_MINIFY_ROOT ? path.resolve(process.env.BUILD_MINIFY_ROOT) : path.resolve(__dirname, "..");
 const DIRS = ["js", "css"];
+/* The Hallway's own scripts (13 Dec 2026 scan): play.html loads 34 of them,
+   448KB gzipped as written and about 310KB without the comments, and the
+   Warren editor's renderer-worker.js goes 212KB -> 133KB. Its .js files only,
+   every folder below app/ but art/ (pictures and the font table); the same
+   comments-only terser pass as js/. Nothing there reads its own source or
+   a comment's text: renderer-worker.js's modules are functions it calls,
+   not text it evaluates, and its ART_FILES list is read by build-dist with
+   the commas and quotes terser leaves. play.html and edit.html themselves
+   are left as written; tools/hallway-editor, which the functions bundle
+   (live-key.js and the rest), is never touched.
+   BUILD_MINIFY_ROOT: a copy of the site to minify instead of this checkout,
+   to try it by hand (with --force) without touching the working tree. */
+const HALLWAY_APP = "assets/hallway/app";
+function hallwayScripts(abs, rel = "") {
+    const out = [];
+    if (!fs.existsSync(abs)) return out;
+    for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+        const r = rel ? rel + "/" + e.name : e.name;
+        if (e.isDirectory()) { if (r !== "art") out.push(...hallwayScripts(path.join(abs, e.name), r)); }
+        else if (/\.js$/.test(e.name)) out.push(r);
+    }
+    return out;
+}
 
 // Netlify sets both of these in every build; nothing else does.
 const onNetlify = process.env.NETLIFY === "true" || Boolean(process.env.DEPLOY_PRIME_URL);
@@ -209,6 +232,26 @@ async function minifyHtml(html, file) {
             rows.push([dir + "/" + name, Buffer.byteLength(source), Buffer.byteLength(output)]);
             if (!dryRun) fs.writeFileSync(file, output, "utf8");
         }
+    }
+    // The Hallway's scripts (see HALLWAY_APP above), failing the build the same way.
+    for (const rel of hallwayScripts(path.join(ROOT, HALLWAY_APP))) {
+        const name = HALLWAY_APP + "/" + rel;
+        const file = path.join(ROOT, HALLWAY_APP, rel);
+        const source = fs.readFileSync(file, "utf8");
+        let output;
+        try {
+            output = await minifyJs(source, name);
+        } catch (err) {
+            console.error("  !! " + name + " will not parse: " + err.message);
+            failed.push(name);
+            before += Buffer.byteLength(source);
+            after += Buffer.byteLength(source);
+            continue;
+        }
+        before += Buffer.byteLength(source);
+        after += Buffer.byteLength(output);
+        rows.push([name, Buffer.byteLength(source), Buffer.byteLength(output)]);
+        if (!dryRun) fs.writeFileSync(file, output, "utf8");
     }
     // The pages at the root, after the stamp above has been written into them.
     for (const name of fs.readdirSync(ROOT)) {
