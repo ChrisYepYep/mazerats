@@ -2161,7 +2161,7 @@ body[data-page="home"] .hero { padding-top: 18px; }
 .welcome-countdown-label {
     margin: 0 0 9px;
     font-family: 'Silkscreen', monospace;
-    font-size: 0.7rem;
+    font-size: 0.6875rem;
     letter-spacing: 1.2px;
     text-transform: uppercase;
     color: var(--parchment);
@@ -2384,7 +2384,7 @@ body[data-page="home"] .hero { padding-top: 18px; }
 .btn-enter span {
     font-family: 'Silkscreen', monospace;
     font-weight: 700;
-    font-size: 0.9rem;
+    font-size: 1rem;
     letter-spacing: 1.5px;
     text-transform: uppercase;
     color: #fff8ec;
@@ -2405,7 +2405,7 @@ body[data-page="home"] .hero { padding-top: 18px; }
     display: inline-block;
     font-family: 'Silkscreen', monospace;
     font-weight: 700;
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     letter-spacing: 0.5px;
     text-decoration: none;
     padding: 11px 26px;
@@ -7984,7 +7984,7 @@ html:not([data-theme]) .room-links-refs-text a:focus-visible {
     border-radius: 3px;
     box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.4);
     font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     line-height: 1;
     color: var(--parchment);
     cursor: var(--cursor-pointer);
@@ -10633,7 +10633,7 @@ body[data-page="admin"] .search-box input {
     right: 0;
     text-align: center;
     font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
-    font-size: 0.4rem;
+    font-size: 0.375rem;
     font-weight: 400;
     /* Was #7b4a00, 3.81:1 on the inactive tabs' gold, kept by the owner's
        call on 27 Oct and 2 Nov 2026. Darkened on his "fix" of 4 Dec 2026
@@ -11874,7 +11874,7 @@ body[data-page="admin"] .site-footer p {
 .modal-article-kicker {
     margin: 0 0 4px;
     font-family: 'Silkscreen', monospace;
-    font-size: 0.55rem;
+    font-size: 0.5rem;
     letter-spacing: 1px;
     text-transform: uppercase;
     color: var(--amber-text);
@@ -11922,7 +11922,7 @@ body[data-page="admin"] .site-footer p {
     /* One size for all of them. The source's heading levels are decorative
        rather than structural — an article opens on an h3 — so honouring the
        ladder would only make the first thing in the panel the biggest. */
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     line-height: 1.4;
     color: var(--amber-bright);
 }
@@ -12760,7 +12760,7 @@ body[data-page="admin"] #activity-sessions {
     margin: 0 0 9px;
     font-family: 'Silkscreen', monospace;
     font-weight: 700;
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     letter-spacing: 0.06em;
     line-height: 1.5;
     color: var(--amber-bright);
@@ -13709,7 +13709,7 @@ body[data-page="admin"] #activity-sessions {
    the burger above instead. */
 .side-spine-arrow {
     font-family: 'Silkscreen', monospace;
-    font-size: 0.42rem;
+    font-size: 0.5rem;
     line-height: 1;
     transform: rotate(0deg);
     transition: transform 0.3s ease;
@@ -13782,7 +13782,7 @@ body[data-page="admin"] #activity-sessions {
     margin: 14px 0 4px;
     padding: 0 7px;
     font-family: 'Silkscreen', monospace;
-    font-size: 0.55rem;
+    font-size: 0.5rem;
     letter-spacing: 0.14em;
     text-transform: uppercase;
     /* Was #8a6a3d, 2.3:1 on the card. The badge's ink, 5.5:1 (30 Sept
@@ -13809,7 +13809,7 @@ body[data-page="admin"] #activity-sessions {
     border-radius: 3px;
     color: #1a0f04;
     font-family: 'Silkscreen', monospace;
-    font-size: 0.62rem;
+    font-size: 0.625rem;
     letter-spacing: 0.14em;
     text-transform: uppercase;
     text-align: left;
@@ -16422,6 +16422,15 @@ html:not([data-theme]) .guess-board-rank { color: var(--amber-text); }
 /* Two classes, because the window also wears .progress-window for its
    chrome, and that rule (further down) sets the narrower width. */
 .progress-window.guides-window { width: min(760px, 94vw); max-width: min(760px, 94vw); }
+/* On whole pixels (13 Dec 2026, the bug scan). The overlay centres the
+   window, and a window an odd number of pixels shorter than the overlay
+   (or of a fractional height: the list's line-heights) landed on a half
+   pixel, top 85.5px, where a 1x screen draws the titlebar's one-pixel dots
+   in two shades. Its height is rounded up to an even number of pixels,
+   plus one when the viewport's own height is odd, so the space left over
+   halves to a whole number. At most 2px more of the frame's fill at the
+   foot. A browser without calc-size() ignores it and centres as before. */
+.progress-window.guides-window { height: calc-size(auto, round(up, size, 2px) + mod(100dvh, 2px)); }
 
 .guides-body {
     padding: 18px 20px 22px;
@@ -16701,6 +16710,15 @@ html[data-light] .guides-pill.guides-draft-pill { color: #6a4a10; }
     color: var(--amber-bright);
 }
 .guide-section-title:focus { outline: none; }
+/* Lifted for the classic browns (13 Dec 2026, the bug scan), as the
+   article's headings were on 30 Oct: --amber-bright on the guide window's
+   --frame-bg measured 3.91:1, short of 4.5:1 for 16.8px type. Mixed halfway
+   to --parchment: 4.7:1, measured. Classic only (tools/themes.js leaves
+   html:not([data-theme]) rules out), so every palette, a guide's own look
+   and dark mode keep theirs. */
+html:not([data-theme]) .guide-section-title {
+    color: color-mix(in srgb, var(--amber-bright), var(--parchment) 50%);
+}
 
 /* A section with a picture sets it in a column to the right of its text,
    under the heading, so the room sits beside the words that describe it
@@ -21716,43 +21734,6 @@ body.is-logging-out #admin-rail .admin-tab:not(.admin-tab-user) {
 body.is-logging-out,
 body.is-logging-out * {
     cursor: progress !important;
-}
-
-/* ---------- Fallin' Furni, Coming Soon: the seats that fall ----------
-
-   js/furni-rain.js drops them when the side menu's Fallin' Furni row is
-   pressed before the game opens. A fixed layer over everything that takes
-   no clicks, so nothing underneath stops working while they fall. Above the
-   windows (320 is the furni card) so they fall in front of whatever is open. */
-.furni-rain {
-    position: fixed;
-    inset: 0;
-    z-index: 400;
-    overflow: hidden;
-    pointer-events: none;
-}
-.furni-rain-piece {
-    position: absolute;
-    top: 0;
-    image-rendering: pixelated;
-    transform: translateY(-110%);
-    animation-name: furniRainFall;
-    /* Gathering speed as it goes, like something dropped. */
-    animation-timing-function: cubic-bezier(0.45, 0, 0.9, 0.6);
-    animation-fill-mode: both;
-}
-@keyframes furniRainFall {
-    from { transform: translateY(-110%); }
-    to   { transform: translateY(var(--fall, 110vh)); }
-}
-/* Reduced motion: the pieces appear where they are and fade away. */
-.furni-rain-piece.is-still {
-    transform: none;
-    animation: furniRainFade 1.6s ease-in-out both;
-}
-@keyframes furniRainFade {
-    0%, 100% { opacity: 0; }
-    25%, 70% { opacity: 1; }
 }
 
 /* ---------- the archive's search row, under a finger ----------

@@ -830,7 +830,14 @@ function darkRole(r, g, b, alpha) {
    rule is unchanged everywhere else. The palette's variables still reach in
    by inheritance, so they are set back on the frame (consoleOwn). */
 const CONSOLES = ".console-frame, .select-list.is-console";
-const NOT_CONSOLE = ":where(:not(.console-frame, .console-frame *, .select-list.is-console, .select-list.is-console *))";
+/* Written short, as it is repeated on some 1,450 selectors a sheet: over a
+   third of each one's bytes when it was spelt out with spaces and
+   .select-list.is-console (13 Dec 2026, the bug scan's "300KB a sheet").
+   .is-console alone is the same set of elements: js/select-list.js is the
+   only thing that gives the class, and only ever to a .select-list. Inside
+   :where(), so neither spelling adds specificity. Checked by comparing every
+   element's computed style under the old and the new sheets. */
+const NOT_CONSOLE = ":where(:not(.console-frame,.console-frame *,.is-console,.is-console *))";
 // Parts only ever found inside a console: their rules are left out whole.
 const CONSOLE_PART = /\.(?:console-(?:frame|border|top-pattern|title|close-btn|tabs?|tab-btn|tab-label|screen|screen-shadow|screen-scroll)|profile-console[\w-]*|select-list\.is-console)(?![\w-])/;
 // And places no console is ever in: their rules need no telling.
@@ -1211,6 +1218,14 @@ function softBackground(r, g, b) {
     // the maze reads as a snowy maze again, still pale enough to read over.
     return hslToRgb(SURFACE_HUE, 0.45, 0.56 + l * 0.40);
 }
+/* Light mode's close boxes (the X and the bulb, modal_topclose_*): a pale
+   mark drawn on a bar, not a surface. Mapped as art they went pale ice on
+   the pale ice titlebar, 1.7:1 (13 Dec 2026, the bug scan). The light
+   mode's dark text ink instead, as every other light ink is turned. */
+function inkMark(r, g, b) {
+    const [h, s, l] = rgbToHsl(r, g, b);
+    return isBrown(h, s, l) ? invertLightAs("ink", s, l) : null;
+}
 /* The greys and whites the transform leaves alone, in light mode: white type
    would vanish on the pale panels, and a solid black fill would be a hole. */
 function invertAchroma(r, g, b, alpha) {
@@ -1497,7 +1512,9 @@ function recolourAssets() {
                 ? solveGrip([out[i], out[i + 1], out[i + 2]], fill)
                 : INVERT && /MazeBG/.test(rel)
                     ? softBackground(out[i], out[i + 1], out[i + 2])
-                    : toPurple(out[i], out[i + 1], out[i + 2]);
+                    : INVERT && /topclose/.test(rel)
+                        ? inkMark(out[i], out[i + 1], out[i + 2])
+                        : toPurple(out[i], out[i + 1], out[i + 2]);
             if (!px) continue;                                // grey/black/white
             if (furniture && !grip) {
                 px = calmChrome(px);
