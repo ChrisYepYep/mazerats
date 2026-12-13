@@ -72,15 +72,30 @@
        older word, and is let go. */
     let sureAt = 0, sureMaint = false;
 
+    /* ON A 10s LEASH, ONE AT A TIME (13 Dec 2026, the bug scan): on a
+       network that swallows requests the 30s poll and the 10s ping never
+       came back, and every tick sent another, piling up. Each is aborted
+       after 10 seconds (in the catch like any failure; the error reporter
+       ignores aborts), and a tick that finds the last still out skips. */
+    const LEASH_MS = 10000;
+    function leash() {
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), LEASH_MS) : 0;
+        return { signal: ctl ? ctl.signal : undefined, done: () => clearTimeout(timer) };
+    }
+    let polling = false, pinging = false;
+
     async function poll() {
-        if (gone) return;
+        if (gone || polling) return;
+        polling = true;
         const bucketStart = Math.floor(Date.now() / 10000) * 10000;
+        const l = leash();
         try {
             /* A background poll to the error reporter (1 Nov 2026): a phone
                tab in the background, its network cut by the browser, filed
                "Network failure on settings" for a poll the next one covers.
                Now only a run of failures is filed (js/error-report.js). */
-            const res = await fetch(bucketUrl(), { cache: "no-store", headers: { "X-Background": "1" } });
+            const res = await fetch(bucketUrl(), { cache: "no-store", headers: { "X-Background": "1" }, signal: l.signal });
             if (!res.ok) return;
             const s = await res.json();
             if (!s || typeof s.landingState !== "string") return;
@@ -88,6 +103,7 @@
             if (typeof s.maintenanceMessage === "string") message = s.maintenanceMessage;
             heard(s.landingState, s.maintenanceKickAt);
         } catch (e) { /* the next poll asks again */ }
+        finally { l.done(); polling = false; }
     }
 
     function heard(state, kickAt) {
@@ -288,11 +304,14 @@
     }
 
     async function ping() {
-        if (!deadline || gone) return;
+        if (!deadline || gone || pinging) return;
+        pinging = true;
         pinged = true;
         const sentAt = Date.now();
+        const l = leash();
         try {
             const res = await fetch(PRESENCE, {
+                signal: l.signal,
                 method: "POST",
                 // The next ping covers a missed one, as for the poll above.
                 headers: { "Content-Type": "application/json", "X-Background": "1" },
@@ -305,6 +324,7 @@
             if (r && r.ok === false && r.landingState) { sureAt = sentAt; sureMaint = r.landingState === "maintenance"; heard(r.landingState, ""); }
             else if (r && r.ok) { sureAt = sentAt; sureMaint = true; heard("maintenance", r.kickAt || ""); }
         } catch (e) { /* counted as gone after a while; the count goes on */ }
+        finally { l.done(); pinging = false; }
     }
 
     function goodbye() {

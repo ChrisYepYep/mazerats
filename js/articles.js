@@ -113,7 +113,7 @@
                 listeners.forEach(fn => { try { fn(); } catch (e) { /* one listener is not the others' problem */ } });
             })
             .catch(() => { if (seq === loadSeq) { failed = true; loading = null; } })
-            .then(() => { asking--; if (isOpen()) draw(); });
+            .then(() => { asking--; redraw(); });
         return loading;
     }
 
@@ -132,7 +132,7 @@
         fetch(`${URL_}?draft=${encodeURIComponent(key)}`, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
             .then(res => (res.ok ? res.json() : null))
             .then(a => { if (a && a.id) drafts.set(a.id, a); }, () => {})
-            .then(() => { clearTimeout(timer); asking--; if (isOpen()) draw(); });
+            .then(() => { clearTimeout(timer); asking--; redraw(); });
     }
     const isDraft = a => !!(a && a.status !== "published");
 
@@ -414,6 +414,20 @@
             const back = was ? actions.querySelector(`[data-act="${was}"]`) : null;
             if (back) back.focus({ preventScroll: true });
         }
+    }
+
+    /* A READ LANDING DRAWS AGAIN ONLY IF THE ARTICLE CHANGED (13 Dec 2026,
+       the bug scan): a draft opened by its link was drawn when the draft
+       came and again when the list read landed, which restarted a wheel's
+       turn, put the reader back at the top and flipped an open Reveal
+       back. The article already drawn, unchanged, gets only its event's
+       parts (drawEventParts), as refresh() always did. */
+    const sameArticle = (x, y) => x === y || (!!x && !!y && JSON.stringify(x) === JSON.stringify(y));
+    function redraw() {
+        if (!isOpen()) return;
+        const a = view.id ? byKey(view.id) : null;
+        if (a && drawn && sameArticle(a, drawn) && !reader.hidden) drawEventParts(drawn);
+        else draw();
     }
 
     function draw(opts) {
@@ -822,10 +836,7 @@
            (drawEventParts, 3 Nov 2026, the bug scan); a full draw only
            when it isn't drawn yet or the list has brought a new copy. */
         refresh() {
-            if (!isOpen() || !view.id) return;
-            const a = byKey(view.id);
-            if (a && a === drawn && !reader.hidden) drawEventParts(a);
-            else draw();
+            if (isOpen() && view.id) redraw();
         }
     };
 })();

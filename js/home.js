@@ -115,7 +115,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const a = e.target.closest("[data-article-link]");
         if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !window.Articles) return;
         e.preventDefault();
-        closeModal({ fromHistory: true, keepFocus: true });
+        closeModal({ fromHistory: true, keepFocus: true, handOff: true });
         Articles.open(a.dataset.articleLink);
     });
     const modalClose = document.getElementById("modal-close");
@@ -1130,7 +1130,7 @@ document.addEventListener("DOMContentLoaded", () => {
        land on. */
     function applyFilterChip(key, value, n) {
         const next = withFilter(query.trim(), key, value);
-        closeModal();
+        closeModal({ handOff: true });
         /* Your Profile, if the maze was opened from it, would otherwise sit
            over the very list this is taking the visitor to (4 Oct 2026). */
         closeProgressIfOpen();
@@ -3724,6 +3724,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 return { kind: "other", state: hall ? "Explore" : "Spotlight", what: caption || ev.title || "", by: "", label: hall ? "Enter" : "Open" };
             }
             if (ev._article) return { kind: "other", state: "Article", what: ev.author ? `by ${ev.author}` : ev.title || "", by: "", label: "Read article" };
+            // A guide's slide (13 Dec 2026, the bug scan): it read "Coming up · Date TBC · View event".
+            if (ev._guide) return { kind: "other", state: "Guide", what: ev.title || "", by: "", label: "Read guide" };
             const status = eventStatus(ev);
             const host = normalize(ev, true).owner;
             const by = host ? `by ${host}` : "";
@@ -7785,7 +7787,7 @@ document.addEventListener("DOMContentLoaded", () => {
             };
             // The cards and the modal belong to the maze being left behind.
             closeAllFurniCards();
-            closeModal();
+            closeModal({ handOff: true });
             // And Your Profile, which would sit over the list (applyFilterChip).
             closeProgressIfOpen();
             // Every layered view writes into the same panel, so the filter
@@ -9569,6 +9571,11 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         } else {
             modalTriggerEl = document.activeElement;
+            /* A fresh open is not the one a guide was waiting on (13 Dec
+               2026): opened again mid-close, that close never finishes, and
+               the guide came back when this unrelated window was shut.
+               ArchiveRecords.open sets its own after this returns. */
+            afterModalClose = null;
         }
         // Shut for the incoming room. A tab left hanging open from the last
         // one would be showing that one's Save state over this one's window.
@@ -10029,6 +10036,12 @@ document.addEventListener("DOMContentLoaded", () => {
     function closeModal(opts = {}) {
         if (!modalOverlay.classList.contains("open") || modalOverlay.classList.contains("closing")) return;
 
+        /* opts.handOff: the window closes to open something else in its
+           place (an article, the filtered list, Your Profile, a guide), so a
+           guide it was opened from is not given back over that (13 Dec 2026,
+           the bug scan). Only a close outright (the X, a click outside,
+           Escape, Back) runs afterModalClose. */
+        if (opts.handOff) afterModalClose = null;
         const token = ++modalCloseToken;
         modalOverlay.classList.add("closing");
         // Shut on the way out, so the tab does not slide home over a window
@@ -11842,7 +11855,7 @@ document.addEventListener("DOMContentLoaded", () => {
         let opener = null;
         if (modalOverlay.classList.contains("open") && !modalOverlay.classList.contains("closing")) {
             opener = modalTriggerEl;
-            closeModal({ keepFocus: true });
+            closeModal({ keepFocus: true, handOff: true });
         }
         if (!overlay.classList.contains("open")) progressTriggerEl = opener || document.activeElement;
         // Your own unless somebody else's was asked for; a fresh open never
@@ -12422,7 +12435,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let petsLoading = null;
     window.openHabboPets = function (opts) {
         if (!petsLoading) {
-            petsLoading = loadPuraScript("js/habbopets-window.js?v=1")
+            petsLoading = loadPuraScript("js/habbopets-window.js?v=2")
                 .catch(err => { petsLoading = null; throw err; });
         }
         petsLoading.then(() => window.HabboPetsWindow.open(opts))
@@ -12452,7 +12465,7 @@ document.addEventListener("DOMContentLoaded", () => {
             // the other zones' art and drawing (js/rat-race-zones.js) with them (13 Oct 2026).
             ratLoading = loadPuraScript("js/rat-race-music.js?v=30").catch(() => {})
                 .then(() => Promise.all(["js/rat-race-art.js?v=18", "js/rat-race-font.js?v=3", "js/rat-race-levels.js?v=20", "js/rat-race-zones.js?v=24"].map(loadPuraScript)))
-                .then(() => loadPuraScript("js/rat-race.js?v=99"))
+                .then(() => loadPuraScript("js/rat-race.js?v=100"))
                 .catch(err => { ratLoading = null; throw err; });
         }
         ratLoading.then(() => { if (window.RatRace) window.RatRace.open(); })
@@ -14760,7 +14773,7 @@ document.addEventListener("DOMContentLoaded", () => {
                shuts first, as for its "Read the article" chip, and its entry
                stays under the article's. */
             if (modalOverlay.classList.contains("open") && !modalOverlay.classList.contains("closing")) {
-                closeModal({ fromHistory: true, keepFocus: true });
+                closeModal({ fromHistory: true, keepFocus: true, handOff: true });
             }
             Articles.open(p.key);
             return;
@@ -14790,7 +14803,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const G = window.Guides;
             if (!G || !G.loaded() || !G.list().some(g => window.RecordAddress.matches(g, guideId))) return;
             e.preventDefault();
-            closeModal({ fromHistory: true, keepFocus: true });
+            closeModal({ fromHistory: true, keepFocus: true, handOff: true });
             G.open(guideId);
             return;
         }
@@ -14814,7 +14827,9 @@ document.addEventListener("DOMContentLoaded", () => {
             return true;
         },
         // The record itself, once the archive is here (2 Nov 2026: an article's event button).
-        find: (kind, key) => (dataLoaded && findRecord(kind, key)) || null
+        find: (kind, key) => (dataLoaded && findRecord(kind, key)) || null,
+        // Whether find's null means "not in the archive" (13 Dec 2026: a guide's linked pill).
+        loaded: () => !!dataLoaded
     };
 
     render();
@@ -15244,6 +15259,8 @@ document.addEventListener("DOMContentLoaded", () => {
         try { openFromAddress("load"); } catch (e) { console.error("Could not open the linked record", e); }
         // An article opened from its address before the events were in: its event button now (2 Nov 2026).
         try { if (window.Articles) Articles.refresh(); } catch (e) { console.error("The open article failed to redraw", e); }
+        // And an open guide's linked maze or event, gone from the archive or named afresh (13 Dec 2026).
+        try { if (window.Guides && typeof Guides.refresh === "function") Guides.refresh(); } catch (e) { console.error("The open guide failed to redraw", e); }
         // Which records are marked as dead ends. Small and edge-cached, and
         // nothing waits on it: a maze's window re-draws its strip when it
         // lands (see loadDeadEnds).

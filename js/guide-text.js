@@ -912,8 +912,11 @@
         const style = doc.createElement("style");
         style.id = id;
         (doc.head || doc.documentElement).appendChild(style);
+        /* A refusal (a 404, say) takes the empty tag away too, as a network
+           failure always did, so the look is asked for again next time
+           (13 Dec 2026, the bug scan): left in, it stopped every retry. */
         fetch("/css/theme-" + look + ".css")
-            .then(r => (r.ok ? r.text() : ""))
+            .then(r => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
             .then(css => {
                 style.textContent = css
                     .replace(/(?::root|html)?\[data-theme="([a-z]+)"\]/g, '.guide-look[data-look="$1"]')

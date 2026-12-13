@@ -123,7 +123,7 @@
                 listeners.forEach(fn => { try { fn(); } catch (e) { /* one listener is not the others' problem */ } });
             })
             .catch(() => { if (seq === loadSeq) { failed = true; loading = null; } })
-            .then(() => { asking--; if (isOpen()) draw(); });
+            .then(() => { asking--; redraw(); });
         return loading;
     }
 
@@ -144,7 +144,7 @@
         fetch(`${URL_}?draft=${encodeURIComponent(key)}`, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
             .then(res => (res.ok ? res.json() : null))
             .then(g => { if (g && g.id) drafts.set(g.id, g); }, () => {})
-            .then(() => { clearTimeout(timer); asking--; if (isOpen()) draw(); });
+            .then(() => { clearTimeout(timer); asking--; redraw(); });
     }
     const isDraft = g => !!(g && g.status !== "published");
 
@@ -247,7 +247,13 @@
        text does), and Draft on a draft opened by its link. */
     function linkedOf(g) {
         if (!g.linkId || (g.linkKind !== "maze" && g.linkKind !== "event")) return null;
-        const rec = window.ArchiveRecords && typeof window.ArchiveRecords.find === "function" ? window.ArchiveRecords.find(g.linkKind, g.linkId) : null;
+        const AR = window.ArchiveRecords;
+        const rec = AR && typeof AR.find === "function" ? AR.find(g.linkKind, g.linkId) : null;
+        /* Gone from the archive since the guide was saved (13 Dec 2026, the
+           bug scan): pressed, it left the site for "Not in the archive". Once
+           the archive is in and it isn't there, no pill. Until then it is
+           drawn, and redrawn when the archive lands (Guides.refresh). */
+        if (!rec && AR && typeof AR.loaded === "function" && AR.loaded()) return null;
         const name = (rec && (rec.name || rec.title)) || g.linkTitle || (g.linkKind === "maze" ? "Linked maze" : "Linked event");
         return { kind: g.linkKind, id: g.linkId, name };
     }
@@ -275,7 +281,6 @@
         // By the reader's day, as What's New decides it (js/guide-text.js).
         const updated = isDraft(g) ? "" : GuideText.wasUpdated(g)
             ? `Updated ${longDate(g.updatedAt)}` : (g.publishedAt ? `Added ${longDate(g.publishedAt)}` : "");
-        const others = guides.filter(o => o.id !== g.id).slice(0, 3);
         // Beside the summary, framed like the section pictures.
         const thumb = GuideText.thumbOf(g);
         return `
@@ -308,12 +313,57 @@
                         </figure>` : ""}
                     <div class="guide-body${s.justify ? " is-justified" : ""}">${GuideText.render(s.body, { level: 5 })}</div>
                 </section>`).join("")}
-            ${others.length ? `
-                <aside class="guide-more">
+            ${moreHtml(g)}
+            <p class="guides-copied" role="status" aria-live="polite"></p>`;
+    }
+    // "More guides", from the list (its own so patchReader can put it in when the list lands).
+    function moreHtml(g) {
+        const others = guides.filter(o => o.id !== g.id).slice(0, 3);
+        return others.length ? `<aside class="guide-more">
                     <p class="guide-contents-title">More guides</p>
                     <ul>${others.map(o => `<li><a class="guide-link" href="${esc(addressFor(o.id))}" data-guide="${esc(o.id)}">${esc(o.title)}</a></li>`).join("")}</ul>
-                </aside>` : ""}
-            <p class="guides-copied" role="status" aria-live="polite"></p>`;
+                </aside>` : "";
+    }
+
+    /* DRAWN ONCE, NOT AGAIN FOR THE SAME GUIDE (13 Dec 2026, the bug scan):
+       a draft opened by its link was drawn when the draft came and again
+       when the list read landed a moment later, which put an open Reveal
+       back and the reader back at the top. A list (or draft) read landing,
+       or the archive arriving, now redraws only if the guide shown has
+       changed; if not, only the parts that hang on the list and the archive
+       (the linked pill, "More guides") are written, and only if they differ. */
+    let drawnGuide = null;      // the guide the reader was last built for, or null
+    const drawnExtras = { pills: "", more: "" };    // what the reader last wrote for them
+    const sameGuide = (x, y) => x === y || (!!x && !!y && JSON.stringify(x) === JSON.stringify(y));
+    function patchReader(g) {
+        const head = body.querySelector(".guide-head-text");
+        if (!head) return false;
+        const swap = (sel, part, html, place) => {
+            if (drawnExtras[part] === html) return;
+            drawnExtras[part] = html;
+            const old = body.querySelector(sel);
+            const hadFocus = !!old && old.contains(document.activeElement);
+            if (old) {
+                if (html) old.insertAdjacentHTML("afterend", html);
+                old.remove();
+            } else if (html) place(html);
+            if (hadFocus) focusHeading(g);
+        };
+        swap(".guide-pills", "pills", pillsHtml(g), html => {
+            const title = head.querySelector(".guide-title");
+            if (title) title.insertAdjacentHTML("afterend", html);
+        });
+        swap(".guide-more", "more", moreHtml(g), html => {
+            const note = body.querySelector(".guides-copied");
+            if (note) note.insertAdjacentHTML("beforebegin", html);
+        });
+        return true;
+    }
+    function redraw() {
+        if (!isOpen()) return;
+        const g = view.id ? byId(view.id) : null;
+        if (g && drawnGuide && sameGuide(g, drawnGuide) && patchReader(g)) return;
+        draw();
     }
 
     /* opts.focus: the view changed from inside the window, so focus goes to
@@ -325,6 +375,9 @@
         const o = opts || {};
         const hadFocus = body.contains(document.activeElement);
         const g = view.id ? byId(view.id) : null;
+        // A picture zoomed out of the old drawing goes with it (taken back below).
+        const zoomed = [...body.querySelectorAll(".is-zoomed")];
+        drawnGuide = null;
         if (view.id && loaded && !g) {
             if (retriedFor !== view.id) {
                 // Not in the list we have, which may be the CDN's older copy
@@ -348,7 +401,13 @@
             }
         } else {
             body.innerHTML = g ? readerHtml(g) : listHtml();
+            if (g) {
+                drawnGuide = g;
+                drawnExtras.pills = pillsHtml(g);
+                drawnExtras.more = moreHtml(g);
+            }
         }
+        dropZooms(zoomed);
         // The guide's own look, on its window alone (GuideText.applyLook); the list wears the site's.
         GuideText.applyLook(overlay, g ? g.look || "" : "");
         win.setAttribute("aria-labelledby", g ? "guide-title" : "guides-title");
@@ -374,6 +433,17 @@
             if (card) card.focus({ preventScroll: true });
             else focusHeading(g);
         }
+    }
+
+    /* A ZOOMED PICTURE GOES WITH ITS GUIDE (13 Dec 2026, the bug scan): on
+       a phone, Back while one was zoomed closed the guide and left the
+       dimmed page and the big picture over the homepage until tapped; a
+       redraw under it did the same. Its figure is gone or hidden by then,
+       so it is taken away at once, not flown back. */
+    function dropZooms(figs) {
+        (figs || [...body.querySelectorAll(".is-zoomed")]).forEach(fig => {
+            try { if (fig._zoom) fig._zoom.close(); } catch (e) { /* one stuck picture is not the window's problem */ }
+        });
     }
 
     function focusHeading(g) {
@@ -543,6 +613,7 @@
         if (!isOpen()) return;
         overlay.classList.remove("open");
         document.body.classList.remove("modal-open");
+        dropZooms();
         GuideText.applyLook(overlay, "");
         restoreMeta();
         listPlace = null;
@@ -816,6 +887,8 @@
         close,
         list: () => guides.slice(),
         loaded: () => loaded,
-        onLoad(fn) { if (typeof fn === "function") listeners.push(fn); }
+        onLoad(fn) { if (typeof fn === "function") listeners.push(fn); },
+        // For js/home.js once the archive is in: an open guide's linked pill (see linkedOf).
+        refresh() { if (isOpen() && view.id) redraw(); }
     };
 })();

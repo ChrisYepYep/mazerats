@@ -1340,7 +1340,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!guideTextLoad) {
             guideTextLoad = new Promise((ok, fail) => {
                 const s = document.createElement("script");
-                s.src = "/js/guide-text.js?v=11";
+                s.src = "/js/guide-text.js?v=12";
                 s.onload = ok;
                 s.onerror = () => { guideTextLoad = null; fail(); };
                 document.head.appendChild(s);
