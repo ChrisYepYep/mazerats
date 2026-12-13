@@ -553,7 +553,7 @@
         /* type -> the script that registers it, loaded on first need. The
            video and wheel agents add theirs here. */
         SCRIPTS: {
-            video: "js/article-video.js?v=1",
+            video: "js/article-video.js?v=2",
             // A prize-wheel draw's replay (it loads js/wheel-draw.js and its stylesheet itself).
             wheel: "js/article-wheel.js?v=4"
         },

@@ -12450,9 +12450,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!ratLoading) {
             // The art, the lettering and the maps, then the game (12 Oct 2026: the platform game);
             // the other zones' art and drawing (js/rat-race-zones.js) with them (13 Oct 2026).
-            ratLoading = loadPuraScript("js/rat-race-music.js?v=29").catch(() => {})
+            ratLoading = loadPuraScript("js/rat-race-music.js?v=30").catch(() => {})
                 .then(() => Promise.all(["js/rat-race-art.js?v=18", "js/rat-race-font.js?v=3", "js/rat-race-levels.js?v=20", "js/rat-race-zones.js?v=24"].map(loadPuraScript)))
-                .then(() => loadPuraScript("js/rat-race.js?v=98"))
+                .then(() => loadPuraScript("js/rat-race.js?v=99"))
                 .catch(err => { ratLoading = null; throw err; });
         }
         ratLoading.then(() => { if (window.RatRace) window.RatRace.open(); })
@@ -13851,7 +13851,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 // A guide opens in its window, over the page, as from the menu.
                 if (ev._guide && window.Guides && !(e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
                     e.preventDefault();
-                    Guides.open(ev._guide.id);
+                    /* After this click's other handlers (13 Dec 2026, the bug
+                       scan): the Spotlight tab's own (see slide) parks focus
+                       on its spine and makes the slide inert, and opened
+                       first the guide had its focus taken back to the spine
+                       behind it, and remembered the inert slide as its opener. */
+                    const gid = ev._guide.id;
+                    setTimeout(() => Guides.open(gid), 0);
                     return;
                 }
                 if (!ev._link || !toHallway(ev._link) || !window.Hallway || typeof Hallway.open !== "function") return;

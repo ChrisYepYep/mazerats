@@ -136,10 +136,15 @@
     function loadDraft(key) {
         if (!/^[a-f0-9]{24}$/.test(key)) return;
         asking++;
-        fetch(`${URL_}?draft=${encodeURIComponent(key)}`, { headers: { Accept: "application/json" } })
+        /* On a leash, as the list's asks are (13 Dec 2026, the bug scan): one
+           that hung kept `asking` up for good, so the window said "Loading
+           the guide…" for ever instead of "isn't available". */
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), LOAD_ATTEMPTS[LOAD_ATTEMPTS.length - 1]) : null;
+        fetch(`${URL_}?draft=${encodeURIComponent(key)}`, { headers: { Accept: "application/json" }, signal: controller ? controller.signal : undefined })
             .then(res => (res.ok ? res.json() : null))
             .then(g => { if (g && g.id) drafts.set(g.id, g); }, () => {})
-            .then(() => { asking--; if (isOpen()) draw(); });
+            .then(() => { clearTimeout(timer); asking--; if (isOpen()) draw(); });
     }
     const isDraft = g => !!(g && g.status !== "published");
 

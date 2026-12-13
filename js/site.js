@@ -1068,8 +1068,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     async function rereadEvents() {
         if (rereading || document.visibilityState !== "visible" || Date.now() - lastRead < REREAD_MS) return;
         rereading = true;
+        /* On a 15-second leash (13 Dec 2026, the bug scan): a read that never
+           answered left `rereading` set, and the ticker never asked again. */
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), 15000) : 0;
         try {
-            const res = await fetch("/.netlify/functions/events", { cache: "no-store" });
+            const res = await fetch("/.netlify/functions/events", { cache: "no-store", signal: ctl ? ctl.signal : undefined });
             if (!res.ok) return;
             let data = await res.json();
             if (typeof Api._unpack === "function") data = Api._unpack(data);
@@ -1080,7 +1084,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (same) showing = same;
             }
         } catch (e) { /* offline or slow: the old list stands until next time */ }
-        finally { lastRead = Date.now(); rereading = false; }
+        finally { clearTimeout(timer); lastRead = Date.now(); rereading = false; }
     }
     setInterval(rereadEvents, 60 * 1000);
     document.addEventListener("visibilitychange", rereadEvents);

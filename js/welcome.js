@@ -763,9 +763,19 @@ let spotlightArticlesGood = [];
    for until then. Events, which open in this page's own window, show in
    every state. Set by the DOMContentLoaded handler below. */
 let spotlightArticlesOpen = false;
+/* On a 15-second leash (13 Dec 2026, the bug scan), as the homepage's own
+   re-reads are: showSpotlight waits on the articles and then the guides, so
+   one request that never answered held every slide, events too, until the
+   three-minute refresh dropped it. A timed-out read keeps the last good list. */
+function spotlightFetchList(url) {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), 15000) : 0;
+    return fetch(url, { headers: { Accept: "application/json" }, signal: ctl ? ctl.signal : undefined })
+        .finally(() => clearTimeout(timer));
+}
 function spotlightArticleList() {
     if (!spotlightArticles) {
-        spotlightArticles = fetch("/.netlify/functions/articles", { headers: { Accept: "application/json" } })
+        spotlightArticles = spotlightFetchList("/.netlify/functions/articles")
             .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
             .then(list => {
                 spotlightArticlesGood = (Array.isArray(list) ? list : [])
@@ -792,7 +802,7 @@ let spotlightGuides = null;
 let spotlightGuidesGood = [];
 function spotlightGuideList() {
     if (!spotlightGuides) {
-        spotlightGuides = fetch("/.netlify/functions/guides", { headers: { Accept: "application/json" } })
+        spotlightGuides = spotlightFetchList("/.netlify/functions/guides")
             .then(res => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
             .then(list => {
                 spotlightGuidesGood = (Array.isArray(list) ? list : [])

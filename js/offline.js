@@ -272,9 +272,14 @@
         if (!offline || backSeen || probing || navigator.onLine !== true) return;
         if (document.visibilityState === "hidden") return;
         probing = true;
-        fetch("/sw.js", { method: "HEAD", cache: "no-store" })
+        /* On a 10-second leash (13 Dec 2026, the bug scan): on a network that
+           swallows requests rather than refusing them, a probe that never
+           answered left `probing` set, and no later look ever asked again. */
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), 10000) : 0;
+        fetch("/sw.js", { method: "HEAD", cache: "no-store", signal: ctl ? ctl.signal : undefined })
             .then(() => backOnline(), () => { /* still no network */ })
-            .then(() => { probing = false; });
+            .then(() => { clearTimeout(timer); probing = false; });
     }
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);

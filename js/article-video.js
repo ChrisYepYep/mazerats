@@ -529,7 +529,16 @@
             });
         }
 
+        /* One at a time, and never after the box has closed (13 Dec 2026, the
+           bug scan): a double press on "Use this still" uploaded two stills
+           and put the video's line in twice, and the X or Escape pressed
+           while the still was uploading deleted the video, then the line
+           went in anyway, naming a video that was gone. The still itself is
+           this edit's upload (ctx.upload), cleared by its save or cancel. */
+        let finishing = false;
         async function finishWith(posterFile) {
+            if (finishing || closed) return;
+            finishing = true;
             buttons([], false);
             let poster = "";
             try {
@@ -539,16 +548,19 @@
                     poster = r && r.key && POSTER.test(r.key) ? r.key : "";
                 }
             } catch (err) {
+                finishing = false;
+                if (closed) return;
                 if (err && err.status === 401) { fatal(err); return; }
                 say(`The still couldn't be uploaded: ${err.message || "try again"}.`, true);
                 buttons([["Use this still", "frame", "solid"], ["Upload a picture instead", "picture"], ["Cancel", "cancel", "danger"]]);
                 return;
             }
+            if (closed) return;
             const attrs = { key: job.key, poster };
             if (preview.videoWidth && preview.videoHeight) { attrs.w = preview.videoWidth; attrs.h = preview.videoHeight; }
             if (duration > 0 && duration < 100000) attrs.len = Math.round(duration * 10) / 10;
             const line = (ctx.embedLine || (() => ""))("video", attrs);
-            if (!line) { say("The video's line couldn't be written. Cancel, and try again.", true); buttons([["Cancel", "cancel", "danger"]]); return; }
+            if (!line) { finishing = false; say("The video's line couldn't be written. Cancel, and try again.", true); buttons([["Cancel", "cancel", "danger"]]); return; }
             ctx.insert(line);
             close(line);
         }
