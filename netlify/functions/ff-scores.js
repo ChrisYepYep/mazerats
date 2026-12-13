@@ -35,9 +35,8 @@
    backwards by replaying badly. */
 
 const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
 const { getDb, ensureUniqueIndex, ensureIndex } = require("./_db");
-const { playerFrom, publicName } = require("./_player");
+const { playerFrom, publicName, signToken, verifyToken } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 // No nicknamed player's Discord avatar on the board (29 Sept 2026).
 // The ban gate on both POSTs, and banned accounts off the boards (29 Sept 2026).
@@ -196,9 +195,10 @@ const afterLaunch = (gate, row) => Boolean(row) && (!gate.launchAt || String(row
        submission with the same token is refused by the database itself
        rather than by a read-then-write that two requests could both pass.
 
-   Signed with SESSION_SECRET like every other token here, under an audience
-   of its own so it can never be mistaken for a player or admin session
-   (see the audience notes in _auth.js and _player.js).
+   Signed with its own key ("ffrun", 13 Dec 2026: ONE KEY PER KIND OF TOKEN
+   in _player.js; one signed with SESSION_SECRET itself before that still
+   reads for its three hours), under an audience of its own too, so it can
+   never be mistaken for a player or admin session.
 
    STILL NOT PROOF OF PLAY, and not claimed to be: a determined person can
    ask for a token, wait the length of a plausible run, and submit. What it
@@ -218,18 +218,14 @@ function signRun(player, now) {
     // in means leaving the page, and a finished run is sent again from the
     // far side of it (carryRunOn in js/fallinfurni.js).
     if (player) claims.sub = player.id;
-    return jwt.sign(claims, process.env.SESSION_SECRET, {
-        audience: RUN_AUDIENCE, expiresIn: RUN_LIFE_S, algorithm: "HS256"
-    });
+    return signToken("ffrun", claims, { audience: RUN_AUDIENCE, expiresIn: RUN_LIFE_S });
 }
 
 // The claims, or null for anything missing, forged, expired or malformed.
 function readRun(token, player) {
     if (!token || typeof token !== "string" || !process.env.SESSION_SECRET) return null;
     try {
-        const c = jwt.verify(token, process.env.SESSION_SECRET, {
-            audience: RUN_AUDIENCE, algorithms: ["HS256"]
-        });
+        const c = verifyToken("ffrun", token, { audience: RUN_AUDIENCE, algorithms: ["HS256"] });
         if (!c || typeof c.rid !== "string" || !/^[0-9a-f]{24}$/.test(c.rid)) return null;
         if (!Number.isFinite(c.t)) return null;
         if (c.sub && player && String(c.sub) !== String(player.id)) return null;
@@ -1493,6 +1489,8 @@ module.exports.betterThan = betterThan;
 /* ff-runs.js verifies the same token to file its row under the run id, and
    the checks are exported for the tests in the same breath. */
 module.exports.readRun = readRun;
+module.exports.signRun = signRun;   // for tools/test-token-keys.js
+module.exports.RUN_AUDIENCE = RUN_AUDIENCE;
 module.exports.checkBreakdown = checkBreakdown;
 module.exports.logDisagrees = logDisagrees;
 module.exports.floorMsFor = floorMsFor;

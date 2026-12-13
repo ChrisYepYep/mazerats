@@ -9,6 +9,8 @@ const { checkRecord } = require("./_url");
 const { cleanArticle } = require("./article");
 const { assignSlugs, settleSlug, idFor, recheckSlug, loadRetired, retireAddresses, PROJECTION: SLUG_FIELDS } = require("./_slugs");
 const { archiveMemo, mayHaveWritten, copies } = require("./_archive-memo");
+const { FIELD: CONVERTING, notConverting, isConverting } = require("./_converting");
+const { unlinkDeleted } = require("./_record-links");
 
 const archive = archiveMemo("events", "event");
 
@@ -112,6 +114,8 @@ function versionFilter(id, base) {
 }
 
 const CONFLICT = "Someone else saved this record since you opened it - reload it to see their changes.";
+// An event being made a maze right now is not saved (13 Dec 2026) — see the same rule in rooms.js and _converting.js.
+const CONVERTING_NOW = "This event is being converted just now, so nothing was saved. Reload /warren in a moment to see where it went.";
 
 /* A deleted event takes its credits with it (30 Sept 2026) — rooms.js's
    uncreditRecord, for events[]: the id comes out of every contributor who
@@ -180,7 +184,8 @@ async function handle(event) {
         // Every event's address — see the same step in rooms.js, retired
         // addresses and all.
         const slugs = assignSlugs(all, "event", retired);
-        all.forEach(r => { r.slug = slugs.get(r.id) || r.id; });
+        // Not convert.js's claim (13 Dec 2026) — see rooms.js.
+        all.forEach(r => { r.slug = slugs.get(r.id) || r.id; delete r[CONVERTING]; });
         /* An article stored before article.js knew to drop comments
            (26 Oct 2026): WordPress's <!-- wp:… --> block markers and
            <!--more--> were kept as TEXT and every visitor read them (The
@@ -463,6 +468,8 @@ async function handle(event) {
         const hasBase = Object.prototype.hasOwnProperty.call(update, "_baseUpdatedAt");
         const base = hasBase ? stamp(update._baseUpdatedAt) : null;
         delete update._baseUpdatedAt;
+        // convert.js's claim: server-owned (see _converting.js).
+        delete update[CONVERTING];
         // When this last changed — server-stamped, and after the spread so a
         // stale value in the body cannot wind the clock back. See the same
         // field in rooms.js.
@@ -485,6 +492,7 @@ async function handle(event) {
                 : json(404, { error: "Event not found" });
         }
 
+        if (isConverting(previous)) return json(409, { error: CONVERTING_NOW, conflict: true });
         // Somebody else saved it since the form opened — refused rather
         // than written over. See the same check in rooms.js.
         if (base !== null && previous && stamp(previous.updatedAt) !== base) {
@@ -582,11 +590,13 @@ async function handle(event) {
         }
 
         const result = await events.findOneAndUpdate(
-            versionFilter(body.id, base),
+            { ...versionFilter(body.id, base), ...notConverting() },
             { $set: update },
             { returnDocument: "after", projection: { _id: 0 } }
         );
         if (!result) {
+            const held = await events.findOne({ id: body.id }, { projection: { _id: 0, [CONVERTING]: 1 } });
+            if (isConverting(held)) return json(409, { error: CONVERTING_NOW, conflict: true });
             if (base !== null && await events.findOne({ id: body.id }, { projection: { _id: 1 } })) {
                 return json(409, { error: CONFLICT, conflict: true });
             }
@@ -604,6 +614,10 @@ async function handle(event) {
         const all = await events.find({}, { projection: SLUG_FIELDS }).toArray();
         const doomed = all.find(r => r && r.id === id);
         if (!doomed) return json(404, { error: "Event not found" });
+        // Not while convert.js is moving it — see rooms.js.
+        if (isConverting(await events.findOne({ id }, { projection: { _id: 0, [CONVERTING]: 1 } }))) {
+            return json(409, { error: "This event is being converted just now, so it wasn't deleted. Reload /warren in a moment.", conflict: true });
+        }
         const retired = await loadRetired(db, "event");
         await retireAddresses(db, "event", doomed, assignSlugs(all, "event", retired).get(id));
         const result = await events.deleteOne({ id });
@@ -617,6 +631,8 @@ async function handle(event) {
         }
         // And its credits — see uncreditRecord (30 Sept 2026).
         await uncreditRecord(db, id);
+        // Guides and articles linking it let go (13 Dec 2026) — see _record-links.js.
+        await unlinkDeleted(db, "event", id);
         return json(200, { deleted: id });
     }
 

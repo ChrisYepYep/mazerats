@@ -39,6 +39,7 @@ const { checkRecord } = require("./_url");
 const { assignSlugs, settleSlug, idFor, loadRetired, retireAddresses, PROJECTION: SLUG_FIELDS } = require("./_slugs");
 const { stampArchive } = require("./_archive-memo");
 const { SPOTLIGHT_FIELDS, SPOTLIGHT_INSTANT } = require("./_spotlight");
+const { FIELD: CLAIM, notConverting } = require("./_converting");
 
 const json = (statusCode, data) => ({ statusCode, headers: { ...SECURITY_HEADERS, "Cache-Control": "no-store" }, body: JSON.stringify(data) });
 
@@ -207,7 +208,7 @@ async function handler(event) {
     if (event.httpMethod === "GET") {
         const from = q.from, id = q.id;
         if (!COLL[from] || typeof id !== "string" || !id) return json(400, { error: "from (maze or event) and id" });
-        const record = await db.collection(COLL[from]).findOne({ id }, { projection: { _id: 0, furni: 0 } });
+        const record = await db.collection(COLL[from]).findOne({ id }, { projection: { _id: 0, furni: 0, [CLAIM]: 0 } });
         if (!record) return json(404, { error: `That ${from} isn't in the archive any more.` });
         const [blockers, kept] = await Promise.all([blockersOf(db, from, id), stashFor(db, from, id)]);
         delete kept.furni;
@@ -236,6 +237,32 @@ async function handler(event) {
     const kept = await stashFor(db, from, id);
     const fields = newFields(to, body.fields && typeof body.fields === "object" ? body.fields : {}, kept);
     if (fields.error) return json(400, { error: fields.error });
+
+    /* ---- the claim (13 Dec 2026, the bug scan): the record as it was read,
+       held, before anything is written. Two Convert clicks at once each
+       inserted a copy, and a save landing between the read above and the
+       delete below was lost. Now the second click's claim misses, a Warren
+       save is refused while the claim stands (see _converting.js), and the
+       record is taken out only while the claim is still this one. */
+    const claimAt = new Date().toISOString();
+    const claimed = await src.findOneAndUpdate(
+        { id, updatedAt: old.updatedAt === undefined ? null : old.updatedAt, ...notConverting() },
+        { $set: { [CLAIM]: claimAt } },
+        { returnDocument: "after", projection: { _id: 1 } }
+    );
+    if (!claimed) {
+        return json(409, { error: `This ${from} is being converted already, or someone saved it just now. Reload the Warren and check both lists before trying again.`, conflict: true });
+    }
+    try {
+        return await moveClaimed({ db, from, to, id, old, src, dst, kept, fields, claimAt });
+    } catch (e) {
+        // Not moved: the claim comes off, so the record can be saved or converted again.
+        await src.updateOne({ id, [CLAIM]: claimAt }, { $unset: { [CLAIM]: "" } }).catch(err => console.error("convert: could not clear the claim", err));
+        throw e;
+    }
+}
+
+async function moveClaimed({ db, from, to, id, old, src, dst, kept, fields, claimAt }) {
 
     // ---- its addresses: what it answered to as a `from`, and what it once had as a `to`
     const fromAll = await src.find({}, { projection: SLUG_FIELDS }).toArray();
@@ -296,11 +323,13 @@ async function handler(event) {
     }
     // Links that already forwarded here (an earlier conversion) forward on to where it is now.
     await moved.updateMany({ toKind: from, toId: id }, { $set: { toKind: to, toId: newId } });
-    await src.deleteOne({ id });
+    // Only while the claim is ours; and as it is now, so a furni scan or a row tick since the read is stashed too.
+    const gone = await src.findOneAndDelete({ id, [CLAIM]: claimAt });
+    if (!gone) throw new Error(`convert: lost the claim on ${from}:${id}`);
 
     // ---- what it leaves behind, put aside for a conversion back
     const leaving = {};
-    OWN[from].forEach(k => { if (old[k] !== undefined) leaving[k] = old[k]; });
+    OWN[from].forEach(k => { if (gone[k] !== undefined) leaving[k] = gone[k]; });
     try {
         await db.collection(STASH).deleteOne({ _id: `${from}:${id}` });
         await db.collection(STASH).updateOne({ _id: `${to}:${newId}` }, { $set: { kind: from, fromId: id, kept: leaving, at } }, { upsert: true });

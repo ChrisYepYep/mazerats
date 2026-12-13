@@ -51,7 +51,7 @@ const IMG = n => `/.netlify/functions/image?key=rooms/new-maze/${n}.png`;
 // What the server must never take from a create, alongside the payload. Each would have been stored by `{ ...body }`
 // had it not been on the old deny-list, or (the first three) even though it was not.
 const JUNK = { evil: "<script>", furniComplete: true, spotlightOrder: 3, createdAt: "2001-01-01T00:00:00.000Z", updatedAt: "2001-01-01T00:00:00.000Z",
-    changes: ["x"], pastChanges: [], _baseUpdatedAt: "", slugAt: "", id: "someone-elses", _id: "x", furniRev: 9, slugAliases: ["stolen"], spotlightAt: "2001-01-01T00:00:00Z" };
+    changes: ["x"], pastChanges: [], _baseUpdatedAt: "", slugAt: "", id: "someone-elses", _id: "x", furniRev: 9, slugAliases: ["stolen"], spotlightAt: "2001-01-01T00:00:00Z", converting: "2001-01-01T00:00:00.000Z" };
 
 (async () => {
     /* a new maze, as submitForm sends it (editId null, so `existing` is {}) */

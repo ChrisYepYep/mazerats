@@ -29,7 +29,7 @@ const coll = name => ({
 });
 const fakes = {
     "./_db": { getDb: async () => ({ collection: n => n === "players" ? { findOne: async q => players[q.id] || null, find: q => ({ toArray: async () => Object.entries(players).filter(([id]) => !q.id || !q.id.$in || q.id.$in.includes(id)).map(([id, p]) => ({ id, ...p })) }) } : coll(n) }), ensureUniqueIndex: async () => {}, ensureTtlIndex: async () => {} },
-    "./_player": { playerFrom: () => me, sessionRevoked: () => false },
+    "./_player": { playerFrom: () => me, sessionRevoked: () => false, signToken: require(path.join(__dirname, "..", "netlify", "functions", "_player.js")).signToken, verifyToken: require(path.join(__dirname, "..", "netlify", "functions", "_player.js")).verifyToken },
     "./_bans": { writeRefusal: async () => refuse, netHashFor: () => net, withoutBanned: async (db, lists) => lists.map(l => l.filter(r => !banned.has(r.id) && players[r.id] && players[r.id].nick)) },
     "./_publicid": { publicLists: async (db, lists) => lists.map(l => l.map(r => ({ ...r, id: "pub-" + r.id, avatar: null }))) },
     "./_hallway-map": { ...require(path.join(__dirname, "..", "netlify", "functions", "_hallway-map.js")), publishedMap: async () => MAP, _reset: () => {} },

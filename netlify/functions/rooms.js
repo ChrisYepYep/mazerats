@@ -13,6 +13,8 @@ const { cleanArticle } = require("./article");
 const { assignSlugs, settleSlug, idFor, recheckSlug, loadRetired, retireAddresses, PROJECTION: SLUG_FIELDS } = require("./_slugs");
 const { applyFurniPatch, validEntry: validFurniEntry } = require("./_furni-merge");
 const { archiveMemo, mayHaveWritten, copies } = require("./_archive-memo");
+const { FIELD: CONVERTING, notConverting, isConverting } = require("./_converting");
+const { unlinkDeleted } = require("./_record-links");
 
 const archive = archiveMemo("rooms", "maze");
 
@@ -74,6 +76,11 @@ function versionFilter(id, base) {
 }
 
 const CONFLICT = "Someone else saved this record since you opened it - reload it to see their changes.";
+/* A maze being made an event right now (13 Dec 2026, the bug scan): its save
+   is refused, so it can't land between convert.js's read and its delete and
+   be lost. See _converting.js. */
+const CONVERTING_NOW = "This maze is being converted just now, so nothing was saved. Reload /warren in a moment to see where it went.";
+const saveFilter = (id, base) => ({ ...versionFilter(id, base), ...notConverting() });
 
 /* ---- the shape of the list and picture fields (1 Oct 2026) ----
 
@@ -258,6 +265,7 @@ async function saveWithFurni(rooms, id, base, previous, update, patch, retired) 
             // before the slug step failed rather than found nothing.
             if (attempt || !doc) doc = await rooms.findOne({ id });
             if (!doc) return json(404, { error: "Room not found" });
+            if (isConverting(doc)) return json(409, { error: CONVERTING_NOW, conflict: true });
             if (base !== null && stamp(doc.updatedAt) !== base) {
                 return json(409, { error: CONFLICT, conflict: true });
             }
@@ -267,7 +275,7 @@ async function saveWithFurni(rooms, id, base, previous, update, patch, retired) 
             set.furni = furni;
             set.furniRev = rev + 1;
             const result = await rooms.findOneAndUpdate(
-                { ...versionFilter(id, base), ...furniRevFilter(rev) },
+                { ...saveFilter(id, base), ...furniRevFilter(rev) },
                 { $set: set },
                 { returnDocument: "after", projection: { _id: 0 } }
             );
@@ -379,6 +387,7 @@ async function handle(event) {
             }
             if (!one) return json(404, { error: "Room not found" });
             one.slug = assignSlugs(book, "maze", gone).get(one.id) || one.id;
+            delete one[CONVERTING];
             /* cache: false like every ?full=1 answer: no-store, and no ETag,
                so nothing is kept or revalidated across sign-ins. */
             return cachedJson(event, one, { cache: false });
@@ -416,7 +425,8 @@ async function handle(event) {
            none stored, and one whose stored slug clashes gets the one the
            share function will actually answer to. */
         const slugs = assignSlugs(all, "maze", retired);
-        all.forEach(r => { r.slug = slugs.get(r.id) || r.id; });
+        // convert.js's claim is nobody's business but its own (13 Dec 2026): not in any list, and not saved back from one.
+        all.forEach(r => { r.slug = slugs.get(r.id) || r.id; delete r[CONVERTING]; });
         // ?full=1 is the admin page's route: the records exactly as stored,
         // every reviewer field and hidden detection included, because that is
         // what the admin editor works on.
@@ -585,6 +595,7 @@ async function handle(event) {
         delete body.updatedAt;
         delete body._baseUpdatedAt;
         delete body.slugAt;
+        delete body[CONVERTING];   // convert.js's claim, never a client's
         /* Nor its id. The id is the server's to choose (idFor, below), and
            settleSlug reads a new record's id off the body to decide which
            record is "this one" — so a create carrying an EXISTING maze's id
@@ -729,6 +740,8 @@ async function handle(event) {
         const hasBase = Object.prototype.hasOwnProperty.call(update, "_baseUpdatedAt");
         const base = hasBase ? stamp(update._baseUpdatedAt) : null;
         delete update._baseUpdatedAt;
+        // convert.js's claim (see _converting.js): server-owned, never taken from a save.
+        delete update[CONVERTING];
 
         /* When this record last changed, stamped here rather than sent by
            the admin form: it is a fact about the write, and only the server
@@ -775,6 +788,7 @@ async function handle(event) {
            Furni scans write straight to the database without touching
            updatedAt, so a scan never trips this — the form avoids
            overwriting one by not sending furni it did not change. */
+        if (isConverting(previous)) return json(409, { error: CONVERTING_NOW, conflict: true });
         if (base !== null && previous && stamp(previous.updatedAt) !== base) {
             return json(409, { error: CONFLICT, conflict: true });
         }
@@ -811,11 +825,13 @@ async function handle(event) {
         // The version condition is in the filter too, so two saves racing
         // between the read above and this write cannot both pass.
         const result = await rooms.findOneAndUpdate(
-            versionFilter(body.id, base),
+            saveFilter(body.id, base),
             { $set: fieldsToSet(previous, update, null) },
             { returnDocument: "after", projection: { _id: 0 } }
         );
         if (!result) {
+            const held = await rooms.findOne({ id: body.id }, { projection: { _id: 0, [CONVERTING]: 1 } });
+            if (isConverting(held)) return json(409, { error: CONVERTING_NOW, conflict: true });
             if (base !== null && await rooms.findOne({ id: body.id }, { projection: { _id: 1 } })) {
                 return json(409, { error: CONFLICT, conflict: true });
             }
@@ -842,12 +858,18 @@ async function handle(event) {
         const all = await rooms.find({}, { projection: SLUG_FIELDS }).toArray();
         const doomed = all.find(r => r && r.id === id);
         if (!doomed) return json(404, { error: "Room not found" });
+        // Not while convert.js is moving it: its addresses are about to forward, not to be retired.
+        if (isConverting(await rooms.findOne({ id }, { projection: { _id: 0, [CONVERTING]: 1 } }))) {
+            return json(409, { error: "This maze is being converted just now, so it wasn't deleted. Reload /warren in a moment.", conflict: true });
+        }
         const retired = await loadRetired(db, "maze");
         await retireAddresses(db, "maze", doomed, assignSlugs(all, "maze", retired).get(id));
         const result = await rooms.deleteOne({ id });
         if (result.deletedCount === 0) return json(404, { error: "Room not found" });
         await clearDeadEndFlag(db, "maze", id);
         await uncreditRecord(db, "mazes", id);
+        // Guides and articles linking it let go (13 Dec 2026, the bug scan): see _record-links.js.
+        await unlinkDeleted(db, "maze", id);
         return json(200, { deleted: id });
     }
 

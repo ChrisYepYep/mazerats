@@ -5,6 +5,7 @@
      - a token of one kind never verifies as another, whatever audience it carries;
      - expiry and audience are still enforced on the legacy path;
      - the sign-in sends an S256 challenge, keeps the verifier in the attempt's HttpOnly cookie, and sends it on the exchange.
+   The run tokens, Pura's Habbo claims and the Hallway Visitor joined on 13 Dec 2026, under the same checks.
    Nothing here reaches a database or Discord. node tools/test-token-keys.js */
 "use strict";
 const Module = require("module"), path = require("path"), assert = require("assert"), crypto = require("crypto");
@@ -27,22 +28,37 @@ const P = require(path.join(FN, "_player.js"));
 const A = require(path.join(FN, "_auth.js"));
 const G = require(path.join(FN, "_guest.js"));
 const discord = require(path.join(FN, "discord-auth.js"));
+// The kinds that joined on 13 Dec 2026 (the bug scan): run tokens, Pura's Habbo claims, the Hallway's Visitor.
+const FF = require(path.join(FN, "ff-scores.js"));
+const PR = require(path.join(FN, "_pura-run.js"));
+const PS = require(path.join(FN, "pura-scores.js"))._tokens;
+const HL = require(path.join(FN, "hallway-lost.js"))._for;
 
-const AUD = { admin: A.ADMIN_AUDIENCE, player: P.AUDIENCE, guestrat: G.RAT_AUDIENCE, "oauth-state": "mazerats-oauth-state" };
+const AUD = { admin: A.ADMIN_AUDIENCE, player: P.AUDIENCE, guestrat: G.RAT_AUDIENCE, "oauth-state": "mazerats-oauth-state",
+    ffrun: FF.RUN_AUDIENCE, purarun: PR.RUN_AUDIENCE, "pura-claim": PS.CLAIM_AUDIENCE, "pura-habbo": PS.HABBO_AUDIENCE, visitor: HL.VISITOR_AUDIENCE };
 const cookieEvent = (name, value) => ({ headers: { cookie: `${name}=${encodeURIComponent(value)}` } });
 // Each kind's own verifier, as the site calls it. Truthy when the token is accepted.
 const VERIFY = {
     admin: t => A.tokenPayload({ headers: { "x-admin-token": t } }),
     player: t => P.playerFrom(cookieEvent(P.COOKIE, t)),
     guestrat: t => G.readRat(t),
-    "oauth-state": t => { try { return P.verifyToken("oauth-state", t, { algorithms: ["HS256"], audience: AUD["oauth-state"] }); } catch (e) { return null; } }
+    "oauth-state": t => { try { return P.verifyToken("oauth-state", t, { algorithms: ["HS256"], audience: AUD["oauth-state"] }); } catch (e) { return null; } },
+    ffrun: t => FF.readRun(t, null),
+    purarun: t => PR.readRun(t, null),
+    "pura-claim": t => PS.readToken(t, PS.CLAIM_AUDIENCE),
+    "pura-habbo": t => PS.readToken(t, PS.HABBO_AUDIENCE),
+    visitor: t => HL.readVisitor(t)
 };
-const CLAIMS = { admin: { sub: "someone", sid: "abc" }, player: { sub: "1234", name: "Rat" }, guestrat: { n: 7 }, "oauth-state": { nonce: "ab".repeat(16), to: "/" } };
+const CLAIMS = { admin: { sub: "someone", sid: "abc" }, player: { sub: "1234", name: "Rat" }, guestrat: { n: 7 }, "oauth-state": { nonce: "ab".repeat(16), to: "/" },
+    ffrun: { rid: "ab".repeat(12), t: Date.now() }, purarun: { rid: "cd".repeat(12), t: Date.now() },
+    "pura-claim": { name: "Rat", hotel: "com", code: "MR-ABCDE" }, "pura-habbo": { name: "Rat", hotel: "com", figure: null },
+    visitor: { v: "0123456789abcdef", n: 42 } };
 
 (async () => {
     /* keys: one per kind, all different, none the secret itself, unknown kinds refused */
     const keys = P.TOKEN_KINDS.map(k => P.tokenKey(k));
-    assert.strictEqual(new Set(keys).size, 4, "four different keys");
+    assert.strictEqual(P.TOKEN_KINDS.length, 9, "nine kinds");
+    assert.strictEqual(new Set(keys).size, P.TOKEN_KINDS.length, "a different key for each kind");
     assert.ok(!keys.includes(SECRET), "no kind signs with SESSION_SECRET itself");
     assert.throws(() => P.tokenKey("nope"), /unknown kind/);
     console.log("keys: ok");
@@ -52,6 +68,16 @@ const CLAIMS = { admin: { sub: "someone", sid: "abc" }, player: { sub: "1234", n
     for (const k of P.TOKEN_KINDS) assert.ok(VERIFY[k](legacy(k)), "legacy " + k + " still verifies");
     // A Guest Rat token from before carries no expiry, as Pura Panic's always did.
     assert.strictEqual(G.readRat(jwt.sign({ n: 9 }, SECRET, { audience: G.RAT_AUDIENCE, algorithm: "HS256" })), 9, "a legacy Guest Rat keeps its number");
+    // So do a Hallway Visitor and a Pura Habbo name from before: neither carries an expiry.
+    assert.strictEqual(HL.readVisitor(jwt.sign({ v: "fedcba9876543210", n: 7 }, SECRET, { audience: AUD.visitor, algorithm: "HS256" })).n, 7, "a legacy Visitor keeps their number");
+    assert.strictEqual(PS.readToken(jwt.sign({ name: "Old", hotel: "com" }, SECRET, { audience: AUD["pura-habbo"] }), PS.HABBO_AUDIENCE).name, "Old", "a legacy Habbo name still proves it");
+    // An expired legacy run token is refused; Pura's Continue (ignoreExpiration) still reads one, as it did.
+    const oldRun = jwt.sign({ rid: "ef".repeat(12), t: Date.now() - 4 * 3600e3, exp: Math.floor(Date.now() / 1000) - 60 }, SECRET, { audience: AUD.purarun });
+    assert.strictEqual(PR.readRun(oldRun, null), null, "an expired legacy Pura run is refused");
+    assert.ok(PR.readRun(oldRun, null, { ignoreExpiration: true }), "Continue still reads it");
+    assert.strictEqual(FF.readRun(jwt.sign({ rid: "ab".repeat(12), t: 1, exp: Math.floor(Date.now() / 1000) - 60 }, SECRET, { audience: AUD.ffrun }), null), null, "an expired legacy FF run is refused");
+    // A legacy pura-claim checks its audience: a Habbo-name token is not a motto claim.
+    assert.strictEqual(PS.readToken(jwt.sign(CLAIMS["pura-habbo"], SECRET, { audience: AUD["pura-habbo"] }), PS.CLAIM_AUDIENCE), null, "audience still holds on the legacy path");
     // A player whose old cookie ran out is still told so (sessionLapsed), not taken for a stranger.
     const lapsed = jwt.sign({ sub: "1234", name: "Rat", exp: Math.floor(Date.now() / 1000) - 60 }, SECRET, { audience: P.AUDIENCE });
     assert.strictEqual(P.playerFrom(cookieEvent(P.COOKIE, lapsed)), null, "an expired legacy cookie is not a session");
@@ -69,7 +95,12 @@ const CLAIMS = { admin: { sub: "someone", sid: "abc" }, player: { sub: "1234", n
         admin: A.signAdminToken("someone", "v1"),
         player: P.signPlayer({ id: "1234", name: "Rat" }),
         guestrat: G.signRat(7),
-        "oauth-state": P.signToken("oauth-state", CLAIMS["oauth-state"], { audience: AUD["oauth-state"], expiresIn: 600 })
+        "oauth-state": P.signToken("oauth-state", CLAIMS["oauth-state"], { audience: AUD["oauth-state"], expiresIn: 600 }),
+        ffrun: FF.signRun(null),
+        purarun: PR.signRun(null, Date.now()).token,
+        "pura-claim": PS.signToken(CLAIMS["pura-claim"], PS.CLAIM_AUDIENCE, 1800),
+        "pura-habbo": PS.signToken(CLAIMS["pura-habbo"], PS.HABBO_AUDIENCE, 0),
+        visitor: HL.signVisitor("0123456789abcdef", 42)
     };
     for (const k of P.TOKEN_KINDS) {
         assert.ok(VERIFY[k](fresh[k]), "new " + k + " verifies");
@@ -80,6 +111,14 @@ const CLAIMS = { admin: { sub: "someone", sid: "abc" }, player: { sub: "1234", n
     assert.strictEqual(A.tokenPayload({ headers: { "x-admin-token": fresh.admin } }).tv, "v1", "admin claims intact");
     assert.strictEqual(P.playerFrom(cookieEvent(P.COOKIE, fresh.player)).id, "1234", "player claims intact");
     assert.strictEqual(G.readRat(fresh.guestrat), 7, "guest number intact");
+    assert.deepStrictEqual(HL.readVisitor(fresh.visitor), { v: "0123456789abcdef", n: 42 }, "visitor intact");
+    assert.strictEqual(PS.readToken(fresh["pura-claim"], PS.CLAIM_AUDIENCE).code, "MR-ABCDE", "motto claim intact");
+    assert.ok(jwt.decode(fresh["pura-claim"]).exp, "a motto claim still runs out");
+    assert.strictEqual(jwt.decode(fresh["pura-habbo"]).exp, undefined, "a Habbo name still doesn't");
+    // Pura's run renewed (resignRun) from a legacy token comes back on the new key.
+    const renewed = PR.resignRun(PR.readRun(jwt.sign(CLAIMS.purarun, SECRET, { audience: AUD.purarun, expiresIn: 600 }), null), true);
+    assert.ok(jwt.verify(renewed, P.tokenKey("purarun"), { audience: AUD.purarun }), "a renewed Pura run is on its own key");
+    console.log("new kinds: ok");
     console.log("new tokens: ok");
 
     /* a token of one kind never verifies as another: signed with kind A's key, even with kind B's audience and claims */

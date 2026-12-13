@@ -39,8 +39,23 @@ const crypto = require("crypto");
                   it would give an old guest a new number. Keep it unless
                   the owner decides otherwise.
    If deployed by 31 Dec 2026, admin, player and oauth-state can all lose it
-   on or after 7 Feb 2027. Removing it is: delete the LEGACY branch below. */
-const TOKEN_KINDS = ["admin", "player", "guestrat", "oauth-state"];
+   on or after 7 Feb 2027. Removing it is: delete the LEGACY branch below.
+
+   The rest of the site's tokens joined on 13 Dec 2026 (the bug scan: they
+   still signed with SESSION_SECRET itself), on the same terms, counted from
+   the day THAT is deployed (D2):
+     ffrun        D2 + 3 hours (Fallin' Furni's run token, ff-scores.js)
+     purarun      D2 + 27 hours (Pura Panic's run token, _pura-run.js: 3
+                  hours, but Continue reads one up to a day after its start)
+     pura-claim   D2 + 30 minutes (pura-scores.js, a motto check in progress)
+     pura-habbo   never by expiry: pura-scores.js's proof of a Habbo name has
+                  none and the page keeps it, like a Guest Rat
+     visitor      never by expiry: the Hallway's Visitor number
+                  (hallway-lost.js) has none and is kept in the browser
+   So with the LEGACY branch gone, pura-habbo and visitor (and guestrat)
+   tokens from before would stop working: keep it unless the owner decides
+   otherwise, or re-sign those on sight first. */
+const TOKEN_KINDS = ["admin", "player", "guestrat", "oauth-state", "ffrun", "purarun", "pura-claim", "pura-habbo", "visitor"];
 function tokenKey(kind) {
     if (!TOKEN_KINDS.includes(kind)) throw new Error("tokenKey: unknown kind " + kind);
     const secret = process.env.SESSION_SECRET;

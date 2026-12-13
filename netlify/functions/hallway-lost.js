@@ -63,9 +63,8 @@
    `hallway_lost_open`; what each has found, for choosing, in
    `hallway_lost_seen`; Visitor numbers in `hallway_lost_visitors`. */
 const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
 const { getDb, ensureUniqueIndex, ensureTtlIndex } = require("./_db");
-const { playerFrom } = require("./_player");
+const { playerFrom, signToken, verifyToken } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 const { writeRefusal, withoutBanned, netHashFor } = require("./_bans");
 const { publicLists } = require("./_publicid");
@@ -173,12 +172,14 @@ function choose(spots, seen, notK, swap, notSpot) {
 /* ---- Visitors ---- */
 function signVisitor(v, n) {
     if (!process.env.SESSION_SECRET) return null;
-    return jwt.sign({ v, n }, process.env.SESSION_SECRET, { audience: VISITOR_AUDIENCE, algorithm: "HS256" });
+    // Its own key (13 Dec 2026, the bug scan: ONE KEY PER KIND OF TOKEN in _player.js).
+    return signToken("visitor", { v, n }, { audience: VISITOR_AUDIENCE });
 }
 function readVisitor(token) {
     if (!token || typeof token !== "string" || token.length > 400 || !process.env.SESSION_SECRET) return null;
     try {
-        const c = jwt.verify(token, process.env.SESSION_SECRET, { audience: VISITOR_AUDIENCE, algorithms: ["HS256"] });
+        // Or SESSION_SECRET itself, for a Visitor from before (verifyToken's LEGACY): it has no expiry, and keeps its number.
+        const c = verifyToken("visitor", token, { audience: VISITOR_AUDIENCE, algorithms: ["HS256"] });
         return c && typeof c.v === "string" && /^[a-f0-9]{16}$/.test(c.v) && Number.isInteger(c.n) && c.n >= 0 ? { v: c.v, n: c.n } : null;
     } catch (e) { return null; }
 }
@@ -530,5 +531,5 @@ async function handler(event) {
 }
 
 exports.handler = handler;
-exports._for = { pointsFor, weekOf, spotsOf, choose, visitorName, LIMIT_SECS, THINGS, DUCKS, COINS, COIN_WEIGHT, resetSpots: () => { resetMap(); spotMemo = { map: undefined, spots: [] }; } };
+exports._for = { pointsFor, weekOf, spotsOf, choose, visitorName, signVisitor, readVisitor, VISITOR_AUDIENCE, LIMIT_SECS, THINGS, DUCKS, COINS, COIN_WEIGHT, resetSpots: () => { resetMap(); spotMemo = { map: undefined, spots: [] }; } };
 exports.handler = require("./_errors").withErrorReporting("hallway-lost", exports.handler);

@@ -45,7 +45,7 @@
    them. None are issued any more, so three hours after the deploy there
    are none left that verify, and the `legacy` branches can go. */
 const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
+const { signToken, verifyToken } = require("./_player");
 const Engine = require("../../js/pura-engine.js");
 const { publicIdOf } = require("./_publicid");
 
@@ -108,7 +108,7 @@ function signRun(player, now) {
     if (!process.env.SESSION_SECRET) return null;
     const claims = { rid: crypto.randomBytes(12).toString("hex"), t: now };
     if (player) claims.sub = subOf(player.id);
-    const token = jwt.sign(claims, secret(), { audience: RUN_AUDIENCE, expiresIn: RUN_LIFE_S, algorithm: "HS256" });
+    const token = signToken("purarun", claims, { audience: RUN_AUDIENCE, expiresIn: RUN_LIFE_S });
     return { token, rid: claims.rid, deal: Engine.kinds(seedOf(claims.rid), WINDOW) };
 }
 
@@ -120,7 +120,7 @@ function resignRun(c, renewing) {
     if (!claims.resumed) delete claims.resumed;
     // A snowflake is an old token's Discord id: its new life names the public id.
     if (c.sub) claims.sub = /^\d{5,}$/.test(String(c.sub)) ? subOf(c.sub) : c.sub;
-    return jwt.sign(claims, secret(), { audience: RUN_AUDIENCE, expiresIn: RUN_LIFE_S, algorithm: "HS256" });
+    return signToken("purarun", claims, { audience: RUN_AUDIENCE, expiresIn: RUN_LIFE_S });
 }
 
 /* A run token's claims, with `seed` (worked out, or an old token's own)
@@ -130,7 +130,8 @@ function resignRun(c, renewing) {
 function readRun(token, player, opts) {
     if (!token || typeof token !== "string" || !process.env.SESSION_SECRET) return null;
     try {
-        const c = jwt.verify(token, secret(), { audience: RUN_AUDIENCE, algorithms: ["HS256"], ignoreExpiration: Boolean(opts && opts.ignoreExpiration) });
+        // Its own key, or SESSION_SECRET itself for a token signed before 13 Dec 2026 (verifyToken in _player.js).
+        const c = verifyToken("purarun", token, { audience: RUN_AUDIENCE, algorithms: ["HS256"], ignoreExpiration: Boolean(opts && opts.ignoreExpiration) });
         if (!c || typeof c.rid !== "string" || !/^[0-9a-f]{24}$/.test(c.rid)) return null;
         if (!Number.isFinite(c.t)) return null;
         if (c.seed !== undefined && !Number.isInteger(c.seed)) return null;

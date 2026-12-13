@@ -100,9 +100,8 @@
    a failure is logged and the game goes on. */
 
 const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
 const { getDb, ensureUniqueIndex, ensureIndex } = require("./_db");
-const { playerFrom, publicName, nameKey } = require("./_player");
+const { playerFrom, publicName, nameKey, signToken: signKindToken, verifyToken } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 const { writeRefusal, withoutBanned, accountBans, netHashFor } = require("./_bans");
 const { habboHeads } = require("./_publicid");
@@ -320,13 +319,17 @@ function newCode() {
     for (let i = 0; i < 5; i++) out += CODE_LETTERS[bytes[i] % CODE_LETTERS.length];
     return out;
 }
+/* Each with its own key (13 Dec 2026, the bug scan: ONE KEY PER KIND OF
+   TOKEN in _player.js), and its audience as before. A token signed with
+   SESSION_SECRET itself before that still reads (verifyToken's LEGACY). */
+const KIND_OF = { [CLAIM_AUDIENCE]: "pura-claim", [HABBO_AUDIENCE]: "pura-habbo" };
 function readToken(token, audience) {
-    if (!token || typeof token !== "string" || !process.env.SESSION_SECRET) return null;
-    try { return jwt.verify(token, process.env.SESSION_SECRET, { audience, algorithms: ["HS256"] }); }
+    if (!token || typeof token !== "string" || !process.env.SESSION_SECRET || !KIND_OF[audience]) return null;
+    try { return verifyToken(KIND_OF[audience], token, { audience, algorithms: ["HS256"] }); }
     catch (e) { return null; }
 }
-const signToken = (claims, audience, life) => process.env.SESSION_SECRET
-    ? jwt.sign(claims, process.env.SESSION_SECRET, { audience, algorithm: "HS256", ...(life ? { expiresIn: life } : {}) })
+const signToken = (claims, audience, life) => process.env.SESSION_SECRET && KIND_OF[audience]
+    ? signKindToken(KIND_OF[audience], claims, { audience, ...(life ? { expiresIn: life } : {}) })
     : null;
 
 // As habbo-verify.js and player-nick.js: a POST naming another site is refused.
@@ -1052,3 +1055,5 @@ exports.handler = async (event) => {
 };
 
 exports.handler = require("./_errors").withErrorReporting("pura-scores", exports.handler);
+// For tools/test-token-keys.js: the motto-check and Habbo-name tokens.
+exports._tokens = { signToken, readToken, CLAIM_AUDIENCE, HABBO_AUDIENCE };

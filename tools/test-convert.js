@@ -12,12 +12,13 @@ function test(v, cond) {
         if ("$in" in cond) return cond.$in.some(x => (Array.isArray(v) ? v.includes(x) : v === x));
         if ("$exists" in cond) return (v !== undefined) === cond.$exists;
         if ("$ne" in cond) return v !== cond.$ne;
+        if ("$lt" in cond) return v !== undefined && v !== null && v < cond.$lt;
     }
     if (cond === null) return v == null;
     return Array.isArray(v) ? v.includes(cond) || JSON.stringify(v) === JSON.stringify(cond) : v === cond;
 }
 const matches = (d, q) => Object.entries(q || {}).every(([k, c]) => k === "$or" ? c.some(s => matches(d, s)) : test(get(d, k), c));
-let oid = 0;
+let oid = 0, hook = null;
 function apply(d, u) {
     Object.entries(u.$set || {}).forEach(([k, v]) => { d[k] = clone(v); });
     Object.keys(u.$unset || {}).forEach(k => { delete d[k]; });
@@ -42,12 +43,15 @@ const coll = name => (store[name] = store[name] || [], store[name].forEach(d => 
         apply(d, u);
         return { matchedCount: 1, modifiedCount: 1 };
     },
+    async findOneAndUpdate(f, u) { const d = store[name].find(x => matches(x, f)); if (!d) return null; apply(d, u); return clone(d); },
+    async findOneAndDelete(f) { const i = store[name].findIndex(x => matches(x, f)); if (i < 0) return null; return clone(store[name].splice(i, 1)[0]); },
     async updateMany(f, u) { const rows = store[name].filter(x => matches(x, f)); rows.forEach(d => apply(d, u)); return { modifiedCount: rows.length }; },
     async deleteOne(f) { const i = store[name].findIndex(x => matches(x, f)); if (i >= 0) store[name].splice(i, 1); return { deletedCount: i >= 0 ? 1 : 0 }; },
     async deleteMany(f) { const before = store[name].length; store[name] = store[name].filter(x => !matches(x, f)); return { deletedCount: before - store[name].length }; }
 });
 const fakes = {
-    "./_db": { getDb: async () => ({ collection: n => coll(n) }), ensureUniqueIndex: async () => {} },
+    // hook: a test's way to change one collection's behaviour for one request.
+    "./_db": { getDb: async () => ({ collection: n => (hook ? hook(n, coll(n)) : coll(n)) }), ensureUniqueIndex: async () => {} },
     "./_auth": {
         isAuthorized: e => ["admin", "viewer"].includes((e.headers || {})["x-admin-token"]),
         hasAccount: async e => ["admin", "viewer"].includes((e.headers || {})["x-admin-token"]),
@@ -154,5 +158,111 @@ const open = async (p) => {
     assert.strictEqual(store.whats_new[0].target, "maze:spooky");
     assert.deepStrictEqual([store.contributors[0].mazes.sort(), store.contributors[0].events], [["other", "spooky"], []]);
     console.log("back again: ok");
+
+    /* The claim (13 Dec 2026, the bug scan): a second Convert while one is moving is refused and inserts nothing; a
+       claim older than a few minutes is a crashed move and holds nothing; a failed move takes its claim off; a Warren
+       save or delete is refused while the claim stands; the field is in no list and never copied. */
+    const rooms = require(path.join(__dirname, "..", "netlify", "functions", "rooms.js"));
+    const events = require(path.join(__dirname, "..", "netlify", "functions", "events.js"));
+    const via = async (fn, method, body, qs = {}) => {
+        const res = await fn.handler({ httpMethod: method, headers: { host: "x.test", "x-admin-token": "admin" }, queryStringParameters: qs, body: body === undefined ? undefined : JSON.stringify(body), path: "/" });
+        return { status: res.statusCode, body: res.body ? JSON.parse(res.body) : null };
+    };
+    const fresh = new Date().toISOString(), stale = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    store.rooms.push({ id: "held", name: "Held", slug: "held", status: "open", updatedAt: "2026-03-01T00:00:00.000Z", converting: fresh });
+    const eventsBefore = store.events.length;
+    r = await call("POST", { from: "maze", id: "held", fields: { title: "Held", status: "past" } });
+    assert.strictEqual(r.status, 409, "a second Convert while one is moving: " + JSON.stringify(r.body));
+    assert.ok(/being converted already/.test(r.body.error));
+    assert.strictEqual(store.events.length, eventsBefore, "no second copy");
+    assert.ok(store.rooms.some(x => x.id === "held"), "still a maze");
+
+    // A save while it moves is refused, and so is a delete; both say why.
+    r = await via(rooms, "PUT", { id: "held", name: "Held, edited", status: "open", _baseUpdatedAt: "2026-03-01T00:00:00.000Z" });
+    assert.strictEqual(r.status, 409, JSON.stringify(r.body)); assert.ok(/being converted just now/.test(r.body.error));
+    assert.strictEqual(store.rooms.find(x => x.id === "held").name, "Held", "the save didn't land");
+    r = await via(rooms, "DELETE", undefined, { id: "held" });
+    assert.strictEqual(r.status, 409); assert.ok(store.rooms.some(x => x.id === "held"), "not deleted mid-move");
+
+    // Not in any list, nor in the one-maze read the editor saves from.
+    r = await via(rooms, "GET", undefined, { full: "1" });
+    assert.ok(Array.isArray(r.body) && r.body.length && r.body.every(x => !("converting" in x)), "not in ?full=1");
+    r = await via(rooms, "GET", undefined, { full: "1", id: "held" });
+    assert.strictEqual(r.status, 200); assert.ok(!("converting" in r.body), "not in ?full=1&id=");
+    store.events.push({ id: "ev-held", title: "Ev", slug: "ev-held", status: "past", converting: fresh });
+    r = await via(events, "GET", undefined, { full: "1" });
+    assert.ok(r.body.every(x => !("converting" in x)), "not in events ?full=1");
+    r = await via(events, "PUT", { id: "ev-held", title: "Ev 2", status: "past" });
+    assert.strictEqual(r.status, 409, JSON.stringify(r.body)); assert.ok(/being converted just now/.test(r.body.error));
+    store.events = store.events.filter(e => e.id !== "ev-held");
+    // And a save can't write one: the field is taken off the body.
+    store.rooms.push({ id: "plain", name: "Plain", slug: "plain", status: "open", updatedAt: "2026-03-01T00:00:00.000Z" });
+    r = await via(rooms, "PUT", { id: "plain", name: "Plain", status: "open", converting: fresh, _baseUpdatedAt: "2026-03-01T00:00:00.000Z" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(!("converting" in store.rooms.find(x => x.id === "plain")), "a save never stores a claim");
+
+    // A claim left by a crash, ten minutes old, holds nothing: the move goes ahead, and the copy doesn't carry it.
+    store.rooms.find(x => x.id === "held").converting = stale;
+    r = await call("POST", { from: "maze", id: "held", fields: { title: "Held", status: "past" } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.ok(!store.rooms.some(x => x.id === "held"), "moved");
+    assert.ok(!("converting" in r.body.record) && !("converting" in store.events.find(e => e.id === r.body.record.id)), "the copy carries no claim");
+
+    // Saved between the read and the claim: the claim misses, 409, nothing written.
+    const realFindOne = coll("rooms").findOne;
+    store.rooms.push({ id: "racy", name: "Racy", slug: "racy", status: "open", updatedAt: "2026-03-01T00:00:00.000Z" });
+    const n0 = store.events.length;
+    let first = true;
+    hook = (n, c) => {
+        if (n === "rooms") c.findOne = async (q, o) => {
+            const got = await realFindOne.call(c, q, o);
+            // Someone saves it just after Convert has read it.
+            if (first && q && q.id === "racy") { first = false; store.rooms.find(x => x.id === "racy").updatedAt = "2026-03-02T00:00:00.000Z"; }
+            return got;
+        };
+        return c;
+    };
+    r = await call("POST", { from: "maze", id: "racy", fields: { title: "Racy", status: "past" } });
+    hook = null;
+    assert.strictEqual(r.status, 409, JSON.stringify(r.body));
+    assert.strictEqual(store.events.length, n0, "nothing inserted");
+    assert.ok(!("converting" in store.rooms.find(x => x.id === "racy")), "no claim taken");
+
+    // A move that fails part-way takes its claim off, so the record can be saved or converted again.
+    hook = (n, c) => {
+        if (n === "events") c.insertOne = async () => { throw new Error("the database went away"); };
+        return c;
+    };
+    r = await call("POST", { from: "maze", id: "racy", fields: { title: "Racy", status: "past" } });
+    hook = null;
+    assert.strictEqual(r.status, 503, JSON.stringify(r.body));
+    assert.ok(!("converting" in store.rooms.find(x => x.id === "racy")), "the claim came off");
+    r = await call("POST", { from: "maze", id: "racy", fields: { title: "Racy", status: "past" } });
+    assert.strictEqual(r.status, 200, "converts on the next try: " + JSON.stringify(r.body));
+    console.log("claim: ok");
+
+    /* A deleted maze or event lets go of the guides and articles linking it (13 Dec 2026, the bug scan): their next
+       save would otherwise be refused as linking something no longer in the archive. */
+    store.rooms.push({ id: "doomed", name: "Doomed", slug: "doomed", status: "open" });
+    store.events.push({ id: "doomed-ev", title: "Doomed", slug: "doomed-ev", status: "past" });
+    store.guides = [
+        { id: "g1", linkKind: "maze", linkId: "doomed", linkTitle: "Doomed", updatedAt: "u1" },
+        { id: "g2", linkKind: "event", linkId: "doomed-ev", linkTitle: "Doomed", updatedAt: "u2" },
+        { id: "g3", linkKind: "maze", linkId: "other", linkTitle: "Other", updatedAt: "u3" }
+    ];
+    store.articles = [{ id: "a2", mazeId: "doomed", eventId: "doomed-ev", rev: 4 }, { id: "a3", mazeId: "other", eventId: "" }];
+    r = await via(rooms, "DELETE", undefined, { id: "doomed" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual([store.guides[0].linkKind, store.guides[0].linkId, store.guides[0].linkTitle], ["", "", ""], "maze link cleared");
+    assert.strictEqual(store.guides[0].updatedAt, "u1", "not news");
+    assert.strictEqual(store.guides[1].linkId, "doomed-ev", "an event of another name untouched");
+    assert.strictEqual(store.guides[2].linkId, "other");
+    assert.strictEqual(store.articles[0].mazeId, ""); assert.strictEqual(store.articles[0].eventId, "doomed-ev");
+    assert.strictEqual(store.articles[0].rev, 4); assert.strictEqual(store.articles[1].mazeId, "other");
+    r = await via(events, "DELETE", undefined, { id: "doomed-ev" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual([store.guides[1].linkKind, store.guides[1].linkId], ["", ""], "event link cleared");
+    assert.strictEqual(store.articles[0].eventId, "");
+    console.log("delete unlinks: ok");
     console.log("all ok");
 })().catch(e => { console.error(e); process.exit(1); });
