@@ -24,8 +24,11 @@
 .hpw-wait {
     position: absolute;
     inset: 0;
-    display: grid;
-    place-items: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
     margin: 0;
     padding: 0 20px;
     text-align: center;
@@ -34,6 +37,9 @@
     color: #f5ecd8;
 }
 .hpw-wait[hidden] { display: none; }
+.hpw-wait-text { margin: 0; }
+/* The site's own .btn (style.css), with the hidden attribute kept. */
+.hpw-wait-close[hidden] { display: none; }
 @media (max-width: 860px) {
     .modal-overlay.hpw-overlay { --overlay-pad: 8px; }
     .hpw-window { max-width: 560px; max-height: none; }

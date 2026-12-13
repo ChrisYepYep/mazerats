@@ -26,9 +26,16 @@
     overlay.id = "habbopets-overlay";
     overlay.innerHTML = `
         <div class="hpw-window" id="habbopets-window" role="dialog" aria-modal="true" aria-label="Habbo Origins Pets" tabindex="-1">
-            <p class="hpw-wait" role="status">Loading…</p>
+            <div class="hpw-wait">
+                <p class="hpw-wait-text" role="status">Loading…</p>
+                <button type="button" class="btn hpw-wait-close" hidden>Close</button>
+            </div>
         </div>`;
     const win = overlay.firstElementChild, wait = win.firstElementChild;
+    const waitText = wait.querySelector(".hpw-wait-text"), waitClose = wait.querySelector(".hpw-wait-close");
+    /* A way out on touch too (13 Dec 2026, the bug scan): a phone has no
+       Escape, and the failed window had no close button. */
+    waitClose.addEventListener("click", () => close());
 
     let frame = null, opener = null, ownsEntry = false, basePath = "/home";
     // Closed by its X after open() pushed an entry: history.back() lands later, as a popstate.
@@ -41,7 +48,7 @@
     const styled = new Promise(done => {
         const css = document.createElement("link");
         css.rel = "stylesheet";
-        css.href = "/css/habbopets-window.css?v=1";
+        css.href = "/css/habbopets-window.css?v=2";
         css.onload = css.onerror = () => done();
         document.head.appendChild(css);
     });
@@ -51,14 +58,20 @@
         frame.className = "hpw-frame";
         frame.title = "Habbo Origins Pets";
         frame.src = VIEW + (onPath() ? location.hash : "");
-        wait.textContent = "Loading…";
+        waitText.textContent = "Loading…";
+        waitClose.hidden = true;
         wait.hidden = false;
         frame.addEventListener("load", () => {
             if (!frame) return;
             // A page that isn't the pets (the connection dropped): no window on it to close.
             let ready = false;
             try { ready = !!frame.contentDocument.getElementById("hp-app"); } catch (e) { /* not ours */ }
-            if (!ready) { wait.textContent = "The pets couldn't be loaded just now. Press Escape to close this, then try again."; return; }
+            if (!ready) {
+                waitText.textContent = "The pets couldn't be loaded just now. Close this window and try again.";
+                waitClose.hidden = false;
+                if (isOpen() && (document.activeElement === win || document.activeElement === document.body)) waitClose.focus({ preventScroll: true });
+                return;
+            }
             wait.hidden = true;
             frame.classList.add("is-ready");
             if (isOpen() && (document.activeElement === win || document.activeElement === document.body)) focusIn();

@@ -784,7 +784,14 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             if (act === "hv-start") {
                 const r = await hvPost("start");
-                if (r.code) { hv.phase = "code"; hv.code = r.code; hv.checked = false; }
+                if (r.code) {
+                    hv.phase = "code"; hv.code = r.code; hv.checked = false;
+                    /* Cancel stops the tick, but the server's gap after a
+                       Check still runs (13 Dec 2026, the bug scan): Check,
+                       Cancel, Verify it drew "Check again (Ns)" greyed out
+                       for good. Tick on from where it was. */
+                    if (hv.until > Date.now()) hvCountdown(hv.until - Date.now());
+                }
                 /* Turned away by the site-wide limit (a 429 with no code;
                    26 Oct 2026): the press did nothing and said nothing. */
                 else if (r.status === 429) { hv.msg = "Give it a moment and try again."; hv.tone = ""; }
@@ -843,6 +850,20 @@ document.addEventListener("DOMContentLoaded", () => {
                 hv.code = "";
                 hv.until = 0;
                 clearInterval(hvTimer);
+            }
+            /* No Habbo to check any more (a 409 without `expired`: an admin
+               removed the guess meanwhile; 13 Dec 2026, the bug scan): the
+               code and Check stayed up, and every press got the same refusal.
+               Back to the offer, redrawn from the profile as it now is. */
+            else if (e.status === 409 && hv.phase === "code") {
+                hv.phase = "offer";
+                hv.code = "";
+                hv.until = 0;
+                clearInterval(hvTimer);
+                hv.busy = false;
+                await load(true);
+                render();
+                return;
             }
         }
         hv.busy = false;

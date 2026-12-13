@@ -424,6 +424,19 @@
     opener.addEventListener("click", openSave);
     $("hp-save-close").addEventListener("click", closeSave);
     sizeButtons.forEach(b => b.addEventListener("click", () => sizeShot(Number(b.dataset.scale))));
+    /* Tab kept inside the Save Image window while it is open (13 Dec 2026,
+       the bug scan): it is aria-modal, but this frame page has no site.js
+       FocusTrap, so Tab walked out onto the pet page behind it. */
+    document.addEventListener("keydown", e => {
+        if (e.key !== "Tab" || overlay.hidden || e.defaultPrevented) return;
+        const stops = [...saveWindow.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+            .filter(el => !el.disabled && !el.hidden && el.getClientRects().length);
+        if (!stops.length) { e.preventDefault(); saveWindow.focus(); return; }
+        const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
+        const inside = saveWindow.contains(at);
+        if (e.shiftKey && (!inside || at === first || at === saveWindow)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (!inside || at === last)) { e.preventDefault(); first.focus(); }
+    });
     document.addEventListener("keydown", e => {
         if (e.key !== "Escape" || e.defaultPrevented) return;
         e.preventDefault();

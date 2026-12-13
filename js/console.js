@@ -78,6 +78,17 @@ document.addEventListener("DOMContentLoaded", () => {
         // so clear it. Left alone while name is still "privacy" itself,
         // including the very showPage("privacy") call that hash triggers.
         if (name !== "privacy") clearPrivacyHash();
+        /* Where the focus is, before its page is hidden (13 Dec 2026, the
+           bug scan): Contact Us, Send, OK, Back and the rest hid the very
+           button pressed, and focus fell to the page body. Moved only when
+           it was in the console: on a page now going away, or parked on the
+           frame by the last change (Sending..., which has no button). */
+        const active = document.activeElement;
+        const fromKey = active && modal.contains(active)
+            ? Object.keys(pages).find(key => pages[key] && pages[key].contains(active)) : null;
+        const moveFocus = modal.style.display === "block" && pages[name]
+            && ((fromKey && fromKey !== name) || (focusParked && active === frame));
+        focusParked = false;
         Object.entries(pages).forEach(([key, el]) => {
             // A page missing from this page's HTML is skipped rather than
             // thrown on, which would stop every tab from switching at all.
@@ -101,7 +112,19 @@ document.addEventListener("DOMContentLoaded", () => {
         // For the pages other files build, which want to fill themselves
         // each time they are shown rather than once at load.
         document.dispatchEvent(new CustomEvent("console:page", { detail: { name } }));
+        // After the event, so a page built on it has its buttons. A caller
+        // that focuses a field of its own afterwards still wins.
+        if (moveFocus) {
+            const page = pages[name];
+            const ok = name === "thanks" ? document.getElementById("console-thanks-ok") : null;
+            const target = canTakeFocus(ok) ? ok
+                : Array.from(page.querySelectorAll("button:not([disabled])")).find(canTakeFocus);
+            if (target) target.focus({ preventScroll: true });
+            else if (frame) { frame.focus({ preventScroll: true }); focusParked = true; }
+        }
     }
+    // Focus put on the frame by showPage for want of a button (above).
+    let focusParked = false;
 
     tabButtons.forEach(btn => {
         btn.addEventListener("click", () => showPage(btn.dataset.page));
@@ -673,6 +696,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const SENDING_MIN_MS = 900;
     let sendingFrom = null;
     let sendingAt = 0;
+    // startSending's frame, until it words the page (see there).
+    let sendingFrame = 0;
     const sendingShowing = () => !!(pages.sending && pages.sending.style.display !== "none" && modal.style.display === "block");
 
     const MazeConsole = window.MazeConsole = {
@@ -691,6 +716,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (thanksMessageEl) thanksMessageEl.textContent = text || THANKS_DEFAULT;
                 if (thanksNoteEl) { thanksNoteEl.textContent = note || ""; thanksNoteEl.hidden = !note; }
                 if (thanksLinkEl) { thanksLinkEl.replaceChildren(...(extra ? [extra] : [])); thanksLinkEl.hidden = !extra; }
+                /* Said with its OK, which showPage focuses (13 Dec 2026, the
+                   bug scan): the page had no live region and nothing read it. */
+                if (thanksOkBtn) {
+                    const said = [thanksMessageEl && thanksMessageEl.id, note && thanksNoteEl && thanksNoteEl.id].filter(Boolean).join(" ");
+                    if (said) thanksOkBtn.setAttribute("aria-describedby", said);
+                    else thanksOkBtn.removeAttribute("aria-describedby");
+                }
                 showPage("thanks");
             };
             // Sending... stays up for a moment at least, so a quick answer
@@ -707,13 +739,24 @@ document.addEventListener("DOMContentLoaded", () => {
         startSending(from) {
             sendingFrom = from;
             sendingAt = Date.now();
-            MazeConsole.sendingSay("");
+            /* Shown empty and worded a frame later, as liveSay does (13 Dec
+               2026, the bug scan): the page is a role="status" region, and
+               one that appears with its words already in it is often not
+               read out. */
+            const el = pages.sending && pages.sending.querySelector(".console-sending-message");
+            if (el && !document.hidden && typeof requestAnimationFrame === "function") {
+                if (sendingFrame) cancelAnimationFrame(sendingFrame);
+                el.textContent = "";
+                sendingFrame = requestAnimationFrame(() => { sendingFrame = 0; el.textContent = "Sending…"; });
+            } else MazeConsole.sendingSay("");
             playSound("sent");
             showPage("sending");
         },
         // Progress on the Sending... screen ("Sending image 2 of 3..."); empty
-        // puts back the plain "Sending...".
+        // puts back the plain "Sending...". A say here beats startSending's
+        // pending one.
         sendingSay(text) {
+            if (sendingFrame) { cancelAnimationFrame(sendingFrame); sendingFrame = 0; }
             const el = pages.sending && pages.sending.querySelector(".console-sending-message");
             if (el) el.textContent = text || "Sending…";
         },
