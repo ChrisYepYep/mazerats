@@ -139,7 +139,7 @@
     const touchy = () => { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
 
     function ensureStyles() {
-        for (const href of ["css/pura-panic.css?v=6", "css/rat-race.css?v=5"]) {
+        for (const href of ["css/pura-panic.css?v=33", "css/rat-race.css?v=5"]) {
             const name = href.split("?")[0];
             if ([...document.querySelectorAll("link[rel=stylesheet]")].some(l => (l.getAttribute("href") || "").split("?")[0].replace(/^\//, "") === name)) continue;
             const l = document.createElement("link");

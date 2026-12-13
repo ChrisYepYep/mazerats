@@ -1871,6 +1871,10 @@
         style = opts && STYLES[opts.style] ? opts.style : null;
         { const S = style ? STYLES[style] : null; wetBus.gain.setValueAtTime(S && S.wet != null ? S.wet : 0.35, ctx.currentTime); feedback.gain.setValueAtTime(S && S.fb != null ? S.fb : 0.35, ctx.currentTime); }
         if (titleOnly) zone = 1;   // (14 Oct 2026) the title is the Mine's tune in the Mine's band, whatever zone was last played (it kept the last zone's instruments and echo after quitting a level)
+        /* (13 Dec 2026, the bug scan) and not still stripped for the dark: only a passage in play tells haunt(), so
+           End Game or Restart from inside a dark area left the title's tune (or the passage's, under its card) down
+           to its heartbeat. A passage says how haunted it is again on its first frame of play. */
+        hauntLevel = 0; strip = 0;
         sad = false;
         wake();
         const t = ctx.currentTime;
@@ -1935,6 +1939,21 @@
         playing = false;
         danger = 0;
         clockOff();
+        quietRush();
+    }
+    /* (13 Dec 2026, the bug scan) the water's rush is a looping noise that only rush() itself lets go, after
+       90 quiet calls; a passage left while water still ran (Restart, End Game, the next passage, the title) never
+       made those calls, and the loop played on, at its last loudness, over every screen after. Every stop (a new
+       passage, the title, the window closing) lets it go: faded over a fifth of a second, then stopped. */
+    function quietRush() {
+        const v = rushV;
+        if (!v) return;
+        rushV = null; rushLvl = 0;
+        try {
+            const at = ctx.currentTime;
+            for (const p of [v.gl.gain, v.gb.gain]) { p.cancelScheduledValues(at); p.setValueAtTime(p.value, at); p.linearRampToValueAtTime(0, at + 0.2); }
+            v.s.stop(at + 0.25);
+        } catch (e) { /* stopped already */ }
     }
 
     /* Stopped, and the audio clock let go (26 Oct 2026, the bug scan): for the window closing, which only

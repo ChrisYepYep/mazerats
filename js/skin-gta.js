@@ -1394,7 +1394,7 @@
         if (radioReady) return radioReady;
         radioReady = new Promise((ok) => {
             const s = document.createElement("script");
-            s.src = "/js/gta-radio.js?v=1";
+            s.src = "/js/gta-radio.js?v=2";
             s.onload = () => ok(!!window.GtaRadio);
             s.onerror = () => { radioReady = null; ok(false); };
             document.head.appendChild(s);

@@ -778,6 +778,10 @@
     }
     function stop(fade) {
         if (!G) return;
+        /* A change of song still fading in (play's 450ms wait) is called off too (13 Dec 2026, the
+           scan): OFF pressed straight after a change of station let the new song start anyway, with
+           the radio showing off and nothing left to stop it. */
+        clearTimeout(fadeTimer); fadeTimer = 0;
         playing = false; clockOff();
         const t = ctx.currentTime, f = fade == null ? 0.3 : fade;
         G.master.gain.cancelScheduledValues(t); G.master.gain.setValueAtTime(G.master.gain.value, t); G.master.gain.linearRampToValueAtTime(0.0001, t + f);
