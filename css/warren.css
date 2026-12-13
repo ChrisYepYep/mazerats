@@ -1427,6 +1427,14 @@ body.is-viewer #wr-app .wr-ui #maintenance-message-save {
     box-shadow: none;
 }
 body.is-viewer #wr-app .wr-ui #maintenance-message { opacity: 0.6; cursor: not-allowed; }
+/* And a row's Make event / Make maze (13 Dec 2026, the bug scan): it read
+   the record, filled in the whole box, and only the server's 403 said no. */
+body.is-viewer #wr-app .wr-ui .admin-convert-btn {
+    opacity: 0.4;
+    cursor: not-allowed;
+    pointer-events: none;
+    box-shadow: none;
+}
 
 /* The Recolour section keeps the site's dress for its preview (see the top
    of this file), framed so it reads as a window into the site. */

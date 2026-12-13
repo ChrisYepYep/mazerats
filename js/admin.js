@@ -3417,7 +3417,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const PANEL_FILES = {
         guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=12"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=11", "js/admin-articles.js?v=17", "js/admin-whats-new.js?v=5"],
+        whatsnew: ["js/article-text.js?v=12", "js/admin-articles.js?v=17", "js/admin-whats-new.js?v=5"],
         notifications: ["js/admin-notifications.js?v=2"]
     };
     // A section's files without opening it (12 Dec 2026: Controls' Recently added reads What's New's records).
@@ -8912,7 +8912,7 @@ document.addEventListener("DOMContentLoaded", () => {
     async function convertItem(key, id) {
         const cfg = COLLECTIONS[key];
         const item = cfg.getAll().find(i => i.id === id);
-        if (!item) return;
+        if (!item || !canWrite()) return;
         const from = key === "rooms" ? "maze" : "event", to = key === "rooms" ? "event" : "maze";
         const title = item[cfg.fieldMap.title] || "this entry";
         if (cfg.formEl.classList.contains("is-open") && cfg.formEl.dataset.editId === id) {
@@ -8933,21 +8933,38 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         const fields = await showConvertDialog(from, to, info.record || item, info.kept || {});
         if (!fields) return;
-        try {
-            const res = await Api.convertRecord(adminToken, { from, id, base: String((info.record || item).updatedAt || ""), fields });
+        /* Both lists read again after the move (13 Dec 2026, the bug scan):
+           a failed re-read used to land in the convert's own catch and say
+           "Nothing was changed" over a conversion that had worked, leaving
+           the old row on the page to be converted (or edited) a second time. */
+        const rereadBoth = async () => {
             const [rooms, events] = await Promise.all([readFullWithRetired("rooms"), readFullWithRetired("events")]);
             workingRooms = rooms;
             workingEvents = events;
             renderList("rooms");
             renderList("events");
             document.dispatchEvent(new CustomEvent("mazerats:contributors-changed"));
-            const now = res && res.record;
-            const href = now ? `/${to}/${encodeURIComponent(now.slug || now.id)}` : "";
-            await showInfoDialog(`"${escapeHtml(title)}" is now ${to === "event" ? "an event" : "a maze"}${now && now.slug ? ` at <a href="${href}" target="_blank" rel="noopener">${escapeHtml(href)}</a>` : ""}. Its old link forwards there, and What's New, Recently added, credits and Missing Pieces follow it.`, "Converted");
+            document.dispatchEvent(new CustomEvent("admin:converted", { detail: { from, id } }));
+        };
+        let res;
+        try {
+            res = await Api.convertRecord(adminToken, { from, id, base: String((info.record || item).updatedAt || ""), fields });
         } catch (err) {
             if (err.status === 401) { lockOut(); return; }
-            await sayProblem(err.message || "Couldn't convert it. Nothing was changed; try again.");
+            // A refusal (400, 404, 409) changed nothing; a timeout or a 5xx may have half-moved it.
+            if (err.status && err.status < 500) { await sayProblem(err.message || "Couldn't convert it. Nothing was changed; try again."); return; }
+            try { await rereadBoth(); } catch (e) { /* the message below says to check */ }
+            await sayProblem(`${err.message ? err.message + " " : ""}It may have converted before the answer was lost. Check Mazes and Events (reload if it isn't clear) before trying again.`);
+            return;
         }
+        try { await rereadBoth(); } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            await sayProblem(`"${title}" was converted, but the lists couldn't be read again. Reload the Warren to see it in its new place, and don't convert or edit the old row.`, "Converted");
+            return;
+        }
+        const now = res && res.record;
+        const href = now ? `/${to}/${encodeURIComponent(now.slug || now.id)}` : "";
+        await showInfoDialog(`"${escapeHtml(title)}" is now ${to === "event" ? "an event" : "a maze"}${now && now.slug ? ` at <a href="${href}" target="_blank" rel="noopener">${escapeHtml(href)}</a>` : ""}. Its old link forwards there, and What's New, Recently added, credits and Missing Pieces follow it.`, "Converted");
     }
 
     // The convert box: what the new kind needs. Resolves the fields, or null.
@@ -10450,7 +10467,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     async function setMaintenanceMessage() {
         if (!maintenanceMessageEl || !maintenanceMessageSave) return;
-        const text = maintenanceMessageEl.value.trim().slice(0, 400);
+        const sent = maintenanceMessageEl.value;
+        const text = sent.trim().slice(0, 400);
         maintenanceMessageSave.disabled = true;
         maintenanceMessageStatus.style.display = "none";
         switchSaves++;
@@ -10458,7 +10476,10 @@ document.addEventListener("DOMContentLoaded", () => {
             const s = await Api.updateSiteSettings(adminToken, { maintenanceMessage: text });
             switchSaves++;
             maintenanceMessageSaved = (s && typeof s.maintenanceMessage === "string") ? s.maintenanceMessage : text;
-            maintenanceMessageEl.value = maintenanceMessageSaved;
+            /* Only if nothing was typed while it saved (13 Dec 2026, the bug
+               scan): the answer used to overwrite the box, and that typing
+               was lost without a word; it now stays, and counts as unsaved. */
+            if (maintenanceMessageEl.value === sent) maintenanceMessageEl.value = maintenanceMessageSaved;
             countMaintenanceMessage();
             maintenanceMessageStatus.textContent = maintenanceMessageSaved
                 ? "Saved. It pops up on every open page when the Maintenance countdown starts."

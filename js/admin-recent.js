@@ -472,6 +472,21 @@
         list.addEventListener("dragend", () => { dragKey = ""; mark(null); paint(); });
 
         document.addEventListener("admin:wn-render", paint);
+        /* A maze made an event, or the other way (js/admin.js convertItem):
+           convert.js rewrote its key in the saved pins and hidden and moved
+           recentAddedAt on, so the copy here is stale and the next press was
+           refused as "someone else changed it" (13 Dec 2026, the bug scan). */
+        document.addEventListener("admin:converted", async () => {
+            if (!loaded || saving || typeof window.AdminFreshSettings !== "function") return;
+            try {
+                const s = await window.AdminFreshSettings(0);
+                if (saving) return;
+                state = whole(s && s.recentAdded);
+                savedAt = s && typeof s.recentAddedAt === "string" ? s.recentAddedAt : "";
+                undo.length = 0;
+                paint();
+            } catch (e) { /* the next press's 409 loads theirs, as before */ }
+        });
         let viewer = document.body.classList.contains("is-viewer");
         new MutationObserver(() => {
             const now = document.body.classList.contains("is-viewer");
