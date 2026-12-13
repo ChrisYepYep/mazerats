@@ -46,7 +46,6 @@ window.QUIZ_QUESTIONS.pop = [
     ["'Nicole?' 'Papa!' was a famous advert for which car?","Renault Clio","Peugeot 206","Citroen Saxo","Fiat Punto"],
     ["'The future's bright, the future's...' which mobile network?","Orange","Vodafone","O2","Three"],
     ["Which shop was known for its laminated catalogue and little pens?","Argos","Woolworths","BHS","Wilko"],
-    ["Which closed high street chain was much loved for its pick 'n' mix?","Woolworths","Debenhams","Toys R Us","Comet"],
     ["What is the dog in the HMV logo listening to?","A gramophone","A radio","A telephone","A piano"],
     ["What do the letters HMV stand for?","His Master's Voice","Home Music Video","High Music Value","Her Majesty's Vinyl"],
     ["Which chemist chain sells the No7 beauty range?","Boots","Superdrug","Lloyds","Savers"],
@@ -57,7 +56,6 @@ window.QUIZ_QUESTIONS.pop = [
     ["IKEA was founded in which country?","Sweden","Norway","Denmark","Finland"],
     ["The fashion chain Zara comes from which country?","Spain","Italy","France","Portugal"],
     ["Nintendo started out making what?","Playing cards","Bicycles","Radios","Sewing machines"],
-    ["What is Mario's job?","Plumber","Electrician","Window cleaner","Postman"],
     ["What is the name of Mario's brother?","Luigi","Wario","Toad","Yoshi"],
     ["What is the name of Mario's spiky-shelled arch-enemy?","Bowser","Ganon","King Dedede","Dr Eggman"],
     ["What kind of animal is Sonic's friend Tails?","A fox","A squirrel","A rabbit","A cat"],
@@ -256,7 +254,6 @@ window.QUIZ_QUESTIONS.pop = [
     ["IKEA once told British shoppers to 'Chuck out your...' what?","Chintz","Clutter","Curtains","Cushions"],
     ["Which supermarket's own premium range is called 'Taste the Difference'?","Sainsbury's","Tesco","Asda","Morrisons"],
     ["What did people rent from Blockbuster?","Films","Cars","Bikes","Tools"],
-    ["Which phone was famous for its tiny keyboard and BBM messages?","BlackBerry","Nokia","Motorola","Sony Ericsson"],
     ["Which Hollywood comedy star was born Caryn Johnson?","Whoopi Goldberg","Goldie Hawn","Bette Midler","Joan Rivers"],
     ["In gaming chat, what does 'GG' at the end of a match stand for?","Good game","Go go","Great going","Game gone"]
 ];

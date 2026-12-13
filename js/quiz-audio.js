@@ -56,6 +56,24 @@
     var LEAD_IN = { question: { file: 'question-in', after: (60 / 72) * 4 } };
     var FILES = ['intro', 'question-in', 'question', 'lifeline', 'lock', 'suspense', 'correct', 'wrong', 'winner', 'winner-xmas'];
 
+    /* The cues are MP3s since 13 Dec 2026 (9.2MB of WAV became 1.8MB),
+       encoded from the WAVs beside them with Windows' own Media Foundation
+       encoder at 192kbps, 32kHz stereo as recorded. An MP3 decoder adds a
+       little silence at the front (16.5ms in Chromium, measured), which a
+       sting can carry but a loop cannot: looped whole, the file would gap
+       at every turn. So each loop's MP3 holds the loop with WRAP seconds of
+       its own end before it and of its own start after it, and plays
+       between loop points set from its true length (LOOP_LEN, in the
+       recording's samples). Whatever front silence a browser's decoder
+       adds, the stretch from SEAM to SEAM + length is then a whole turn of
+       the loop, so it repeats seamlessly; the seam sits a quarter second
+       in, clear of the downbeat (a seam on a hit smears it). Playback
+       starts at WRAP, the downbeat, which keeps the bed in time with
+       question-in. Re-encoding a loop means wrapping it the same way. */
+    var WRAP = 0.15;
+    var SEAM = 0.25;
+    var LOOP_LEN = { question: 426667 / 32000, suspense: 295385 / 32000 };
+
     var ctx = null;
     var out = null;             /* master gain */
     var buffers = {};           /* file id -> AudioBuffer */
@@ -67,6 +85,9 @@
     function context() {
         if (!AC) { return null; }
         if (!ctx) {
+            /* An iPhone with its silent switch on mutes Web Audio unless the
+               page says it is playing media, as js/gta-tunes.js does. */
+            try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; } } catch (err) { /* not Safari */ }
             try { ctx = new AC(); } catch (err) { return null; }
             out = ctx.createGain();
             out.gain.value = 0.95;
@@ -87,7 +108,7 @@
         if (loading[id]) { return loading[id]; }
         var c = context();
         if (!c) { return Promise.reject(new Error('no audio')); }
-        loading[id] = fetch(BASE + id + '.wav')
+        loading[id] = fetch(BASE + id + '.mp3')
             .then(function (res) {
                 if (!res.ok) { throw new Error(id + ' ' + res.status); }
                 return res.arrayBuffer();
@@ -237,6 +258,15 @@
             var src = c.createBufferSource();
             src.buffer = buf;
             src.loop = true;
+            /* Loop points inside the wrapped file (see WRAP above). A file
+               too short for them is looped whole, as the WAVs were. */
+            var len = LOOP_LEN[id];
+            var from = 0;
+            if (len && buf.duration >= SEAM + len) {
+                src.loopStart = SEAM;
+                src.loopEnd = SEAM + len;
+                from = WRAP;
+            }
             src.connect(g);
             var t0 = c.currentTime + 0.05;
             if (leadBuf) {
@@ -246,7 +276,7 @@
                 in1.start(t0);
                 t0 += lead.after;
             }
-            src.start(t0);
+            src.start(t0, from);
             mine.src = src;
             mine.gain = g;
 

@@ -181,7 +181,7 @@ window.QUIZ_QUESTIONS.general = [
     ["In Charlotte's Web, what kind of animal is Charlotte?","A spider","A pig","A goose","A rat"],
     ["Which Dickens novel begins 'It was the best of times'?","A Tale of Two Cities","Great Expectations","Bleak House","Hard Times"],
     ["In Moby-Dick, what is Captain Ahab hunting?","A white whale","A giant squid","A great white shark","A sea serpent"],
-    ["Which bear lives at 32 Windsor Gardens and loves marmalade?","Paddington","Rupert","Winnie-the-Pooh","Baloo"],
+    ["Which bear lives with the Brown family at 32 Windsor Gardens?","Paddington","Rupert","Winnie-the-Pooh","Baloo"],
     ["Who wrote Little Women?","Louisa May Alcott","Harriet Beecher Stowe","L. M. Montgomery","Edith Wharton"],
     ["What is the name of the fairy in Peter Pan?","Tinker Bell","Thumbelina","Titania","Queen Mab"],
     ["In Peter Pan, the crocodile chasing Captain Hook has swallowed what?","A clock","A compass","A bell","A key"],

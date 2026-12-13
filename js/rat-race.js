@@ -276,7 +276,14 @@
         const side = window.innerWidth > window.innerHeight;
         padEl.classList.toggle("is-side", side);
         const home = side ? screenEl : root;
-        if (padEl.parentNode !== home) home.appendChild(padEl);
+        if (padEl.parentNode === home) return;
+        /* (13 Dec 2026 scan) Moving the pad can lose a held button's
+           pointer, and with it the pointerup: turning the phone with "right"
+           held left Scout running right until the window lost focus. So a
+           move lets go of everything, as a blur does. */
+        held.clear();
+        padEl.querySelectorAll(".is-down").forEach(b => b.classList.remove("is-down"));
+        home.appendChild(padEl);
     }
     // (26 Oct 2026) a phone's browser that cannot fill the screen with an element (an iPhone's) shows no button for it, and F does nothing
     const canFull = () => Boolean(screenEl && typeof screenEl.requestFullscreen === "function" && document.fullscreenEnabled !== false);
