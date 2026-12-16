@@ -122,6 +122,7 @@
             try {
                 const name = freeName(slug(f.name) || "picture");
                 const rec = await call("POST", "", { path: folder, name, dataUrl: await readAsDataUrl(f) });
+                await ready(rec.url);
                 images.unshift(rec); last = rec; done++;
                 if (here === folder) draw();
             } catch (e) { errors.push(`${f.name}: ${e.message}`); }
@@ -131,6 +132,22 @@
             const copied = await copy(last.url);
             say(copied ? `Uploaded and copied: ${full(last.url)}` : `Uploaded: ${full(last.url)}`);
         } else say(`${done} uploaded${errors.length ? ". Not uploaded: " + errors.join("; ") : "."}`);
+    }
+    /* A new picture can take a few seconds to be readable everywhere (the
+       store is eventually consistent), so it is loaded off the page, retried,
+       before the list shows it: a broken thumbnail there was reported to the
+       Errors tab. Gives up after about ten seconds and lists it anyway. */
+    function ready(url) {
+        return new Promise(resolve => {
+            let tries = 0;
+            const go = () => {
+                const img = new Image();
+                img.onload = () => resolve(true);
+                img.onerror = () => (++tries < 8 ? setTimeout(go, 1200) : resolve(false));
+                img.src = url + (tries ? "?r=" + tries : "");
+            };
+            go();
+        });
     }
     async function copy(url) {
         try { await navigator.clipboard.writeText(full(url)); return true; } catch (e) { return false; }

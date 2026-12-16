@@ -81,7 +81,14 @@ exports.handler = async (event) => {
     // Through refuse, so this answer carries the security headers too.
     if (event.httpMethod !== "GET") return refuse(405, "Method not allowed");
 
-    const key = (event.queryStringParameters || {}).key;
+    let key = (event.queryStringParameters || {}).key;
+    /* An Image Hosting address (/i/<path>, netlify.toml) that came with a
+       query of its own (a ?r= retry, a site adding ?width=) arrives without
+       the rewrite's key=, so it is read off the address instead. */
+    if (!key) {
+        const m = /^\/i\/([^?#]+)$/.exec(event.path || "");
+        if (m) { try { key = "hosted/" + decodeURIComponent(m[1]); } catch (e) { key = ""; } }
+    }
     if (!key) return refuse(400, "Missing key");
     /* The tips/ check below is a prefix test, and it is only sound if the key
        the store fetches is the key that was tested. It was not: the store
@@ -117,7 +124,19 @@ exports.handler = async (event) => {
        which step failed and why (`cause`, read by errorFieldOf in _errors.js),
        where the bare text left the report as "HTTP 503 from image". */
     let result;
-    const read = () => imagesStore().getWithMetadata(key, { type: "arrayBuffer" });
+    /* Image Hosting's pictures are read strongly (16 Dec 2026): the store is
+       eventually consistent, so a picture shown the moment it was uploaded
+       (the Warren lists it straight away) read as "not found" for a few
+       seconds, and the Errors tab filled with "A picture failed to load".
+       The edge still caches these for an hour, so this costs little. */
+    const strong = key.startsWith("hosted/");
+    const read = async () => {
+        if (strong) {
+            try { return await imagesStore().getWithMetadata(key, { type: "arrayBuffer", consistency: "strong" }); }
+            catch (e) { /* not offered here: the ordinary read below, as hallway.js does */ }
+        }
+        return imagesStore().getWithMetadata(key, { type: "arrayBuffer" });
+    };
     try {
         try {
             result = await read();
