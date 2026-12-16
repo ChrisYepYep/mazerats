@@ -25,10 +25,10 @@ const URL_ = "/.netlify/functions/flowcharts";
 const host = (() => { try { return window.parent !== window && typeof window.parent.AdminToken === "function" ? window.parent : null; } catch (e) { return null; } })();
 const token = () => { try { return host.AdminToken() || ""; } catch (e) { return ""; } };
 // As js/api.js _write does it: the token in x-admin-token, the error's words from the answer.
-async function call(method, q, body) {
+async function call(method, q, body, tok) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), method === "GET" ? 15000 : 20000);
   try {
-    const res = await fetch(URL_ + (q || ""), { method, signal: ctl.signal, headers: { "Content-Type": "application/json", "x-admin-token": token() }, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const res = await fetch(URL_ + (q || ""), { method, signal: ctl.signal, headers: { "Content-Type": "application/json", "x-admin-token": tok ?? token() }, body: body !== undefined ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { const e = new Error(data.error || "Request failed: " + res.status); e.status = res.status; throw e; }
     return data;
@@ -37,8 +37,17 @@ async function call(method, q, body) {
     throw e;
   } finally { clearTimeout(t); }
 }
-let saving = false;
+/* One save at a time, and always of the map that is open (16 Dec 2026, the
+   bug scan): switching maps while a save was on its way used to let the
+   queued retry save the NEW map, and the last edits to the old one were
+   lost. Switching, New map and Delete now wait for the save (see leave). */
+let saving = null;      // the save on its way (a promise), else null
+let sendingBody = null; // what that save carries, for pagehide
+let authWait = "";      // the token a save was refused with (signed out)
+let authTimer = 0;
 
+// The list keeps titles and revs only; a map's blocks are read when it is opened.
+const meta = m => ({ id: m.id, title: m.title || "Untitled map", rev: m.rev || null, updatedAt: m.updatedAt || "", updatedBy: m.updatedBy || "" });
 function setSaved(t) { $("saved").textContent = t; }
 function save() {
   if (!map) return;
@@ -48,32 +57,93 @@ function save() {
 }
 function bodyOf(id) { return { id, title: map.title, nodes: map.nodes, edges: map.edges, _baseRev: (maps[id] && maps[id].rev) || null }; }
 async function flush() {
+  clearTimeout(saveT);
+  await saved();
   if (!map || !dirty) return;
-  if (saving) { clearTimeout(saveT); saveT = setTimeout(flush, 400); return; }
-  dirty = false; saving = true;
-  const id = mapId;
+  if (authWait && token() === authWait) return;   // still signed out: watchAuth saves once signed back in
+  const mine = saving = sendSave().catch(e => console.warn(e));
+  try { await mine; } finally { if (saving === mine) { saving = null; sendingBody = null; } }
+}
+// Waits for whatever save is on its way (and any that follows it).
+async function saved() { while (saving) await saving; }
+async function sendSave() {
+  const id = mapId, body = bodyOf(id), tok = token();
+  dirty = false; sendingBody = body;
   try {
-    const saved = await call("PUT", "", bodyOf(id));
-    maps[id] = saved;
-    if (id === mapId) lastRev = saved.rev;
+    const got = await call("PUT", "", body, tok);
+    authWait = "";
+    maps[id] = meta(got);
+    if (id === mapId) lastRev = got.rev;
     if (!dirty) setSaved("Saved");
   } catch (e) {
     if (e.status === 409) {
       setSaved("Changed somewhere else, so reloaded");
+      saving = null; sendingBody = null;   // pull's own open mustn't wait on this save
       await pull(true);
-    } else if (e.status === 401 || e.status === 403) {
-      dirty = true; setSaved(e.message || "Sign in to the Warren again to save");
+    } else if (e.status === 401) {
+      /* The session ran out (16 Dec 2026, the bug scan): only small text
+         said so, and after signing back in the map wasn't saved until the
+         next change. Now the Warren's own sign-in box comes up, and the
+         edits are sent as soon as there is a new session. */
+      dirty = true; authWait = tok;
+      setSaved("Signed out: sign in again and this map saves itself");
+      try { if (host && typeof host.AdminLockOut === "function" && token() === tok) host.AdminLockOut(); } catch (er) {}
+      watchAuth();
+    } else if (e.status === 403) {
+      dirty = true; setSaved(e.message || "This account can't change maps");
     } else {
       dirty = true; setSaved("Not saved, retrying…");
       clearTimeout(saveT); saveT = setTimeout(flush, 3000);
     }
-  } finally { saving = false; }
+  }
 }
-// Leaving with a save still waiting: send it on its way as the page goes.
+function watchAuth() {
+  if (authTimer) return;
+  authTimer = setInterval(() => {
+    const t = token();
+    if (!authWait) { clearInterval(authTimer); authTimer = 0; return; }
+    if (t && t !== authWait) { authWait = ""; clearInterval(authTimer); authTimer = 0; if (dirty) { setSaved("Saving…"); flush(); } }
+  }, 1500);
+}
+/* Leaving with a save still waiting or on its way. A keepalive request is
+   refused above 64KB, so a big map's last edits were lost when the Warren's
+   tab closed within 0.6s of them (16 Dec 2026, the bug scan). Hiding the page
+   or this section now saves straight away (see shown), and as the page goes
+   the edits are also kept in this browser; the next opening sends them if the
+   map hasn't changed since. */
+const STASH = LS + ".unsaved";
+function stashPut(body) {
+  try {
+    const all = JSON.parse(localStorage.getItem(STASH) || "{}") || {};
+    all[body.id] = { ...body, at: Date.now() };
+    localStorage.setItem(STASH, JSON.stringify(all));
+  } catch (e) {}
+}
 addEventListener("pagehide", () => {
-  if (!dirty || !map || !host) return;
-  try { fetch(URL_, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json", "x-admin-token": token() }, body: JSON.stringify(bodyOf(mapId)) }); } catch (e) {}
+  if (!map || !host) return;
+  const body = dirty ? bodyOf(mapId) : sendingBody;
+  if (!body) return;
+  stashPut(body);
+  try {
+    const text = JSON.stringify(body);
+    if (new TextEncoder().encode(text).length < 63000) fetch(URL_, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json", "x-admin-token": token() }, body: text }).catch(() => {});
+  } catch (e) {}
 });
+// At the next opening: edits kept as a page went, sent if the map is still as they found it.
+async function sendStashed() {
+  let all;
+  try { all = JSON.parse(localStorage.getItem(STASH) || "null"); } catch (e) { all = null; }
+  if (!all || typeof all !== "object") return;
+  try { localStorage.removeItem(STASH); } catch (e) {}
+  for (const id of Object.keys(all)) {
+    const b = all[id];
+    if (!b || b.id !== id || !IDOK.test(id) || !(Date.now() - b.at < 7 * 864e5)) continue;
+    const now = maps[id], base = b._baseRev || null;
+    if (base ? !(now && now.rev === base) : !!now) continue;   // saved after all, changed since, or gone
+    try { const got = await call("PUT", "", { id, title: b.title, nodes: b.nodes, edges: b.edges, _baseRev: base }); maps[id] = meta(got); }
+    catch (e) { if (e.status === 401) { stashPut(b); } }
+  }
+}
 
 // ---- undo
 function snap() { return JSON.stringify({ nodes: map.nodes, edges: map.edges }); }
@@ -85,9 +155,15 @@ function btns() { $("undo").disabled = !undo.length; $("redo").disabled = !redo.
 
 // ---- graph facts
 const nodeById = id => map.nodes.find(n => n.id === id);
+// Which blocks have a way in and a way out, read once per drawing rather than once per block.
+let linkIn = new Set(), linkOut = new Set();
+function linkSets() {
+  linkIn = new Set(); linkOut = new Set();
+  if (map) for (const e of map.edges) { linkIn.add(e.to); linkOut.add(e.from); }
+}
 function looseOf(n) {
   if (n.type === "note") return [];
-  const inn = map.edges.some(e => e.to === n.id), out = map.edges.some(e => e.from === n.id);
+  const inn = linkIn.has(n.id), out = linkOut.has(n.id);
   const w = [];
   if (!inn && n.type !== "start") w.push("No way in");
   if (!out && n.type !== "finish") w.push("No exit");
@@ -119,13 +195,17 @@ function cls(n) {
   return looseOf(n).length ? "loose" : "ok";
 }
 let hlIds = new Set();
+// Each block's element by its id, kept by render (a querySelector per block per arrow was most of a big map's routing).
+const els = new Map();
 function render() {
-  if (!map) { nodesEl.innerHTML = ""; wg.innerHTML = ""; panel(); return; }
+  linkSets();
+  if (!map) { nodesEl.innerHTML = ""; els.clear(); wg.innerHTML = ""; wiresHtml = ""; panel(); return; }
   const have = new Map([...nodesEl.children].map(el => [el.dataset.id, el]));
+  els.clear();
   for (const n of map.nodes) {
     let el = have.get(n.id);
     if (!el) { el = document.createElement("div"); el.dataset.id = n.id; nodesEl.appendChild(el); }
-    have.delete(n.id);
+    have.delete(n.id); els.set(n.id, el);
     el.className = "node " + cls(n) + (sel.has(n.id) ? " on" : "") + (hlIds.has(n.id) ? " hl" : "");
     el.style.left = n.x + "px"; el.style.top = n.y + "px";
     el.style.borderColor = n.color || "";
@@ -139,9 +219,9 @@ function render() {
   if (!map.nodes.length) $("empty").innerHTML = `<div><b>An empty map</b>Press <b style="display:inline;font-size:inherit">+ Room chain</b>, or double-click the canvas, to add your first block.</div>`;
   panel();
 }
-function box(id) {
-  const n = nodeById(id), el = nodesEl.querySelector(`[data-id="${CSS.escape(id)}"]`);
-  return { x: n.x, y: n.y, w: W, h: el ? el.offsetHeight : 80 };
+function box(id, node) {
+  const n = node || nodeById(id), el = els.get(id);
+  return { x: n.x, y: n.y, w: W, h: el && el.isConnected ? el.offsetHeight : 80 };
 }
 function route(a, b) {
   const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }, bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
@@ -165,14 +245,36 @@ function route(a, b) {
 // ---- arrow router: square paths on a 10px grid that go around blocks (with a margin),
 // keep off each other's lines, and turn as little as they can.
 const RG = 10, RM = 14, BEND = 30, OVER = 400, CROSS = 25, NEAR = 6;
-function routeAll(edges) {
-  const bx = new Map(map.nodes.map(n => [n.id, box(n.id)]));
+/* Big maps (16 Dec 2026, the bug scan): every keystroke and every frame of a
+   drag routed every arrow from scratch, with fresh grids each time; a map of
+   300 blocks and 600 arrows took about 150ms a keystroke and 200ms a frame.
+   Now the grids are kept and reused, a change that leaves every block where
+   it was and the same size draws the arrows it already had, and on a map
+   whose full route is slow only the arrows that need it are routed again:
+   those to or from a block that moved or changed size, new ones, and any
+   whose line now runs through a block. A small map (full route under
+   FULL_MS) is still routed whole on every change, as it always was. */
+const FULL_MS = 25, DRAG_MS = 12;
+const RT = { cap: 0 };          // the grids, grown when a map needs more
+let routes = new Map();          // arrow id -> { sig, cells (grid points, world x,y pairs), P }
+let fullMs = 0;                  // how long the open map's last full route took
+const sigOf = (a, b) => `${a.x},${a.y},${a.h}|${b.x},${b.y},${b.h}`;
+/* edges: the live arrows; bx: block id -> box. base: the routes to keep where
+   they still fit (null routes everything); budget: ms, after which the rest
+   keep their old line or a plain curve (a drag's frame). Returns
+   { P: id -> points, cache: id -> route } or null (a map too big to grid). */
+function routeAll(edges, bx, base, budget) {
+  const t0 = performance.now();
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   bx.forEach(b => { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); });
   const ox = Math.floor((x0 - 120) / RG) * RG, oy = Math.floor((y0 - 120) / RG) * RG;
   const C = Math.ceil((x1 + 120 - ox) / RG) + 1, R = Math.ceil((y1 + 120 - oy) / RG) + 1, N = C * R;
-  if (N > 400000) return null;
-  const blocked = new Uint8Array(N), useH = new Uint8Array(N), useV = new Uint8Array(N);
+  if (!(N > 0) || N > 400000) return null;
+  if (RT.cap < N) {
+    RT.cap = N; RT.blocked = new Uint8Array(N); RT.useH = new Uint8Array(N); RT.useV = new Uint8Array(N);
+    RT.g = new Float64Array(N * 4); RT.from = new Int32Array(N * 4); RT.seen = new Uint32Array(N * 4); RT.stamp = 0;
+  } else { RT.blocked.fill(0); RT.useH.fill(0); RT.useV.fill(0); }
+  const { blocked, useH, useV, g, from, seen } = RT;
   bx.forEach(b => {
     const i0 = Math.max(0, Math.floor((b.x - RM - ox) / RG) + 1), i1 = Math.min(C - 1, Math.ceil((b.x + b.w + RM - ox) / RG) - 1);
     const j0 = Math.max(0, Math.floor((b.y - RM - oy) / RG) + 1), j1 = Math.min(R - 1, Math.ceil((b.y + b.h + RM - oy) / RG) - 1);
@@ -194,12 +296,15 @@ function routeAll(edges) {
     }
     return out.filter(p => p.i >= 0 && p.j >= 0 && p.i < C && p.j < R && !blocked[p.j * C + p.i]);
   }
-  const g = new Float64Array(N * 4), from = new Int32Array(N * 4), seen = new Uint32Array(N * 4);
-  let stamp = 0;
+  let stamp = RT.stamp;
   function search(a, b) {
-    stamp++;
-    const heap = [], push = (f, s) => { heap.push([f, s]); let k = heap.length - 1; while (k) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
-    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+    stamp = RT.stamp = (RT.stamp + 1) >>> 0;
+    if (!stamp) { seen.fill(0); stamp = RT.stamp = 1; }
+    // a binary heap in two flat arrays (kept between searches), the same order as the [f, s] pairs it replaced
+    let hn = 0; const hf = RT.hf || (RT.hf = []), hs = RT.hs || (RT.hs = []);
+    const push = (f, s) => { let k = hn++; while (k) { const p = (k - 1) >> 1; if (hf[p] <= f) break; hf[k] = hf[p]; hs[k] = hs[p]; k = p; } hf[k] = f; hs[k] = s; };
+    let popF = 0, popS = 0;
+    const pop = () => { popF = hf[0]; popS = hs[0]; hn--; if (hn) { const f = hf[hn], s = hs[hn]; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k, mf = f; if (l < hn && hf[l] < mf) { m = l; mf = hf[l]; } if (r < hn && hf[r] < mf) m = r; if (m === k) break; hf[k] = hf[m]; hs[k] = hs[m]; k = m; } hf[k] = f; hs[k] = s; } };
     const tx0 = (b.x - RM - ox) / RG, tx1 = (b.x + b.w + RM - ox) / RG, ty0 = (b.y - RM - oy) / RG, ty1 = (b.y + b.h + RM - oy) / RG;
     const hh = p => { const i = p % C, j = (p / C) | 0; return (Math.max(0, tx0 - i, i - tx1) + Math.max(0, ty0 - j, j - ty1)) * RG; };
     const goals = new Map();
@@ -208,8 +313,8 @@ function routeAll(edges) {
     for (const s of ports(a)) { const p = s.j * C + s.i; set(p * 4 + s.d, s.off + (useH[p] || useV[p] ? OVER : 0), -1); }
     const starts = new Map(ports(a).map(s => [s.j * C + s.i, s]));
     let best = null, bestCost = Infinity, n = 0;
-    while (heap.length && n++ < 400000) {
-      const [f, s] = pop();
+    while (hn && n++ < 400000) {
+      pop(); const f = popF, s = popS;
       if (f >= bestCost) break;
       if (seen[s] === stamp && f - hh((s / 4) | 0) > g[s] + 1e-9) continue;
       const p = (s / 4) | 0, d = s & 3, t = goals.get(p);
@@ -242,13 +347,32 @@ function routeAll(edges) {
       for (const q of [pts[k - 1], pts[k + 1]]) if (q != null) { if (Math.abs(q - p) === 1) useH[p] = 1; else useV[p] = 1; }
     }
   }
-  const order = edges.map(e => { const a = bx.get(e.from), b = bx.get(e.to); return { e, a, b, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y) }; }).sort((u, v) => u.len - v.len);
-  const out = new Map();
-  for (const { e, a, b } of order) {
+  const out = new Map(), cache = new Map(), todo = [];
+  // Routes kept from base: same ends, every grid point still on the grid and clear of every block.
+  for (const e of edges) {
+    const a = bx.get(e.from), b = bx.get(e.to), sig = sigOf(a, b), old = base && base.get(e.id);
+    let cells = null;
+    if (old && old.sig === sig) {
+      cells = [];
+      for (let k = 0; k < old.cells.length; k += 2) {
+        const i = (old.cells[k] - ox) / RG, j = (old.cells[k + 1] - oy) / RG;
+        if (i < 0 || j < 0 || i >= C || j >= R || blocked[j * C + i]) { cells = null; break; }
+        cells.push(j * C + i);
+      }
+    }
+    if (cells) { mark(cells); out.set(e.id, old.P); cache.set(e.id, old); }
+    else todo.push({ e, a, b, sig, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y), old: old && old.sig === sig ? old : null });
+  }
+  // Shortest first; in a drag's frame, the moved blocks' own arrows before the ones it now crosses.
+  todo.sort((u, v) => (budget != null ? (u.old ? 1 : 0) - (v.old ? 1 : 0) : 0) || u.len - v.len);
+  for (const { e, a, b, sig, old } of todo) {
+    if (budget != null && performance.now() - t0 > budget) { if (old) out.set(e.id, old.P); continue; }
     const r = search(a, b);
     if (!r) continue;
     mark(r.pts);
     const xy = p => ({ x: ox + (p % C) * RG, y: oy + ((p / C) | 0) * RG });
+    const cells = [];
+    for (const p of r.pts) cells.push(ox + (p % C) * RG, oy + ((p / C) | 0) * RG);
     const end = { x: r.end.sx, y: r.end.sy };
     if (r.end.d === 0) end.x += 3; else if (r.end.d === 2) end.x -= 3; else if (r.end.d === 1) end.y += 3; else end.y -= 3;
     const raw = [{ x: r.start.sx, y: r.start.sy }, ...r.pts.map(xy), end];
@@ -260,8 +384,9 @@ function routeAll(edges) {
     }
     P.push(raw[raw.length - 1]);
     out.set(e.id, P);
+    cache.set(e.id, { sig, cells, P });
   }
-  return out;
+  return { P: out, cache };
 }
 function pathOf(P) {
   let d = `M${P[0].x} ${P[0].y}`;
@@ -283,16 +408,50 @@ function wires() {
   if (drag && drag.kind === "move") { if (!wireQueued) { wireQueued = true; requestAnimationFrame(() => { wireQueued = false; drawWires(); }); } return; }
   drawWires();
 }
+let geoKey = "", routedNow = null, wiresHtml = "";
+// A new map (or Auto-arrange) starts its arrows afresh.
+function resetRoutes() { routes = new Map(); fullMs = 0; geoKey = ""; routedNow = null; }
 function drawWires() {
-  const live = map.edges.filter(e => nodeById(e.from) && nodeById(e.to) && e.from !== e.to);
-  let routed = null;
-  try { routed = routeAll(live); } catch (er) { console.warn(er); }
-  wg.innerHTML = live.map(e => {
-    const P = routed && routed.get(e.id);
-    const r = P ? pathOf(P) : route(box(e.from), box(e.to));
-    return `<g data-e="${esc(e.id)}" class="${selEdge === e.id ? "on" : ""}"><path class="w" d="${r.d}" marker-end="url(#ah)"/><path class="hit" d="${r.d}"/>${e.label ? `<text x="${r.mid.x}" y="${r.mid.y}" text-anchor="middle" dominant-baseline="central">${esc(e.label)}</text>` : ""}</g>`;
-  }).join("");
+  if (!map) return;
+  const bx = new Map(map.nodes.map(n => [n.id, box(n.id, n)]));
+  const live = map.edges.filter(e => bx.has(e.from) && bx.has(e.to) && e.from !== e.to);
+  const key = map.nodes.map(n => { const b = bx.get(n.id); return `${n.id},${b.x},${b.y},${b.h}`; }).join(";") + "|" + live.map(e => `${e.id},${e.from},${e.to}`).join(";");
+  const dragging = !!(drag && drag.kind === "move" && drag.moved);
+  if (key !== geoKey) {
+    let res = null;
+    const full = !routes.size || fullMs < FULL_MS;
+    try {
+      const t = performance.now();
+      res = routeAll(live, bx, full ? null : routes, dragging && !full ? DRAG_MS : null);
+      if (full && res) fullMs = performance.now() - t;
+    } catch (er) { console.warn(er); }
+    routedNow = res ? res.P : null;
+    // A drag's frames route from where the arrows were before it, and its drop from there too.
+    if (dragging) geoKey = "";
+    else { routes = res ? res.cache : new Map(); geoKey = key; }
+  }
+  // Only the arrows whose drawing changed are touched (one innerHTML of 600 arrows was most of a drag's frame).
+  if (!wiresHtml) { wg.innerHTML = ""; wgEls.clear(); wiresHtml = "drawn"; }
+  const left = new Set(wgEls.keys());
+  let prev = null;
+  for (const e of live) {
+    const P = routedNow && routedNow.get(e.id);
+    const r = P ? pathOf(P) : route(bx.get(e.from), bx.get(e.to));
+    const inner = `<path class="w" d="${r.d}" marker-end="url(#ah)"/><path class="hit" d="${r.d}"/>${e.label ? `<text x="${r.mid.x}" y="${r.mid.y}" text-anchor="middle" dominant-baseline="central">${esc(e.label)}</text>` : ""}`;
+    const cl = selEdge === e.id ? "on" : "";
+    let it = wgEls.get(e.id);
+    if (!it) { const g = document.createElementNS("http://www.w3.org/2000/svg", "g"); g.dataset.e = e.id; it = { g, inner: null, cl: null }; wgEls.set(e.id, it); }
+    left.delete(e.id);
+    if (it.inner !== inner) { it.g.innerHTML = inner; it.inner = inner; }
+    if (it.cl !== cl) { it.g.setAttribute("class", cl); it.cl = cl; }
+    // in the arrows' own order (the selected one's colour is drawn over the ones before it)
+    const want = prev ? prev.nextSibling : wg.firstChild;
+    if (want !== it.g) wg.insertBefore(it.g, want);
+    prev = it.g;
+  }
+  left.forEach(id => { wgEls.get(id).g.remove(); wgEls.delete(id); });
 }
+const wgEls = new Map();   // arrow id -> { g, inner, cl }
 
 // ---- side panel
 function field(label, key, n, kind) {
@@ -302,6 +461,7 @@ function field(label, key, n, kind) {
 }
 function panel() {
   if (panelSkip) return;
+  linkSets();
   if (!map) { side.innerHTML = `<h2>No map open</h2><p>Make a map with <b>New map</b>.</p>`; return; }
   const one = sel.size === 1 ? nodeById([...sel][0]) : null;
   if (one) {
@@ -405,7 +565,7 @@ side.addEventListener("click", e => {
   }
   else if (id === "rev") { const ed = map.edges.find(x => x.id === selEdge); if (!ed) return; remember(); [ed.from, ed.to] = [ed.to, ed.from]; render(); save(); }
   else if (id === "delE") { remember(); map.edges = map.edges.filter(x => x.id !== selEdge); selEdge = null; render(); save(); }
-  else if (id === "renMap") ask("Rename map", `<input id="dlgIn" value="${esc(map.title)}" maxlength="60">`, "Rename", () => { const v = $("dlgIn").value.trim(); if (v) { map.title = v; save(); fillMaps(); panel(); } });
+  else if (id === "renMap") ask("Rename map", `<input id="dlgIn" value="${esc(map.title)}" maxlength="60">`, "Rename", () => { const v = $("dlgIn").value.trim(); if (v) { map.title = v.slice(0, 60); if (maps[mapId]) maps[mapId].title = map.title; save(); fillMaps(); panel(); } });
   else if (id === "delMap") ask("Delete this map?", `<p>“${esc(map.title)}” and all its blocks go for good.</p>`, "Delete map", deleteMap, true);
   else if (id === "copyMap") copyText();
   else if (id === "importMap") ask("Paste in a map", `<p>Paste text copied with “Copy as text”. It replaces this map's blocks (Undo brings them back).</p><textarea id="dlgIn"></textarea>`, "Replace blocks", () => {
@@ -426,7 +586,7 @@ side.addEventListener("click", e => {
         let id = String(x.id || ""); if (!IDOK.test(id) || eids.has(id)) id = uid("e"); eids.add(id);
         return { id, from: ids.get(String(x.from)), to: ids.get(String(x.to)), label: String(x.label || "").slice(0, 40) };
       });
-      remember(); map.nodes = nodes; map.edges = edges; sel.clear(); render(); fit(); save();
+      remember(); map.nodes = nodes; map.edges = edges; sel.clear(); resetRoutes(); render(); fit(); save();
     } catch (er) { setSaved("That text isn't a map"); }
   });
 });
@@ -457,15 +617,33 @@ async function copyText() {
 }
 
 // ---- dialog
-let dlgOk = null;
+/* Tab stays inside the box while it is up, and focus goes back to the button
+   that opened it when it closes (16 Dec 2026, the bug scan). The side panel
+   is often drawn afresh meanwhile, so the opener is found again by its id. */
+let dlgOk = null, dlgFrom = null, dlgFromId = "";
 function ask(title, body, okText, ok, bad) {
-  $("dlgForm").innerHTML = `<h2>${esc(title)}</h2>${body}<div class="acts"><button type="button" id="dlgNo">Cancel</button><button type="submit" class="${bad ? "bad" : "go"}">${esc(okText)}</button></div>`;
+  if ($("dlg").hidden) { dlgFrom = document.activeElement; dlgFromId = (dlgFrom && dlgFrom.id) || ""; }
+  $("dlgForm").innerHTML = `<h2 id="dlgTitle">${esc(title)}</h2>${body}<div class="acts"><button type="button" id="dlgNo">Cancel</button><button type="submit" class="${bad ? "bad" : "go"}">${esc(okText)}</button></div>`;
   dlgOk = ok; $("dlg").hidden = false;
-  setTimeout(() => ($("dlgIn") || $("dlgForm").querySelector("[type=submit]")).focus(), 0);
+  setTimeout(() => { if (!$("dlg").hidden) ($("dlgIn") || $("dlgForm").querySelector("[type=submit]")).focus(); }, 0);
 }
-$("dlgForm").addEventListener("submit", e => { e.preventDefault(); $("dlg").hidden = true; const f = dlgOk; dlgOk = null; f && f(); });
-$("dlgForm").addEventListener("click", e => { if (e.target.id === "dlgNo") $("dlg").hidden = true; });
-$("dlg").addEventListener("click", e => { if (e.target.id === "dlg") $("dlg").hidden = true; });
+function closeDlg() {
+  $("dlg").hidden = true; dlgOk = null;
+  const back = dlgFrom && dlgFrom.isConnected ? dlgFrom : dlgFromId ? $(dlgFromId) : null;
+  dlgFrom = null; dlgFromId = "";
+  if ($("dlg").hidden && back && typeof back.focus === "function" && !back.disabled) back.focus();
+}
+function dlgStops() { return [...$("dlgForm").querySelectorAll("input,textarea,select,button,[tabindex]")].filter(el => !el.disabled && el.tabIndex >= 0); }
+$("dlgForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const f = dlgOk; dlgOk = null; $("dlg").hidden = true;
+  f && f();
+  // f may open another box (Copy as text's fallback); the opener is kept for that one.
+  if ($("dlg").hidden) closeDlg();
+});
+$("dlgForm").addEventListener("click", e => { if (e.target.id === "dlgNo") closeDlg(); });
+$("dlg").addEventListener("click", e => { if (e.target.id === "dlg") closeDlg(); });
+document.addEventListener("focusin", e => { if (!$("dlg").hidden && !$("dlg").contains(e.target)) { const s = dlgStops(); if (s.length) s[0].focus(); } });
 
 // ---- editing actions
 function toWorld(cx, cy) { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
@@ -513,7 +691,7 @@ function focusNode(id) {
 function fit() {
   if (!map || !map.nodes.length) { view = { x: 60, y: 40, z: 1 }; applyView(); return; }
   const r = stage.getBoundingClientRect();
-  const bs = map.nodes.map(n => box(n.id));
+  const bs = map.nodes.map(n => box(n.id, n));
   const x0 = Math.min(...bs.map(b => b.x)), y0 = Math.min(...bs.map(b => b.y)), x1 = Math.max(...bs.map(b => b.x + b.w)), y1 = Math.max(...bs.map(b => b.y + b.h));
   const z = Math.min(1.2, Math.max(.2, Math.min((r.width - 60) / (x1 - x0 || 1), (r.height - 60) / (y1 - y0 || 1))));
   view = { z, x: (r.width - (x1 - x0) * z) / 2 - x0 * z, y: (r.height - (y1 - y0) * z) / 2 - y0 * z };
@@ -527,7 +705,7 @@ function zoomAt(f, cx, cy) {
   applyView();
 }
 function arrange() {
-  if (!map.nodes.length) return;
+  if (!map || !map.nodes.length) return;
   remember();
   const flow = map.nodes.filter(n => n.type !== "note" && map.edges.some(e => e.from === n.id || e.to === n.id));
   const loneNodes = map.nodes.filter(n => !flow.includes(n));
@@ -561,7 +739,7 @@ function arrange() {
   });
   const right = flow.length ? Math.max(...flow.map(n => n.x)) + W + 140 : 0;
   loneNodes.forEach((n, i) => { n.x = right; n.y = i * 150; });
-  render(); fit(); save();
+  resetRoutes(); render(); fit(); save();
 }
 
 // ---- pointer handling
@@ -596,7 +774,7 @@ stage.addEventListener("pointermove", e => {
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3 / view.z) return;
     if (!drag.moved) { remember(); drag.moved = true; }
     drag.orig.forEach(([n, x, y]) => { n.x = snapv(x + dx); n.y = snapv(y + dy); });
-    for (const [n] of drag.orig) { const el = nodesEl.querySelector(`[data-id="${CSS.escape(n.id)}"]`); if (el) { el.style.left = n.x + "px"; el.style.top = n.y + "px"; } }
+    for (const [n] of drag.orig) { const el = els.get(n.id); if (el) { el.style.left = n.x + "px"; el.style.top = n.y + "px"; } }
     wires();
   } else if (drag.kind === "link") {
     const a = box(drag.from), p = toWorld(e.clientX, e.clientY);
@@ -629,7 +807,7 @@ stage.addEventListener("pointerup", e => {
     $("lasso").style.display = "none";
     if (d.ex != null) {
       const a = toWorld(Math.min(d.sx, d.ex), Math.min(d.sy, d.ey)), b = toWorld(Math.max(d.sx, d.ex), Math.max(d.sy, d.ey));
-      map.nodes.forEach(n => { const bx = box(n.id); if (bx.x < b.x && bx.x + bx.w > a.x && bx.y < b.y && bx.y + bx.h > a.y) sel.add(n.id); });
+      map.nodes.forEach(n => { const bx = box(n.id, n); if (bx.x < b.x && bx.x + bx.w > a.x && bx.y < b.y && bx.y + bx.h > a.y) sel.add(n.id); });
       selEdge = null; render();
     }
   }
@@ -649,7 +827,16 @@ stage.addEventListener("wheel", e => {
 }, { passive: false });
 
 addEventListener("keydown", e => {
-  if (!$("dlg").hidden) { if (e.key === "Escape") $("dlg").hidden = true; return; }
+  if (!$("dlg").hidden) {
+    if (e.key === "Escape") { e.preventDefault(); closeDlg(); }
+    else if (e.key === "Tab") {
+      const s = dlgStops(); if (!s.length) return;
+      const i = s.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); s[s.length - 1].focus(); }
+      else if (!e.shiftKey && (i === -1 || i === s.length - 1)) { e.preventDefault(); s[0].focus(); }
+    }
+    return;
+  }
   const typing = e.target.matches("input,textarea,select");
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
@@ -682,72 +869,165 @@ $("find").addEventListener("input", e => {
 });
 $("find").addEventListener("keydown", e => { if (e.key === "Enter" && hlIds.size) focusNode([...hlIds][0]); });
 $("newMap").addEventListener("click", () => ask("New map", `<label for="dlgIn">Name</label><input id="dlgIn" maxlength="60" placeholder="e.g. Christmas Duck Hunt">`, "Make map", () => {
-  const t = $("dlgIn").value.trim() || "Untitled map";
-  const id = uid("m");
-  maps[id] = { title: t, nodes: [], edges: [] };
-  open(id); dirty = true; flush(); fillMaps();
+  const t = $("dlgIn").value.trim().slice(0, 60) || "Untitled map";
+  switchMap(async () => {
+    const id = uid("m");
+    maps[id] = { id, title: t, rev: null };
+    open(id, { title: t, nodes: [], edges: [] }); dirty = true; flush();
+  });
 }));
-$("mapSel").addEventListener("change", e => { if (dirty) flush(); open(e.target.value); });
+$("mapSel").addEventListener("change", e => { const id = e.target.value; switchMap(() => openMap(id)); });
+
+/* Leaving the open map (switching, New map, Delete): waits for the save on
+   its way and sends any edits still waiting, and only goes when they are
+   saved. Otherwise the map stays open and says why. */
+let switching = false;
+async function leave() {
+  clearTimeout(saveT);
+  if (dirty || saving) { setSaved("Saving…"); await flush(); }
+  await saved();
+  return !dirty;
+}
+async function switchMap(fn) {
+  if (switching) return;
+  switching = true; $("mapSel").disabled = true; $("newMap").disabled = true;
+  try {
+    if (!(await leave())) { setSaved(authWait ? "Sign in again first: this map isn't saved yet" : "This map isn't saved yet, so it stays open"); return; }
+    await fn();
+  } finally { switching = false; $("newMap").disabled = false; fillMaps(); }
+}
 
 function fillMaps() {
   const ids = Object.keys(maps).sort((a, b) => (maps[a].title || "").localeCompare(maps[b].title || ""));
   $("mapSel").innerHTML = ids.length ? ids.map(id => `<option value="${esc(id)}"${id === mapId ? " selected" : ""}>${esc(maps[id].title || "Untitled map")}</option>`).join("") : `<option>No maps yet</option>`;
-  $("mapSel").disabled = !ids.length;
+  $("mapSel").disabled = !ids.length || switching;
 }
-function open(id) {
-  const m = maps[id]; if (!m) return;
+// Reads one map's blocks and opens it. False when it couldn't be read.
+let openSeq = 0;
+async function openMap(id) {
+  if (!maps[id]) return false;
+  const seq = ++openSeq;
+  setSaved("Opening…");
+  let m;
+  try { m = await fetchMap(id); }
+  catch (e) {
+    if (seq !== openSeq) return false;
+    if (e.status === 404) { delete maps[id]; fillMaps(); setSaved("That map has gone"); }
+    else { lockOutOn(e); setSaved("Couldn't open that map: " + (e.message || "try again")); }
+    if (!map) showNone();
+    return false;
+  }
+  if (seq !== openSeq) return false;
+  maps[id] = meta(m);
+  open(id, m); setSaved("Saved");
+  return true;
+}
+function open(id, m) {
+  if (!m) return;
   mapId = id;
   map = { title: m.title || "Untitled map", nodes: (m.nodes || []).map(clean).filter(Boolean), edges: (m.edges || []).filter(e => e && e.from && e.to).map(e => ({ id: String(e.id || uid("e")), from: String(e.from), to: String(e.to), label: String(e.label || "") })) };
   lastRev = m.rev || null;
+  dirty = false; clearTimeout(saveT);
   sel.clear(); selEdge = null; undo = []; redo = []; btns();
   try { localStorage.setItem(LS + ".open", id); } catch (e) {}
-  render(); requestAnimationFrame(fit); fillMaps();
+  resetRoutes(); render(); requestAnimationFrame(fit); fillMaps();
 }
 async function deleteMap() {
-  const id = mapId;
-  delete maps[id]; map = null; mapId = null;
-  try { await call("DELETE", "?id=" + encodeURIComponent(id)); } catch (e) { if (e.status !== 404) setSaved(e.message || "Couldn't delete it"); }
-  const next = Object.keys(maps)[0];
-  if (next) open(next); else { render(); fillMaps(); showNone(); }
+  if (switching || !mapId) return;
+  switching = true; $("mapSel").disabled = true; $("newMap").disabled = true;
+  try {
+    const id = mapId;
+    clearTimeout(saveT);
+    await saved();
+    if (id !== mapId) return;
+    dirty = false;
+    if (maps[id] && maps[id].rev) {
+      try { await call("DELETE", "?id=" + encodeURIComponent(id)); }
+      catch (e) { if (e.status !== 404) { lockOutOn(e); setSaved(e.message || "Couldn't delete it"); return; } }
+    }
+    delete maps[id]; map = null; mapId = null;
+    render();
+    const next = Object.keys(maps)[0];
+    if (!next || !(await openMap(next))) { render(); showNone(); }
+  } finally { switching = false; $("newMap").disabled = false; fillMaps(); }
 }
 function showNone() {
+  if (map) return;
   $("empty").style.display = "flex";
   $("empty").innerHTML = `<div><b>No maps yet</b>Press <b style="display:inline;font-size:inherit">New map</b> to start one.</div>`;
 }
 
 // ---- boot
-function took(all) {
+async function took(all) {
   maps = all;
+  await sendStashed();
   fillMaps();
   const want = (() => { try { return localStorage.getItem(LS + ".open"); } catch (e) { return null; } })();
   if (mapId && maps[mapId]) return;
   const id = maps[want] ? want : Object.keys(maps)[0];
-  if (id) open(id); else showNone();
+  if (!id || !(await openMap(id))) showNone();
 }
-async function fetchAll() {
-  const list = await call("GET", "?full=1");
+/* The store sends titles and revs for the list, and one map's blocks when it
+   is opened (16 Dec 2026, the bug scan): every map whole in one answer would
+   pass Netlify's 6MB limit with a few big ones. */
+async function fetchList() {
+  const list = await call("GET", "?list=1");
   const all = {};
-  (Array.isArray(list) ? list : []).forEach(m => { if (m && m.id) all[m.id] = m; });
+  (Array.isArray(list) ? list : []).forEach(m => { if (m && typeof m.id === "string" && IDOK.test(m.id)) all[m.id] = meta(m); });
   return all;
+}
+async function fetchMap(id) {
+  const m = await call("GET", "?id=" + encodeURIComponent(id));
+  if (!m || m.id !== id) { const e = new Error("That map has gone"); e.status = 404; throw e; }
+  return m;
+}
+// A read refused for this session: the Warren's sign-in box, as for a save.
+function lockOutOn(e) {
+  if (!e || e.status !== 401 || !host) return;
+  try { if (typeof host.AdminLockOut === "function") host.AdminLockOut(); } catch (er) {}
 }
 // Brings in maps changed elsewhere. The open one is only replaced when it
 // isn't being worked on (or force: after a save was refused).
+let pulling = false;
 async function pull(force) {
-  let all;
-  try { all = await fetchAll(); } catch (e) { return; }
-  const mine = all[mapId];
-  Object.keys(all).forEach(id => { if (id !== mapId) maps[id] = all[id]; });
-  Object.keys(maps).forEach(id => { if (!all[id] && id !== mapId) delete maps[id]; });
-  if (mine && (force || (mine.rev !== lastRev && !dirty && !saving && !drag && !editing))) {
-    maps[mapId] = mine;
-    if (mine.rev !== lastRev || force) { const keep = { ...view }; open(mapId); view = keep; applyView(); }
-  } else if (!mine && force && mapId) {
-    delete maps[mapId]; map = null; mapId = null;
-    const next = Object.keys(maps)[0];
-    if (next) open(next); else { render(); showNone(); }
-  }
-  fillMaps();
-  if (!mapId && Object.keys(maps).length) open(Object.keys(maps)[0]);
+  if (pulling && !force) return;
+  pulling = true;
+  try {
+    const tok = token();
+    let all;
+    try { all = await fetchList(); } catch (e) { if (token() === tok) lockOutOn(e); return; }
+    if (switching && !force) return;
+    const id = mapId, mine = all[id];
+    Object.keys(all).forEach(k => { if (k !== id) maps[k] = all[k]; });
+    Object.keys(maps).forEach(k => { if (!all[k] && k !== id) delete maps[k]; });
+    const idle = () => !dirty && !saving && !drag && !editing && !switching;
+    if (mine && (force || (mine.rev !== lastRev && idle()))) {
+      if (mine.rev !== lastRev || force) {
+        let full;
+        try { full = await fetchMap(id); } catch (e) { return; }
+        if (id !== mapId || !(force || idle())) return;
+        maps[id] = meta(full);
+        const keep = { ...view }; open(id, full); view = keep; applyView();
+      }
+    } else if (!mine && force && id) {
+      delete maps[id]; map = null; mapId = null; dirty = false; render();
+      const next = Object.keys(maps)[0];
+      if (!next || !(await openMap(next))) showNone();
+    }
+    fillMaps();
+    if (!mapId && !switching && Object.keys(maps).length) { if (!(await openMap(Object.keys(maps)[0]))) showNone(); }
+  } finally { pulling = false; }
+}
+
+/* The Warren's own section (16 Dec 2026, the bug scan): a hidden section
+   isn't a hidden page, so the 30-second re-read went on while the Warren
+   showed something else. The frame watches its section's `hidden`, as the
+   panels in files of their own do; hiding it also saves straight away. */
+const section = (() => { try { return window.frameElement ? window.frameElement.closest(".admin-panel") : null; } catch (e) { return null; } })();
+const shown = () => !document.hidden && !(section && section.closest("[hidden]"));
+function onShownChange() {
+  if (shown()) pull(false);
+  else if (dirty) flush();
 }
 applyView(); btns(); render();
 setSaved("");
@@ -756,9 +1036,12 @@ setSaved("");
     $("empty").innerHTML = `<div><b>Open this from the Warren</b>Flowcharts lives in the Warren's Flowcharts section, which signs it in.</div>`;
     return;
   }
-  try { took(await fetchAll()); setSaved("Saved"); setTimeout(() => { if (map) fit(); }, 300); }
-  catch (e) { $("empty").innerHTML = `<div><b>Couldn't load your maps</b>${esc(e.message || "")}</div>`; return; }
-  setInterval(() => { if (!document.hidden) pull(false); }, 30000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(false); });
+  try { await took(await fetchList()); if (map) setSaved("Saved"); setTimeout(() => { if (map) fit(); }, 300); }
+  catch (e) { lockOutOn(e); $("empty").innerHTML = `<div><b>Couldn't load your maps</b>${esc(e.message || "")}</div>`; return; }
+  setInterval(() => { if (shown()) pull(false); }, 30000);
+  document.addEventListener("visibilitychange", onShownChange);
+  if (section) {
+    try { new (host.MutationObserver || MutationObserver)(onShownChange).observe(section, { attributes: true, attributeFilter: ["hidden"] }); } catch (e) {}
+  }
 })();
 }

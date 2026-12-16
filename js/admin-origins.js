@@ -64,6 +64,23 @@
         if (typeof window.AdminLockOut === "function") window.AdminLockOut();
         return true;
     }
+    /* View-only accounts (16 Dec 2026 scan): Edit still opens a draft to read,
+       preview, download and save as PNG, but every button that writes is
+       greyed, as the other sections do; only the server's refusal said no. */
+    function canWrite() {
+        let r = "";
+        try { r = typeof window.AdminRole === "function" ? String(window.AdminRole() || "") : ""; } catch (e) { r = ""; }
+        if (r) return r === "owner" || r === "admin";
+        return !document.body.classList.contains("is-viewer");
+    }
+    const WRITE_BUTTONS = "[data-od-del], [data-od-save], [data-od-save-close], [data-od-delete], [data-od-link-reset]";
+    function applyRole() {
+        const ok = canWrite();
+        app.querySelectorAll(WRITE_BUTTONS).forEach(b => {
+            b.disabled = !ok;
+            if (ok) b.removeAttribute("title"); else b.title = "View-only accounts can't change drafts.";
+        });
+    }
     const keyOf = url => (typeof url === "string" && url.startsWith(IMAGE_PREFIX + "origins/") ? url.slice(IMAGE_PREFIX.length) : null);
     const slug = s => (String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 50) || "article");
 
@@ -158,13 +175,14 @@
                 <span class="od-row-thumb">${d.header && d.header.thumb ? `<img src="${esc(d.header.thumb)}" alt="">` : ""}</span>
                 <button type="button" class="od-row-main" data-od-open="${esc(d.id)}">
                     <span class="od-row-title">${esc(d.title)}</span>
-                    <span class="od-row-meta">${esc(d.category)} · ${esc(R.fmtDate(d.date))}${d.date ? "" : " (no date set)"} · saved ${esc(ago(d.updatedAt))}${d.updatedBy ? ` by ${esc(d.updatedBy)}` : ""}</span>
+                    <span class="od-row-meta">${esc(d.category)} · ${d.date ? esc(R.fmtDate(d.date)) : "No date set"} · saved ${esc(ago(d.updatedAt))}${d.updatedBy ? ` by ${esc(d.updatedBy)}` : ""}</span>
                 </button>
                 <span class="od-pill od-pill-${esc(d.status)}">${esc(STATUS_LABEL[d.status] || d.status)}</span>
                 ${d.status === "posted" && d.postedUrl ? `<a class="admin-action-pill" href="${esc(d.postedUrl)}" target="_blank" rel="noopener">On Habbo</a>` : ""}
                 <button type="button" class="admin-action-pill" data-od-open="${esc(d.id)}">Edit</button>
                 <button type="button" class="admin-action-pill admin-pill-danger" data-od-del="${esc(d.id)}">Delete</button>
             </div>`).join("")}</div>`;
+        applyRole();
     }
 
     app.addEventListener("click", async e => {
@@ -175,7 +193,7 @@
             return;
         }
         const del = e.target.closest("[data-od-del]");
-        if (del && !editing) {
+        if (del && !editing && canWrite()) {
             const d = drafts.find(x => x.id === del.dataset.odDel);
             if (!d) return;
             if (!(await ask(`Delete the draft "${esc(d.title)}"? Its preview link stops working. This can't be undone.`, { danger: true }))) return;
@@ -389,6 +407,7 @@
         </div>`;
         wireEditor();
         renderLink();
+        applyRole();
         renderPreview(true);
     }
 
@@ -418,6 +437,7 @@
                 <a class="admin-action-pill" href="${esc(url)}" target="_blank" rel="noopener">Open it</a>
                 <button type="button" class="admin-action-pill" data-od-link-reset>Reset link</button>
             </div>`;
+        applyRole();
     }
 
     // ---------- the header picture ----------
@@ -827,7 +847,7 @@
     const canvasBlob = c => new Promise((resolve, reject) => c.toBlob(b => (b ? resolve(b) : reject(new Error("The header couldn't be drawn."))), "image/png"));
 
     async function save(andClose) {
-        if (saving) return;
+        if (saving || !canWrite()) return;
         if (!editing.title.trim()) { setStatus("It needs a title.", true); const t = $('[data-f="title"]'); if (t) t.focus(); return; }
         if (editing.status === "posted" && editing.postedUrl && !/^https:\/\/origins\.habbo\.com\//i.test(editing.postedUrl)) {
             setStatus("The posted address has to be an origins.habbo.com one.", true);
@@ -903,7 +923,7 @@
     }
 
     async function deleteCurrent() {
-        if (!editing.id) return;
+        if (!editing.id || !canWrite()) return;
         if (!(await ask(`Delete the draft "${esc(editing.title)}"? Its preview link stops working. This can't be undone.`, { danger: true }))) return;
         try {
             await call(`${URL_}?id=${encodeURIComponent(editing.id)}`, "DELETE");
@@ -918,6 +938,7 @@
     }
 
     async function resetLink() {
+        if (!canWrite()) return;
         if (!(await ask("Make a new preview link? The old one stops working for everyone who has it."))) return;
         try {
             const res = await call(URL_, "PUT", { id: editing.id, resetPreviewKey: true });
@@ -965,7 +986,8 @@
         if (which === "header" || which === "thumb") {
             if (!editing.header.source) return setSendStatus("There's no header picture yet.", true);
             drawHeader();
-            downloadBlob(await canvasBlob(which === "header" ? hc : tc), `${name}-${which === "header" ? "header-660x260" : "thumbnail-120x120"}.png`);
+            // Named by its real size: the header is the picture at its own size (16 Dec 2026 scan).
+            downloadBlob(await canvasBlob(which === "header" ? hc : tc), `${name}-${which === "header" ? `header-${hc.width}x${hc.height}` : `thumbnail-${TH}x${TH}`}.png`);
             setSendStatus("");
             return;
         }
@@ -1028,6 +1050,14 @@
        and again each time it is shown while the list is up, so another
        admin's save turns up. */
     load();
+    // The role is known only after sign-in: grey or ungrey when admin.js sets body.is-viewer.
+    let viewer = document.body.classList.contains("is-viewer");
+    new MutationObserver(() => {
+        const now = document.body.classList.contains("is-viewer");
+        if (now === viewer) return;
+        viewer = now;
+        applyRole();
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
     new MutationObserver(() => {
         if (!panel.hidden && loaded && !editing) load();
         if (!panel.hidden && editing) sizeFrame();

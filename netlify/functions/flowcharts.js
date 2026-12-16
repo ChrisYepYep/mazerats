@@ -4,7 +4,9 @@
    arrows between them, drawn and edited in flowcharts.html, which the
    Warren's Flowcharts section shows in a frame. Nothing here is on the site.
 
-   GET ?full=1        every map. A live account only.
+   GET ?list=1        every map's id, title, rev, updatedAt/By. A live account only.
+   GET ?id=           one map, whole (404 when it has gone).
+   GET ?full=1        every map whole: the old editor's, to be dropped.
    PUT                saves a whole map { id, title, nodes, edges, _baseRev },
                       making it if it is new. _baseRev is the rev it was
                       opened at; another save since gets 409.   } site-scope
@@ -75,9 +77,22 @@ exports.handler = async (event) => {
 
     try {
         if (event.httpMethod === "GET") {
-            if (params.full !== "1") return json(400, { error: "Missing ?full=1" });
+            const one = params.id !== undefined;
+            if (!one && params.list !== "1" && params.full !== "1") return json(400, { error: "Missing ?list=1 or ?id=" });
+            if (one && !ID.test(String(params.id))) return json(400, { error: "Missing map id" });
             if (!(await hasAccount(event))) return UNAUTHORIZED;
-            const list = await maps.find({}, { projection: { _id: 0 } }).sort({ title: 1 }).limit(500).toArray();
+            if (one) {
+                const map = await maps.findOne({ id: String(params.id) }, { projection: { _id: 0 } });
+                if (!map) return json(404, { error: "That map has gone." });
+                return json(200, map);
+            }
+            /* ?list=1: titles and revs only (16 Dec 2026, the bug scan), as
+               every map whole in one answer passes Netlify's 6MB limit with a
+               few big ones. ?full=1 is the old editor's (flowcharts.js?v=2),
+               kept while a cached copy may still ask; drop it once the
+               deploy has settled. */
+            const projection = params.full === "1" ? { _id: 0 } : { _id: 0, id: 1, title: 1, rev: 1, updatedAt: 1, updatedBy: 1 };
+            const list = await maps.find({}, { projection }).sort({ title: 1 }).limit(500).toArray();
             return json(200, list);
         }
 

@@ -118,6 +118,13 @@ ${o.ribbon ? `<div class="oa-draft-ribbon">${esc(o.ribbon)}</div>` : ""}`;
         r.onerror = () => reject(new Error("Couldn't read a picture."));
         r.readAsDataURL(blob);
     });
+    // A fetch that gives up after 20s, as the waits around it do (16 Dec 2026 scan).
+    function fetchLimited(url, init) {
+        if (typeof AbortController === "undefined") return fetch(url, init);
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 20000);
+        return fetch(url, { ...(init || {}), signal: ctl.signal }).finally(() => clearTimeout(timer));
+    }
     const dataCache = new Map();
     function inlineUrl(url) {
         if (!url) return Promise.resolve(null);
@@ -125,14 +132,14 @@ ${o.ribbon ? `<div class="oa-draft-ribbon">${esc(o.ribbon)}</div>` : ""}`;
         const abs = new URL(url, location.origin).href;
         if (new URL(abs).origin !== location.origin) return Promise.resolve(null);   // Habbo's: not ours to fetch (connect-src)
         if (!dataCache.has(abs)) {
-            dataCache.set(abs, fetch(abs, { credentials: "same-origin" })
+            dataCache.set(abs, fetchLimited(abs, { credentials: "same-origin" })
                 .then(r => (r.ok ? r.blob() : null)).then(b => (b ? blobToDataUrl(b) : null))
                 .catch(() => null));
         }
         return dataCache.get(abs).then(v => { if (v === null) dataCache.delete(abs); return v; });
     }
     async function inlineCss() {
-        const css = await fetch(CSS_URL).then(r => r.text());
+        const css = await fetchLimited(CSS_URL).then(r => { if (!r.ok) throw new Error("The page's styles couldn't be read."); return r.text(); });
         const urls = [...new Set([...css.matchAll(/url\("?(\/[^")]+)"?\)/g)].map(m => m[1]))];
         let out = css;
         for (const u of urls) {
@@ -142,10 +149,16 @@ ${o.ribbon ? `<div class="oa-draft-ribbon">${esc(o.ribbon)}</div>` : ""}`;
         return out;
     }
 
-    // Waits for every picture in a document (ok or failed) and its fonts.
+    /* Waits for every picture in a document (ok or failed) and its fonts, but
+       no longer than 20s (16 Dec 2026 scan: one picture that never finished
+       left Save PNG waiting for ever). After that the page is drawn with what
+       has arrived; a picture still out is counted as missing below. */
     function settled(doc) {
         const imgs = [...doc.images].map(img => (img.complete ? null : new Promise(r => { img.onload = img.onerror = r; })));
-        return Promise.all([...imgs, doc.fonts ? doc.fonts.ready : null]);
+        let timer = 0;
+        const limit = new Promise(r => { timer = setTimeout(r, 20000); });
+        return Promise.race([Promise.all([...imgs, doc.fonts ? doc.fonts.ready : null]), limit])
+            .finally(() => clearTimeout(timer));
     }
 
     /* The page measured in a hidden frame of the same width, then drawn from
@@ -212,7 +225,7 @@ ${o.ribbon ? `<div class="oa-draft-ribbon">${esc(o.ribbon)}</div>` : ""}`;
             `<h1>${esc(d.title || "")}</h1>`,
             `<p><em>${esc(d.category || CATEGORIES[0])} · ${esc(fmtDate(d.date))}</em></p>`,
             d.summary ? `<p><strong>Summary:</strong> ${esc(d.summary)}</p>` : "",
-            h.image ? `<p><strong>Header picture (660×260):</strong> <a href="${esc(abs(h.image))}">${esc(abs(h.image))}</a></p>` : "",
+            h.image ? `<p><strong>Header picture:</strong> <a href="${esc(abs(h.image))}">${esc(abs(h.image))}</a></p>` : "",
             h.thumb ? `<p><strong>List thumbnail (120×120):</strong> <a href="${esc(abs(h.thumb))}">${esc(abs(h.thumb))}</a></p>` : "",
             "<hr>",
             d.headerInBody !== false && h.image ? `<figure><img src="${esc(abs(h.image))}" alt=""></figure>` : "",
@@ -226,7 +239,7 @@ ${o.ribbon ? `<div class="oa-draft-ribbon">${esc(o.ribbon)}</div>` : ""}`;
             d.title || "",
             `${d.category || CATEGORIES[0]} · ${fmtDate(d.date)}`,
             d.summary ? `Summary: ${d.summary}` : "",
-            h.image ? `Header picture (660x260): ${abs(h.image)}` : "",
+            h.image ? `Header picture: ${abs(h.image)}` : "",
             h.thumb ? `List thumbnail (120x120): ${abs(h.thumb)}` : "",
             "",
             T.plain(d.body || "")

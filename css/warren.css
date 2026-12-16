@@ -2212,3 +2212,14 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
 @media (prefers-reduced-motion: no-preference) {
     #wr-app .wr-ui .ee-item { transition: background-color .12s ease; }
 }
+
+/* Origins News list on a phone (16 Dec 2026 scan): the row's thumbnail,
+   title, status pill and buttons sat on one line and the title shrank to a
+   few letters. Under 560px the title takes the first line beside the
+   thumbnail, and the pill and buttons wrap onto a second, under the title
+   (48px thumbnail + 10px gap). */
+@media (max-width: 560px) {
+    #wr-app .wr-ui .od-row { flex-wrap: wrap; row-gap: 8px; }
+    #wr-app .wr-ui .od-row-main { flex: 1 1 calc(100% - 58px); }
+    #wr-app .wr-ui .od-row .od-pill { margin-left: 58px; }
+}
