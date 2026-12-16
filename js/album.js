@@ -37,6 +37,18 @@
         count = a.count;
         name = a.name;
         title.textContent = `${a.name}'s submission`;
+        /* Where the entry stands (16 Dec 2026, the owner's): pending,
+           approved, then its place or the event's wheel-winner line, as the
+           server words it. Nothing for a rejected entry. */
+        const standing = $("album-standing");
+        const said = typeof a.standing === "string" ? a.standing.trim() : "";
+        standing.hidden = !said;
+        standing.textContent = said;
+        standing.className = "album-standing" + (said === "ENTRY PENDING" ? " is-pending" : said === "ENTRY APPROVED" ? " is-approved" : said === "REJECTED" ? " is-rejected" : said ? " is-result" : "");
+        const reason = $("album-reason");
+        const why = said === "REJECTED" && typeof a.reason === "string" ? a.reason.trim() : "";
+        reason.hidden = !why;
+        reason.textContent = why;
         document.title = `${a.name}'s submission | Maze Rats`;
         facts.textContent = [a.event, `${a.count} picture${a.count === 1 ? "" : "s"}`, `Sent ${day(a.createdAt)}`].filter(Boolean).join(" · ");
         until.textContent = `This submission will be deleted on ${day(a.deletesAt)}. Save anything you'd like to keep before then.`;

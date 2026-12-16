@@ -55,9 +55,15 @@
         status (the nav badge is `counts.new`). Only the site roles are sent
         where an entry came from (its address and Discord id), as with the
         contact messages and Missing Pieces leads.
-   PUT  ?id=  { status?, note? }                  canWrite
+   PUT  ?id=  { status?, note?, reason? }         canWrite
+        reason (16 Dec 2026): a rejected entry's comment, shown under the
+        REJECTED pill on its submission link. Up to 200 characters; it goes
+        when the entry stops being rejected.
    PUT  ?action=open  { mode: auto|none|event|closed, eventId }   canWrite
    PUT  ?action=album&event=<id>|none  { album: true|false }       canWrite
+   PUT  ?action=times&event=<id>  { opensAt, closesAt }  canWrite (16 Dec
+        2026): when an event's entries open and close, ISO times or "" for
+        the event's own dates in the archive. See ENTRY TIMES below.
    DELETE ?id=                                    canWrite — the picture too.
 
    ------------------------------------------- THE PRIZE WHEEL (2 Nov 2026)
@@ -90,6 +96,16 @@
         the wheel shows under the event's name (PRIZE_MAX, one line; empty
         takes it away). One row per event in event_entry_prizes.
    PUT  ?action=void-draw&id=<drawId>  { reason: respin|absent }  canWrite
+   GET  ?action=results&event=<id>|none            Any Warren account.
+        { places, wheelWinners, wheelLabel, placed: [{ place, name, entryId }],
+        wheelSaved }: the event's results so far (16 Dec 2026, below).
+   PUT  ?action=results&event=<id>|none  { places, wheelWinners, wheelLabel }
+        canWrite: how many top places the event has, how many winners the
+        wheel picks, and what a wheel winner's link says ("EC TOP 20").
+   PUT  ?id=  { place: n|null }                   canWrite: 1st, 2nd... for
+        an approved entry; that place is taken off any other entry of the
+        event. Placed entrants are left off the wheel, and once wheelWinners
+        draws are saved the wheel draws no more.
    PUT  ?action=winner&draw=<drawId>  { eventId }                 canWrite
         Marks EVERY approved entry the draw's winner has for the event a
         winner (the draw's own ids, and their name however it was written),
@@ -140,11 +156,19 @@ const DRAWS = "event_entry_draws";
 // ...and each event's prize line (2 Nov 2026, the owner's), _id the event id or "none".
 const PRIZES = "event_entry_prizes";
 const PRIZE_MAX = 80;
+/* RESULTS (16 Dec 2026, the owner's): the same row holds how many top places
+   the event has (3 unless changed), how many winners the wheel picks (0: not
+   set, no limit) and the line a wheel winner's submission link shows. */
+const PLACES_DEFAULT = 3;
+const PLACES_MAX = 50;
+const WHEEL_WINNERS_MAX = 1000;
+const LABEL_MAX = 30;
 // The private folder image.js guards — keep the two in step.
 const KEY_PREFIX = "entries/";
 
 const HABBO_NAME_MAX = 60;          // the contact form's username rule
 const NOTE_MAX = 500;
+const REASON_MAX = 200;
 const IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 /* The whole request, read before it is parsed. A 4MB picture is 5.6MB as
    base64; anything much past that is not a form this site sent. */
@@ -332,25 +356,68 @@ function utcWhen(ms) {
    shuts when the event does. Outside that it comes back with `shut` —
    "before" or "after" — and the times, and nothing is taken (see
    entryState). An event with no start date stays open while it's picked. */
+/* ENTRY TIMES (16 Dec 2026, the owner's): an event's entries can open and
+   close at times set in the Warren, for an event whose dates aren't in the
+   archive yet (or whose entries run to other times). Kept on its
+   event_entry_prizes row as entryOpens / entryCloses; either may be unset,
+   and an unset one falls back to the event's own date. They count when the
+   event is picked under "Entries go to", and on Automatic an event whose
+   own opening time has come (and closing not) is the one entries go to. */
+async function entryTimes(db) {
+    const rows = await db.collection(PRIZES).find({ $or: [{ entryOpens: { $exists: true } }, { entryCloses: { $exists: true } }] },
+        { projection: { _id: 1, entryOpens: 1, entryCloses: 1 } }).limit(500).toArray();
+    const out = {};
+    rows.forEach(r => {
+        const o = r.entryOpens ? Date.parse(r.entryOpens) : NaN;
+        const c = r.entryCloses ? Date.parse(r.entryCloses) : NaN;
+        if (Number.isFinite(o) || Number.isFinite(c)) out[r._id] = { opensAt: Number.isFinite(o) ? new Date(o).toISOString() : null, closesAt: Number.isFinite(c) ? new Date(c).toISOString() : null };
+    });
+    return out;
+}
+// An event's entry window: its own times over its archive dates. { start, end }, either may be NaN.
+function windowOf(ev, times) {
+    const own = times[ev.id] || {};
+    const span = spanOf(ev);
+    const start = own.opensAt ? Date.parse(own.opensAt) : span ? span.start : NaN;
+    const end = own.closesAt ? Date.parse(own.closesAt) : span ? span.end : NaN;
+    return { start, end };
+}
+
 async function currentEvent(db) {
     const config = await readConfig(db);
     if (config.mode === "none" || config.mode === "closed") return null;
     const events = db.collection("events");
     const shape = { projection: { _id: 0, id: 1, title: 1, date: 1, endDate: 1 } };
+    const times = await entryTimes(db);
     if (config.mode === "event") {
         const ev = config.eventId ? await events.findOne({ id: config.eventId }, shape) : null;
         // Chosen, then deleted: nothing, rather than an id nobody can read.
         if (!ev) return null;
         const out = { id: ev.id, title: ev.title || ev.id };
-        const span = spanOf(ev);
-        if (span) {
-            const now = Date.now();
-            out.opensAt = new Date(span.start).toISOString();
-            out.closesAt = new Date(span.end).toISOString();
-            if (now < span.start) out.shut = "before";
-            else if (now >= span.end) out.shut = "after";
-        }
+        const { start, end } = windowOf(ev, times);
+        // Times set in the Warren aren't public (16 Dec 2026): the form doesn't say them.
+        if (times[ev.id]) out.quiet = true;
+        const now = Date.now();
+        if (Number.isFinite(start)) out.opensAt = new Date(start).toISOString();
+        if (Number.isFinite(end)) out.closesAt = new Date(end).toISOString();
+        if (Number.isFinite(start) && now < start) out.shut = "before";
+        else if (Number.isFinite(end) && now >= end) out.shut = "after";
         return out;
+    }
+    /* Automatic, an event's own times first (16 Dec 2026): one whose set
+       opening time has come and closing time hasn't. Of several, the one
+       that opened last. */
+    {
+        const now = Date.now();
+        const ids = Object.keys(times).filter(id => times[id].opensAt);
+        const evs = ids.length ? await events.find({ id: { $in: ids } }, shape).toArray() : [];
+        const openNow = evs.map(ev => ({ ev, w: windowOf(ev, times) }))
+            .filter(x => x.w.start <= now && !(Number.isFinite(x.w.end) && now >= x.w.end))
+            .sort((a, b) => b.w.start - a.w.start);
+        if (openNow.length) {
+            const { ev, w } = openNow[0];
+            return { id: ev.id, title: ev.title || ev.id, quiet: true, ...(Number.isFinite(w.end) ? { closesAt: new Date(w.end).toISOString() } : {}) };
+        }
     }
     /* Automatic: the live event. Two at once (26 Oct 2026) — a long one
        like Vermin's Vault (3 Oct to 1 Nov) overlaps every short one, and
@@ -379,10 +446,44 @@ async function entryState(db) {
     const ev = await currentEvent(db);
     const album = await Albums.takesAlbums(db, ev);
     if (ev && ev.shut === "before") {
-        return { ev, album, closed: true, message: `Entries for ${ev.title} open at ${utcWhen(Date.parse(ev.opensAt))}.` };
+        return { ev, album, closed: true, message: ev.quiet ? `Entries for ${ev.title} aren't open yet.` : `Entries for ${ev.title} open at ${utcWhen(Date.parse(ev.opensAt))}.` };
     }
     if (ev && ev.shut === "after") return { ev, album, closed: true, message: `Entries for ${ev.title} have closed.` };
-    return { ev, album, closed: false, message: "" };
+    return { ev, album, closed: false, message: "", nextAt: await nextOpening(db) };
+}
+/* On Automatic, the next set opening time to come (16 Dec 2026), so a form
+   left open asks again then. null when there is none. */
+async function nextOpening(db) {
+    if ((await readConfig(db)).mode !== "auto") return null;
+    const times = await entryTimes(db);
+    const now = Date.now();
+    const next = Object.values(times).map(t => (t.opensAt ? Date.parse(t.opensAt) : NaN)).filter(t => Number.isFinite(t) && t > now).sort((a, b) => a - b)[0];
+    return next ? new Date(next).toISOString() : null;
+}
+
+/* Sets (or clears, "") an event's own entry times. */
+async function handleTimes(event, db, q) {
+    const eventId = wheelEvent(q.event);
+    if (!eventId) return json(400, { error: "Which event?" });
+    const body = bodyOf(event);
+    if (!body) return json(400, { error: "Invalid request body" });
+    const read = v => {
+        if (v === undefined || v === null || v === "") return null;
+        const t = typeof v === "string" && v.length <= 40 ? Date.parse(v) : NaN;
+        return Number.isFinite(t) ? new Date(t) : undefined;
+    };
+    const opens = read(body.opensAt), closes = read(body.closesAt);
+    if (opens === undefined || closes === undefined) return json(400, { error: "That isn't a time the server can read." });
+    if (opens && closes && closes <= opens) return json(400, { error: "Entries have to close after they open." });
+    if (!(await db.collection("events").findOne({ id: eventId }, { projection: { _id: 0, id: 1 } }))) {
+        return json(404, { error: "That event is not in the archive" });
+    }
+    const set = { timesBy: usernameFromToken(event), timesAt: new Date() };
+    const unset = {};
+    if (opens) set.entryOpens = opens; else unset.entryOpens = "";
+    if (closes) set.entryCloses = closes; else unset.entryCloses = "";
+    await db.collection(PRIZES).updateOne({ _id: eventId }, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { upsert: true });
+    return json(200, { entryTimes: await entryTimes(db), config: await readConfig(db), open: await currentEvent(db) });
 }
 
 /* ---- the byte quota ---- */
@@ -716,14 +817,20 @@ async function handleList(event, db, q) {
     const entries = db.collection(COLLECTION);
     let cursor = entries.find(filter, { projection }).sort({ createdAt: -1 });
     if (page && typeof cursor.skip === "function") cursor = cursor.skip(page * PAGE_SIZE);
-    const [list, total, ...byStatus] = await Promise.all([
+    /* The tabs' numbers are the event (and name) being viewed, not every
+       event's (16 Dec 2026, the owner's bug: they kept Vermin's Vault's).
+       newTotal is every event's new entries, for the rail's badge. */
+    const base = { ...filter };
+    delete base.status;
+    const [list, total, newTotal, ...byStatus] = await Promise.all([
         cursor.limit(PAGE_SIZE).toArray(),
         entries.countDocuments(filter),
-        ...STATUSES.map(s => entries.countDocuments({ status: s }))
+        entries.countDocuments({ status: "new" }),
+        ...STATUSES.map(s => entries.countDocuments({ ...base, status: s }))
     ]);
     const counts = {};
     STATUSES.forEach((s, i) => { counts[s] = byStatus[i]; });
-    const [config, open, albumEvents] = await Promise.all([readConfig(db), currentEvent(db), Albums.albumEvents(db)]);
+    const [config, open, albumEvents, times] = await Promise.all([readConfig(db), currentEvent(db), Albums.albumEvents(db), entryTimes(db)]);
     // When each album's pictures go (_albums.js).
     const albums = list.filter(x => x.album && !x.album.gone);
     if (albums.length) {
@@ -731,7 +838,7 @@ async function handleList(event, db, q) {
         const events = ids.length ? await db.collection("events").find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, date: 1, endDate: 1 } }).toArray() : [];
         albums.forEach(x => { x.album.deletesAt = Albums.deletesAt(x, events.find(ev => ev.id === x.eventId)); });
     }
-    return json(200, { entries: list, total, page, pageSize: PAGE_SIZE, counts, config, open, albumEvents });
+    return json(200, { entries: list, total, page, pageSize: PAGE_SIZE, counts, newTotal, config, open, albumEvents, entryTimes: times });
 }
 
 // ------------------------------------------------------------------- PUT
@@ -776,6 +883,10 @@ async function handleReview(event, db, id) {
     try { body = JSON.parse(event.body || "{}"); } catch (e) { return json(400, { error: "Invalid request body" }); }
     if (!body || typeof body !== "object") return json(400, { error: "Invalid request body" });
     const set = {};
+    const unset = {};
+    if (body.place !== undefined && body.place !== null && !(Number.isInteger(body.place) && body.place >= 0 && body.place <= PLACES_MAX)) {
+        return json(400, { error: "place must be a whole number" });
+    }
     if (body.status !== undefined) {
         const status = text(body.status);
         if (!STATUSES.includes(status)) return json(400, { error: "status must be new, reviewed, winner or rejected" });
@@ -786,16 +897,62 @@ async function handleReview(event, db, id) {
         if (note.length > NOTE_MAX) return json(400, { error: "Keep the note shorter" });
         set.note = note;
     }
-    if (!Object.keys(set).length) return json(400, { error: "Nothing to change" });
+    if (body.reason !== undefined) {
+        const reason = oneLine(text(body.reason));
+        if (reason.length > REASON_MAX) return json(400, { error: `Keep the comment to ${REASON_MAX} characters` });
+        if (reason) set.reason = reason; else unset.reason = "";
+    }
+    if (!Object.keys(set).length && !Object.keys(unset).length && body.place === undefined) return json(400, { error: "Nothing to change" });
     /* Who did what, said separately (3 Oct 2026). reviewedBy was stamped on
        every PUT, a note on its own included, and the Warren then read
        "Winner by X" for an admin who had only typed a note on somebody
        else's winner. It moves now only when the status does; a note that
        changes gets its own noteBy and noteAt. */
-    const current = await db.collection(COLLECTION).findOne({ id }, { projection: { _id: 0, status: 1, note: 1, from: 1, eventTitle: 1, approvalNoticed: 1 } });
+    const current = await db.collection(COLLECTION).findOne({ id }, { projection: { _id: 0, status: 1, note: 1, from: 1, eventId: 1, eventTitle: 1, approvalNoticed: 1, place: 1, habboName: 1 } });
     if (!current) return json(404, { error: "No such entry" });
     const who = usernameFromToken(event);
     const now = new Date();
+    /* A PLACE (16 Dec 2026, the owner's): only an approved entry has one, and
+       each place is one entry's: giving it here takes it off any other entry
+       of the event. Sent back to new or rejected, an entry loses its place. */
+    const statusAfter = set.status !== undefined ? set.status : (current.status || "new");
+    const eventId = current.eventId === undefined ? null : current.eventId;
+    let placeAfter = Number.isInteger(current.place) ? current.place : 0;
+    if (body.place !== undefined) placeAfter = body.place || 0;
+    if (placeAfter && statusAfter !== "reviewed" && statusAfter !== "winner") {
+        if (body.place) return json(409, { error: "Approve the entry before giving it a place." });
+        placeAfter = 0;
+    }
+    if (placeAfter) {
+        const { places } = await resultsOf(db, eventId);
+        if (placeAfter > places) return json(409, { error: `This event has ${places} places. Raise that number first.` });
+    }
+    if (placeAfter !== (Number.isInteger(current.place) ? current.place : 0)) {
+        if (placeAfter) {
+            const rows = await placedRows(db, eventId);
+            // One place an entrant (16 Dec 2026, the bug scan).
+            const theirs = rows.find(r => r.id !== id && sameEntrant(r, current));
+            if (theirs) return json(409, { error: `${oneLine(text(theirs.habboName))} already has ${ordinal(theirs.place)} place on another entry. Take that off first.` });
+            /* Who holds the place now must be who the Warren showed (16 Dec
+               2026, the bug scan): two admins at once otherwise moved a place
+               without either knowing. "expect" is that entry's id, or null. */
+            const holder = rows.find(r => r.place === placeAfter && r.id !== id) || null;
+            if (body.expect !== undefined && (holder ? holder.id : null) !== (body.expect || null)) {
+                return json(409, { error: holder ? `${ordinal(placeAfter)} place has just been given to ${oneLine(text(holder.habboName))}. Refresh, then try again.` : `${ordinal(placeAfter)} place has just changed. Refresh, then try again.` });
+            }
+            await db.collection(COLLECTION).updateMany({ eventId, place: placeAfter, id: { $ne: id } }, { $unset: { place: "", placedBy: "", placedAt: "" } });
+            set.place = placeAfter;
+            set.placedBy = who;
+            set.placedAt = now;
+        } else {
+            unset.place = "";
+            unset.placedBy = "";
+            unset.placedAt = "";
+        }
+    }
+    // A comment is only a rejected entry's.
+    const rejectedAfter = (set.status !== undefined ? set.status : current.status || "new") === "rejected";
+    if (!rejectedAfter) { delete set.reason; if (set.status !== undefined || body.reason !== undefined) unset.reason = ""; }
     if (set.status !== undefined && set.status !== (current.status || "new")) {
         set.reviewedBy = who;
         set.reviewedAt = now;
@@ -818,7 +975,11 @@ async function handleReview(event, db, id) {
     const APPROVED = ["reviewed", "winner"];
     const approving = APPROVED.includes(set.status) && !APPROVED.includes(current.status || "new") &&
         !current.approvalNoticed && !!(current.from && current.from.id);
-    const res = await db.collection(COLLECTION).updateOne({ id }, { $set: set });
+    const update = {};
+    if (Object.keys(set).length) update.$set = set;
+    if (Object.keys(unset).length) update.$unset = unset;
+    if (!Object.keys(update).length) return json(200, { id });
+    const res = await db.collection(COLLECTION).updateOne({ id }, update);
     if (!res.matchedCount) return json(404, { error: "No such entry" });
     if (approving) {
         const claim = await db.collection(COLLECTION).updateOne({ id, approvalNoticed: { $ne: true } }, { $set: { approvalNoticed: true } });
@@ -828,7 +989,7 @@ async function handleReview(event, db, id) {
             if (!nid) await db.collection(COLLECTION).updateOne({ id }, { $unset: { approvalNoticed: "" } }).catch(() => {});
         }
     }
-    return json(200, { id, ...set });
+    return json(200, { id, ...set, ...(unset.place !== undefined ? { place: null } : {}), ...(unset.reason !== undefined ? { reason: "" } : {}) });
 }
 
 // ------------------------------------------------ THE PRIZE WHEEL (2 Nov 2026)
@@ -870,28 +1031,178 @@ async function handleNames(event, db, q) {
     if (!(await hasAccount(event))) return UNAUTHORIZED;
     const eventId = wheelEvent(q.event);
     if (eventId === undefined) return json(400, { error: "Which event?" });
-    const [{ entrants, truncated }, prize] = await Promise.all([
-        approvedEntrants(db, eventId),
-        db.collection(PRIZES).findOne({ _id: eventId === null ? "none" : eventId }, { projection: { _id: 0, text: 1 } })
+    const [{ entrants, truncated, placed }, prize, results, wheelSaved] = await Promise.all([
+        approvedEntrants(db, eventId, { withoutPlaced: true }),
+        db.collection(PRIZES).findOne({ _id: eventId === null ? "none" : eventId }, { projection: { _id: 0, text: 1 } }),
+        resultsOf(db, eventId),
+        wheelWinnerCount(db, eventId)
     ]);
     return json(200, {
         entrants,
         truncated,
-        prize: prize && typeof prize.text === "string" ? prize.text : ""
+        prize: prize && typeof prize.text === "string" ? prize.text : "",
+        // Left off the wheel, and how far its draws have got (16 Dec 2026).
+        placed: placed.map(p => p.name),
+        wheelWinners: results.wheelWinners,
+        wheelSaved
     });
+}
+
+/* An event's results settings, with the defaults filled in. */
+async function resultsOf(db, eventId) {
+    const row = await db.collection(PRIZES).findOne({ _id: eventId === null ? "none" : eventId },
+        { projection: { _id: 0, places: 1, wheelWinners: 1, wheelLabel: 1 } }) || {};
+    return {
+        places: Number.isInteger(row.places) && row.places >= 1 ? row.places : PLACES_DEFAULT,
+        wheelWinners: Number.isInteger(row.wheelWinners) && row.wheelWinners >= 0 ? row.wheelWinners : 0,
+        wheelLabel: typeof row.wheelLabel === "string" ? row.wheelLabel : ""
+    };
+}
+
+/* 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st. */
+function ordinal(n) {
+    const t = n % 100;
+    const s = t >= 11 && t <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
+    return n + s;
+}
+
+/* ONE ENTRANT (16 Dec 2026, the bug scan): the same Habbo name however it is
+   written, or the same signed-in account (an entry and a correction under
+   two spellings). A place, a win and the wheel go by the entrant, not the
+   entry. */
+function sameEntrant(a, b) {
+    const ka = nameFold(text(a && a.habboName)), kb = nameFold(text(b && b.habboName));
+    if (ka && ka === kb) return true;
+    const ia = a && a.from && a.from.id, ib = b && b.from && b.from.id;
+    return !!(ia && ib && ia === ib);
+}
+const APPROVED_ST = ["reviewed", "winner"];
+// The event's approved entries with a place.
+function placedRows(db, eventId) {
+    return db.collection(COLLECTION).find({ eventId, place: { $gte: 1 }, status: { $in: APPROVED_ST } },
+        { projection: { _id: 0, id: 1, habboName: 1, "from.id": 1, place: 1 } }).sort({ place: 1 }).limit(PLACES_MAX * 4).toArray();
+}
+/* The wheel's winners so far: entrants with a winning entry and no place,
+   each once. Counted from the entries as they stand, so a winner rejected or
+   sent back no longer counts, and the row's own Winner button does. */
+async function wheelWinnerCount(db, eventId) {
+    const [winners, placed] = await Promise.all([
+        db.collection(COLLECTION).find({ eventId, status: "winner" }, { projection: { _id: 0, habboName: 1, "from.id": 1 } }).limit(NAMES_MAX).toArray(),
+        placedRows(db, eventId)
+    ]);
+    const groups = [];
+    winners.forEach(w => {
+        if (placed.some(p => sameEntrant(p, w))) return;
+        if (!groups.some(g => sameEntrant(g, w))) groups.push(w);
+    });
+    return groups.length;
+}
+
+/* WHAT AN ENTRANT'S LINK SAYS (16 Dec 2026, the owner's): ENTRY PENDING
+   until judged, ENTRY APPROVED once approved, then their result: 1ST PLACE
+   and so on, or for a wheel winner the event's own line ("EC TOP 20"),
+   WINNER without one. A rejected entry says nothing. */
+function standingOf(row, results) {
+    const st = row && row.status ? row.status : "new";
+    if (st === "rejected") return "REJECTED";
+    if ((st === "reviewed" || st === "winner") && Number.isInteger(row.place) && row.place > 0) return `${ordinal(row.place).toUpperCase()} PLACE`;
+    if (st === "winner") return (results && results.wheelLabel ? results.wheelLabel : "WINNER").toUpperCase();
+    if (st === "reviewed") return "ENTRY APPROVED";
+    return "ENTRY PENDING";
+}
+
+/* The words for one entry's link, as its entrant stands: a place or a win on
+   their other entry (a correction) counts for this one too. */
+async function standingFor(db, row) {
+    const eventId = row.eventId === undefined ? null : row.eventId;
+    const results = await resultsOf(db, eventId);
+    const st = row.status || "new";
+    if (!APPROVED_ST.includes(st) || (Number.isInteger(row.place) && row.place > 0)) return standingOf(row, results);
+    const name = oneLine(text(row.habboName));
+    const or = [];
+    if (name) or.push({ habboName: { $regex: "^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", $options: "i" } });
+    if (row.from && row.from.id) or.push({ "from.id": row.from.id });
+    if (!or.length) return standingOf(row, results);
+    const siblings = (await db.collection(COLLECTION).find({ eventId, status: { $in: APPROVED_ST }, $or: or },
+        { projection: { _id: 0, id: 1, habboName: 1, "from.id": 1, status: 1, place: 1 } }).limit(20).toArray()).filter(x => x.id !== row.id && sameEntrant(x, row));
+    const placed = siblings.find(x => Number.isInteger(x.place) && x.place > 0);
+    const won = siblings.some(x => x.status === "winner");
+    return standingOf({ status: won ? "winner" : st, place: placed ? placed.place : undefined }, results);
+}
+
+async function handleResults(event, db, q) {
+    if (!(await hasAccount(event))) return UNAUTHORIZED;
+    const eventId = wheelEvent(q.event);
+    if (eventId === undefined) return json(400, { error: "Which event?" });
+    const [results, rows, wheelSaved] = await Promise.all([
+        resultsOf(db, eventId),
+        placedRows(db, eventId),
+        wheelWinnerCount(db, eventId)
+    ]);
+    return json(200, {
+        ...results,
+        placed: rows.map(r => ({ place: r.place, name: oneLine(text(r.habboName)), entryId: r.id })),
+        wheelSaved
+    });
+}
+
+async function handleResultsSave(event, db, q) {
+    const eventId = wheelEvent(q.event);
+    if (eventId === undefined) return json(400, { error: "Which event?" });
+    const body = bodyOf(event);
+    if (!body) return json(400, { error: "Invalid request body" });
+    const set = {};
+    if (body.places !== undefined) {
+        if (!Number.isInteger(body.places) || body.places < 1 || body.places > PLACES_MAX) return json(400, { error: `Places: a number from 1 to ${PLACES_MAX}.` });
+        // Not under a place already given.
+        const higher = await db.collection(COLLECTION).findOne({ eventId, place: { $gt: body.places } }, { projection: { _id: 0, place: 1 } });
+        if (higher) return json(409, { error: `An entry is in ${ordinal(higher.place)} place. Take it off before lowering the places.` });
+        set.places = body.places;
+    }
+    if (body.wheelWinners !== undefined) {
+        if (!Number.isInteger(body.wheelWinners) || body.wheelWinners < 0 || body.wheelWinners > WHEEL_WINNERS_MAX) return json(400, { error: `Wheel winners: a number from 0 to ${WHEEL_WINNERS_MAX}.` });
+        set.wheelWinners = body.wheelWinners;
+    }
+    if (body.wheelLabel !== undefined) {
+        if (typeof body.wheelLabel !== "string") return json(400, { error: "Invalid label" });
+        const label = oneLine(body.wheelLabel);
+        if (label.length > LABEL_MAX) return json(400, { error: `Keep the label to ${LABEL_MAX} characters.` });
+        set.wheelLabel = label;
+    }
+    if (!Object.keys(set).length) return json(400, { error: "Nothing to change" });
+    // An event deleted from the archive still has its entries to judge.
+    if (eventId !== null && !(await db.collection("events").findOne({ id: eventId }, { projection: { _id: 0, id: 1 } }))
+        && !(await db.collection(COLLECTION).findOne({ eventId }, { projection: { _id: 0, id: 1 } }))) {
+        return json(404, { error: "That event is not in the archive" });
+    }
+    await db.collection(PRIZES).updateOne({ _id: eventId === null ? "none" : eventId },
+        { $set: { ...set, resultsBy: usernameFromToken(event), resultsAt: new Date() } }, { upsert: true });
+    return handleResults(event, db, q);
 }
 
 /* The event's entrants as the wheel lists them: grouped by name, in the
    order they first entered. Its own function (30 Nov 2026, the bug scan) so
    an article's rebuild of a pre-2 Nov draw (_article-embeds.js) spins the
    same list in the same order as the Warren's preview, which reads it here. */
-async function approvedEntrants(db, eventId) {
+async function approvedEntrants(db, eventId, opts) {
     const rows = await db.collection(COLLECTION).find(
         { eventId, status: { $in: ["reviewed", "winner"] } },
-        { projection: { _id: 0, id: 1, habboName: 1, status: 1 } }
+        { projection: { _id: 0, id: 1, habboName: 1, status: 1, place: 1, "from.id": 1 } }
     ).sort({ createdAt: 1 }).limit(NAMES_MAX).toArray();
+    /* A placed entrant (16 Dec 2026) is off the wheel: every entry under
+       their name, as a winner's are. Only for the names read; an article's
+       rebuild of an old draw keeps the list as it was. */
+    const placedKeys = new Map();
+    const placedRowsHere = rows.filter(x => Number.isInteger(x.place) && x.place > 0);
+    placedRowsHere.forEach(x => {
+        const key = nameFold(text(x.habboName));
+        if (key && !placedKeys.has(key)) placedKeys.set(key, { name: oneLine(text(x.habboName)), place: x.place });
+    });
+    const skipPlaced = !!(opts && opts.withoutPlaced);
     const byName = new Map();
     rows.forEach(x => {
+        // The entrant, by name or by account (a correction under another spelling).
+        if (skipPlaced && placedRowsHere.some(p => sameEntrant(p, x))) return;
         const name = oneLine(text(x.habboName));
         const key = nameFold(name);
         if (!key) return;
@@ -900,7 +1211,7 @@ async function approvedEntrants(db, eventId) {
         if (typeof x.id === "string") who.entryIds.push(x.id);
         if (x.status === "winner") who.won = true;
     });
-    return { entrants: Array.from(byName.values()), truncated: rows.length >= NAMES_MAX };
+    return { entrants: Array.from(byName.values()), truncated: rows.length >= NAMES_MAX, placed: Array.from(placedKeys.values()) };
 }
 
 /* The prize line (2 Nov 2026, the owner's): what the draw is for, shown on
@@ -916,7 +1227,8 @@ async function handlePrize(event, db, q) {
     if (prize.length > PRIZE_MAX) return json(400, { error: `Keep the prize to ${PRIZE_MAX} characters.` });
     const col = db.collection(PRIZES);
     const _id = eventId === null ? "none" : eventId;
-    if (!prize) await col.deleteOne({ _id });
+    // The row holds the results settings too (16 Dec 2026): only the line goes.
+    if (!prize) await col.updateOne({ _id }, { $unset: { text: "", setBy: "", setAt: "" } });
     else await col.updateOne({ _id }, { $set: { text: prize, setBy: usernameFromToken(event), setAt: new Date() } }, { upsert: true });
     return json(200, { prize });
 }
@@ -1012,6 +1324,17 @@ async function handleSpin(event, db, q) {
             }
         }
     }
+    /* Placed entrants are not drawn, and the wheel stops at the event's
+       number of winners (16 Dec 2026, the owner's). */
+    const placed = await placedRows(db, eventId);
+    const sliceRows = allIds.length ? await db.collection(COLLECTION).find({ id: { $in: allIds }, eventId }, { projection: { _id: 0, id: 1, habboName: 1, "from.id": 1 } }).toArray() : [];
+    const onPlaced = slices.find(s => placed.some(p => nameFold(text(p.habboName)) === s.key ||
+        sliceRows.some(r => s.entryIds.includes(r.id) && sameEntrant(p, r))));
+    if (onPlaced) return json(409, { error: `${onPlaced.name} has a top place, so they're not on the wheel. Refresh the wheel and spin again.` });
+    const { wheelWinners } = await resultsOf(db, eventId);
+    if (wheelWinners > 0 && await wheelWinnerCount(db, eventId) >= wheelWinners) {
+        return json(409, { error: `All ${wheelWinners} wheel winner${wheelWinners === 1 ? " is" : "s are"} picked. Raise the number in Event Entries to draw more.` });
+    }
     const prize = oneLine(text(body.prize));
     if (prize.length > PRIZE_MAX) return json(400, { error: "Invalid prize" });
     if (await draws.countDocuments({ eventId }) >= DRAWS_PER_EVENT) return json(429, { error: "That event's draw log is full." });
@@ -1097,6 +1420,19 @@ async function handleWinner(event, db, q) {
     if (!ids.every(eid => theirs.some(x => x.id === eid))) {
         return json(409, { error: "One of the winner's entries is no longer approved. Refresh the wheel.", draw });
     }
+    /* Checked again at saving (16 Dec 2026, the bug scan): a draw left
+       unsaved in another tab could otherwise save a winner past the event's
+       number, or someone given a place since the spin. */
+    const already = theirs.some(x => x.status === "winner");
+    const fullRows = await entries.find({ id: { $in: theirs.map(x => x.id) } }, { projection: { _id: 0, id: 1, habboName: 1, "from.id": 1 } }).toArray();
+    const placedNow = await placedRows(db, eventId);
+    if (placedNow.some(p => fullRows.some(r => sameEntrant(p, r)))) {
+        return json(409, { error: `${draw.name} has a top place now, so they can't be a wheel winner too.`, draw });
+    }
+    const limit = (await resultsOf(db, eventId)).wheelWinners;
+    if (!already && limit > 0 && await wheelWinnerCount(db, eventId) >= limit) {
+        return json(409, { error: `All ${limit} wheel winner${limit === 1 ? " is" : "s are"} picked already. Raise the number in Event Entries to save this one.`, draw });
+    }
     const who = usernameFromToken(event);
     const now = new Date();
     const res = await entries.updateMany(
@@ -1127,6 +1463,7 @@ exports.handler = async (event) => {
         if (event.httpMethod === "GET" && q.names === "1") return await handleNames(event, db, q);
         if (event.httpMethod === "GET" && q.action === "draws") return await handleDrawList(event, db, q);
         if (event.httpMethod === "GET" && q.action === "draw") return await handleDrawOne(event, db, q);
+        if (event.httpMethod === "GET" && q.action === "results") return await handleResults(event, db, q);
 
         if (event.httpMethod === "POST" || event.httpMethod === "GET") await forgetOldSenders(db);
 
@@ -1135,14 +1472,22 @@ exports.handler = async (event) => {
         if (event.httpMethod === "GET") {
             if (q.action === "open") {
                 const state = await entryState(db);
+                /* A time set in the Warren is told only as "ask again by
+                   then", never more than ten minutes ahead (16 Dec 2026):
+                   the form still opens on the minute, and the time stays
+                   unannounced. */
+                const changes = state.ev && state.ev.shut === "before" ? state.ev.opensAt
+                    : state.ev && !state.ev.shut && state.ev.closesAt && !(state.nextAt && state.nextAt < state.ev.closesAt) ? state.ev.closesAt
+                    : state.nextAt || null;
+                const quiet = (state.ev && state.ev.quiet) || (changes && changes === state.nextAt);
+                const changesAt = changes && quiet ? new Date(Math.min(Date.parse(changes), Date.now() + 10 * 60 * 1000)).toISOString() : changes;
                 return json(200, {
                     event: state.ev ? { id: state.ev.id, title: state.ev.title } : null,
                     closed: state.closed,
                     album: state.album ? Albums.ALBUM_MAX : 0,
                     ...(state.closed ? { message: state.message } : {}),
                     // When the answer next changes by itself, so an open form can ask again then.
-                    ...(state.ev && state.ev.shut === "before" ? { changesAt: state.ev.opensAt }
-                        : state.ev && !state.ev.shut && state.ev.closesAt ? { changesAt: state.ev.closesAt } : {})
+                    ...(changesAt ? { changesAt } : {})
                 });
             }
             return await handleList(event, db, q);
@@ -1159,6 +1504,8 @@ exports.handler = async (event) => {
             if (q.action === "void-draw") return await handleDrawVoid(event, db, q);
             if (q.action === "winner") return await handleWinner(event, db, q);
             if (q.action === "prize") return await handlePrize(event, db, q);
+            if (q.action === "results") return await handleResultsSave(event, db, q);
+            if (q.action === "times") return await handleTimes(event, db, q);
             if (q.action) return json(400, { error: "Unknown action" });
             const id = text(q.id);
             if (!id) return json(400, { error: "Missing entry id" });
@@ -1208,5 +1555,9 @@ exports.handler = async (event) => {
 exports.handler = require("./_errors").withErrorReporting("event-entries", exports.handler);
 // For _article-embeds.js's rebuild of an old draw (30 Nov 2026).
 exports.approvedEntrants = approvedEntrants;
+// For event-albums.js: what a submission's link says (16 Dec 2026).
+exports.standingOf = standingOf;
+exports.standingFor = standingFor;
+exports.resultsOf = resultsOf;
 // For event-albums.js and album-sweep.js.
 Object.assign(exports, { COLLECTION, IMAGE_MAX_BYTES, BODY_MAX_CHARS, text, sniff, sameOrigin, ensureIndexes, entryState, withinByteQuota, habboNameOf, capsFor });

@@ -214,6 +214,8 @@ async function finish(event, db, body) {
         net: draft.net,
         status: "new",
         note: "",
+        // When they pressed Send (16 Dec 2026): forty pictures take a while to arrive.
+        startedAt: draft.createdAt || null,
         createdAt: new Date()
     };
     try {
@@ -276,15 +278,22 @@ async function see(db, q) {
     const no = () => (wantsPicture ? noPicture(404, "Not found") : json(404, { error: "There's no submission here." }));
     if (!A.TOKEN.test(String(q.a))) return no();
     const row = await db.collection(E.COLLECTION).findOne({ "album.token": q.a },
-        { projection: { _id: 0, id: 1, habboName: 1, eventId: 1, eventTitle: 1, album: 1, createdAt: 1 } });
+        { projection: { _id: 0, id: 1, habboName: 1, eventId: 1, eventTitle: 1, album: 1, createdAt: 1, status: 1, place: 1, reason: 1, "from.id": 1 } });
     if (!row || !row.album) return no();
     if (row.album.gone) return wantsPicture ? no() : json(410, { error: "This submission's pictures have been deleted.", gone: true });
 
     if (!wantsPicture) {
-        const ev = row.eventId ? (await eventsById(db, [row.eventId])).get(row.eventId) : null;
+        const [ev, results] = await Promise.all([
+            row.eventId ? eventsById(db, [row.eventId]).then(m => m.get(row.eventId)) : null,
+            E.standingFor(db, row)
+        ]);
         return json(200, {
             name: row.habboName, event: titleOf(row, ev), count: row.album.count,
-            createdAt: row.createdAt, deletesAt: A.deletesAt(row, ev)
+            createdAt: row.createdAt, deletesAt: A.deletesAt(row, ev),
+            // ENTRY PENDING, ENTRY APPROVED, 1ST PLACE... (16 Dec 2026; "" for none).
+            standing: results,
+            // A rejected entry's comment, said under the pill.
+            ...(row.status === "rejected" && row.reason ? { reason: String(row.reason) } : {})
         });
     }
     const n = /^\d{1,2}$/.test(q.n) ? Number(q.n) : 0;

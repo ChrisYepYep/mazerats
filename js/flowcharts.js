@@ -1,0 +1,744 @@
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid = p => p + Math.random().toString(36).slice(2, 9);
+const TYPES = { chain: "Room chain", hub: "Large maze", start: "Start", finish: "Finish", note: "Note" };
+const GRID = 20, W = 230;
+// The booths' own colours, from the picture of the phone boxes.
+const BOOTHS = [["Teal", "#2eb6b5"], ["Pale sky", "#86c2df"], ["Sky", "#60aed2"], ["Azure", "#318fcb"], ["Navy", "#0d5093"], ["Plum", "#51324d"]];
+const HEX = /^#[0-9a-f]{6}$/i;
+
+// ---- state
+let maps = {}, mapId = null, map = null;   // map = {title, nodes:[], edges:[]}
+let sel = new Set(), selEdge = null;
+let view = { x: 60, y: 40, z: 1 };
+let undo = [], redo = [], lastRev = null, saveT = 0, dirty = false, busy = false;
+const stage = $("stage"), world = $("world"), nodesEl = $("nodes"), wg = $("wg"), side = $("side");
+
+// ---- storage: the site's database (netlify/functions/flowcharts.js), signed in
+// as the Warren that frames this page. Each save sends the whole map with the
+// rev it was opened at; a save from somewhere else in between gets a 409 and
+// the map is reloaded rather than overwritten.
+const LS = "warrenFlowcharts";
+const URL_ = "/.netlify/functions/flowcharts";
+const host = (() => { try { return window.parent !== window && typeof window.parent.AdminToken === "function" ? window.parent : null; } catch (e) { return null; } })();
+const token = () => { try { return host.AdminToken() || ""; } catch (e) { return ""; } };
+// As js/api.js _write does it: the token in x-admin-token, the error's words from the answer.
+async function call(method, q, body) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), method === "GET" ? 15000 : 20000);
+  try {
+    const res = await fetch(URL_ + (q || ""), { method, signal: ctl.signal, headers: { "Content-Type": "application/json", "x-admin-token": token() }, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(data.error || "Request failed: " + res.status); e.status = res.status; throw e; }
+    return data;
+  } catch (e) {
+    if (e.name === "AbortError") { const x = new Error("The site took too long to answer"); x.status = 0; throw x; }
+    throw e;
+  } finally { clearTimeout(t); }
+}
+let saving = false;
+
+function setSaved(t) { $("saved").textContent = t; }
+function save() {
+  if (!map) return;
+  dirty = true; setSaved("Saving…");
+  clearTimeout(saveT);
+  saveT = setTimeout(flush, 600);
+}
+function bodyOf(id) { return { id, title: map.title, nodes: map.nodes, edges: map.edges, _baseRev: (maps[id] && maps[id].rev) || null }; }
+async function flush() {
+  if (!map || !dirty) return;
+  if (saving) { clearTimeout(saveT); saveT = setTimeout(flush, 400); return; }
+  dirty = false; saving = true;
+  const id = mapId;
+  try {
+    const saved = await call("PUT", "", bodyOf(id));
+    maps[id] = saved;
+    if (id === mapId) lastRev = saved.rev;
+    if (!dirty) setSaved("Saved");
+  } catch (e) {
+    if (e.status === 409) {
+      setSaved("Changed somewhere else, so reloaded");
+      await pull(true);
+    } else if (e.status === 401 || e.status === 403) {
+      dirty = true; setSaved(e.message || "Sign in to the Warren again to save");
+    } else {
+      dirty = true; setSaved("Not saved, retrying…");
+      clearTimeout(saveT); saveT = setTimeout(flush, 3000);
+    }
+  } finally { saving = false; }
+}
+// Leaving with a save still waiting: send it on its way as the page goes.
+addEventListener("pagehide", () => {
+  if (!dirty || !map || !host) return;
+  try { fetch(URL_, { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json", "x-admin-token": token() }, body: JSON.stringify(bodyOf(mapId)) }); } catch (e) {}
+});
+
+// ---- undo
+function snap() { return JSON.stringify({ nodes: map.nodes, edges: map.edges }); }
+function remember() { undo.push(snap()); if (undo.length > 200) undo.shift(); redo = []; btns(); }
+function restore(s) { const o = JSON.parse(s); map.nodes = o.nodes; map.edges = o.edges; sel.clear(); selEdge = null; render(); save(); }
+function doUndo() { if (!undo.length) return; redo.push(snap()); restore(undo.pop()); btns(); }
+function doRedo() { if (!redo.length) return; undo.push(snap()); restore(redo.pop()); btns(); }
+function btns() { $("undo").disabled = !undo.length; $("redo").disabled = !redo.length; }
+
+// ---- graph facts
+const nodeById = id => map.nodes.find(n => n.id === id);
+function looseOf(n) {
+  if (n.type === "note") return [];
+  const inn = map.edges.some(e => e.to === n.id), out = map.edges.some(e => e.from === n.id);
+  const w = [];
+  if (!inn && n.type !== "start") w.push("No way in");
+  if (!out && n.type !== "finish") w.push("No exit");
+  return w;
+}
+
+// ---- drawing
+function applyView() { world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; stage.style.backgroundSize = `${GRID * view.z}px ${GRID * view.z}px`; stage.style.backgroundPosition = `${view.x}px ${view.y}px`; }
+function nodeHtml(n) {
+  if (n.type === "note") return `<div class="n">${esc(n.notes || n.name || "Note")}</div>`;
+  const w = looseOf(n);
+  const tele = [n.teleIn ? "in " + n.teleIn : "", n.teleOut ? "out " + n.teleOut : ""].filter(Boolean).join(" · ");
+  const chips = [
+    ...w.map(t => `<span class="chip warn">${esc(t)}</span>`),
+    n.type === "chain" ? (n.checked ? `<span class="chip okc">Checked</span>` : `<span class="chip">Not checked</span>`) : ""
+  ].join("");
+  return `<div class="k">${esc(TYPES[n.type] || "")}${n.rooms ? " · rooms " + esc(n.rooms) : ""}</div>
+    <div class="t">${esc(n.name || "Untitled")}</div>
+    ${tele ? `<div class="r">Teleport ${esc(tele)}</div>` : ""}
+    ${n.notes ? `<div class="n">${esc(n.notes)}</div>` : ""}
+    ${chips ? `<div class="chips">${chips}</div>` : ""}
+    <div class="h right" data-h title="Drag to link, or drop on empty space to add the next block">+</div>
+    <div class="h bottom" data-h title="Drag to link, or drop on empty space to add the next block">+</div>`;
+}
+function cls(n) {
+  if (n.type === "note") return "note";
+  if (n.type === "start" || n.type === "finish") return n.type;
+  if (n.type === "hub") return looseOf(n).length ? "loose" : "hub";
+  return looseOf(n).length ? "loose" : "ok";
+}
+let hlIds = new Set();
+function render() {
+  if (!map) { nodesEl.innerHTML = ""; wg.innerHTML = ""; panel(); return; }
+  const have = new Map([...nodesEl.children].map(el => [el.dataset.id, el]));
+  for (const n of map.nodes) {
+    let el = have.get(n.id);
+    if (!el) { el = document.createElement("div"); el.dataset.id = n.id; nodesEl.appendChild(el); }
+    have.delete(n.id);
+    el.className = "node " + cls(n) + (sel.has(n.id) ? " on" : "") + (hlIds.has(n.id) ? " hl" : "");
+    el.style.left = n.x + "px"; el.style.top = n.y + "px";
+    el.style.borderColor = n.color || "";
+    el.style.background = n.color ? `color-mix(in srgb, ${n.color} 26%, var(--bg))` : "";
+    const h = nodeHtml(n);
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+  }
+  have.forEach(el => el.remove());
+  wires();
+  $("empty").style.display = map.nodes.length ? "none" : "flex";
+  if (!map.nodes.length) $("empty").innerHTML = `<div><b>An empty map</b>Press <b style="display:inline;font-size:inherit">+ Room chain</b>, or double-click the canvas, to add your first block.</div>`;
+  panel();
+}
+function box(id) {
+  const n = nodeById(id), el = nodesEl.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  return { x: n.x, y: n.y, w: W, h: el ? el.offsetHeight : 80 };
+}
+function route(a, b) {
+  const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }, bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  const dx = bc.x - ac.x, dy = bc.y - ac.y;
+  let p1, p2, c1, c2;
+  if (Math.abs(dy) * 1.4 >= Math.abs(dx) || Math.abs(dx) < (a.w + b.w) / 2 + 20) {
+    const down = dy >= 0;
+    p1 = { x: ac.x, y: down ? a.y + a.h : a.y }; p2 = { x: bc.x, y: down ? b.y - 4 : b.y + b.h + 4 };
+    const k = Math.max(40, Math.abs(p2.y - p1.y) / 2) * (down ? 1 : -1);
+    c1 = { x: p1.x, y: p1.y + k }; c2 = { x: p2.x, y: p2.y - k };
+  } else {
+    const right = dx >= 0;
+    p1 = { x: right ? a.x + a.w : a.x, y: ac.y }; p2 = { x: right ? b.x - 4 : b.x + b.w + 4, y: bc.y };
+    const k = Math.max(40, Math.abs(p2.x - p1.x) / 2) * (right ? 1 : -1);
+    c1 = { x: p1.x + k, y: p1.y }; c2 = { x: p2.x - k, y: p2.y };
+  }
+  const d = `M${p1.x} ${p1.y}C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${p2.x} ${p2.y}`;
+  const mid = { x: (p1.x + 3 * c1.x + 3 * c2.x + p2.x) / 8, y: (p1.y + 3 * c1.y + 3 * c2.y + p2.y) / 8 };
+  return { d, mid };
+}
+// ---- arrow router: square paths on a 10px grid that go around blocks (with a margin),
+// keep off each other's lines, and turn as little as they can.
+const RG = 10, RM = 14, BEND = 30, OVER = 400, CROSS = 25, NEAR = 6;
+function routeAll(edges) {
+  const bx = new Map(map.nodes.map(n => [n.id, box(n.id)]));
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  bx.forEach(b => { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); });
+  const ox = Math.floor((x0 - 120) / RG) * RG, oy = Math.floor((y0 - 120) / RG) * RG;
+  const C = Math.ceil((x1 + 120 - ox) / RG) + 1, R = Math.ceil((y1 + 120 - oy) / RG) + 1, N = C * R;
+  if (N > 400000) return null;
+  const blocked = new Uint8Array(N), useH = new Uint8Array(N), useV = new Uint8Array(N);
+  bx.forEach(b => {
+    const i0 = Math.max(0, Math.floor((b.x - RM - ox) / RG) + 1), i1 = Math.min(C - 1, Math.ceil((b.x + b.w + RM - ox) / RG) - 1);
+    const j0 = Math.max(0, Math.floor((b.y - RM - oy) / RG) + 1), j1 = Math.min(R - 1, Math.ceil((b.y + b.h + RM - oy) / RG) - 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) blocked[j * C + i] = 1;
+  });
+  const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];   // 0 right, 1 down, 2 left, 3 up
+  // grid points on the ring just outside a block's margin, with the direction pointing away from it
+  function ports(b) {
+    const out = [], il = Math.floor((b.x - RM - ox) / RG), ir = Math.ceil((b.x + b.w + RM - ox) / RG);
+    const jt = Math.floor((b.y - RM - oy) / RG), jb = Math.ceil((b.y + b.h + RM - oy) / RG);
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    for (let i = Math.ceil((b.x + 14 - ox) / RG); ox + i * RG <= b.x + b.w - 14; i++) {
+      const x = ox + i * RG, off = Math.abs(x - cx) * 0.35;
+      out.push({ i, j: jb, d: 1, off, sx: x, sy: b.y + b.h }, { i, j: jt, d: 3, off, sx: x, sy: b.y });
+    }
+    for (let j = Math.ceil((b.y + 10 - oy) / RG); oy + j * RG <= b.y + b.h - 10; j++) {
+      const y = oy + j * RG, off = Math.abs(y - cy) * 0.35;
+      out.push({ i: ir, j, d: 0, off, sx: b.x + b.w, sy: y }, { i: il, j, d: 2, off, sx: b.x, sy: y });
+    }
+    return out.filter(p => p.i >= 0 && p.j >= 0 && p.i < C && p.j < R && !blocked[p.j * C + p.i]);
+  }
+  const g = new Float64Array(N * 4), from = new Int32Array(N * 4), seen = new Uint32Array(N * 4);
+  let stamp = 0;
+  function search(a, b) {
+    stamp++;
+    const heap = [], push = (f, s) => { heap.push([f, s]); let k = heap.length - 1; while (k) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+    const tx0 = (b.x - RM - ox) / RG, tx1 = (b.x + b.w + RM - ox) / RG, ty0 = (b.y - RM - oy) / RG, ty1 = (b.y + b.h + RM - oy) / RG;
+    const hh = p => { const i = p % C, j = (p / C) | 0; return (Math.max(0, tx0 - i, i - tx1) + Math.max(0, ty0 - j, j - ty1)) * RG; };
+    const goals = new Map();
+    for (const t of ports(b)) goals.set(t.j * C + t.i, t);
+    const set = (s, v, f) => { if (seen[s] !== stamp || v < g[s]) { seen[s] = stamp; g[s] = v; from[s] = f; push(v + hh((s / 4) | 0), s); } };
+    for (const s of ports(a)) { const p = s.j * C + s.i; set(p * 4 + s.d, s.off + (useH[p] || useV[p] ? OVER : 0), -1); }
+    const starts = new Map(ports(a).map(s => [s.j * C + s.i, s]));
+    let best = null, bestCost = Infinity, n = 0;
+    while (heap.length && n++ < 400000) {
+      const [f, s] = pop();
+      if (f >= bestCost) break;
+      if (seen[s] === stamp && f - hh((s / 4) | 0) > g[s] + 1e-9) continue;
+      const p = (s / 4) | 0, d = s & 3, t = goals.get(p);
+      if (t) { const c = g[s] + t.off + (d === (t.d + 2) % 4 ? 0 : BEND * (d === t.d ? 2 : 1)); if (c < bestCost) { bestCost = c; best = { s, t }; } }
+      const i = p % C, j = (p / C) | 0;
+      for (let nd = 0; nd < 4; nd++) {
+        if (nd === (d + 2) % 4) continue;
+        const ni = i + DX[nd], nj = j + DY[nd];
+        if (ni < 0 || nj < 0 || ni >= C || nj >= R) continue;
+        const q = nj * C + ni;
+        if (blocked[q]) continue;
+        const horiz = nd % 2 === 0, same = horiz ? useH[q] : useV[q], other = horiz ? useV[q] : useH[q];
+        let c = g[s] + RG + (nd !== d ? BEND : 0) + (same ? OVER : 0) + (other ? CROSS : 0);
+        // keep a little air between neighbouring lines
+        const side1 = horiz ? q - C : q - 1, side2 = horiz ? q + C : q + 1;
+        if ((horiz ? useH[side1] || useH[side2] : useV[side1] || useV[side2])) c += NEAR;
+        set(q * 4 + nd, c, s);
+      }
+    }
+    if (!best) return null;
+    const pts = [];
+    for (let s = best.s; s >= 0; s = from[s]) pts.push((s / 4) | 0);
+    pts.reverse();
+    const st = starts.get(pts[0]);
+    return { pts, start: st, end: best.t };
+  }
+  function mark(pts) {
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k];
+      for (const q of [pts[k - 1], pts[k + 1]]) if (q != null) { if (Math.abs(q - p) === 1) useH[p] = 1; else useV[p] = 1; }
+    }
+  }
+  const order = edges.map(e => { const a = bx.get(e.from), b = bx.get(e.to); return { e, a, b, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y) }; }).sort((u, v) => u.len - v.len);
+  const out = new Map();
+  for (const { e, a, b } of order) {
+    const r = search(a, b);
+    if (!r) continue;
+    mark(r.pts);
+    const xy = p => ({ x: ox + (p % C) * RG, y: oy + ((p / C) | 0) * RG });
+    const end = { x: r.end.sx, y: r.end.sy };
+    if (r.end.d === 0) end.x += 3; else if (r.end.d === 2) end.x -= 3; else if (r.end.d === 1) end.y += 3; else end.y -= 3;
+    const raw = [{ x: r.start.sx, y: r.start.sy }, ...r.pts.map(xy), end];
+    const P = [raw[0]];
+    for (let k = 1; k < raw.length - 1; k++) {
+      const u = P[P.length - 1], v = raw[k], w = raw[k + 1];
+      if ((u.x === v.x && v.x === w.x) || (u.y === v.y && v.y === w.y)) continue;
+      P.push(v);
+    }
+    P.push(raw[raw.length - 1]);
+    out.set(e.id, P);
+  }
+  return out;
+}
+function pathOf(P) {
+  let d = `M${P[0].x} ${P[0].y}`;
+  for (let k = 1; k < P.length - 1; k++) {
+    const u = P[k - 1], v = P[k], w = P[k + 1];
+    const r = Math.min(10, Math.hypot(v.x - u.x, v.y - u.y) / 2, Math.hypot(w.x - v.x, w.y - v.y) / 2);
+    const a = { x: v.x + Math.sign(u.x - v.x) * r, y: v.y + Math.sign(u.y - v.y) * r }, b = { x: v.x + Math.sign(w.x - v.x) * r, y: v.y + Math.sign(w.y - v.y) * r };
+    d += `L${a.x} ${a.y}Q${v.x} ${v.y} ${b.x} ${b.y}`;
+  }
+  const z = P[P.length - 1];
+  d += `L${z.x} ${z.y}`;
+  // label on the longest straight run
+  let mid = { x: (P[0].x + z.x) / 2, y: (P[0].y + z.y) / 2 }, best = -1;
+  for (let k = 1; k < P.length; k++) { const l = Math.hypot(P[k].x - P[k - 1].x, P[k].y - P[k - 1].y); if (l > best) { best = l; mid = { x: (P[k].x + P[k - 1].x) / 2, y: (P[k].y + P[k - 1].y) / 2 }; } }
+  return { d, mid };
+}
+let wireQueued = false;
+function wires() {
+  if (drag && drag.kind === "move") { if (!wireQueued) { wireQueued = true; requestAnimationFrame(() => { wireQueued = false; drawWires(); }); } return; }
+  drawWires();
+}
+function drawWires() {
+  const live = map.edges.filter(e => nodeById(e.from) && nodeById(e.to) && e.from !== e.to);
+  let routed = null;
+  try { routed = routeAll(live); } catch (er) { console.warn(er); }
+  wg.innerHTML = live.map(e => {
+    const P = routed && routed.get(e.id);
+    const r = P ? pathOf(P) : route(box(e.from), box(e.to));
+    return `<g data-e="${esc(e.id)}" class="${selEdge === e.id ? "on" : ""}"><path class="w" d="${r.d}" marker-end="url(#ah)"/><path class="hit" d="${r.d}"/>${e.label ? `<text x="${r.mid.x}" y="${r.mid.y}" text-anchor="middle" dominant-baseline="central">${esc(e.label)}</text>` : ""}</g>`;
+  }).join("");
+}
+
+// ---- side panel
+function field(label, key, n, kind) {
+  const v = esc(n[key] ?? "");
+  if (kind === "area") return `<label for="f-${key}">${label}</label><textarea id="f-${key}" data-k="${key}">${v}</textarea>`;
+  return `<label for="f-${key}">${label}</label><input id="f-${key}" data-k="${key}" value="${v}" autocomplete="off">`;
+}
+function panel() {
+  if (panelSkip) return;
+  if (!map) { side.innerHTML = `<h2>No map open</h2><p>Make a map with <b>New map</b>.</p>`; return; }
+  const one = sel.size === 1 ? nodeById([...sel][0]) : null;
+  if (one) {
+    const n = one, w = looseOf(n);
+    side.innerHTML = `<h2>${esc(TYPES[n.type])}</h2>
+      <div class="seg" role="group" aria-label="Block type">${Object.keys(TYPES).map(t => `<button type="button" data-type="${t}" class="${n.type === t ? "on" : ""}">${t === "chain" ? "Chain" : t === "hub" ? "Large" : TYPES[t]}</button>`).join("")}</div>
+      ${n.type === "note" ? field("Note", "notes", n, "area") : `
+      ${field("Name", "name", n)}
+      ${field("Rooms", "rooms", n)}
+      <div class="row"><div>${field("Teleport in", "teleIn", n)}</div><div>${field("Teleport out", "teleOut", n)}</div></div>
+      ${n.type === "chain" ? `<label><input type="checkbox" id="f-checked" data-k="checked" ${n.checked ? "checked" : ""} style="width:auto;min-height:0;margin-right:6px">Checked in game</label>` : ""}
+      ${field("Notes", "notes", n, "area")}`}
+      ${w.length ? `<p><b style="color:var(--ink)">${esc(w.join(" and "))}.</b> Drag from its blue + to link it.</p>` : ""}
+      <h3>Colour</h3>${colourPick(n.color || "")}
+      <h3>Links</h3>${linksOf(n)}
+      <div class="acts"><button type="button" id="dup">Duplicate</button><button type="button" class="bad" id="del">Delete block</button></div>`;
+    return;
+  }
+  if (sel.size > 1) {
+    const cs = [...new Set(map.nodes.filter(n => sel.has(n.id)).map(n => n.color || ""))];
+    side.innerHTML = `<h2>${sel.size} blocks selected</h2><p>Drag any of them to move them together.</p>
+      <h3>Colour</h3>${colourPick(cs.length === 1 ? cs[0] : null)}
+      <div class="acts"><button type="button" id="alignRow">Line up in a row</button><button type="button" id="alignCol">Line up in a column</button><button type="button" id="dup">Duplicate</button><button type="button" class="bad" id="del">Delete ${sel.size} blocks</button></div>`;
+    return;
+  }
+  if (selEdge) {
+    const e = map.edges.find(x => x.id === selEdge);
+    if (e) {
+      side.innerHTML = `<h2>Link</h2><p>${esc(nodeById(e.from)?.name || "?")} → ${esc(nodeById(e.to)?.name || "?")}</p>
+        <label for="f-label">Label</label><input id="f-label" value="${esc(e.label || "")}" placeholder="e.g. teleport 8" autocomplete="off">
+        <div class="acts"><button type="button" id="rev">Reverse</button><button type="button" class="bad" id="delE">Delete link</button></div>`;
+      return;
+    }
+  }
+  const loose = map.nodes.filter(n => looseOf(n).length);
+  const chains = map.nodes.filter(n => n.type === "chain");
+  side.innerHTML = `<h2>${esc(map.title)}</h2>
+    <div class="stats"><div><b>${chains.length}</b><span>chains</span></div><div><b>${chains.filter(n => n.checked).length}</b><span>checked</span></div><div><b>${loose.length}</b><span>loose ends</span></div></div>
+    <h3>Loose ends</h3>
+    <div class="list">${loose.length ? loose.map(n => `<button type="button" data-go="${esc(n.id)}"><span>${esc(n.name || "Untitled")}</span><span>${esc(looseOf(n).join(", "))}</span></button>`).join("") : `<p>None: every block is linked in and out.</p>`}</div>
+    <h3>Key</h3>
+    <div class="key"><i style="border-color:var(--green);background:var(--greenf)"></i>Linked in and out
+      <i style="border-color:var(--amber);background:var(--amberf)"></i>Loose end
+      <i style="border-color:var(--grey);background:var(--greyf)"></i>Large maze
+      <i style="border-color:var(--blue);background:var(--bluef);border-radius:9px"></i>Start or finish</div>
+    <p>Pick a block and choose a colour under Colour to override these; loose ends still show their amber label.</p>
+    <h3>How to</h3>
+    <p><b style="color:var(--ink)">Add:</b> the + buttons above, or double-click the canvas.</p>
+    <p><b style="color:var(--ink)">Link:</b> hover a block and drag its blue + onto another. Drop it on empty space to add the next block, already linked.</p>
+    <p><b style="color:var(--ink)">Move:</b> drag blocks. Drag the canvas to pan, scroll to zoom, Shift-drag to select several.</p>
+    <p><kbd>Delete</kbd> removes, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates.</p>
+    <div class="acts"><button type="button" id="renMap">Rename map</button><button type="button" id="copyMap">Copy as text</button><button type="button" id="importMap">Paste in</button><button type="button" class="bad" id="delMap">Delete map</button></div>`;
+}
+function linksOf(n) {
+  const ins = map.edges.filter(e => e.to === n.id), outs = map.edges.filter(e => e.from === n.id);
+  const li = (e, other, dir) => `<button type="button" data-edge="${esc(e.id)}"><span>${dir} ${esc(nodeById(other)?.name || "?")}</span><span>${esc(e.label || "")}</span></button>`;
+  const rows = [...ins.map(e => li(e, e.from, "From")), ...outs.map(e => li(e, e.to, "To"))];
+  return rows.length ? `<div class="list">${rows.join("")}</div>` : `<p>None yet.</p>`;
+}
+
+// panel events
+let editing = null, fresh = false, panelSkip = false;
+side.addEventListener("focusin", e => { if (e.target.matches("[data-k],#f-label,#colWheel,#colHex")) { editing = e.target.id; fresh = true; } });
+side.addEventListener("focusout", () => { editing = null; });
+side.addEventListener("input", e => {
+  const t = e.target;
+  if (t.id === "colWheel" || t.id === "colHex") {
+    let v = t.value.trim().toLowerCase(); if (v && v[0] !== "#") v = "#" + v;
+    if (!HEX.test(v)) return;
+    if (fresh) { remember(); fresh = false; }
+    setColour(v);
+    const other = $(t.id === "colWheel" ? "colHex" : "colWheel"); if (other) other.value = v;
+    side.querySelectorAll(".sw button").forEach(x => x.classList.toggle("on", x.dataset.col === v));
+    return;
+  }
+  if (fresh || t.type === "checkbox") { remember(); fresh = false; }
+  if (t.id === "f-label") { const ed = map.edges.find(x => x.id === selEdge); if (ed) { ed.label = t.value.slice(0, 40); wires(); save(); } return; }
+  const k = t.dataset.k; if (!k) return;
+  const n = nodeById([...sel][0]); if (!n) return;
+  n[k] = t.type === "checkbox" ? t.checked : t.value.slice(0, k === "notes" ? 1000 : 80);
+  renderKeepPanel(); save();
+});
+side.addEventListener("change", e => { if (e.target.type === "checkbox") panel(); });
+function renderKeepPanel() { panelSkip = true; render(); panelSkip = false; }
+side.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.hasAttribute("data-col")) { remember(); setColour(b.dataset.col); panel(); return; }
+  if (b.dataset.type) { remember(); const n = nodeById([...sel][0]); n.type = b.dataset.type; render(); save(); return; }
+  if (b.dataset.go) { focusNode(b.dataset.go); return; }
+  if (b.dataset.edge) { sel.clear(); selEdge = b.dataset.edge; render(); return; }
+  const id = b.id;
+  if (id === "del") delSel();
+  else if (id === "dup") dupSel();
+  else if (id === "alignRow" || id === "alignCol") {
+    remember();
+    const ns = map.nodes.filter(n => sel.has(n.id)).sort((a, b) => id === "alignRow" ? a.x - b.x : a.y - b.y);
+    const x0 = ns[0].x, y0 = ns[0].y;
+    ns.forEach((n, i) => { if (id === "alignRow") { n.y = y0; n.x = x0 + i * (W + 60); } else { n.x = x0; n.y = y0 + i * 160; } });
+    render(); save();
+  }
+  else if (id === "rev") { remember(); const ed = map.edges.find(x => x.id === selEdge); [ed.from, ed.to] = [ed.to, ed.from]; render(); save(); }
+  else if (id === "delE") { remember(); map.edges = map.edges.filter(x => x.id !== selEdge); selEdge = null; render(); save(); }
+  else if (id === "renMap") ask("Rename map", `<input id="dlgIn" value="${esc(map.title)}" maxlength="60">`, "Rename", () => { const v = $("dlgIn").value.trim(); if (v) { map.title = v; save(); fillMaps(); panel(); } });
+  else if (id === "delMap") ask("Delete this map?", `<p>“${esc(map.title)}” and all its blocks go for good.</p>`, "Delete map", deleteMap, true);
+  else if (id === "copyMap") copyText();
+  else if (id === "importMap") ask("Paste in a map", `<p>Paste text copied with “Copy as text”. It replaces this map's blocks (Undo brings them back).</p><textarea id="dlgIn"></textarea>`, "Replace blocks", () => {
+    try { const o = JSON.parse($("dlgIn").value); if (!Array.isArray(o.nodes) || !Array.isArray(o.edges)) throw 0; remember(); map.nodes = o.nodes.map(clean).filter(Boolean); map.edges = o.edges.filter(x => x && x.from && x.to).map(x => ({ id: String(x.id || uid("e")), from: String(x.from), to: String(x.to), label: String(x.label || "").slice(0, 40) })); sel.clear(); render(); fit(); save(); } catch (er) { setSaved("That text isn't a map"); }
+  });
+});
+
+function colourPick(c) {
+  const v = c && HEX.test(c) ? c.toLowerCase() : "";
+  return `<div class="sw" role="group" aria-label="Colour">
+    <button type="button" class="auto${c === "" ? " on" : ""}" data-col="" title="Colour by status: green linked, amber loose end">Auto</button>
+    ${BOOTHS.map(([name, hex]) => `<button type="button" data-col="${hex}" title="${name}" aria-label="${name}" style="background:${hex}" class="${v === hex ? "on" : ""}"></button>`).join("")}
+  </div>
+  <div class="pick"><input type="color" id="colWheel" value="${v || "#318fcb"}" aria-label="Pick any colour"><input type="text" id="colHex" value="${v}" placeholder="#hex" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Hex code"></div>`;
+}
+function setColour(c) {
+  const ids = sel.size ? sel : null; if (!ids) return;
+  map.nodes.forEach(n => { if (ids.has(n.id)) { if (c) n.color = c; else delete n.color; } });
+  renderKeepPanel(); save();
+}
+function clean(n) {
+  if (!n || typeof n !== "object") return null;
+  return { id: String(n.id || uid("n")), type: TYPES[n.type] ? n.type : "chain", x: +n.x || 0, y: +n.y || 0,
+    name: String(n.name || "").slice(0, 80), rooms: String(n.rooms || "").slice(0, 80), teleIn: String(n.teleIn || "").slice(0, 20),
+    teleOut: String(n.teleOut || "").slice(0, 20), checked: !!n.checked, notes: String(n.notes || "").slice(0, 1000),
+    ...(HEX.test(n.color || "") ? { color: String(n.color).toLowerCase() } : {}) };
+}
+async function copyText() {
+  try { await navigator.clipboard.writeText(JSON.stringify({ title: map.title, nodes: map.nodes, edges: map.edges })); setSaved("Copied"); }
+  catch (e) { ask("Copy this text", `<textarea id="dlgIn" readonly>${esc(JSON.stringify({ title: map.title, nodes: map.nodes, edges: map.edges }))}</textarea>`, "Done", () => {}); }
+}
+
+// ---- dialog
+let dlgOk = null;
+function ask(title, body, okText, ok, bad) {
+  $("dlgForm").innerHTML = `<h2>${esc(title)}</h2>${body}<div class="acts"><button type="button" id="dlgNo">Cancel</button><button type="submit" class="${bad ? "bad" : "go"}">${esc(okText)}</button></div>`;
+  dlgOk = ok; $("dlg").hidden = false;
+  setTimeout(() => ($("dlgIn") || $("dlgForm").querySelector("[type=submit]")).focus(), 0);
+}
+$("dlgForm").addEventListener("submit", e => { e.preventDefault(); $("dlg").hidden = true; const f = dlgOk; dlgOk = null; f && f(); });
+$("dlgForm").addEventListener("click", e => { if (e.target.id === "dlgNo") $("dlg").hidden = true; });
+$("dlg").addEventListener("click", e => { if (e.target.id === "dlg") $("dlg").hidden = true; });
+
+// ---- editing actions
+function toWorld(cx, cy) { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
+const snapv = v => Math.round(v / GRID) * GRID;
+function addNode(type, at) {
+  if (!map) return null;
+  remember();
+  let p = at;
+  if (!p) { const r = stage.getBoundingClientRect(); p = toWorld(r.left + r.width / 2, r.top + r.height / 2); p.x -= W / 2; p.y -= 40;
+    while (map.nodes.some(n => Math.abs(n.x - p.x) < 40 && Math.abs(n.y - p.y) < 40)) { p.x += 30; p.y += 30; } }
+  const n = clean({ id: uid("n"), type, x: snapv(p.x), y: snapv(p.y), name: type === "chain" ? "" : type === "hub" ? "Large maze" : type === "note" ? "" : TYPES[type] });
+  map.nodes.push(n);
+  sel = new Set([n.id]); selEdge = null;
+  render(); save();
+  const f = $(type === "note" ? "f-notes" : "f-name"); if (f) { f.focus(); if (f.select) f.select(); }
+  return n;
+}
+function delSel() {
+  if (!sel.size) return;
+  remember();
+  map.nodes = map.nodes.filter(n => !sel.has(n.id));
+  map.edges = map.edges.filter(e => !sel.has(e.from) && !sel.has(e.to));
+  sel.clear(); render(); save();
+}
+function dupSel() {
+  if (!sel.size) return;
+  remember();
+  const ids = new Map();
+  const ns = map.nodes.filter(n => sel.has(n.id)).map(n => { const c = { ...n, id: uid("n"), x: n.x + 40, y: n.y + 40 }; ids.set(n.id, c.id); return c; });
+  const es = map.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => ({ ...e, id: uid("e"), from: ids.get(e.from), to: ids.get(e.to) }));
+  map.nodes.push(...ns); map.edges.push(...es);
+  sel = new Set(ns.map(n => n.id)); render(); save();
+}
+function link(a, b) {
+  if (a === b || map.edges.some(e => e.from === a && e.to === b)) return;
+  map.edges.push({ id: uid("e"), from: a, to: b, label: "" });
+}
+function focusNode(id) {
+  const n = nodeById(id); if (!n) return;
+  const r = stage.getBoundingClientRect();
+  view.z = Math.max(view.z, .8);
+  view.x = r.width / 2 - (n.x + W / 2) * view.z; view.y = r.height / 2 - (n.y + 50) * view.z;
+  applyView(); sel = new Set([id]); selEdge = null; render();
+}
+function fit() {
+  if (!map || !map.nodes.length) { view = { x: 60, y: 40, z: 1 }; applyView(); return; }
+  const r = stage.getBoundingClientRect();
+  const bs = map.nodes.map(n => box(n.id));
+  const x0 = Math.min(...bs.map(b => b.x)), y0 = Math.min(...bs.map(b => b.y)), x1 = Math.max(...bs.map(b => b.x + b.w)), y1 = Math.max(...bs.map(b => b.y + b.h));
+  const z = Math.min(1.2, Math.max(.2, Math.min((r.width - 60) / (x1 - x0 || 1), (r.height - 60) / (y1 - y0 || 1))));
+  view = { z, x: (r.width - (x1 - x0) * z) / 2 - x0 * z, y: (r.height - (y1 - y0) * z) / 2 - y0 * z };
+  applyView();
+}
+function zoomAt(f, cx, cy) {
+  const r = stage.getBoundingClientRect();
+  if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+  const z = Math.min(2.5, Math.max(.15, view.z * f)), k = z / view.z;
+  view.x = cx - r.left - (cx - r.left - view.x) * k; view.y = cy - r.top - (cy - r.top - view.y) * k; view.z = z;
+  applyView();
+}
+function arrange() {
+  if (!map.nodes.length) return;
+  remember();
+  const flow = map.nodes.filter(n => n.type !== "note" && map.edges.some(e => e.from === n.id || e.to === n.id));
+  const loneNodes = map.nodes.filter(n => !flow.includes(n));
+  const layer = new Map(flow.map(n => [n.id, 0]));
+  for (let pass = 0; pass < flow.length; pass++) {
+    let moved = false;
+    for (const e of map.edges) if (layer.has(e.from) && layer.has(e.to) && layer.get(e.to) < layer.get(e.from) + 1 && layer.get(e.from) + 1 <= flow.length) {
+      // a loop stops growing once it passes every block
+      if (layer.get(e.from) + 1 < flow.length) { layer.set(e.to, layer.get(e.from) + 1); moved = true; }
+    }
+    if (!moved) break;
+  }
+  const tiers = [];
+  flow.forEach(n => { const l = layer.get(n.id); (tiers[l] = tiers[l] || []).push(n); });
+  // Each block sits under the middle of what leads into it, nudged right to clear its neighbours.
+  const xs = new Map(), GAP = W + 60;
+  tiers.forEach((t, i) => {
+    if (!t) return;
+    const want = n => {
+      const ps = map.edges.filter(e => e.to === n.id && xs.has(e.from)).map(e => xs.get(e.from));
+      return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null;
+    };
+    const items = t.map((n, j) => ({ n, w: want(n), j }));
+    const free = items.filter(o => o.w === null);
+    const fixed = items.filter(o => o.w !== null).sort((p, q) => p.w - q.w);
+    let x = fixed.length ? Math.min(...fixed.map(o => o.w)) - free.length * GAP : -(t.length - 1) * GAP / 2;
+    if (!fixed.length) free.sort((p, q) => p.n.x - q.n.x);
+    const order = [...free, ...fixed];
+    let prev = -Infinity;
+    order.forEach(o => { const at = Math.max(o.w === null ? x : o.w, prev + GAP); o.n.x = Math.round(at); o.n.y = i * 170; xs.set(o.n.id, o.n.x); prev = at; x = at + GAP; });
+  });
+  const right = flow.length ? Math.max(...flow.map(n => n.x)) + W + 140 : 0;
+  loneNodes.forEach((n, i) => { n.x = right; n.y = i * 150; });
+  render(); fit(); save();
+}
+
+// ---- pointer handling
+let drag = null;
+stage.addEventListener("pointerdown", e => {
+  if (!map || e.button > 0) return;
+  const h = e.target.closest("[data-h]"), nodeEl = e.target.closest(".node"), edgeG = e.target.closest("g[data-e]");
+  try { stage.setPointerCapture(e.pointerId); } catch (er) {}
+  if (h && nodeEl) { drag = { kind: "link", from: nodeEl.dataset.id }; return; }
+  if (nodeEl) {
+    const id = nodeEl.dataset.id;
+    if (e.shiftKey) { sel.has(id) ? sel.delete(id) : sel.add(id); selEdge = null; render(); drag = null; return; }
+    if (!sel.has(id)) { sel = new Set([id]); selEdge = null; render(); }
+    const start = toWorld(e.clientX, e.clientY);
+    drag = { kind: "move", start, orig: map.nodes.filter(n => sel.has(n.id)).map(n => [n, n.x, n.y]), moved: false };
+    return;
+  }
+  if (edgeG) { sel.clear(); selEdge = edgeG.dataset.e; render(); drag = null; return; }
+  if (e.shiftKey) { drag = { kind: "lasso", sx: e.clientX, sy: e.clientY }; return; }
+  drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
+  stage.classList.add("panning");
+});
+stage.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (drag.kind === "pan") {
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    view.x = drag.vx + dx; view.y = drag.vy + dy; applyView();
+  } else if (drag.kind === "move") {
+    const p = toWorld(e.clientX, e.clientY);
+    const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3 / view.z) return;
+    if (!drag.moved) { remember(); drag.moved = true; }
+    drag.orig.forEach(([n, x, y]) => { n.x = snapv(x + dx); n.y = snapv(y + dy); });
+    for (const [n] of drag.orig) { const el = nodesEl.querySelector(`[data-id="${CSS.escape(n.id)}"]`); if (el) { el.style.left = n.x + "px"; el.style.top = n.y + "px"; } }
+    wires();
+  } else if (drag.kind === "link") {
+    const a = box(drag.from), p = toWorld(e.clientX, e.clientY);
+    const r = route(a, { x: p.x - 1, y: p.y - 1, w: 2, h: 2 });
+    $("temp").setAttribute("d", r.d);
+  } else if (drag.kind === "lasso") {
+    const l = $("lasso"), r = stage.getBoundingClientRect();
+    const x = Math.min(e.clientX, drag.sx) - r.left, y = Math.min(e.clientY, drag.sy) - r.top;
+    Object.assign(l.style, { display: "block", left: x + "px", top: y + "px", width: Math.abs(e.clientX - drag.sx) + "px", height: Math.abs(e.clientY - drag.sy) + "px" });
+    drag.ex = e.clientX; drag.ey = e.clientY;
+  }
+});
+stage.addEventListener("pointerup", e => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  stage.classList.remove("panning");
+  if (d.kind === "pan" && !d.moved) { if (sel.size || selEdge) { sel.clear(); selEdge = null; render(); } }
+  else if (d.kind === "move" && d.moved) { render(); save(); }
+  else if (d.kind === "link") {
+    $("temp").setAttribute("d", "");
+    const under = document.elementFromPoint(e.clientX, e.clientY), target = under && under.closest(".node");
+    if (target && target.dataset.id !== d.from) { remember(); link(d.from, target.dataset.id); render(); save(); }
+    else if (!target) {
+      const p = toWorld(e.clientX, e.clientY);
+      const src = nodeById(d.from);
+      const n = addNode("chain", { x: p.x - W / 2, y: p.y - 20 });
+      if (n) { link(src.id, n.id); render(); save(); const f = $("f-name"); if (f) f.focus(); }
+    }
+  } else if (d.kind === "lasso") {
+    $("lasso").style.display = "none";
+    if (d.ex != null) {
+      const a = toWorld(Math.min(d.sx, d.ex), Math.min(d.sy, d.ey)), b = toWorld(Math.max(d.sx, d.ex), Math.max(d.sy, d.ey));
+      map.nodes.forEach(n => { const bx = box(n.id); if (bx.x < b.x && bx.x + bx.w > a.x && bx.y < b.y && bx.y + bx.h > a.y) sel.add(n.id); });
+      selEdge = null; render();
+    }
+  }
+});
+stage.addEventListener("pointercancel", () => { drag = null; stage.classList.remove("panning"); $("temp").setAttribute("d", ""); $("lasso").style.display = "none"; });
+stage.addEventListener("dblclick", e => {
+  if (!map) return;
+  const nodeEl = e.target.closest(".node");
+  if (nodeEl) { const f = $("f-name") || $("f-notes"); if (f) { f.focus(); f.select && f.select(); } return; }
+  const p = toWorld(e.clientX, e.clientY);
+  addNode("chain", { x: p.x - W / 2, y: p.y - 30 });
+});
+stage.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (e.ctrlKey || Math.abs(e.deltaY) > 0 && !e.shiftKey && Math.abs(e.deltaX) < 1 && e.deltaMode === 0 && Math.abs(e.deltaY) >= 40) zoomAt(Math.exp(-e.deltaY * .0015), e.clientX, e.clientY);
+  else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); }
+}, { passive: false });
+
+addEventListener("keydown", e => {
+  if (!$("dlg").hidden) { if (e.key === "Escape") $("dlg").hidden = true; return; }
+  const typing = e.target.matches("input,textarea,select");
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
+  if (mod && e.key.toLowerCase() === "y" && !typing) { e.preventDefault(); doRedo(); return; }
+  if (typing) { if (e.key === "Escape") e.target.blur(); return; }
+  if (!map) return;
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); if (sel.size) delSel(); else if (selEdge) { remember(); map.edges = map.edges.filter(x => x.id !== selEdge); selEdge = null; render(); save(); } }
+  else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); dupSel(); }
+  else if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); sel = new Set(map.nodes.map(n => n.id)); render(); }
+  else if (e.key === "Escape") { sel.clear(); selEdge = null; render(); }
+  else if (e.key.startsWith("Arrow") && sel.size) {
+    e.preventDefault(); remember();
+    const s = e.shiftKey ? GRID * 5 : GRID, d = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
+    map.nodes.forEach(n => { if (sel.has(n.id)) { n.x += d[0]; n.y += d[1]; } }); render(); save();
+  }
+});
+
+// ---- toolbar
+document.querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", () => addNode(b.dataset.add)));
+$("undo").addEventListener("click", doUndo);
+$("redo").addEventListener("click", doRedo);
+$("arrange").addEventListener("click", arrange);
+$("fit").addEventListener("click", fit);
+$("zin").addEventListener("click", () => zoomAt(1.25));
+$("zout").addEventListener("click", () => zoomAt(.8));
+$("find").addEventListener("input", e => {
+  const q = e.target.value.trim().toLowerCase();
+  hlIds = new Set(q && map ? map.nodes.filter(n => [n.name, n.rooms, n.teleIn, n.teleOut, n.notes].join(" ").toLowerCase().includes(q)).map(n => n.id) : []);
+  render();
+});
+$("find").addEventListener("keydown", e => { if (e.key === "Enter" && hlIds.size) focusNode([...hlIds][0]); });
+$("newMap").addEventListener("click", () => ask("New map", `<label for="dlgIn">Name</label><input id="dlgIn" maxlength="60" placeholder="e.g. Christmas Duck Hunt">`, "Make map", () => {
+  const t = $("dlgIn").value.trim() || "Untitled map";
+  const id = uid("m");
+  maps[id] = { title: t, nodes: [], edges: [] };
+  open(id); dirty = true; flush(); fillMaps();
+}));
+$("mapSel").addEventListener("change", e => { if (dirty) flush(); open(e.target.value); });
+
+function fillMaps() {
+  const ids = Object.keys(maps).sort((a, b) => (maps[a].title || "").localeCompare(maps[b].title || ""));
+  $("mapSel").innerHTML = ids.length ? ids.map(id => `<option value="${esc(id)}"${id === mapId ? " selected" : ""}>${esc(maps[id].title || "Untitled map")}</option>`).join("") : `<option>No maps yet</option>`;
+  $("mapSel").disabled = !ids.length;
+}
+function open(id) {
+  const m = maps[id]; if (!m) return;
+  mapId = id;
+  map = { title: m.title || "Untitled map", nodes: (m.nodes || []).map(clean).filter(Boolean), edges: (m.edges || []).filter(e => e && e.from && e.to).map(e => ({ id: String(e.id || uid("e")), from: String(e.from), to: String(e.to), label: String(e.label || "") })) };
+  lastRev = m.rev || null;
+  sel.clear(); selEdge = null; undo = []; redo = []; btns();
+  try { localStorage.setItem(LS + ".open", id); } catch (e) {}
+  render(); requestAnimationFrame(fit); fillMaps();
+}
+async function deleteMap() {
+  const id = mapId;
+  delete maps[id]; map = null; mapId = null;
+  try { await call("DELETE", "?id=" + encodeURIComponent(id)); } catch (e) { if (e.status !== 404) setSaved(e.message || "Couldn't delete it"); }
+  const next = Object.keys(maps)[0];
+  if (next) open(next); else { render(); fillMaps(); showNone(); }
+}
+function showNone() {
+  $("empty").style.display = "flex";
+  $("empty").innerHTML = `<div><b>No maps yet</b>Press <b style="display:inline;font-size:inherit">New map</b> to start one.</div>`;
+}
+
+// ---- boot
+function took(all) {
+  maps = all;
+  fillMaps();
+  const want = (() => { try { return localStorage.getItem(LS + ".open"); } catch (e) { return null; } })();
+  if (mapId && maps[mapId]) return;
+  const id = maps[want] ? want : Object.keys(maps)[0];
+  if (id) open(id); else showNone();
+}
+async function fetchAll() {
+  const list = await call("GET", "?full=1");
+  const all = {};
+  (Array.isArray(list) ? list : []).forEach(m => { if (m && m.id) all[m.id] = m; });
+  return all;
+}
+// Brings in maps changed elsewhere. The open one is only replaced when it
+// isn't being worked on (or force: after a save was refused).
+async function pull(force) {
+  let all;
+  try { all = await fetchAll(); } catch (e) { return; }
+  const mine = all[mapId];
+  Object.keys(all).forEach(id => { if (id !== mapId) maps[id] = all[id]; });
+  Object.keys(maps).forEach(id => { if (!all[id] && id !== mapId) delete maps[id]; });
+  if (mine && (force || (mine.rev !== lastRev && !dirty && !saving && !drag && !editing))) {
+    maps[mapId] = mine;
+    if (mine.rev !== lastRev || force) { const keep = { ...view }; open(mapId); view = keep; applyView(); }
+  } else if (!mine && force && mapId) {
+    delete maps[mapId]; map = null; mapId = null;
+    const next = Object.keys(maps)[0];
+    if (next) open(next); else { render(); showNone(); }
+  }
+  fillMaps();
+  if (!mapId && Object.keys(maps).length) open(Object.keys(maps)[0]);
+}
+applyView(); btns(); render();
+setSaved("");
+(async () => {
+  if (!host) {
+    $("empty").innerHTML = `<div><b>Open this from the Warren</b>Flowcharts lives in the Warren's Flowcharts section, which signs it in.</div>`;
+    return;
+  }
+  try { took(await fetchAll()); setSaved("Saved"); setTimeout(() => { if (map) fit(); }, 300); }
+  catch (e) { $("empty").innerHTML = `<div><b>Couldn't load your maps</b>${esc(e.message || "")}</div>`; return; }
+  setInterval(() => { if (!document.hidden) pull(false); }, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(false); });
+})();
+}

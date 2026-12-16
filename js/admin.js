@@ -3317,6 +3317,17 @@ document.addEventListener("DOMContentLoaded", () => {
         whatsnew: () => openFilesPanel("whatsnew"),
         notifications: () => openFilesPanel("notifications"),
         origins: () => openFilesPanel("origins"),
+        // Flowcharts (16 Dec 2026): its own page in a frame, signed in through
+        // this page's Api and AdminToken (flowcharts.html, js/flowcharts.js).
+        flowcharts: () => {
+            const box = document.getElementById("fc-frame-box");
+            if (!box || box.querySelector("iframe")) return;
+            const f = document.createElement("iframe");
+            f.className = "fc-frame";
+            f.title = "Flowcharts editor";
+            f.src = "flowcharts.html?v=1";
+            box.appendChild(f);
+        },
         activity: () => loadActivity(),
         hallwaydata: () => loadHallway(),
         admins: () => loadAdmins(),

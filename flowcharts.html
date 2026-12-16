@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Flowcharts · The Warren</title>
+<!-- The Warren's Flowcharts editor (16 Dec 2026, the owner's): route maps for
+     hunts and events. Shown in a frame in /warren's Flowcharts section, which
+     it borrows its sign-in from (window.parent.Api / AdminToken); opened on
+     its own it only says so. Maps are stored by netlify/functions/flowcharts.js.
+     Built from the "Route flowcharts" artifact, so js/flowcharts.js still reads
+     like a page of its own. -->
+<link rel="stylesheet" href="css/flowcharts.css?v=1">
+</head>
+<body>
+<header>
+  <div class="grp">
+    <select id="mapSel" aria-label="Map"></select>
+    <button id="newMap">New map</button>
+  </div>
+  <span class="sep"></span>
+  <div class="grp">
+    <button class="go" data-add="chain" title="A run of rooms joined by teleports">+ Room chain</button>
+    <button data-add="hub" title="A large maze several routes meet at">+ Large maze</button>
+    <button data-add="start">+ Start</button>
+    <button data-add="finish">+ Finish</button>
+    <button data-add="note">+ Note</button>
+  </div>
+  <span class="sep"></span>
+  <div class="grp">
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <button id="arrange" title="Lay the chart out in tiers, top to bottom">Auto-arrange</button>
+    <input id="find" type="search" placeholder="Find a room" aria-label="Find a room">
+  </div>
+  <span id="saved"></span>
+</header>
+<main>
+  <div id="stage">
+    <div id="world"><svg id="wires"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" fill="context-stroke"/></marker></defs><g id="wg"></g><path id="temp" class="temp" d=""/></svg><div id="nodes"></div></div>
+    <div id="lasso"></div>
+    <div id="empty"><div><b>Loading your maps…</b></div></div>
+    <div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="fit" class="fitb" aria-label="Fit the chart">Fit</button><button id="zin" aria-label="Zoom in">+</button></div>
+  </div>
+  <aside id="side"></aside>
+</main>
+<div id="dlg" hidden><form id="dlgForm"></form></div>
+<script src="js/flowcharts.js?v=1"></script>
+</body>
+</html>

@@ -1400,6 +1400,20 @@ body.is-viewer #wr-app .wr-ui :is(#spot-custom-add, .spot-custom-actions .ctl-bt
    raised header row, 4.24:1 (now 5.2:1); Notifications' "characters left",
    the dim grey at 85% opacity, 3.96:1 (now 5.0:1). */
 #wr-app .wr-ui .de-chip.de-status-rejected { color: var(--wr-red); border-color: var(--wr-red); }
+/* Event Entries' results bar and places (16 Dec 2026). */
+#wr-app .wr-ui .ee-results { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--wr-line-2); border-radius: 8px; background: var(--wr-raised); }
+#wr-app .wr-ui .ee-results[hidden] { display: none; }
+#wr-app .wr-ui .ee-results-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; }
+#wr-app .wr-ui .ee-results-head .admin-hint { margin: 0; }
+#wr-app .wr-ui .ee-podium { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 6px; padding: 0; list-style: none; }
+#wr-app .wr-ui .ee-podium strong { color: var(--wr-gold); margin-right: 4px; }
+#wr-app .wr-ui .ee-results-wheel { margin: 0 0 10px; }
+#wr-app .wr-ui .ee-results-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+#wr-app .wr-ui .ee-results-form label { display: flex; flex-direction: column; gap: 3px; }
+#wr-app .wr-ui .ee-results-form input[type="number"] { width: 90px; }
+#wr-app .wr-ui .ee-results-label input { width: 200px; text-transform: uppercase; }
+#wr-app .wr-ui .de-chip.ee-place { background: var(--wr-gold); border-color: var(--wr-gold); color: #1a1205; font-weight: 700; }
+#wr-app .wr-ui .ee-place-pick { max-width: 190px; }
 #wr-app .wr-ui:is([data-panel="ffdata"], [data-panel="puradata"]) th { color: #9a978f; }
 #wr-app .wr-ui .nt-left { opacity: 1; }
 /* Recolour keeps the site's dress on purpose, so only the ink moves: under
@@ -2037,3 +2051,7 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
         font-size: 16px;
     }
 }
+
+/* Flowcharts (16 Dec 2026): the editor page in a frame, filling the panel's height. */
+#wr-app .wr-ui.fc-panel .fc-frame-box { height: calc(100vh - 240px); height: calc(100dvh - 240px); min-height: 480px; border: 1px solid var(--wr-line); border-radius: var(--wr-radius); overflow: hidden; background: var(--wr-bg); }
+#wr-app .wr-ui.fc-panel .fc-frame { display: block; width: 100%; height: 100%; border: 0; }

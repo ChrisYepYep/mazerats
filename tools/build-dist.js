@@ -42,6 +42,8 @@ const PUBLIC = [
     "habbopets.html", "album.html", "quiz.html", "warren.html", "wizard.html", "robots.txt",
     // An Origins News draft's private preview link (16 Dec 2026; js/admin-origins.js).
     "origins-preview.html",
+    // The Warren's Flowcharts editor (16 Dec 2026), which /warren frames.
+    "flowcharts.html",
     // The offline archive's service worker (2 Nov 2026): at the root, so it
     // may look after the whole site; js/offline.js registers it.
     "sw.js",

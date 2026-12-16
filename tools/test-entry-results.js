@@ -1,0 +1,327 @@
+/* Event results on an in-memory database (16 Dec 2026). Never touches the
+   real one.
+     - the list's status counts are the viewed event's, not every event's;
+     - places: approved entries only, one entry a place, within the event's
+       number of places, lost when sent back to new or rejected;
+     - placed entrants are off the wheel's names and can't be spun;
+     - the wheel stops at the event's number of winners;
+     - what a submission's link says (standingOf), and event-albums.js's read.
+   node tools/test-entry-results.js */
+"use strict";
+const assert = require("assert");
+const path = require("path");
+const Module = require("module");
+process.env.SESSION_SECRET = "test-only";
+for (const k of Object.keys(process.env)) if (/MONGO|BLOBS/i.test(k)) delete process.env[k];
+
+const store = { event_entries: [], event_entry_draws: [], events: [{ id: "ev1", title: "Duck-Out" }, { id: "ev2", title: "Vermin's Vault" }], event_entry_prizes: [], event_entries_config: [] };
+const get = (d, k) => k.split(".").reduce((o, p) => (o == null ? undefined : o[p]), d);
+const test = (v, c) => {
+    if (c && typeof c === "object" && !Array.isArray(c) && !(c instanceof Date)) {
+        return Object.entries(c).every(([op, x]) => {
+            if (op === "$in") return x.includes(v === undefined ? null : v);
+            if (op === "$exists") return (v !== undefined) === x;
+            if (op === "$ne") return v !== x;
+            if (op === "$gte") return v !== undefined && v !== null && v >= x;
+            if (op === "$gt") return v !== undefined && v !== null && v > x;
+            if (op === "$lt") return v !== undefined && v !== null && v < x;
+            if (op === "$regex") return typeof v === "string" && new RegExp(x, c.$options || "").test(v);
+            if (op === "$options") return true;
+            throw new Error("fake db: no " + op);
+        });
+    }
+    if (c === null) return v === null || v === undefined;
+    return v === c;
+};
+const matches = (d, q) => Object.entries(q || {}).every(([k, v]) => {
+    if (k === "$or") return v.some(x => matches(d, x));
+    return test(get(d, k), v);
+});
+const clone = x => (x == null ? x : JSON.parse(JSON.stringify(x)));
+const apply = (d, u) => {
+    Object.assign(d, clone(u.$set || {}));
+    Object.keys(u.$unset || {}).forEach(k => { delete d[k]; });
+};
+function coll(name) {
+    const S = () => (store[name] = store[name] || []);
+    return {
+        find(q) {
+            let sort = null, lim = 0, skip = 0;
+            const api = {
+                sort(s) { sort = s; return api; }, limit(n) { lim = n; return api; }, skip(n) { skip = n; return api; }, project() { return api; },
+                async toArray() {
+                    let r = clone(S().filter(d => matches(d, q)));
+                    if (sort) { const [[k, dir]] = Object.entries(sort); r.sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * dir); }
+                    r = r.slice(skip);
+                    return lim ? r.slice(0, lim) : r;
+                }
+            };
+            return api;
+        },
+        async findOne(q) { return clone(S().find(d => matches(d, q)) || null); },
+        async countDocuments(q) { return S().filter(d => matches(d, q)).length; },
+        async updateOne(f, u, o = {}) {
+            let d = S().find(x => matches(x, f));
+            if (!d) { if (!o.upsert) return { matchedCount: 0, modifiedCount: 0 }; d = {}; Object.entries(f).forEach(([k, v]) => { if (typeof v !== "object" || v === null) d[k] = v; }); S().push(d); Object.assign(d, clone(u.$setOnInsert || {})); }
+            apply(d, u);
+            return { matchedCount: 1, modifiedCount: 1 };
+        },
+        async updateMany(f, u) { const hit = S().filter(x => matches(x, f)); hit.forEach(d => apply(d, u)); return { matchedCount: hit.length, modifiedCount: hit.length }; },
+        async deleteOne(f) { const i = S().findIndex(x => matches(x, f)); if (i >= 0) S().splice(i, 1); return { deletedCount: i >= 0 ? 1 : 0 }; },
+        async createIndex() {}
+    };
+}
+const db = { collection: coll };
+const fakes = {
+    "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {}, ensureIndex: async () => {} },
+    "./_auth": {
+        hasAccount: async e => e.headers["x-admin-token"] === "admin", canWrite: async e => e.headers["x-admin-token"] === "admin",
+        refuseWrite: async () => ({ statusCode: 403, headers: {}, body: "{}" }), roleOf: async () => "owner", WRITE_SCOPES: { owner: ["site"] },
+        usernameFromToken: () => "tester", isAuthorized: e => e.headers["x-admin-token"] === "admin",
+        UNAUTHORIZED: { statusCode: 401, headers: {}, body: "{}" }, AUTH_UNAVAILABLE: { statusCode: 503, headers: {}, body: "{}" }, isAuthUnavailable: () => false
+    },
+    "./_errors": { withErrorReporting: (n, f) => f },
+    "./notifications": { notifyPlayers: async () => "n1" }
+};
+const load0 = Module._load;
+Module._load = function (req, parent, ...r) { if (fakes[req] && parent && /netlify[\\/]functions/.test(parent.filename)) return fakes[req]; return load0.call(this, req, parent, ...r); };
+const FN = path.join(__dirname, "..", "netlify", "functions");
+const entries = require(path.join(FN, "event-entries.js"));
+const call = async (method, qs, body, who = "admin") => {
+    const r = await entries.handler({ httpMethod: method, headers: { host: "x.test", "x-admin-token": who, "x-nf-client-connection-ip": "203.0.113.5" }, queryStringParameters: qs, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.statusCode, body: JSON.parse(r.body || "{}") };
+};
+const row = id => store.event_entries.find(x => x.id === id);
+
+(async () => {
+    let t = Date.parse("2026-12-26T19:00:00Z");
+    const add = (id, eventId, habboName, status = "new") => store.event_entries.push({ id, eventId, habboName, status, createdAt: new Date(t += 1000).toISOString() });
+    // Duck-Out: six entrants; Vermin's Vault: four approved, one new.
+    add("d1", "ev1", "Ann", "reviewed"); add("d2", "ev1", "Ben", "reviewed"); add("d3", "ev1", "Cat", "reviewed");
+    add("d4", "ev1", "Dan", "reviewed"); add("d5", "ev1", "Eve", "new"); add("d6", "ev1", "Fay", "rejected");
+    add("d7", "ev1", "ann", "reviewed");     // Ann's correction, another spelling
+    add("v1", "ev2", "Old1", "reviewed"); add("v2", "ev2", "Old2", "reviewed"); add("v3", "ev2", "Old3", "reviewed"); add("v4", "ev2", "Old4", "reviewed"); add("v5", "ev2", "Old5", "new");
+
+    /* counts follow the viewed event */
+    let r = await call("GET", { status: "new", event: "ev1" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual(r.body.counts, { new: 1, reviewed: 5, winner: 0, rejected: 1 }, "Duck-Out's own counts: " + JSON.stringify(r.body.counts));
+    assert.strictEqual(r.body.newTotal, 2, "the badge counts every event's new entries");
+    r = await call("GET", { status: "all", event: "ev2" });
+    assert.deepStrictEqual(r.body.counts, { new: 1, reviewed: 4, winner: 0, rejected: 0 });
+    r = await call("GET", { status: "all" });
+    assert.deepStrictEqual(r.body.counts, { new: 2, reviewed: 9, winner: 0, rejected: 1 }, "every event, when none is picked");
+    console.log("counts follow the event: ok");
+
+    /* results defaults */
+    r = await call("GET", { action: "results", event: "ev1" });
+    assert.deepStrictEqual(r.body, { places: 3, wheelWinners: 0, wheelLabel: "", placed: [], wheelSaved: 0 });
+
+    /* places */
+    r = await call("PUT", { id: "d5" }, { place: 1 });
+    assert.strictEqual(r.status, 409, "a new entry can't be placed");
+    r = await call("PUT", { id: "d1" }, { place: 1 });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(row("d1").place, 1);
+    r = await call("PUT", { id: "d2" }, { place: 4 });
+    assert.strictEqual(r.status, 409, "past the event's three places");
+    r = await call("PUT", { id: "d2" }, { place: 1 });
+    assert.strictEqual(row("d2").place, 1);
+    assert.strictEqual(row("d1").place, undefined, "1st place moved off Ann");
+    await call("PUT", { id: "d1" }, { place: 2 });
+    await call("PUT", { id: "d3" }, { place: 3 });
+    r = await call("PUT", { id: "d3" }, { place: 1.5 });
+    assert.strictEqual(r.status, 400);
+    r = await call("GET", { action: "results", event: "ev1" });
+    assert.deepStrictEqual(r.body.placed.map(p => [p.place, p.name]), [[1, "Ben"], [2, "Ann"], [3, "Cat"]]);
+    // fewer places than given: refused; more: fine
+    r = await call("PUT", { action: "results", event: "ev1" }, { places: 2 });
+    assert.strictEqual(r.status, 409, "can't lower under a place given");
+    r = await call("PUT", { action: "results", event: "ev1" }, { places: 5, wheelWinners: 2, wheelLabel: "  ec top 20 " });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual([r.body.places, r.body.wheelWinners, r.body.wheelLabel], [5, 2, "ec top 20"]);
+    r = await call("PUT", { action: "results", event: "ev1" }, { wheelLabel: "x".repeat(31) });
+    assert.strictEqual(r.status, 400);
+    // the prize line and the results share a row: clearing one keeps the other
+    await call("PUT", { action: "prize", event: "ev1" }, { text: "500 credits" });
+    await call("PUT", { action: "prize", event: "ev1" }, { text: "" });
+    r = await call("GET", { action: "results", event: "ev1" });
+    assert.strictEqual(r.body.places, 5, "clearing the prize kept the results");
+    // a view-only account can't change them
+    r = await call("PUT", { action: "results", event: "ev1" }, { places: 9 }, "viewer");
+    assert.notStrictEqual(r.status, 200);
+    console.log("places and settings: ok");
+
+    /* sent back to new, a place goes */
+    await call("PUT", { id: "d3" }, { status: "new" });
+    assert.strictEqual(row("d3").place, undefined);
+    await call("PUT", { id: "d3" }, { status: "reviewed" });
+    await call("PUT", { id: "d3" }, { place: 3 });
+    assert.strictEqual(row("d3").place, 3);
+
+    /* the wheel: placed names off it, then the count */
+    r = await call("GET", { names: "1", event: "ev1" });
+    assert.deepStrictEqual(r.body.entrants.map(e => e.name), ["Dan"], "Ann (both spellings), Ben and Cat placed; Eve new; Fay rejected");
+    assert.deepStrictEqual(r.body.placed.sort(), ["Ann", "Ben", "Cat"]);
+    assert.strictEqual(r.body.wheelWinners, 2);
+    const placedSpin = await call("PUT", { action: "spin", id: "spin-placed-01" }, { eventId: "ev1", slices: [{ name: "Dan", entryIds: ["d4"] }, { name: "Ann", entryIds: ["d1", "d7"] }] });
+    assert.strictEqual(placedSpin.status, 409, "a placed name can't be spun");
+    add("d8", "ev1", "Gus", "reviewed"); add("d9", "ev1", "Hal", "reviewed");
+    const slices = [{ name: "Dan", entryIds: ["d4"] }, { name: "Gus", entryIds: ["d8"] }, { name: "Hal", entryIds: ["d9"] }];
+    for (let i = 1; i <= 2; i++) {
+        r = await call("PUT", { action: "spin", id: "spin-ok-000" + i }, { eventId: "ev1", slices: slices.filter(s => !store.event_entries.some(x => x.habboName === s.name && x.status === "winner")) });
+        assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+        const saved = await call("PUT", { action: "winner", draw: "spin-ok-000" + i }, { eventId: "ev1" });
+        assert.strictEqual(saved.status, 200, JSON.stringify(saved.body));
+    }
+    r = await call("PUT", { action: "spin", id: "spin-ok-0003" }, { eventId: "ev1", slices: slices.filter(s => !store.event_entries.some(x => x.habboName === s.name && x.status === "winner")) });
+    assert.strictEqual(r.status, 409, "the wheel stops at two winners");
+    assert.ok(/All 2 wheel winners/.test(r.body.error), r.body.error);
+    r = await call("GET", { action: "results", event: "ev1" });
+    assert.strictEqual(r.body.wheelSaved, 2);
+    // the other event's wheel is untouched
+    r = await call("GET", { names: "1", event: "ev2" });
+    assert.strictEqual(r.body.entrants.length, 4);
+    console.log("wheel leaves out placed names and stops at the count: ok");
+
+    /* what a link says */
+    const R = await entries.resultsOf(db, "ev1");
+    const said = id => entries.standingOf(row(id), R);
+    assert.strictEqual(said("d2"), "1ST PLACE");
+    assert.strictEqual(said("d1"), "2ND PLACE");
+    assert.strictEqual(said("d7"), "ENTRY APPROVED", "Ann's other entry is approved, not placed");
+    assert.strictEqual(said("d5"), "ENTRY PENDING");
+    assert.strictEqual(said("d6"), "REJECTED");
+    const winner = store.event_entries.find(x => x.eventId === "ev1" && x.status === "winner");
+    assert.strictEqual(entries.standingOf(winner, R), "EC TOP 20");
+    assert.strictEqual(entries.standingOf({ status: "winner" }, { wheelLabel: "" }), "WINNER");
+    assert.strictEqual(entries.standingOf({ status: "reviewed", place: 11 }, R), "11TH PLACE");
+    assert.strictEqual(entries.standingOf({ status: "reviewed", place: 22 }, R), "22ND PLACE");
+    console.log("link wording: ok");
+
+    /* event-albums.js's read carries it */
+    const albums = require(path.join(FN, "event-albums.js"));
+    store.event_entries.push({ id: "al1", eventId: "ev1", habboName: "Ivy", status: "reviewed", place: 4, createdAt: new Date().toISOString(), album: { token: "ABCDEFGHJKLMNPQR", count: 2 } });
+    const a = await albums.handler({ httpMethod: "GET", headers: { host: "x.test" }, queryStringParameters: { a: "ABCDEFGHJKLMNPQR" } });
+    const ab = JSON.parse(a.body);
+    assert.strictEqual(a.statusCode, 200, a.body);
+    assert.strictEqual(ab.standing, "4TH PLACE");
+    console.log("submission page read: ok");
+
+    /* the bug scan's fixes (16 Dec 2026), on a fresh event */
+    store.events.push({ id: "ev3", title: "Fixes" });
+    const acct = (id, habboName, account, status = "reviewed") => store.event_entries.push({ id, eventId: "ev3", habboName, status, from: account ? { id: account } : null, createdAt: new Date(t += 1000).toISOString() });
+    acct("f1", "Bob", "u1"); acct("f2", "B0b", "u1");     // one entrant, two spellings, one account
+    acct("f3", "Cy", null); acct("f4", "Di", null); acct("f5", "Ed", null); acct("f6", "Flo", null);
+    // one place an entrant, by account too
+    r = await call("PUT", { id: "f1" }, { place: 1, expect: null });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    r = await call("PUT", { id: "f2" }, { place: 2, expect: null });
+    assert.strictEqual(r.status, 409, "the same account can't hold a second place");
+    // expect: a place someone else has just been given is refused
+    r = await call("PUT", { id: "f3" }, { place: 1, expect: null });
+    assert.strictEqual(r.status, 409, "stale view of 1st place");
+    assert.ok(/just been given to Bob/.test(r.body.error), r.body.error);
+    r = await call("PUT", { id: "f3" }, { place: 1, expect: "f1" });
+    assert.strictEqual(r.status, 200, "moving it knowingly works");
+    assert.strictEqual(row("f1").place, undefined);
+    await call("PUT", { id: "f1" }, { place: 2, expect: null });
+    // the other spelling is off the wheel too, and its link shares the place
+    r = await call("GET", { names: "1", event: "ev3" });
+    assert.deepStrictEqual(r.body.entrants.map(e => e.name).sort(), ["Di", "Ed", "Flo"], "B0b left off with Bob: " + JSON.stringify(r.body.entrants.map(e => e.name)));
+    r = await call("PUT", { action: "spin", id: "spin-acct-001" }, { eventId: "ev3", slices: [{ name: "B0b", entryIds: ["f2"] }, { name: "Di", entryIds: ["f4"] }] });
+    assert.strictEqual(r.status, 409, "the other spelling can't be spun");
+    assert.strictEqual(await entries.standingFor(db, row("f2")), "2ND PLACE", "Bob's correction says his place");
+    // the count follows the entries: a rejected winner stops counting; the row's Winner button counts
+    await call("PUT", { action: "results", event: "ev3" }, { wheelWinners: 1, wheelLabel: "EC TOP 20" });
+    r = await call("PUT", { action: "spin", id: "spin-cnt-0001" }, { eventId: "ev3", slices: [{ name: "Di", entryIds: ["f4"] }, { name: "Ed", entryIds: ["f5"] }] });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const won = r.body.draw.entryIds[0];
+    // a second draw spun before the first is saved, as another tab might
+    const spare = await call("PUT", { action: "spin", id: "spin-cnt-0002" }, { eventId: "ev3", slices: [{ name: "Di", entryIds: ["f4"] }, { name: "Ed", entryIds: ["f5"] }] });
+    assert.strictEqual(spare.status, 201);
+    await call("PUT", { action: "winner", draw: "spin-cnt-0001" }, { eventId: "ev3" });
+    assert.strictEqual(row(won).status, "winner");
+    assert.strictEqual(await entries.standingFor(db, row(won)), "EC TOP 20");
+    if (spare.body.draw.entryIds[0] !== won) {
+        r = await call("PUT", { action: "winner", draw: "spin-cnt-0002" }, { eventId: "ev3" });
+        assert.strictEqual(r.status, 409, "saving past the limit from a second tab is refused");
+    }
+    r = await call("GET", { action: "results", event: "ev3" });
+    assert.strictEqual(r.body.wheelSaved, 1);
+    await call("PUT", { id: won }, { status: "rejected" });
+    r = await call("GET", { action: "results", event: "ev3" });
+    assert.strictEqual(r.body.wheelSaved, 0, "a rejected winner no longer counts");
+    await call("PUT", { id: "f6" }, { status: "winner" });
+    r = await call("GET", { action: "results", event: "ev3" });
+    assert.strictEqual(r.body.wheelSaved, 1, "the row's Winner button counts");
+    // a deleted event's results can still be set while it has entries
+    store.events = store.events.filter(e => e.id !== "ev3");
+    r = await call("PUT", { action: "results", event: "ev3" }, { places: 4 });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    r = await call("PUT", { action: "results", event: "gone-and-empty" }, { places: 4 });
+    assert.strictEqual(r.status, 404);
+    console.log("bug scan fixes: ok");
+
+    /* a rejection's comment (16 Dec 2026) */
+    r = await call("PUT", { id: "d6" }, { reason: "  Wrong room,\n sorry " });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(row("d6").reason, "Wrong room, sorry");
+    r = await call("PUT", { id: "d6" }, { reason: "x".repeat(201) });
+    assert.strictEqual(r.status, 400);
+    r = await call("PUT", { id: "d5" }, { reason: "not rejected" });
+    assert.strictEqual(row("d5").reason, undefined, "only a rejected entry keeps a comment");
+    await call("PUT", { id: "d6" }, { status: "reviewed" });
+    assert.strictEqual(row("d6").reason, undefined, "it goes when the entry stops being rejected");
+    await call("PUT", { id: "d6" }, { status: "rejected", reason: "Too late" });
+    assert.strictEqual(row("d6").reason, "Too late");
+    await call("PUT", { id: "d6" }, { reason: "" });
+    assert.strictEqual(row("d6").reason, undefined, "blank clears it");
+    console.log("rejection comment: ok");
+
+    /* an event's own entry times (16 Dec 2026) */
+    store.events.push({ id: "duck", title: "The Great Holiday Duck-Out!" });   // no date in the archive
+    const soon = new Date(Date.now() + 3 * 3600e3).toISOString(), later = new Date(Date.now() + 9 * 3600e3).toISOString();
+    r = await call("PUT", { action: "times", event: "duck" }, { opensAt: later, closesAt: soon });
+    assert.strictEqual(r.status, 400, "closing before opening");
+    r = await call("PUT", { action: "times", event: "duck" }, { opensAt: "tomorrow-ish" });
+    assert.strictEqual(r.status, 400);
+    r = await call("PUT", { action: "times", event: "duck" }, { opensAt: soon }, "viewer");
+    assert.ok(r.status === 401 || r.status === 403, "a viewer can't set times: " + r.status);
+    r = await call("PUT", { action: "times", event: "duck" }, { opensAt: soon, closesAt: later });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    store.event_entries_config = [{ _id: "open", mode: "event", eventId: "duck" }];
+    const openNow = async () => (await call("GET", { action: "open" })).body;
+    let o = await openNow();
+    assert.strictEqual(o.closed, true);
+    assert.strictEqual(o.message, "Entries for The Great Holiday Duck-Out! aren't open yet.", "the time isn't said: " + o.message);
+    assert.ok(Date.parse(o.changesAt) <= Date.now() + 10 * 60e3 + 1000, "asks again within ten minutes, not at the secret time");
+    // opening time passed: open; closing passed: closed
+    const past = new Date(Date.now() - 60e3).toISOString();
+    await call("PUT", { action: "times", event: "duck" }, { opensAt: past, closesAt: later });
+    o = await openNow();
+    assert.strictEqual(o.closed, false); assert.strictEqual(o.event.id, "duck");
+    await call("PUT", { action: "times", event: "duck" }, { opensAt: new Date(Date.now() - 120e3).toISOString(), closesAt: past });
+    o = await openNow();
+    assert.strictEqual(o.closed, true); assert.ok(/have closed/.test(o.message), o.message);
+    // Automatic: an event whose own opening has come wins; before it, it isn't picked
+    store.event_entries_config = [{ _id: "open", mode: "auto" }];
+    await call("PUT", { action: "times", event: "duck" }, { opensAt: past, closesAt: later });
+    o = await openNow();
+    assert.strictEqual(o.closed, false); assert.strictEqual(o.event && o.event.id, "duck", "automatic opens the Duck-Out at its time");
+    await call("PUT", { action: "times", event: "duck" }, { opensAt: soon, closesAt: later });
+    o = await openNow();
+    assert.ok(!o.event || o.event.id !== "duck", "not before its time");
+    assert.ok(o.changesAt && Date.parse(o.changesAt) <= Date.now() + 10 * 60e3 + 1000, "asks again ahead of the opening");
+    // the list carries them; clearing goes back to the archive
+    r = await call("GET", { status: "all" });
+    assert.ok(r.body.entryTimes.duck && r.body.entryTimes.duck.opensAt, "list has the times");
+    await call("PUT", { action: "times", event: "duck" }, { opensAt: "", closesAt: "" });
+    r = await call("GET", { status: "all" });
+    assert.strictEqual(r.body.entryTimes.duck, undefined);
+    r = await call("PUT", { action: "times", event: "no-such" }, { opensAt: soon });
+    assert.strictEqual(r.status, 404);
+    store.event_entries_config = [];
+    console.log("entry times: ok");
+    console.log("ALL GOOD");
+})().catch(e => { console.error(e); process.exit(1); });

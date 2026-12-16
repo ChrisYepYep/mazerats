@@ -41,6 +41,8 @@
 
     const listEl = panel.querySelector("#entries-list");
     const filtersEl = panel.querySelector("#entries-filters");
+    const resultsEl = panel.querySelector("#entries-results");
+    const RESULTS_FN = "/.netlify/functions/event-entries";
     const openEl = panel.querySelector("#entries-open");
     const kindEl = panel.querySelector("#entries-kind");
     const findEl = panel.querySelector("#entries-find");
@@ -60,6 +62,12 @@
     let eventFilter = "";           // "" all, "none", or an event id
     let find = "";
     let albumEvents = [];           // the events set to take albums; "none" for no event
+    /* The viewed event's results (16 Dec 2026): { places, wheelWinners,
+       wheelLabel, placed: [{ place, name, entryId }], wheelSaved }, read with
+       the list while one event is picked; resultsFor is which. */
+    let results = null;
+    let resultsFor = "";
+    let resultsDirty = false;       // the results form has unsaved typing: the minute's refresh waits
     let kindPick = "";              // the event that line is showing, once one is picked
     let page = 0;
     let entries = [];
@@ -68,6 +76,7 @@
     let counts = {};
     let config = { mode: "auto", eventId: null };
     let open = null;                // the event a new entry goes to now
+    let entryTimes = {};            // event id -> { opensAt, closesAt } set here (16 Dec 2026)
     let events = [];                // [{ id, title }] from the archive
     let loadedAt = 0;
     let loadGen = 0;
@@ -134,6 +143,21 @@
         return new Date(t).toLocaleString("en-GB", {
             timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false
         }).replace(",", "") + " UTC";
+    }
+    /* An entry's own time to the second, in UTC (16 Dec 2026, the owner's):
+       "16 Dec 2026 14:03:27 UTC". */
+    function whenExact(iso) {
+        const t = Date.parse(iso);
+        if (!Number.isFinite(t)) return "";
+        const d = new Date(t);
+        const two = n => String(n).padStart(2, "0");
+        const month = d.toLocaleString("en-GB", { timeZone: "UTC", month: "short" });
+        return `${d.getUTCDate()} ${month} ${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())} UTC`;
+    }
+    // 1st, 2nd, 3rd, 4th ... 11th, 12th, 13th, 21st.
+    function ordinal(n) {
+        const t = n % 100;
+        return n + (t >= 11 && t <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"));
     }
     function whenTitle(iso) {
         const t = Date.parse(iso);
@@ -222,8 +246,18 @@
         }
         try {
             if (!events.length) await loadEvents();
-            const data = await Api.getEventEntries(token(), { status, event: eventFilter, page, find });
+            const want = eventFilter;
+            const [data, res] = await Promise.all([
+                Api.getEventEntries(token(), { status, event: eventFilter, page, find }),
+                want ? Api._write(`${RESULTS_FN}?action=results&event=${encodeURIComponent(want)}`, "GET", token()).catch(err => { if (err && err.status === 401) throw err; return null; }) : null
+            ]);
             if (gen !== loadGen || mine !== sessionNo) return;
+            /* A failed read keeps what this event showed last (16 Dec 2026,
+               the bug scan), and says so, rather than the places vanishing. */
+            if (want && res) { results = res; resultsFor = want; }
+            else if (want && resultsFor === want && results) flash("The results couldn't be read just now, so these may be out of date. Press Refresh.", true);
+            else { results = null; resultsFor = ""; if (want) flash("The results couldn't be read just now. Press Refresh.", true); }
+            if (!(opts && opts.auto) || !want) resultsDirty = false;
             entries = Array.isArray(data && data.entries) ? data.entries : [];
             total = Number(data && data.total) || 0;
             pageSize = Number(data && data.pageSize) || pageSize;
@@ -231,6 +265,7 @@
             config = (data && data.config) || config;
             open = (data && data.open) || null;
             albumEvents = (data && data.albumEvents) || [];
+            entryTimes = (data && data.entryTimes) || {};
             loadedAt = Date.now();
             /* A page emptied by deletes steps back rather than showing nothing.
                Once (26 Oct 2026, the bug scan): a total that disagreed with
@@ -241,7 +276,8 @@
                 page = last < page ? last : 0;
                 return load(Object.assign({}, opts, { stepped: true }));
             }
-            setBadge(Number(counts.new) || 0);
+            // Every event's new entries, whatever the list is showing.
+            setBadge(Number(data && data.newTotal) || 0);
             render();
         } catch (err) {
             if (gen !== loadGen || mine !== sessionNo) return;
@@ -263,6 +299,7 @@
         renderOpen();
         renderKind();
         renderFilters();
+        renderResults();
         renderList();
         renderPager();
         if (updatedEl) updatedEl.textContent = loadedAt ? `Updated ${when(new Date(loadedAt).toISOString())}` : "";
@@ -281,7 +318,7 @@
            currentEvent in event-entries.js), so the line says when. */
         const at = iso => when(iso || "");
         const now = config.mode === "closed" ? "Entries are closed: the console's form says so, and nothing is taken."
-            : open && open.title && open.shut === "before" ? `Entries for ${open.title} open by themselves at ${at(open.opensAt)} and close at ${at(open.closesAt)}. Until then the form says when.`
+            : open && open.title && open.shut === "before" ? `Entries for ${open.title} open by themselves at ${at(open.opensAt)}${open.closesAt ? ` and close at ${at(open.closesAt)}` : ""}. ${open.quiet ? "Until then the form says they aren't open yet, without the time." : "Until then the form says when."}`
             : open && open.title && open.shut === "after" ? `${open.title} has ended, so entries are closed.`
             : open && open.title && open.closesAt ? `New entries go to ${open.title}, until it ends at ${at(open.closesAt)}.`
             : open && open.title ? `New entries go to ${open.title}.` : "New entries are not filed under any event right now.";
@@ -296,7 +333,7 @@
             <label class="ctl-label" for="entries-open-select">Entries go to</label>
             <div class="sort-box">
                 <select id="entries-open-select"${canWrite() ? "" : " disabled"}>
-                    <option value="auto"${value === "auto" ? " selected" : ""}>Automatic (the event running now)</option>
+                    <option value="auto"${value === "auto" ? " selected" : ""}>Automatic (the event open now)</option>
                     <option value="none"${value === "none" ? " selected" : ""}>No event</option>
                     <option value="closed"${value === "closed" ? " selected" : ""}>Closed (no entries taken)</option>
                     ${choices.map(e => `<option value="event:${escapeHtml(e.id)}"${value === "event:" + e.id ? " selected" : ""}>${escapeHtml(e.title)}</option>`).join("")}
@@ -349,8 +386,61 @@
                     <option value="album"${album ? " selected" : ""}>A submission of up to 40 pictures</option>
                 </select>
             </div>
-            <span class="admin-hint ee-open-now">${escapeHtml(titled ? `Taking up to 40 pictures: ${titled}.` : "Every event is taking one picture.")}</span>`;
+            <span class="admin-hint ee-open-now">${escapeHtml(titled ? `Taking up to 40 pictures: ${titled}.` : "Every event is taking one picture.")}</span>
+            ${id === "none" ? "" : timesRow(id)}`;
     }
+
+    /* An event's own opening and closing times for entries (16 Dec 2026, the
+       owner's), typed in UTC. Blank uses the event's dates in the archive.
+       They count on Automatic, and when the event is picked above. */
+    const toBox = iso => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16) : ""; };
+    const fromBox = v => (v ? new Date(v + ":00Z").toISOString() : "");
+    function timesRow(id) {
+        const own = entryTimes[id] || {};
+        const ev = events.find(e => e.id === id);
+        const fallback = ev && ev.date ? `blank uses the archive's ${when(ev.date)}` : "the archive has no date for it";
+        const off = canWrite() ? "" : " disabled";
+        return `
+            <div class="ee-times" data-times="${escapeHtml(id)}">
+                <label class="ctl-label" for="entries-opens">Opens (UTC)</label>
+                <input type="datetime-local" class="ctl-input ee-time" id="entries-opens" step="60" value="${escapeHtml(toBox(own.opensAt))}"${off}>
+                <label class="ctl-label" for="entries-closes">Closes (UTC)</label>
+                <input type="datetime-local" class="ctl-input ee-time" id="entries-closes" step="60" value="${escapeHtml(toBox(own.closesAt))}"${off}>
+                <button type="button" class="admin-action-pill" data-times-save${off}>Save times</button>
+                ${own.opensAt || own.closesAt ? `<button type="button" class="admin-action-pill" data-times-clear${off}>Clear</button>` : ""}
+                <span class="admin-hint ee-open-now">${escapeHtml(own.opensAt || own.closesAt ? "Set here, and not shown to entrants." : `None set: ${fallback}.`)}</span>
+            </div>`;
+    }
+    kindEl.addEventListener("click", async e => {
+        const btn = e.target.closest("[data-times-save], [data-times-clear]");
+        if (!btn || !canWrite()) return;
+        const row = btn.closest("[data-times]");
+        const id = row.getAttribute("data-times");
+        const clear = btn.hasAttribute("data-times-clear");
+        const opensAt = clear ? "" : fromBox(row.querySelector("#entries-opens").value);
+        const closesAt = clear ? "" : fromBox(row.querySelector("#entries-closes").value);
+        if (opensAt && closesAt && Date.parse(closesAt) <= Date.parse(opensAt)) { flash("Entries have to close after they open.", true); return; }
+        const mine = sessionNo;
+        loadGen++;
+        row.querySelectorAll("button, input").forEach(x => { x.disabled = true; });
+        try {
+            const out = await Api._write(`${ENTRIES_FN}?action=times&event=${encodeURIComponent(id)}`, "PUT", token(), { opensAt, closesAt });
+            if (mine !== sessionNo) return;
+            entryTimes = (out && out.entryTimes) || entryTimes;
+            config = (out && out.config) || config;
+            open = (out && out.open) || null;
+            const name = eventTitle(id);
+            flash(clear || (!opensAt && !closesAt) ? `${name} uses its archive dates again.`
+                : `Entries for ${name}${opensAt ? ` open at ${whenExact(opensAt)}` : ""}${opensAt && closesAt ? " and" : ""}${closesAt ? ` close at ${whenExact(closesAt)}` : ""}.`
+                  + (config.mode === "auto" || (config.mode === "event" && config.eventId === id) ? "" : ` Set "Entries go to" to Automatic or to ${name} for this to count.`));
+        } catch (err) {
+            if (mine !== sessionNo) return;
+            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
+        }
+        if (mine !== sessionNo) return;
+        renderOpen();
+        renderKind();
+    });
     kindEl.addEventListener("change", async e => {
         if (e.target.id === "entries-kind-event") { kindPick = e.target.value; renderKind(); kindEl.querySelector("#entries-kind-event").focus(); return; }
         if (e.target.id !== "entries-kind-what" || !canWrite()) return;
@@ -553,8 +643,13 @@
         const t = document.createElement("time");
         t.dateTime = entry.createdAt || "";
         t.title = whenTitle(entry.createdAt);
-        t.textContent = when(entry.createdAt);
+        t.textContent = whenExact(entry.createdAt);
         meta.appendChild(t);
+        /* A submission of many pictures is in when the last arrives; when
+           they pressed Send is said too (16 Dec 2026). */
+        if (entry.startedAt && Date.parse(entry.startedAt) && Math.abs(Date.parse(entry.createdAt) - Date.parse(entry.startedAt)) >= 1000) {
+            meta.appendChild(document.createTextNode(` (started sending ${whenExact(entry.startedAt).replace(/^\S+ \S+ \S+ /, "")})`));
+        }
         h.appendChild(meta);
         info.appendChild(h);
 
@@ -566,6 +661,12 @@
         chips.appendChild(chip);
         /* An entrant's second entry for an event is their correction (2 Oct
            2026: two an event, the second only to fix the first). */
+        if (Number.isInteger(entry.place) && entry.place > 0 && (entry.status === "reviewed" || entry.status === "winner")) {
+            const pl = document.createElement("span");
+            pl.className = "de-chip ee-place";
+            pl.textContent = `${ordinal(entry.place)} place`;
+            chips.appendChild(pl);
+        }
         if (entry.correction === true) {
             const fix = document.createElement("span");
             fix.className = "de-chip";
@@ -619,6 +720,13 @@
             rv.textContent = [by, note].filter(Boolean).join(" · ");
             info.appendChild(rv);
         }
+        // The rejection's comment, as their link shows it (16 Dec 2026).
+        if ((entry.status || "new") === "rejected" && entry.reason) {
+            const rc = document.createElement("p");
+            rc.className = "de-lead-who";
+            rc.textContent = `Comment on their link: ${entry.reason}`;
+            info.appendChild(rc);
+        }
         r.appendChild(info);
 
         if (canWrite()) {
@@ -627,8 +735,25 @@
             const st = entry.status || "new";
             if (st !== "reviewed") actions.appendChild(button("Approve", () => setStatus(entry, "reviewed")));
             if (st !== "winner") actions.appendChild(button("Winner", () => setStatus(entry, "winner")));
-            if (st !== "rejected") actions.appendChild(button("Reject", () => setStatus(entry, "rejected")));
+            if (st !== "rejected") actions.appendChild(button("Reject", () => reject(entry)));
+            else actions.appendChild(button("Comment…", () => reject(entry, true)));
             if (st !== "new") actions.appendChild(button("Back to new", () => setStatus(entry, "new")));
+            /* A place, for an approved entry of the event being viewed. */
+            const evKey = entry.eventId ? entry.eventId : "none";
+            if ((st === "reviewed" || st === "winner") && results && resultsFor === evKey) {
+                const sel = document.createElement("select");
+                sel.className = "ee-place-pick";
+                sel.setAttribute("aria-label", `Place for ${entry.habboName || "this entry"}`);
+                const cur = Number.isInteger(entry.place) ? entry.place : 0;
+                const n = Math.max(results.places || 0, cur);
+                sel.appendChild(new Option("No place", "0", false, cur === 0));
+                for (let i = 1; i <= n; i++) {
+                    const holder = (results.placed || []).find(p => p.place === i && p.entryId !== entry.id);
+                    sel.appendChild(new Option(`${ordinal(i)} place${holder ? ` (now ${holder.name})` : ""}`, String(i), false, cur === i));
+                }
+                sel.addEventListener("change", () => setPlace(entry, Number(sel.value), sel));
+                actions.appendChild(sel);
+            }
             actions.appendChild(button("Note…", () => editNote(entry)));
             actions.appendChild(button("Delete", () => remove(entry), "admin-delete-btn"));
             r.appendChild(actions);
@@ -665,6 +790,120 @@
             await Api.updateEventEntry(token(), entry.id, { status: next });
             if (mine !== sessionNo) return;
             flash(next === "winner" ? `${entry.habboName || "That entry"} is marked as a winner.` : `Marked ${STATUS_WORD[next].toLowerCase()}.`);
+        } catch (err) {
+            if (mine !== sessionNo) return;
+            busy = false;
+            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
+            return;
+        }
+        busy = false;
+        await load();
+    }
+
+    /* Gives an entry a place, or takes it off (0). A place someone else has
+       moves, said first. */
+    async function setPlace(entry, place, sel) {
+        const cur = Number.isInteger(entry.place) ? entry.place : 0;
+        if (busy || !canWrite() || place === cur) { sel.value = String(cur); return; }
+        const holder = place && results ? (results.placed || []).find(p => p.place === place && p.entryId !== entry.id) : null;
+        if (holder) {
+            const ok = await ask(`${escapeHtml(holder.name)} is in ${ordinal(place)} place. Give it to ${escapeHtml(entry.habboName || "this entry")} instead? ${escapeHtml(holder.name)} will have no place.`);
+            if (!ok) { sel.value = String(cur); return; }
+        }
+        const mine = sessionNo;
+        busy = true;
+        sel.disabled = true;
+        try {
+            // Who this page shows holding it: the server refuses if that has changed.
+            await Api.updateEventEntry(token(), entry.id, { place, expect: holder ? holder.entryId : null });
+            if (mine !== sessionNo) return;
+            flash(place ? `${entry.habboName || "That entry"} is in ${ordinal(place)} place.` : `${entry.habboName || "That entry"} has no place now.`);
+        } catch (err) {
+            if (mine !== sessionNo) return;
+            busy = false;
+            sel.disabled = false;
+            sel.value = String(cur);
+            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
+            return;
+        }
+        busy = false;
+        await load();
+    }
+
+    /* The results bar, for the event being viewed. */
+    function renderResults() {
+        if (!resultsEl) return;
+        if (!results || !resultsFor || resultsFor !== eventFilter) { resultsEl.hidden = true; resultsEl.innerHTML = ""; return; }
+        const r = results;
+        const write = canWrite();
+        const off = write ? "" : " disabled";
+        const lines = [];
+        for (let i = 1; i <= r.places; i++) {
+            const p = (r.placed || []).find(x => x.place === i);
+            lines.push(`<li><strong>${ordinal(i)}</strong> ${p ? escapeHtml(p.name) : '<span class="admin-hint">not given</span>'}</li>`);
+        }
+        const wheel = r.wheelWinners
+            ? `Wheel winners saved: <strong>${r.wheelSaved} of ${r.wheelWinners}</strong>${r.wheelSaved >= r.wheelWinners ? ". All picked: the wheel draws no more." : "."}`
+            : `Wheel winners saved: <strong>${r.wheelSaved}</strong>. No limit set.`;
+        resultsEl.hidden = false;
+        resultsEl.innerHTML = `
+            <div class="ee-results-head">
+                <strong>Results for ${escapeHtml(eventFilter === "none" ? "No event" : eventTitle(eventFilter))}</strong>
+                <span class="admin-hint">Give approved entries a place with the box on their row. Placed entrants are left off the prize wheel.</span>
+            </div>
+            <ol class="ee-podium">${lines.join("")}</ol>
+            <p class="ee-results-wheel">${wheel}</p>
+            <form class="ee-results-form" data-results-form>
+                <label><span class="ctl-label">Top places</span><input type="number" class="ctl-input" name="places" min="1" max="50" step="1" value="${r.places}"${off}></label>
+                <label><span class="ctl-label">Wheel winners</span><input type="number" class="ctl-input" name="wheelWinners" min="0" max="1000" step="1" value="${r.wheelWinners}" title="0 for no limit"${off}></label>
+                <label class="ee-results-label"><span class="ctl-label">Wheel winner's link says</span><input type="text" class="ctl-input" name="wheelLabel" maxlength="30" value="${escapeHtml(r.wheelLabel)}" placeholder="WINNER"${off}></label>
+                ${write ? '<button type="submit" class="ctl-btn">Save</button>' : ""}
+            </form>`;
+    }
+    if (resultsEl) resultsEl.addEventListener("input", () => { resultsDirty = true; });
+    if (resultsEl) resultsEl.addEventListener("submit", async e => {
+        e.preventDefault();
+        if (busy || !canWrite() || !resultsFor) return;
+        const f = e.target;
+        const num = name => Number(f.elements[name].value);
+        const body = { places: num("places"), wheelWinners: num("wheelWinners"), wheelLabel: f.elements.wheelLabel.value.trim() };
+        if (!Number.isInteger(body.places) || body.places < 1 || body.places > 50) { flash("Top places: a whole number from 1 to 50.", true); return; }
+        if (!Number.isInteger(body.wheelWinners) || body.wheelWinners < 0 || body.wheelWinners > 1000) { flash("Wheel winners: a whole number from 0 to 1000 (0 for no limit).", true); return; }
+        const ev = resultsFor;
+        const mine = sessionNo;
+        busy = true;
+        const btn = f.querySelector("button[type=submit]");
+        if (btn) btn.disabled = true;
+        try {
+            await Api._write(`${RESULTS_FN}?action=results&event=${encodeURIComponent(ev)}`, "PUT", token(), body);
+            if (mine !== sessionNo) return;
+            resultsDirty = false;
+            flash("Results settings saved.");
+        } catch (err) {
+            if (mine !== sessionNo) return;
+            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
+        } finally {
+            if (mine === sessionNo) busy = false;
+            if (btn) btn.disabled = false;
+        }
+        if (mine === sessionNo) await load();
+    });
+
+    /* Rejecting asks for a comment (16 Dec 2026, the owner's): it shows under
+       the REJECTED pill on their submission link. Optional; Comment… on a
+       rejected row changes it. */
+    async function reject(entry, onlyComment) {
+        if (busy || !canWrite()) return;
+        const linked = !!(entry.album && entry.album.token && !entry.album.gone);
+        const reason = await askText(`${onlyComment ? "The comment on" : "Reject"} ${escapeHtml(entry.habboName || "this entry")}'s entry. ${linked ? "Their submission link shows REJECTED, with this comment under it." : "One picture has no link page, so only admins see this comment."} Leave it blank for none.`,
+            { title: onlyComment ? "Rejection comment" : "Reject entry", label: "Comment (optional)", maxlength: 200, value: entry.reason || "" });
+        if (reason === null) return;
+        const mine = sessionNo;
+        busy = true;
+        try {
+            await Api.updateEventEntry(token(), entry.id, onlyComment ? { reason: reason.trim() } : { status: "rejected", reason: reason.trim() });
+            if (mine !== sessionNo) return;
+            flash(onlyComment ? "Comment saved." : "Marked rejected.");
         } catch (err) {
             if (mine !== sessionNo) return;
             busy = false;
@@ -749,8 +988,13 @@
             }
             const seen = new Set();
             const names = [];
+            /* Not those with a top place (16 Dec 2026, the bug scan): this
+               list is for an outside spinner, and they're off the wheel. */
+            const placedOut = all.filter(x => Number.isInteger(x.place) && x.place > 0);
+            const placedKeys = new Set(placedOut.map(x => String(x.habboName || "").trim().toLowerCase()));
             all.slice().reverse().forEach(x => {
                 const n = String(x.habboName || "").trim();
+                if (placedKeys.has(n.toLowerCase())) return;
                 if (n && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); names.push(n); }
             });
             if (!names.length) { flash("No usernames to save for these filters."); return; }
@@ -766,9 +1010,9 @@
             setTimeout(() => URL.revokeObjectURL(a.href), 10000);
             let copied = false;
             try { await navigator.clipboard.writeText(txt); copied = true; } catch (e) { /* the file is enough */ }
-            const dupes = all.filter(x => String(x.habboName || "").trim()).length - names.length;
-            flash(`${names.length} username${names.length === 1 ? "" : "s"} saved${copied ? " and copied" : ""}` +
-                (dupes ? ` (${dupes} repeat${dupes === 1 ? "" : "s"} left out).` : "."));
+            const dupes = all.filter(x => { const n = String(x.habboName || "").trim(); return n && !placedKeys.has(n.toLowerCase()); }).length - names.length;
+            const left = [dupes ? `${dupes} repeat${dupes === 1 ? "" : "s"}` : "", placedKeys.size ? `${placedKeys.size} with a top place` : ""].filter(Boolean).join(" and ");
+            flash(`${names.length} username${names.length === 1 ? "" : "s"} saved${copied ? " and copied" : ""}` + (left ? ` (${left} left out).` : "."));
         } catch (err) {
             if (!sessionGone(err)) flash(`Couldn't gather the usernames: ${(err && err.message) || "something went wrong"}`, true);
         } finally {
@@ -981,6 +1225,7 @@
                    which shut a dropdown you had open. Refresh still reads. */
                 const hand = document.activeElement;
                 if (hand && panel.contains(hand) && hand.matches("select, input, textarea")) return;
+                if (resultsDirty) return;
                 load({ auto: true });
             }, REFRESH_MS);
         }
@@ -1009,8 +1254,7 @@
         try {
             const data = await Api.getEventEntries(token(), { status: "new" });
             if (mine !== sessionNo) return;
-            counts = (data && data.counts) || counts;
-            setBadge(Number(counts.new) || 0);
+            setBadge(Number(data && data.newTotal) || 0);
         } catch (e) { /* the panel says so when opened */ }
     }
     const rail = document.getElementById("admin-rail");
@@ -1050,6 +1294,10 @@
         entries = [];
         total = 0;
         counts = {};
+        results = null;
+        resultsFor = "";
+        resultsDirty = false;
+        if (resultsEl) { resultsEl.hidden = true; resultsEl.innerHTML = ""; }
         config = { mode: "auto", eventId: null };
         open = null;
         events = [];

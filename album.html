@@ -62,7 +62,7 @@
          Wrapped in try/catch: localStorage throws outright in some privacy modes,
          and a colour scheme is not worth a blank page. -->
     <link rel="stylesheet" href="css/style.css?v=30">
-    <link rel="stylesheet" href="css/album.css?v=1">
+    <link rel="stylesheet" href="css/album.css?v=3">
     <link id="theme-css" rel="stylesheet" blocking="render">
     <script>
     /* THE FIRST PAINT'S PALETTE. The site's own (mazerats_theme), unless a
@@ -162,6 +162,9 @@
         <div class="chrome-frame">
         <article class="legal-doc">
             <!-- Filled by js/album.js. -->
+            <!-- ENTRY PENDING / ENTRY APPROVED / 1ST PLACE... (16 Dec 2026). -->
+            <p class="album-standing" id="album-standing" hidden></p>
+            <p class="album-reason" id="album-reason" hidden></p>
             <h1 id="album-title">Opening the submission…</h1>
             <p class="album-facts" id="album-facts" role="status"></p>
             <button type="button" class="view-switch-btn album-btn" id="album-copy" hidden>Copy link</button>
@@ -192,7 +195,7 @@
     <script src="js/palette-wear.js?v=2"></script>
     <script src="js/skin-wear.js?v=2"></script>
     <script src="js/site.js?v=5"></script>
-    <script src="js/album.js?v=1"></script>
+    <script src="js/album.js?v=3"></script>
     <script src="/js/presence-live.js?v=3" defer></script>
 </body>
 </html>

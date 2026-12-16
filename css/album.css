@@ -2,6 +2,32 @@
    the palette's sheet; its colours are that sheet's variables, so every palette
    and skin reaches it. The window, buttons and viewer are the site's own. */
 .legal-page.album-page { max-width: 1120px; width: 100%; box-sizing: border-box; }
+/* Where the entry stands, above its name (16 Dec 2026): a pill. */
+.album-standing {
+    display: inline-block;
+    align-self: flex-start;
+    margin: 0 0 10px;
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font: 700 0.8125rem/1.3 'Roboto', sans-serif;
+    letter-spacing: 0.06em;
+    color: var(--parchment-dim);
+    background: rgba(0, 0, 0, 0.25);
+}
+.album-standing[hidden] { display: none; }
+.album-standing.is-pending { border-color: var(--amber-bright); color: var(--amber-bright); }
+.album-standing.is-approved { border-color: #5fbf73; color: #7ed992; }
+.album-standing.is-rejected { border-color: #d9665b; color: #f08a80; }
+/* The comment given with a rejection, under the pill. */
+.album-reason {
+    margin: -2px 0 12px;
+    font: 400 0.9375rem/1.45 'Roboto', sans-serif;
+    color: var(--parchment-dim);
+    overflow-wrap: anywhere;
+}
+.album-reason[hidden] { display: none; }
+.album-standing.is-result { border-color: var(--amber); background: var(--amber); color: #1a0f04; }
 .album-page .legal-doc h1 { margin: 0 0 8px; overflow-wrap: anywhere; }
 .album-facts, .album-until {
     margin: 0 0 18px;

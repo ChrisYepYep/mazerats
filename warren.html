@@ -63,7 +63,7 @@
          before css/warren.css (2 Nov 2026, see loadFiles there). -->
     <!-- The Warren's workshop dress (25 Oct 2026). data-recolour-skip: it is
          not the site's colours, so the Recolour editor does not catalogue it. -->
-    <link rel="stylesheet" href="css/warren.css?v=26" data-recolour-skip>
+    <link rel="stylesheet" href="css/warren.css?v=28" data-recolour-skip>
     <link rel="stylesheet" href="css/prize-wheel.css?v=5" data-recolour-skip>
     <link rel="stylesheet" href="css/admin-speed.css?v=1" data-recolour-skip>
     <!-- No Umami here. The admin page is not traffic worth counting, and the
@@ -209,6 +209,7 @@
                 <button type="button" class="chrome-nav-btn" data-panel="guides"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2 2 0 0 1 6 3.5h13.5v15H6a2 2 0 0 0-2 2z"/><path d="M4 20.5V5.5M8 8h7.5"/></svg><span class="chrome-nav-btn-label">Guides</span></button>
                 <button type="button" class="chrome-nav-btn" data-panel="whatsnew"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg><span class="chrome-nav-btn-label">What's New</span></button>
                 <button type="button" class="chrome-nav-btn" data-panel="origins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16.5" rx="2"/><path d="M3.5 9.5h17M7 13h4.5v4H7zM14 13.5h3.5M14 16.5h3.5"/></svg><span class="chrome-nav-btn-label">Origins News</span></button>
+                <button type="button" class="chrome-nav-btn" data-panel="flowcharts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="7" height="5" rx="1.2"/><rect x="14" y="10" width="7" height="5" rx="1.2"/><rect x="3" y="15.5" width="7" height="5" rx="1.2"/><path d="M6.5 8.5v7M10 6h3.5a1.5 1.5 0 0 1 1.5 1.5V10"/></svg><span class="chrome-nav-btn-label">Flowcharts</span></button>
                 <p class="wr-rail-group">Site</p>
                 <button type="button" class="chrome-nav-btn" data-panel="control"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="chrome-nav-btn-label">Controls</span></button>
                 <button type="button" class="chrome-nav-btn" data-panel="console"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="2"/><path d="M7 21h10M12 17.5V21M7 9l3 2.5L7 14"/></svg><span class="chrome-nav-btn-label">Console</span></button>
@@ -949,6 +950,20 @@
                                     <button class="admin-action-pill admin-pill-solid admin-add-btn" id="od-add" type="button">+ New draft</button>
                                 </header>
                                 <div id="od-app"></div>
+                            </section>
+
+                            <!-- FLOWCHARTS (16 Dec 2026, the owner's): route maps for hunts
+                                 and events, drawn as blocks and arrows. The editor is its own
+                                 page (flowcharts.html) framed here once the section first opens
+                                 (admin.js); the store is netlify/functions/flowcharts.js. -->
+                            <section class="admin-panel wr-ui fc-panel" data-panel="flowcharts" hidden>
+                                <header class="admin-panel-head">
+                                    <div>
+                                        <h3 class="admin-panel-title">Flowcharts</h3>
+                                        <p class="admin-hint">Map out a hunt's routes: room chains, large mazes and the teleports between them. Only seen here.</p>
+                                    </div>
+                                </header>
+                                <div id="fc-frame-box" class="fc-frame-box"></div>
                             </section>
 
                             <section class="admin-panel wr-ui" data-panel="deadends" hidden>
@@ -1704,7 +1719,7 @@
                                 <header class="admin-panel-head">
                                     <div>
                                         <h3 class="admin-panel-title">Event Entries</h3>
-                                        <p class="admin-hint">Entries sent through Event Submission on the console's Contact page, newest first: the Habbo Origins username they entered under, their picture, and their Discord account if they were signed in. Press a picture to open it full size. Only admins see these, except a submission of up to 40 pictures: anyone with its link can see them, until you delete it or 60 days after the event. If someone has lost their link, search for their name and press Copy link. "Entries go to" decides which event a new entry is filed under; on Automatic it is the one event running right now, and none while there are several or none at all.</p>
+                                        <p class="admin-hint">Entries from Event Submission on the console's Contact page, newest first. Only admins see them, except a submission's pictures, which anyone with its link can see until you delete it or 60 days after the event. Lost link? Find their name and press Copy link.</p>
                                     </div>
                                     <div class="admin-activity-controls">
                                         <span class="admin-hint se-updated" id="entries-updated"></span>
@@ -1717,6 +1732,10 @@
                                 <!-- One picture or an album, an event at a time (11 Dec 2026). -->
                                 <div class="ctl-row ee-open" id="entries-kind"></div>
                                 <div class="se-filters" id="entries-filters"></div>
+                                <!-- The viewed event's results (16 Dec 2026): its top places,
+                                     how many winners the wheel picks, and what a wheel winner's
+                                     link says. Shown while one event is picked above. -->
+                                <div class="ee-results" id="entries-results" hidden></div>
                                 <!-- Out of the filters, which are redrawn: the typing would be lost. -->
                                 <input type="search" class="ctl-input ee-find" id="entries-find" maxlength="60" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Find an entrant by name" aria-label="Find an entrant by name">
                                 <div class="chrome-list admin-list-fill" id="entries-list"></div>
@@ -1786,7 +1805,7 @@
          their section is first opened (2 Nov 2026, WIZARD_FILES and
          RECOLOUR_FILES there): most visits open neither. -->
     <script src="js/admin-address.js?v=3"></script>
-    <script src="js/admin.js?v=40"></script>
+    <script src="js/admin.js?v=41"></script>
     <script src="js/dead-ends.js?v=3"></script>
     <script src="js/admin-dead-ends.js?v=4"></script>
     <!-- The Guides panel's text format (the maze list and the formatting bar
@@ -1799,7 +1818,7 @@
     <script src="js/admin-players.js?v=4"></script>
     <script src="js/wheel-draw.js?v=1"></script><!-- the wheel's drawing, spin and sound, shared with an article's replay (js/article-wheel.js) -->
     <script src="js/prize-wheel.js?v=7"></script><!-- the Prize Wheel, opened from Event Entries -->
-    <script src="js/admin-entries.js?v=10"></script>
+    <script src="js/admin-entries.js?v=13"></script>
     <script src="js/admin-pura-flags.js?v=3"></script><!-- Pura Panic's "Scores to look at" (netlify/functions/pura-flags.js) -->
     <script src="js/password-field.js?v=3"></script>
     <script src="js/glyph-palette.js?v=3"></script>
