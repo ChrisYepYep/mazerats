@@ -253,7 +253,8 @@
         if (n) {
             // the slice's height where a long name's inner end sits caps it
             const base = Math.min(22, (TAU / n) * (inner + room * 0.4) * 0.72);
-            const size = nameSize(ctx, names, base, room);
+            // Too thin a slice for any name (a few hundred on the wheel): none measured or drawn.
+            const size = base >= 7 ? nameSize(ctx, names, base, room) : 0;
             if (size >= 7) sp.forEach(([a0, a1], i) => {
                 const am = (a0 + a1) / 2 - Math.PI / 2;
                 ctx.save();
@@ -553,7 +554,10 @@
        were on the wheel where there are names enough, in an order shuffled
        from the draw's id (so the same each time), and marked `rebuilt` so
        the article can say so. Returns the object, or null. */
-    const SNAP_MAX = 400;
+    /* The spin's own limit (16 Dec 2026, the stress test): at 400, a draw of
+       658 entrants was rebuilt with other names. Past about 400 drawDisk
+       leaves the names off, but the slices are the ones that spun. */
+    const SNAP_MAX = 2000;
     // One line of text, as the server's checks want it (no control characters, trimmed).
     const oneLine = (s, max) => String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
     function snapshot(row, title, now) {

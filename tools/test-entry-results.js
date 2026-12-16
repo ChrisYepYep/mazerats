@@ -27,6 +27,7 @@ const test = (v, c) => {
             if (op === "$lt") return v !== undefined && v !== null && v < x;
             if (op === "$regex") return typeof v === "string" && new RegExp(x, c.$options || "").test(v);
             if (op === "$options") return true;
+            if (op === "$type") return x === "string" ? typeof v === "string" : x === "date" ? v instanceof Date : false;
             throw new Error("fake db: no " + op);
         });
     }

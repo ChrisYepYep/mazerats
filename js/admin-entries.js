@@ -669,7 +669,9 @@
         box.textContent = "";
         box.classList.remove("is-missing");
         const album = liveAlbum(entry);
-        const key = entry.image && entry.image.key;
+        /* A single entry's small copy when it has one (16 Dec 2026): the list
+           needs no 4MB picture. The preview still loads the full one. */
+        const key = entry.image && (entry.image.smallKey || entry.image.key);
         const im = document.createElement("img");
         im.alt = label;
         im.decoding = "async";
@@ -686,8 +688,10 @@
             return;
         }
         box.appendChild(im);
+        const full = entry.image.key;
         box._fill = () => {
-            imageUrl(key).then(url => { im.src = url; }).catch(err => {
+            // A small copy that can't be read falls back to the full picture.
+            imageUrl(key).catch(err => (key !== full && full && !(err && err.status === 401) ? imageUrl(full) : Promise.reject(err))).then(url => { im.src = url; }).catch(err => {
                 if (sessionGone(err)) return;
                 box.classList.add("is-missing");
                 box.textContent = "gone";
@@ -700,7 +704,7 @@
        are let go (16 Dec 2026, the stress test: paging through 500 kept them
        all, a gigabyte or two). */
     function pruneImages() {
-        const keep = new Set(entries.map(e => e.image && e.image.key).filter(Boolean));
+        const keep = new Set(entries.flatMap(e => (e.image ? [e.image.key, e.image.smallKey] : [])).filter(Boolean));
         Array.from(imageUrls.keys()).forEach(k => { if (!keep.has(k)) dropImage(k); });
     }
 
@@ -1435,6 +1439,7 @@
             await Api.deleteEventEntry(token(), entry.id);
             if (mine !== sessionNo) return;
             if (entry.image && entry.image.key) dropImage(entry.image.key);
+            if (entry.image && entry.image.smallKey) dropImage(entry.image.smallKey);
             flash("Entry deleted.");
         } catch (err) {
             if (mine !== sessionNo) return;

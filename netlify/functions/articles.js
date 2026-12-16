@@ -88,7 +88,8 @@ const json = (statusCode, data) => ({
 });
 
 const LIMITS = { title: 120, summary: 300, body: 40000, caption: 200, gallery: 30, wnTitle: 120, wnText: 600, badge: 14 };
-const MAX_REQUEST = 160 * 1024;
+// The text plus a big draw's embed data (16 Dec 2026: EMBED_DATA_BYTES is 140 KB).
+const MAX_REQUEST = 320 * 1024;
 const STATUSES = ["draft", "published"];
 const BADGES = ["added", "updated", "news", "note", "custom"];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

@@ -334,7 +334,7 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
         if (e.target.closest("[data-signin]")) {
-            if (window.Account) Account.signIn();
+            signInKeepingForm();
             return;
         }
         if (e.target.id === "ci-back") { Console.showPage("contact"); return; }
@@ -714,6 +714,100 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (kind === "images") syncImageRow(row);
             });
         });
+    }
+
+    /* SIGNING IN FROM THE FORM (16 Dec 2026, the bug scan): the trip to
+       Discord used to come back with the console shut and the form gone.
+       It now comes back to #add-maze-info on the same page, which reopens
+       the form, and what was typed or chosen rides along in this tab's
+       sessionStorage. Picked files can't cross a page load, so when any
+       are picked (a picker kept through a sign-out) it says so first. */
+    const INFO_HASH = "#add-maze-info";
+    const INFO_KEPT = "mazerats_info_draft";
+
+    function formDraft() {
+        const val = id => { const el = document.getElementById(id); return el ? el.value : ""; };
+        return {
+            habbo: val("ci-habbo"),
+            record: val("ci-record"),
+            newName: val("ci-new-name"),
+            rows: Array.from(infoBody.querySelectorAll(".console-info-item")).map(row => {
+                const v = row.querySelector(".console-info-value");
+                return { kind: row.querySelector(".console-info-kind").value, value: v ? v.value : "" };
+            })
+        };
+    }
+
+    async function signInKeepingForm() {
+        if (!window.Account) return;
+        const picked = Array.from(infoBody.querySelectorAll(".console-file"))
+            .reduce((n, f) => n + (f.files ? f.files.length : 0), 0);
+        if (picked && typeof Account.notice === "function") {
+            const go = await Account.notice({
+                title: "Sign In",
+                html: `<p class="notice-lines">Signing in takes you to Discord and back. What you've typed comes back with you, but ${picked === 1 ? "your picture" : `your ${picked} pictures`} will need picking again.</p>`,
+                actions: [{ label: "Sign in", value: "go", lead: true }, { label: "Stay here", value: "stay" }]
+            });
+            if (go !== "go") return;
+        }
+        try { sessionStorage.setItem(INFO_KEPT, JSON.stringify(formDraft())); } catch (e) { /* storage refused: a fresh form */ }
+        // The page that makes the trip: the whole one, from a frame of the
+        // site's own (as Account.signIn does), whose own form reopens.
+        let at = location;
+        try { if (window.top !== window && window.top.location.origin === location.origin) at = window.top.location; } catch (e) { /* another site's frame */ }
+        Account.signIn(at.pathname + at.search + INFO_HASH);
+    }
+
+    const draftStr = (v, most) => (typeof v === "string" ? v.slice(0, most) : "");
+    function restoreDraft(d) {
+        const habbo = document.getElementById("ci-habbo");
+        if (habbo && !habbo.value) habbo.value = draftStr(d.habbo, 60);
+        const sel = document.getElementById("ci-record");
+        const record = draftStr(d.record, 300);
+        const listed = () => !!sel && Array.from(sel.options).some(o => o.value === record);
+        /* The rows' kinds follow the record, so they wait for it to be in
+           the list: the archive may still be loading (openInfo fills the
+           list in once it lands, before this). */
+        const mp = data();
+        if (record && !listed() && mp && !archiveIn(mp)) {
+            archiveWait(mp).then(() => { if (document.getElementById("ci-record") === sel) restoreRest(d, sel, record, listed()); });
+            return;
+        }
+        restoreRest(d, sel, record, listed());
+    }
+    function restoreRest(d, sel, record, listed) {
+        const str = draftStr;
+        if (sel && record && listed) sel.value = record;
+        const newName = document.getElementById("ci-new-name");
+        if (newName) newName.value = str(d.newName, DeadEnds.NEW_NAME_MAX);
+        syncNewName();
+        const rows = Array.isArray(d.rows) ? d.rows.slice(0, DeadEnds.LEAD_ITEMS_MAX) : [];
+        const type = currentType();
+        const usable = rows.filter(r => r && (r.kind === "" || DeadEnds.isLeadKind(type, r.kind)));
+        if (!usable.length) return;
+        const items = document.getElementById("ci-items");
+        items.innerHTML = usable.map(r => rowHtml(r.kind || "")).join("");
+        Array.from(items.children).forEach((row, i) => {
+            const v = row.querySelector(".console-info-value");
+            if (!v) return;
+            const want = str(usable[i].value, DeadEnds.LEAD_ITEM_MAX);
+            if (v.tagName === "SELECT" && !Array.from(v.options).some(o => o.value === want)) return;
+            v.value = want;
+        });
+        syncRemoveButtons();
+    }
+
+    if (location.hash === INFO_HASH) {
+        let d = null;
+        try {
+            d = JSON.parse(sessionStorage.getItem(INFO_KEPT) || "null");
+            sessionStorage.removeItem(INFO_KEPT);
+        } catch (e) { d = null; }
+        try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) { /* a sandboxed frame */ }
+        const record = d && typeof d.record === "string" ? d.record : "";
+        const at = record.indexOf(":");
+        openInfo(at > 0 ? { type: record.slice(0, at), id: record.slice(at + 1) } : null);
+        if (d && typeof d === "object") restoreDraft(d);
     }
 
     // The list follows the flags if they arrive while it is on screen.

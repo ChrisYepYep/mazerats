@@ -50,8 +50,10 @@ const DRAFT_MS = 2 * 60 * 60 * 1000;
 const DRAFTS_MINE = 4;
 const DRAFTS_NET = 12;
 /* Forty pictures at the 4MB limit is 160MB, and an entrant has two goes at an
-   event. The site's own ceiling is what a whole launch night could send. */
-const QUOTA = { sender: 400 * 1024 * 1024, site: 10 * 1024 * 1024 * 1024, kind: "a" };
+   event. The site's own ceiling is what a whole launch night could send:
+   40GB since 16 Dec 2026 (the stress test), as 500 entrants of forty
+   pictures at about 1MB is 20GB, and 10GB told half of them the site was full. */
+const QUOTA = { sender: 400 * 1024 * 1024, site: 40 * 1024 * 1024 * 1024, kind: "a" };
 const MINE_MAX = 50;
 const ID = /^[0-9a-f-]{36}$/;
 const UNSAVED = "Your pictures couldn't be saved just now. Try again in a minute.";
@@ -115,6 +117,15 @@ async function start(event, db, body) {
         createdAt: new Date()
     };
     await drafts.insertOne(draft);
+    /* Counted again now it's in (16 Dec 2026, the stress test): ten started at
+       once all counted none before them and opened 5 to 9. The earliest keep
+       theirs (event-entries.js keepsPlace); the rest are taken back. */
+    const kept = (!mine || await E.keepsPlace(drafts, mine, draft.id, DRAFTS_MINE)) &&
+        (!net || await E.keepsPlace(drafts, { ...open, net }, draft.id, DRAFTS_NET));
+    if (!kept) {
+        await drafts.deleteOne({ id: draft.id });
+        return json(429, { error: BUSY });
+    }
     return json(201, { id: draft.id, secret: draft.secret });
 }
 
@@ -156,7 +167,12 @@ async function picture(event, db, body) {
     const little = littleSniff ? strip(littleRaw, littleSniff.mime) : null;
     const littleKind = little ? littleSniff : null;
 
-    const quota = await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, clean.length, QUOTA);
+    /* A picture sent again (the console retries one whose answer was lost) is
+       counted for only what it adds (16 Dec 2026, the bug scan): it replaces
+       the one already written, which was counted when it came. */
+    const before = draft.pictures && draft.pictures[n] && Number(draft.pictures[n].bytes) > 0 ? Number(draft.pictures[n].bytes) : 0;
+    const charge = Math.max(0, clean.length - before);
+    const quota = charge ? await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, charge, QUOTA) : () => Promise.resolve();
     if (typeof quota !== "function") {
         return json(429, { error: quota.over === "site" ? "Lots of pictures have arrived today, so the site is full up for now. Try again later."
             : "That's as many pictures as can be sent today. Try again tomorrow." });
@@ -234,15 +250,18 @@ async function finish(event, db, body) {
         if (row && row.album) return answer(row);
         throw e;
     }
+    /* Taken back, the entrant's other entry is marked again (16 Dec 2026, the
+       stress test): it may have been marked the correction of this one. */
+    const takeBack = () => entries.deleteOne({ id: entry.id }).then(() => caps.remark().catch(() => {}));
     let over;
     try {
         over = await caps.after(entry);
     } catch (e) {
-        await entries.deleteOne({ id: entry.id }).catch(() => {});
+        await takeBack().catch(() => {});
         throw e;
     }
     // Its pictures go with the draft, at the next sweep.
-    if (over) { await entries.deleteOne({ id: entry.id }); return over; }
+    if (over) { await takeBack(); return over; }
     await drafts.updateOne({ id: draft.id }, { $set: { done: true } }).catch(() => {});
     return answer(entry);
 }

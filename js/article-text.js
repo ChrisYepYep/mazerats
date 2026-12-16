@@ -555,7 +555,7 @@
         SCRIPTS: {
             video: "js/article-video.js?v=2",
             // A prize-wheel draw's replay (it loads js/wheel-draw.js and its stylesheet itself).
-            wheel: "js/article-wheel.js?v=4"
+            wheel: "js/article-wheel.js?v=5"
         },
         register(type, def) {
             if (typeof type !== "string" || !/^[a-z][a-z0-9-]{0,23}$/.test(type)) return;

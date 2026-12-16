@@ -71,7 +71,8 @@ const EMBEDS = {
    `rebuilt` for a draw from before the wheel recorded itself (see
    WheelDraw.snapshot). Limits as event-entries.js's REPLAY_MAX,
    HABBO_NAME_MAX and PRIZE_MAX. */
-const WHEEL_SLICES = 400, WHEEL_NAME = 60, WHEEL_COLOURS = 5;
+/* 2,000 as the wheel itself (16 Dec 2026): draws keep their replay up to that. */
+const WHEEL_SLICES = 2000, WHEEL_NAME = 60, WHEEL_COLOURS = 5;
 const TAU = Math.PI * 2;
 // Control characters, and any space but a plain one (a line or paragraph separator, a tab).
 const CONTROL = /[\u0000-\u001f\u007f]|[^\S ]/;
@@ -106,7 +107,8 @@ function wheelData(v) {
 }
 
 const EMBED_DATA_MAX = 20;
-const EMBED_DATA_BYTES = 48 * 1024;
+// Room for a 2,000-name draw (16 Dec 2026); 657 real names are about 9 KB.
+const EMBED_DATA_BYTES = 140 * 1024;
 
 /* Every embed in a body checked against EMBEDS, and embedData cleaned
    against them. `blocks` is ArticleText.embeds(body). Returns

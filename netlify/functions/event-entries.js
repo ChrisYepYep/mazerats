@@ -38,6 +38,12 @@
         most — the form shrinks a bigger one before it sends. One request,
         not an upload and then an entry as Add Maze Info does: there is only
         ever one picture, and 4MB of it fits a function's 6MB body.
+        Read through and cleaned of its notes (Exif, GPS) as a submission's
+        pictures are (_strip-image.js, 16 Dec 2026); one that doesn't read
+        is refused. `small` (16 Dec 2026, optional): the page's own little
+        copy for the Warren's list, made as js/console-album.js makes a
+        submission's, 120KB at most; kept beside the picture as
+        image.smallKey, and left out (not refused) if it isn't a fair one.
         `website` is the honeypot. `clientRef` makes a retry the same entry
         (see handlePost). Signed in or not — a signed-in entrant's Discord
         account is recorded from the session, never from the body.
@@ -123,6 +129,7 @@ const { clientIp, clientNet, forgetOldAddresses } = require("./_net");
 const { writeRefusal } = require("./_bans");
 const { SECURITY_HEADERS } = require("./_headers");
 const { imagesStore } = require("./_images");
+const { strip } = require("./_strip-image");
 const { notifyPlayers } = require("./notifications");
 const Albums = require("./_albums");
 const { spanOf } = Albums;
@@ -192,8 +199,12 @@ const DRAWS_PER_EVENT = 2000;
 const ENTRY_IDS_MAX = NAMES_MAX;
 const DRAW_REASONS = ["respin", "absent"];
 /* A draw's replay (2 Nov 2026): kept for no more slices than this
-   (js/wheel-draw.js's SNAP_MAX; past it the names are too small to draw). */
-const REPLAY_MAX = 400;
+   (js/wheel-draw.js's SNAP_MAX). The wheel's own limit since 16 Dec 2026
+   (the stress test): at 400, a draw of 658 entrants kept none, and an
+   article's "Watch the draw" showed a rebuilt wheel with other names. Past
+   about 400 the drawer leaves the names off; the slices are still the ones
+   that spun. */
+const REPLAY_MAX = 2000;
 const DRAW_ID = /^[A-Za-z0-9-]{8,64}$/;
 const ENTRY_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -205,19 +216,26 @@ const ENTRY_ID = /^[A-Za-z0-9_-]{1,64}$/;
    too, per sender and for the whole site, on the same one-round-trip counter
    dead-end-leads.js keeps for its uploads. Raised (30 Sept 2026, the
    owner's): 5 in ten minutes a network, 600 an hour for the site — a
-   launch-night event can have a room full of entrants on one address. */
+   launch-night event can have a room full of entrants on one address.
+   2,000 an hour (16 Dec 2026, the stress test): with ~570 entries in an hour
+   (500 submissions and their corrections) only 31 of the next 100 got in. */
 const WINDOW_MS = 10 * 60 * 1000;
 const WINDOW_LIMIT = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAY_LIMIT = 10;
-const GLOBAL_PER_HOUR = 600;
+const GLOBAL_PER_HOUR = 2000;
 /* Per network over ALL its entries, signed in or not (1 Oct 2026, the
    owner's numbers). Looser than an account's own, so a household or a LAN
    party still fits; a farm of alt Discord accounts on one address doesn't. */
 const NET_WINDOW_LIMIT = 15;
 const NET_DAY_LIMIT = 40;
 const SENDER_BYTES_PER_DAY = 40 * 1024 * 1024;
-const GLOBAL_BYTES_PER_DAY = 400 * 1024 * 1024;
+// 2GB (16 Dec 2026, the stress test): 400MB was 100-400 screenshots for the whole site.
+const GLOBAL_BYTES_PER_DAY = 2 * 1024 * 1024 * 1024;
+/* A sender's own day of bytes used up. It was capsFor's TOO_MANY_TODAY, which
+   handlePost can't see (16 Dec 2026, the bug scan: the refusal threw, and
+   the entrant got "Something went wrong"). */
+const SENDER_FULL_TODAY = "That's as many entries as can be sent today. Try again tomorrow.";
 // Entries one entrant may make for one event: theirs, and a correction.
 const EVENT_ENTRIES = 2;
 /* Signed-out entries one network may make for one event (scan 18 Nov
@@ -237,6 +255,20 @@ const SIGNATURES = [
     { mime: "image/jpeg", ext: "jpg",  test: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff }
 ];
 const sniff = (buffer) => SIGNATURES.find(s => s.test(buffer)) || null;
+
+/* A single entry's small copy (16 Dec 2026): { bytes, kind }, or null for
+   none or one that isn't a fair picture. Held to a submission's rules
+   (event-albums.js SMALL_MAX) and cleaned the same way. */
+const SMALL_MAX = 120 * 1024;
+function smallCopy(dataUrl) {
+    const m = /^data:[^;,]+;base64,([A-Za-z0-9+/=]*)$/.exec(text(dataUrl));
+    if (!m) return null;
+    const raw = Buffer.from(m[1], "base64");
+    if (!raw.length || raw.length > SMALL_MAX) return null;
+    const kind = sniff(raw);
+    const bytes = kind ? strip(raw, kind.mime) : null;
+    return bytes ? { bytes, kind } : null;
+}
 
 // A quiet success for the honeypot, as contact.js gives one.
 const decoy = () => json(201, { id: crypto.randomUUID(), status: "new", event: null });
@@ -383,12 +415,15 @@ function windowOf(ev, times) {
     return { start, end };
 }
 
-async function currentEvent(db) {
-    const config = await readConfig(db);
+/* `known`: the config and entry times when the caller has read them already
+   (16 Dec 2026, the bug scan: one entry's send read the config three times
+   and the times twice). */
+async function currentEvent(db, known) {
+    const config = known && known.config ? known.config : await readConfig(db);
     if (config.mode === "none" || config.mode === "closed") return null;
     const events = db.collection("events");
     const shape = { projection: { _id: 0, id: 1, title: 1, date: 1, endDate: 1 } };
-    const times = await entryTimes(db);
+    const times = known && known.times ? known.times : await entryTimes(db);
     if (config.mode === "event") {
         const ev = config.eventId ? await events.findOne({ id: config.eventId }, shape) : null;
         // Chosen, then deleted: nothing, rather than an id nobody can read.
@@ -429,7 +464,7 @@ async function currentEvent(db) {
        with an opening time set was decided above (open, or not yet), and was
        taken here by its archive dates all the same, before its set time; one
        with only a closing time set kept taking entries past it. */
-    const live = (await events.find({}, shape).toArray()).filter(ev => {
+    const live = (await events.find(recentFilter(now), shape).limit(RECENT_MAX).toArray()).filter(ev => {
         if (!ev || !ev.id) return false;
         const own = times[ev.id];
         if (!own) return isLive(ev, now);
@@ -452,25 +487,46 @@ async function currentEvent(db) {
     return { id: pick.id, title: pick.title || pick.id };
 }
 
+/* The events that could be running now, not the whole archive (16 Dec 2026,
+   the bug scan: every send read every event). Dates are stored as text, an
+   instant with its zone ("…T19:05:00Z", or "+01:00"), so they are compared as
+   text with two days to spare: a zone moves the text by fourteen hours at
+   most. An event live now ends after now, or (with no usable end) started in
+   the last three hours, so one of its two dates is within the two days.
+   Anything that isn't such text (a date stored as a date, an old wording)
+   is read too, and judged by isLive as before. */
+const RECENT_MAX = 1000;
+function recentFilter(now) {
+    const since = new Date(now - 2 * DAY_MS).toISOString();
+    return { $or: [
+        { endDate: { $gte: since } },
+        { date: { $gte: since } },
+        { date: { $type: "date" } },
+        { endDate: { $type: "date" } }
+    ] };
+}
+
 /* Whether an entry can be made now, under which event, and whether it takes
    an album: { ev, album, closed, message }. Closed by the Warren, or a
    picked event that hasn't started or has ended (see currentEvent), whose
    words say which. */
 async function entryState(db) {
-    if ((await readConfig(db)).mode === "closed") return { ev: null, album: false, closed: true, message: CLOSED };
-    const ev = await currentEvent(db);
+    const [config, times] = await Promise.all([readConfig(db), entryTimes(db)]);
+    if (config.mode === "closed") return { ev: null, album: false, closed: true, message: CLOSED };
+    const known = { config, times };
+    const ev = await currentEvent(db, known);
     const album = await Albums.takesAlbums(db, ev);
     if (ev && ev.shut === "before") {
         return { ev, album, closed: true, message: ev.quiet ? `Entries for ${ev.title} aren't open yet.` : `Entries for ${ev.title} open at ${utcWhen(Date.parse(ev.opensAt))}.` };
     }
     if (ev && ev.shut === "after") return { ev, album, closed: true, message: `Entries for ${ev.title} have closed.` };
-    return { ev, album, closed: false, message: "", nextAt: await nextOpening(db) };
+    return { ev, album, closed: false, message: "", nextAt: await nextOpening(db, known) };
 }
 /* On Automatic, the next set opening time to come (16 Dec 2026), so a form
    left open asks again then. null when there is none. */
-async function nextOpening(db) {
-    if ((await readConfig(db)).mode !== "auto") return null;
-    const times = await entryTimes(db);
+async function nextOpening(db, known) {
+    if ((known && known.config ? known.config : await readConfig(db)).mode !== "auto") return null;
+    const times = known && known.times ? known.times : await entryTimes(db);
     const now = Date.now();
     const next = Object.values(times).map(t => (t.opensAt ? Date.parse(t.opensAt) : NaN)).filter(t => Number.isFinite(t) && t > now).sort((a, b) => a - b)[0];
     return next ? new Date(next).toISOString() : null;
@@ -600,7 +656,7 @@ function capsFor(db, { player, net, ev, habboName }) {
     const netForEvent = ev && !player && net ? { eventId: ev.id, from: null, net } : null;
     const countNetForEvent = () => (netForEvent ? entries.countDocuments(netForEvent) : Promise.resolve(0));
     const NET_EVENT_FULL = ev ? `That's as many entries for ${ev.title} as can be sent from this network without signing in. Sign in to send yours.` : "";
-    return {
+    const caps = {
         nameKey,
         async before() {
             // Cheap early refusals; the real checks follow the insert below.
@@ -619,26 +675,61 @@ function capsFor(db, { player, net, ev, habboName }) {
             if (await countNet(WINDOW_MS) > NET_WINDOW_LIMIT) return json(429, { error: NET_TOO_MANY });
             if (await countNet(DAY_MS) > NET_DAY_LIMIT) return json(429, { error: NET_TOO_MANY_TODAY });
             if (await countAll() > GLOBAL_PER_HOUR) return json(429, { error: BUSY });
-            if (await countForEvent() > EVENT_ENTRIES) return json(429, { error: EVENT_FULL, eventFull: true });
+            if (mineForEvent && !(await keepsPlace(entries, mineForEvent, entry.id, EVENT_ENTRIES))) return json(429, { error: EVENT_FULL, eventFull: true });
             if (await countNetForEvent() > NET_EVENT_ENTRIES) return json(429, { error: NET_EVENT_FULL, eventFull: true });
             /* WHICH IS THE CORRECTION, decided now the row is in (scan 18 Nov
                evening). Two sends at the same moment both counted no entry
                before their insert, so neither was marked. Of this entrant's rows
                for the event, the earliest (by time, then id, the same order for
                every request) is the entry and any other the correction. */
-            if (ev && mineForEvent) {
-                const mineRows = await entries.find(mineForEvent, { projection: { _id: 0, id: 1, createdAt: 1 } })
-                    .sort({ createdAt: 1, id: 1 }).limit(EVENT_ENTRIES + 1).toArray();
-                const first = mineRows.length && mineRows[0].id === entry.id;
-                const correction = !first && mineRows.some(r => r.id === entry.id);
-                if (correction !== (entry.correction === true)) {
-                    await entries.updateOne({ id: entry.id }, correction ? { $set: { correction: true } } : { $unset: { correction: "" } });
-                    if (correction) entry.correction = true; else delete entry.correction;
-                }
+            const marks = await caps.remark();
+            if (marks.has(entry.id)) {
+                if (marks.get(entry.id)) entry.correction = true; else delete entry.correction;
             }
             return null;
+        },
+        /* Every row of the entrant's for the event marked again: the earliest
+           the entry, the rest corrections. Also called once a row is taken back
+           (16 Dec 2026, the stress test): a refused third could leave both
+           kept rows marked Correction. Answers id -> correction. */
+        async remark() {
+            const out = new Map();
+            if (!ev || !mineForEvent) return out;
+            const mineRows = await entries.find(mineForEvent, { projection: { _id: 0, id: 1, createdAt: 1, correction: 1 } })
+                .sort({ createdAt: 1, id: 1 }).limit(EVENT_ENTRIES + 4).toArray();
+            for (let i = 0; i < mineRows.length; i++) {
+                const r = mineRows[i], correction = i > 0;
+                out.set(r.id, correction);
+                if (correction !== (r.correction === true)) {
+                    await entries.updateOne({ id: r.id }, correction ? { $set: { correction: true } } : { $unset: { correction: "" } });
+                }
+            }
+            return out;
         }
     };
+    return caps;
+}
+
+/* WHO KEEPS THEIR PLACE when one entrant sends several at once (16 Dec 2026,
+   the stress test). Counting after the insert held the limit, but every row
+   of a burst saw the others and was refused, so an entrant could keep only
+   one of their two, or none. Now the earliest `limit` rows (by time, then
+   id: the same order for every request) keep theirs: a row past them is
+   refused at once, and a row within them waits for the rows after it to be
+   taken back. It is still kept only once it has seen no more than `limit`
+   rows after its own insert, which is what holds the limit; past the wait it
+   is refused, as before. */
+const PLACE_TRIES = 12;
+async function keepsPlace(col, filter, id, limit) {
+    for (let go = 0; ; go++) {
+        const rows = await col.find(filter, { projection: { _id: 0, id: 1, createdAt: 1 } })
+            .sort({ createdAt: 1, id: 1 }).limit(limit * 4 + 8).toArray();
+        const rank = rows.findIndex(r => r.id === id);
+        if (rank < 0) return false;
+        if (rows.length <= limit) return true;
+        if (rank >= limit || go >= PLACE_TRIES) return false;
+        await new Promise(r => setTimeout(r, 40 + Math.floor(Math.random() * 60)));
+    }
 }
 
 async function handlePost(event, db) {
@@ -683,6 +774,15 @@ async function handlePost(event, db) {
     if (buffer.length > IMAGE_MAX_BYTES) return json(400, { error: "That picture is too big. Keep it under 4MB." });
     const kind = sniff(buffer);
     if (!kind) return json(400, { error: "Pictures only: PNG or JPG." });
+    /* Read through and cleaned as a submission's pictures are (16 Dec 2026,
+       the bug scan): a JPEG's first three bytes and junk after them was
+       taken, and a phone's photo kept where it was taken (Exif/GPS). */
+    const clean = strip(buffer, kind.mime);
+    if (!clean) return json(400, { error: "That picture couldn't be read. Use a PNG or JPG." });
+    /* The page's own little copy for the Warren's list (16 Dec 2026), made as
+       js/console-album.js makes a submission's; left out if it isn't a fair
+       one, and the list then shows the full picture as before. */
+    const small = smallCopy(body.small);
 
     const ip = clientIp(event);
     const net = clientNet(event);
@@ -729,14 +829,16 @@ async function handlePost(event, db) {
     const refused = await caps.before();
     if (refused) return refused;
     const day = new Date().toISOString().slice(0, 10);
-    const key = `${KEY_PREFIX}${day}/${crypto.randomUUID()}.${kind.ext}`;
+    const stem = `${KEY_PREFIX}${day}/${crypto.randomUUID()}`;
+    const key = `${stem}.${kind.ext}`;
+    const smallKey = small ? `${stem}-t.${small.kind.ext}` : null;
     const entry = {
         id: crypto.randomUUID(),
         habboName,
         nameKey: caps.nameKey,
         eventId: ev ? ev.id : null,
         eventTitle: ev ? ev.title : null,
-        image: { key, contentType: kind.mime, bytes: buffer.length },
+        image: { key, contentType: kind.mime, bytes: clean.length, ...(smallKey ? { smallKey } : {}) },
         // From the session, never the body — see contact.js.
         from: player ? { id: player.id, name: player.name, username: player.username || null, nick: player.nick || null, verified: true } : null,
         ip,
@@ -759,7 +861,10 @@ async function handlePost(event, db) {
         if (!prior) throw e;
         return answer(prior, 200);
     }
-    const takeBack = () => entries.deleteOne({ id: entry.id });
+    /* Taken back, the entrant's other entry for the event is marked again
+       (16 Dec 2026, the stress test): it may have been marked the correction
+       of this one. */
+    const takeBack = () => entries.deleteOne({ id: entry.id }).then(() => caps.remark().catch(() => {}));
     /* A failure in any of these (4 Nov 2026, the bug scan) left the row behind
        with no picture: it is taken back on the way out, as a refusal is. If the
        take-back fails too, the next send of this clientRef finds it above. */
@@ -768,23 +873,29 @@ async function handlePost(event, db) {
         const over = await caps.after(entry);
         if (over) { await takeBack(); return over; }
         const quotaKey = player ? `p:${player.id}` : net;
-        const quota = await withinByteQuota(db, quotaKey, buffer.length);
+        const quota = await withinByteQuota(db, quotaKey, clean.length);
         if (typeof quota !== "function") {
             await takeBack();
             /* The site's whole day being full is not the sender's limit (scan
                18 Nov evening): it was answered with their own TOO_MANY_TODAY. */
-            return json(429, { error: quota && quota.over === "site" ? "Lots of entries have arrived today, so the site is full up for now. Try again later." : TOO_MANY_TODAY });
+            return json(429, { error: quota && quota.over === "site" ? "Lots of entries have arrived today, so the site is full up for now. Try again later." : SENDER_FULL_TODAY });
         }
         refundBytes = quota;
     } catch (e) {
         await takeBack().catch(() => {});
         throw e;
     }
+    const store = imagesStore();
     try {
-        await imagesStore().set(key, buffer, { metadata: { contentType: kind.mime } });
+        await Promise.all([
+            store.set(key, clean, { metadata: { contentType: kind.mime } }),
+            smallKey ? store.set(smallKey, small.bytes, { metadata: { contentType: small.kind.mime } }) : null
+        ]);
     } catch (e) {
         await takeBack().catch(() => {});
         await refundBytes();
+        // Whichever of the two did arrive is litter nothing else would sweep.
+        await Promise.all([key, smallKey].filter(Boolean).map(k => store.delete(k))).catch(() => {});
         /* The store not answering is an outage to wait out, said as one (1
            Oct 2026): rethrown, it reached the handler's 500 "Something went
            wrong with that entry", which reads as the entrant's fault and
@@ -1272,7 +1383,7 @@ async function handleDrawList(event, db, q) {
     if (!(await hasAccount(event))) return UNAUTHORIZED;
     const eventId = wheelEvent(q.event);
     if (eventId === undefined) return json(400, { error: "Which event?" });
-    // Without the replays: up to 400 names each, read one at a time (handleDrawOne).
+    // Without the replays: up to REPLAY_MAX names each, read one at a time (handleDrawOne).
     const draws = await db.collection(DRAWS).find({ eventId }, { projection: { _id: 0, replay: 0 } })
         .sort({ drawnAt: -1 }).limit(DRAW_LIST).toArray();
     return json(200, { draws });
@@ -1385,7 +1496,7 @@ async function handleSpin(event, db, q) {
     const row = {
         id, eventId, name: winner.name, entryIds: winner.entryIds, byHand: !winner.entryIds.length, onWheel: n,
         leftOutWinners: body.leftOutWinners === true, prize,
-        // The wheel as it spun, for an article's replay (at most REPLAY_MAX slices, as before).
+        // The wheel as it spun, for an article's replay (at most REPLAY_MAX slices, the spin's own limit).
         ...(n <= REPLAY_MAX ? { replay: {
             names: slices.map(s => s.name), colours: slices.map((s, i) => WheelDrawShared.jewelIndex(i, n)),
             win, from, where, turns, decel
@@ -1553,15 +1664,17 @@ exports.handler = async (event) => {
         const row = await entries.findOne({ id }, { projection: { _id: 0, id: 1, image: 1, album: 1 } });
         if (!row) return json(404, { error: "No such entry" });
         const key = row.image && typeof row.image.key === "string" ? row.image.key : "";
+        // A single entry's small copy (16 Dec 2026) goes with it.
+        const smallKey = row.image && typeof row.image.smallKey === "string" && row.image.smallKey.startsWith(KEY_PREFIX) ? row.image.smallKey : "";
         /* A failed delete keeps the row (30 Sept 2026). The store answers a
            key that is already gone without throwing, so a throw here is the
            store being unreachable — and carrying on to delete the row made
            exactly the orphan the order above exists to prevent. The Warren
            says "Not deleted", and pressing Delete again finishes it. */
-        if (row.album || key.startsWith(KEY_PREFIX)) {
+        if (row.album || key.startsWith(KEY_PREFIX) || smallKey) {
             try {
                 if (row.album) await Albums.deletePictures(imagesStore(), row.id, row.album.count);
-                else await imagesStore().delete(key);
+                else await Promise.all([key, smallKey].filter(k => k.startsWith(KEY_PREFIX)).map(k => imagesStore().delete(k)));
             } catch (e) {
                 console.error("event-entries: picture delete failed", key, e && e.message);
                 return json(503, { error: "The picture couldn't be deleted just now. Try again in a minute." });
@@ -1593,4 +1706,4 @@ exports.standingOf = standingOf;
 exports.standingFor = standingFor;
 exports.resultsOf = resultsOf;
 // For event-albums.js and album-sweep.js.
-Object.assign(exports, { COLLECTION, IMAGE_MAX_BYTES, BODY_MAX_CHARS, text, sniff, sameOrigin, ensureIndexes, entryState, withinByteQuota, habboNameOf, capsFor });
+Object.assign(exports, { COLLECTION, IMAGE_MAX_BYTES, BODY_MAX_CHARS, text, sniff, sameOrigin, ensureIndexes, entryState, withinByteQuota, habboNameOf, capsFor, keepsPlace });

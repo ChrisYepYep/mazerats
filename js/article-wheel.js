@@ -35,7 +35,7 @@
     if (!window.ArticleEmbeds) return;
 
     // Kept in step with the files, as a <script> tag's ?v= would be.
-    const DRAW_SRC = "/js/wheel-draw.js?v=1";
+    const DRAW_SRC = "/js/wheel-draw.js?v=2";
     const CSS_SRC = "/css/article-wheel.css?v=4";
     const MUTE_KEY = "mazerats_replay_muted";
     const SVG_NS = "http://www.w3.org/2000/svg";
@@ -542,9 +542,9 @@
         if (pick.snap.rebuilt) {
             /* Either cause (30 Nov 2026 scan, the owner's fix-all): a draw
                from before the wheel kept its slice order, or one of more
-               than 400 names, which the server never keeps the order of
-               (event-entries.js REPLAY_MAX). This named only the first. */
-            await ctx.tell("This draw's slice order wasn't recorded (it's from before the wheel kept one, or it had more than 400 names), so its replay is rebuilt: the real winner and prize, with the event's entrants as they are today in an order of their own. The article says so under the wheel.");
+               than 400 names drawn before 16 Dec 2026, when REPLAY_MAX
+               (event-entries.js) rose to 2,000. This named only the first. */
+            await ctx.tell("This draw's slice order wasn't recorded (it's from before the wheel kept one, or it had more than 400 names and was drawn before 16 Dec 2026), so its replay is rebuilt: the real winner and prize, with the event's entrants as they are today in an order of their own. The article says so under the wheel.");
         }
     }
 

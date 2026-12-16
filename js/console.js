@@ -391,6 +391,8 @@ document.addEventListener("DOMContentLoaded", () => {
         // opening it there showed an empty screen with no tab lit.
         if (!pages.entry) return;
         openConsole("entry");
+        // Back from Sign in on that page (entrySignIn): its name again.
+        restoreEntryName();
         try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) { /* a sandboxed frame */ }
     }
 
@@ -601,6 +603,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (contactFormReady) sendBtn.addEventListener("click", async () => {
         const message = messageInput.value.trim();
         if (!message) {
+            // Said too (16 Dec 2026, the bug scan), as Event Submission says
+            // a missing name: the focus alone was the only answer.
+            showStatus("Write your message first.", true);
             messageInput.focus();
             return;
         }
@@ -838,6 +843,45 @@ document.addEventListener("DOMContentLoaded", () => {
         setTimeout(() => entryStatus.scrollIntoView({ block: "nearest" }), 80);
     }
 
+    /* SIGNING IN FROM HERE (16 Dec 2026, the bug scan): the trip to Discord
+       used to come back to /home with the console shut, the typed Habbo name
+       and every picked picture gone. It now comes back to #submit-entry,
+       which reopens this page (openEntryFromHash), and the name rides along
+       in this tab's sessionStorage. A browser can't carry picked files over
+       a page load, so when there are some it says so first. */
+    const ENTRY_NAME_KEPT = "mazerats_entry_name";
+    async function entrySignIn() {
+        if (!window.Account) return;
+        const picked = entryAlbum
+            ? (window.EntryAlbum && typeof EntryAlbum.count === "function" ? EntryAlbum.count() : 0)
+            : (entryImage && entryImage.files ? entryImage.files.length : 0);
+        if (picked && typeof Account.notice === "function") {
+            const go = await Account.notice({
+                title: "Sign In",
+                html: `<p class="notice-lines">Signing in takes you to Discord and back. Your Habbo name comes back with you, but ${picked === 1 ? "your picture" : `your ${picked} pictures`} will need picking again.</p>`,
+                actions: [{ label: "Sign in", value: "go", lead: true }, { label: "Stay here", value: "stay" }]
+            });
+            if (go !== "go") return;
+        }
+        const name = entryUsername ? entryUsername.value.trim() : "";
+        try {
+            if (name) sessionStorage.setItem(ENTRY_NAME_KEPT, name);
+            else sessionStorage.removeItem(ENTRY_NAME_KEPT);
+        } catch (e) { /* storage refused: only the name is lost */ }
+        Account.signIn("/home#submit-entry");
+    }
+    // Back from that trip: the name put back, if the box is still empty.
+    function restoreEntryName() {
+        let kept = null;
+        try {
+            kept = sessionStorage.getItem(ENTRY_NAME_KEPT);
+            sessionStorage.removeItem(ENTRY_NAME_KEPT);
+        } catch (e) { return; }
+        if (!kept || !entryUsername || entryUsername.value) return;
+        const most = entryUsername.maxLength > 0 ? entryUsername.maxLength : 60;
+        entryUsername.value = kept.slice(0, most);
+    }
+
     function paintEntryIdentity(player) {
         if (!entrySignedAs) return;
         /* Shown signed out too (5 Oct 2026, the owner's wording): only an
@@ -865,7 +909,7 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.type = "button";
         btn.className = "console-link-btn";
         btn.textContent = "Sign in";
-        btn.addEventListener("click", () => { if (window.Account) Account.signIn(); });
+        btn.addEventListener("click", entrySignIn);
         entrySignedAs.append(btn, entryAlbum ? " to hear once it's approved and keep your link here." : " to hear once it's approved.");
         if (hadFocus) btn.focus({ preventScroll: true });
     }
@@ -1069,6 +1113,26 @@ document.addEventListener("DOMContentLoaded", () => {
         return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
     }
 
+    /* A SINGLE PICTURE'S LITTLE COPY (16 Dec 2026, the bug scan): sent with
+       the picture as `small`, made exactly as an album's are (EntryAlbum.
+       smallOf, js/console-album.js), so the Warren's list can show it rather
+       than the full picture. Left out when it can't be made, or when it
+       would take the request past the server's body limit (BODY_MAX_CHARS in
+       netlify/functions/event-entries.js: a 4MB picture is ~5.6MB as text,
+       and a little copy at most ~150KB more). An older server ignores it. */
+    const ENTRY_BODY_MAX = Math.floor(5.75 * 1024 * 1024);
+    async function sendSingleEntry(habboName, file, read) {
+        const dataUrl = await read(file);
+        let small = null;
+        if (window.EntryAlbum && typeof EntryAlbum.smallOf === "function") {
+            try { small = await EntryAlbum.smallOf(file); } catch (e) { small = null; }
+        }
+        const body = { habboName, dataUrl, website: entryHp.value, clientRef: entryRef };
+        // 4KB for the name, the ref and the JSON around them.
+        if (typeof small === "string" && dataUrl.length + small.length + 4096 <= ENTRY_BODY_MAX) body.small = small;
+        return Api.submitEventEntry(body);
+    }
+
     function clearEntryForm() {
         entryUsername.value = "";
         try { entryImage.value = ""; } catch (e) { /* some browsers refuse; harmless */ }
@@ -1159,7 +1223,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         habboName, website: entryHp.value, read,
                         say: text => { if (MazeConsole.stillSending("entry")) MazeConsole.sendingSay(text); }
                     })
-                    : await Api.submitEventEntry({ habboName, dataUrl: await read(file), website: entryHp.value, clientRef: entryRef });
+                    : await sendSingleEntry(habboName, file, read);
                 // Cleared either way, so a return visit starts fresh.
                 clearEntryForm();
                 /* Two entries an event (2 Oct 2026): the first says one more

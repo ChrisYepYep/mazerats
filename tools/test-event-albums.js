@@ -32,6 +32,7 @@ const test = (v, c) => {
             if (op === "$lte") return num(v) <= num(x);
             if (op === "$regex") return new RegExp(x, c.$options || "").test(v || "");
             if (op === "$options") return true;
+            if (op === "$type") return x === "string" ? typeof v === "string" : x === "date" ? v instanceof Date : false;
             throw new Error("the stand-in has no " + op);
         });
     }
@@ -296,6 +297,56 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
     assert.ok(blobs.has(one.image.key));
     assert.strictEqual((await call(E, "DELETE", { id: one.id }, undefined, { admin: true })).status, 200);
     assert.ok(!blobs.has(one.image.key));
+
+    // ---- a single picture is read through and cleaned too (16 Dec 2026)
+    const junk = Buffer.alloc(2000);
+    for (let i = 0; i < junk.length; i++) junk[i] = (i * 73 + 41) & 0xff;
+    junk[0] = 0x12;     // not a marker: the bytes after the first three can't be read as a JPEG's
+    r = await call(E, "POST", {}, { habboName: "Junk", dataUrl: url(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), junk])) }, { ip: "203.0.113.60" });
+    assert.strictEqual(r.status, 400, "a JPEG's first bytes and junk after them");
+    assert.strictEqual((await call(E, "POST", {}, { habboName: "Junk", dataUrl: url(png().subarray(0, 40), "image/png") }, { ip: "203.0.113.60" })).status, 400, "a PNG cut short");
+    assert.ok(!rows.event_entries.some(x => x.habboName === "Junk"), "nothing kept of either");
+    r = await call(E, "POST", {}, { habboName: "Clean", dataUrl: url(jpeg(6)), small: url(jpeg(3, "small")) }, { ip: "203.0.113.61" });
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    const cleanRow = rows.event_entries.find(x => x.habboName === "Clean");
+    const kept = blobs.get(cleanRow.image.key).data;
+    assert.ok(!kept.includes("SECRETGPS") && kept.includes("pixels"), "no notes kept on a single picture");
+    assert.ok(kept[kept.indexOf("Exif") + 6 + 8 + 2 + 9] === 6, "its turn kept");
+    assert.strictEqual(cleanRow.image.bytes, kept.length);
+    // ...with its small copy beside it, for the Warren's list
+    assert.ok(cleanRow.image.smallKey && cleanRow.image.smallKey.startsWith("entries/") && cleanRow.image.smallKey !== cleanRow.image.key);
+    const little = blobs.get(cleanRow.image.smallKey).data;
+    assert.ok(little.includes("small") && !little.includes("SECRETGPS"), "the small copy is cleaned too");
+    r = await call(E, "GET", { find: "Clean" }, undefined, { admin: true });
+    assert.strictEqual(r.body.entries[0].image.smallKey, cleanRow.image.smallKey, "the list has it");
+    assert.strictEqual((await call("image", "GET", { key: cleanRow.image.smallKey })).status === 200, false, "private, as the picture is");
+    assert.strictEqual((await call("image", "GET", { key: cleanRow.image.smallKey }, undefined, { admin: true })).status, 200);
+    r = await call(E, "POST", {}, { habboName: "NoSmall", dataUrl: url(png(), "image/png"), small: "data:image/png;base64,AAAA" }, { ip: "203.0.113.62" });
+    assert.strictEqual(r.status, 201, "a small copy that isn't fair is left out, not refused");
+    assert.ok(!("smallKey" in rows.event_entries.find(x => x.habboName === "NoSmall").image));
+    r = await call(E, "POST", {}, { habboName: "BigSmall", dataUrl: url(png(), "image/png"), small: url(jpeg(1, "x".repeat(130 * 1024))) }, { ip: "203.0.113.63" });
+    assert.strictEqual(r.status, 201); assert.ok(!("smallKey" in rows.event_entries.find(x => x.habboName === "BigSmall").image), "over 120KB left out");
+    assert.strictEqual((await call(E, "DELETE", { id: cleanRow.id }, undefined, { admin: true })).status, 200);
+    assert.ok(!blobs.has(cleanRow.image.key) && !blobs.has(cleanRow.image.smallKey), "both go with the entry");
+
+    // ---- a picture sent again is counted once (16 Dec 2026)
+    await call(E, "PUT", { action: "album", event: "ev1" }, { album: true }, { admin: true });
+    const quotaAll = () => (rows.event_entry_quotas || []).filter(q => /^a-all:/.test(q._id)).reduce((n, q) => n + q.bytes, 0);
+    const twice = (await start({ habboName: "Twice", count: 1 }, { ip: "203.0.113.70" })).body;
+    const q0 = quotaAll();
+    const again = { op: "picture", id: twice.id, secret: twice.secret, n: 1, dataUrl: url(jpeg(1)) };
+    assert.strictEqual((await call(A, "POST", {}, again, { ip: "203.0.113.70" })).status, 200);
+    const q1 = quotaAll();
+    assert.ok(q1 > q0);
+    assert.strictEqual((await call(A, "POST", {}, again, { ip: "203.0.113.70" })).status, 200);
+    assert.strictEqual(quotaAll(), q1, "the retry isn't counted again");
+
+    // ---- ten drafts started at once by one sender: no more than four open (16 Dec 2026)
+    const tenAt = await Promise.all(Array.from({ length: 10 }, () => start({ habboName: "Burst", count: 1 }, { ip: "203.0.113.80" })));
+    const opened = tenAt.filter(x => x.status === 201).length;
+    assert.ok(opened >= 1 && opened <= 4, "opened " + opened);
+    assert.strictEqual(rows.event_album_drafts.filter(x => x.habboName === "Burst").length, opened, "the refused ones taken back");
+    await call(E, "PUT", { action: "album", event: "ev1" }, { album: false }, { admin: true });
 
     console.log("event albums: all passed");
 })().catch(e => { console.error(e); process.exit(1); });

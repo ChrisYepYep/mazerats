@@ -345,7 +345,17 @@
             const bad = pictures.findIndex(p => p.bad);
             return bad < 0 ? "" : `Picture ${bad + 1} (${pictures[bad].file.name}) couldn't be read. Remove it and send again.`;
         },
-        clear, send, linkBox, paintMine
+        clear, send, linkBox, paintMine,
+        // How many are picked (the Sign in warning, js/console.js).
+        count() { return pictures.length; },
+        /* A single-picture entry's little copy (16 Dec 2026, the bug scan),
+           made just as an album picture's is, as a data: URL; null when it
+           comes out over SMALL_MAX. Throws on a picture that can't be read. */
+        async smallOf(file) {
+            const made = await makeSmall(file);
+            URL.revokeObjectURL(made.url);
+            return made.blob && made.blob.size <= SMALL_MAX ? asDataUrl(made.blob) : null;
+        }
     };
     paint();
 })();

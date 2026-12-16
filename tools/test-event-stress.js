@@ -66,7 +66,7 @@ function test(v, c) {
             if (op === "$lte") return v != null && num(v) <= num(x);
             if (op === "$regex") return typeof v === "string" && (x instanceof RegExp ? x : new RegExp(x, c.$options || "")).test(v);
             if (op === "$options") return true;
-            if (op === "$type") return x === "string" ? typeof v === "string" : true;
+            if (op === "$type") return x === "string" ? typeof v === "string" : x === "date" ? v instanceof Date : true;
             throw new Error("the stand-in has no " + op);
         });
     }
@@ -233,6 +233,15 @@ const jpeg = (pad = 0) => Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xe0, Bu
 const chunk = (t, b) => { const h = Buffer.alloc(8); h.writeUInt32BE(b.length); h.write(t, 4, "latin1"); return Buffer.concat([h, b, Buffer.alloc(4)]); };
 const png = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", Buffer.alloc(13)), chunk("IDAT", Buffer.from("pixels-" + (++unique))), chunk("IEND", Buffer.alloc(0))]);
 const gif = () => Buffer.from("GIF89a" + "x".repeat(40));
+/* A JPEG's first three bytes and junk after them. Random junk read as a JPEG
+   about one time in 256 (a 0xDA byte where a marker goes), so it is fixed:
+   the byte after the header isn't a marker the file can be read on from. */
+const jpegJunk = () => {
+    const junk = Buffer.alloc(2000);
+    for (let i = 0; i < junk.length; i++) junk[i] = (i * 73 + 41) & 0xff;
+    junk[0] = 0x12;
+    return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), junk]);
+};
 const url = (b, t = "image/jpeg") => `data:${t};base64,${b.toString("base64")}`;
 
 // ------------------------------------------------------- measuring
@@ -328,7 +337,11 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         const stray = [...blobs.keys()].filter(k => k.startsWith("entries/albums/") && !made.some(x => k.startsWith(`entries/albums/${x.id}/`)));
         assert.strictEqual(stray.length, 0, "no stray pictures");
         assert.ok(made.every(x => !x.correction), "no first entry marked a correction");
-        return `${pics} pictures stored, ${blobs.size} blobs (with small copies)`;
+        // A retried picture is counted once against the day's bytes (item 16).
+        const counted = S("event_entry_quotas").filter(q => /^a-all:/.test(q._id)).reduce((n, q) => n + q.bytes, 0);
+        const sent = made.reduce((n, x) => n + x.album.bytes, 0);
+        assert.strictEqual(counted, sent, "the day's count is the pictures kept, retries once");
+        return `${pics} pictures stored, ${blobs.size} blobs (with small copies); ${(counted / 1048576).toFixed(1)} MB counted for ${(sent / 1048576).toFixed(1)} MB kept`;
     });
 
     // ---- 2. corrections and the two-an-event limit
@@ -347,33 +360,50 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
             const out = await Promise.all([0, 1, 2, 3].map(() => sendAlbum(entrant(i), nameOf(i), 2)));
             kept.push(out.filter(r => r.status === 201).length);
         });
-        kept.forEach(n => assert.ok(n <= 2, "never more than two: " + n));
+        // Both of their two kept, and only two (item 11): the earliest two keep their places.
+        kept.forEach(n => assert.strictEqual(n, 2, "two kept of four: " + JSON.stringify(kept)));
         const rowsOf = i => S("event_entries").filter(x => x.eventId === "xmas26" && x.habboName === nameOf(i));
         const kept2 = Array.from({ length: 10 }, (_, k) => rowsOf(base + k).length);
         assert.strictEqual(kept2.reduce((a, b) => a + b, 0), kept.reduce((a, b) => a + b, 0), "every 201 is a row, every refusal took its row back");
-        // Known (listed for approval): a refused third taken back can leave both kept rows marked Correction.
-        const twoFixes = Array.from({ length: 10 }, (_, k) => rowsOf(base + k).filter(x => x.correction).length).filter(n => n > 1).length;
-        return `kept per entrant ${JSON.stringify(kept)} (limit 2); entrants with both rows marked Correction: ${twoFixes}`;
+        // ...and marked again after the take-backs: one entry and one correction each.
+        const twoFixes = Array.from({ length: 10 }, (_, k) => rowsOf(base + k).filter(x => x.correction).length).filter(n => n !== 1).length;
+        assert.strictEqual(twoFixes, 0, "one correction each");
+        const earliestIsEntry = Array.from({ length: 10 }, (_, k) => rowsOf(base + k).sort((a, b) => num(a.createdAt) - num(b.createdAt) || (a.id < b.id ? -1 : 1))[0]).every(x => !x.correction);
+        assert.ok(earliestIsEntry, "the earliest is the entry");
+        return `kept per entrant ${JSON.stringify(kept)} (limit 2); entrants not marked one entry + one correction: ${twoFixes}`;
     });
     await step("   ten drafts started at once by one entrant (limit 4 open)", async () => {
         const who = entrant(ALBUMS + 150);
         const out = await Promise.all(Array.from({ length: 10 }, () => call(A, "POST", {}, { op: "start", habboName: "Drafty", count: 2 }, who)));
-        return `${out.filter(r => r.status === 201).length} of 10 drafts opened`;
+        const opened = out.filter(r => r.status === 201).length;
+        // Counted again after the insert (item 12).
+        assert.ok(opened >= 1 && opened <= 4, "no more than four open: " + opened);
+        assert.strictEqual(S("event_album_drafts").filter(x => x.habboName === "Drafty").length, opened, "the extras taken back");
+        return `${opened} of 10 drafts opened`;
     });
 
     // ---- 3. the hourly cap, then single pictures
-    await step("3. the site's hourly cap (600 entries an hour)", async () => {
+    await step("3. the site's hourly cap (2,000 entries an hour)", async () => {
         rows.event_entries_config = rows.event_entries_config.filter(r => r._id !== "albums");
         const inHour = S("event_entries").filter(x => num(x.createdAt) > Date.now() - H).length;
         const probe = Array.from({ length: 100 }, (_, k) => ALBUMS + 200 + k);
         const out = await inBursts(probe, 20, i => call(E, "POST", {}, { habboName: nameOf(i), dataUrl: url(png(), "image/png") }, entrant(i)));
         const st = tally(out.map(r => r.status));
+        // A busy night's hour no longer turns anybody away (item 1).
+        assert.strictEqual(st[201], 100, "all 100 taken after " + inHour + " in the hour: " + JSON.stringify(st));
+        // ...and the cap still holds at 2,000: the hour filled to 1,990, then 40 more at once.
+        const filler = 1990 - S("event_entries").filter(x => num(x.createdAt) > Date.now() - H).length;
+        for (let k = 0; k < filler; k++) S("event_entries").push({ id: "filler-" + k, habboName: "Filler" + k, eventId: null, image: { key: "filler" }, status: "new", createdAt: new Date() });
+        const more = Array.from({ length: 40 }, (_, k) => ALBUMS + 400 + k);
+        const out2 = await inBursts(more, 5, i => call(E, "POST", {}, { habboName: nameOf(i), dataUrl: url(png(), "image/png") }, entrant(i)));
         const kept = S("event_entries").filter(x => num(x.createdAt) > Date.now() - H).length;
-        assert.ok(kept <= 600 + 0, "the cap holds under concurrency: " + kept);
+        assert.ok(kept <= 2000, "the cap holds under concurrency: " + kept);
+        assert.strictEqual(out2.filter(r => r.status === 201).length, 10, "ten in, up to the cap");
+        assert.ok(out2.filter(r => r.status !== 201).every(r => r.status === 429), "the rest told it's busy");
         // What's kept from the probe is cleared, so the singles below start fresh.
         S("event_entries").filter(x => !x.album).forEach(x => blobs.delete(x.image.key));
         rows.event_entries = S("event_entries").filter(x => x.album);
-        return `${inHour} already this hour; of 100 more: ${JSON.stringify(st)}; ${kept} in the hour`;
+        return `${inHour} already this hour; of 100 more: ${JSON.stringify(st)}; filled to 1,990, then 40: ${JSON.stringify(tally(out2.map(r => r.status)))}; ${kept} in the hour`;
     });
     // An hour on: the albums are older than the hourly window.
     S("event_entries").forEach(x => { x.createdAt = new Date(num(x.createdAt) - 2 * H); });
@@ -381,7 +411,8 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
     await step("   singles: 150 entrants, 1 in 5 retried twice at once", async () => {
         const list = Array.from({ length: 150 }, (_, k) => ALBUMS + 300 + k);
         const out = await inBursts(list, 30, async i => {
-            const body = { habboName: nameOf(i), dataUrl: url(jpeg(), "image/jpeg"), clientRef: "ref-" + i };
+            // Two in three with the console's small copy for the Warren's list (item 10).
+            const body = { habboName: nameOf(i), dataUrl: url(jpeg(), "image/jpeg"), clientRef: "ref-" + i, ...(i % 3 ? { small: url(jpeg()) } : {}) };
             const tries = i % 5 === 0 ? 3 : 1;
             const r = await Promise.all(Array.from({ length: tries }, () => call(E, "POST", {}, body, { ...entrant(i), kind: "single POST" })));
             return r;
@@ -394,8 +425,14 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         assert.ok(ids.every(n => n === 1), "a retried send is one entry");
         assert.strictEqual(singles.length, 150, "one row each: " + singles.length);
         assert.ok(singles.every(x => blobs.has(x.image.key)), "every picture stored");
-        const orphan = [...blobs.keys()].filter(k => /^entries\/\d{4}-/.test(k) && !singles.some(x => x.image.key === k));
-        return `statuses ${JSON.stringify(st)}; rows ${singles.length}; stray pictures ${orphan.length}`;
+        // Cleaned as a submission's are (item 6): the fixture's "GPS" comment is gone.
+        assert.ok(singles.every(x => !blobs.get(x.image.key).data.includes("GPS")), "no notes kept");
+        const withSmall = singles.filter(x => x.image.smallKey);
+        assert.strictEqual(withSmall.length, list.filter(i => i % 3).length, "a small copy kept for every one that sent it");
+        assert.ok(withSmall.every(x => blobs.has(x.image.smallKey)), "and stored");
+        const orphan = [...blobs.keys()].filter(k => /^entries\/\d{4}-/.test(k) && !singles.some(x => x.image.key === k || x.image.smallKey === k));
+        assert.strictEqual(orphan.length, 0, "no stray pictures");
+        return `statuses ${JSON.stringify(st)}; rows ${singles.length}, ${withSmall.length} with a small copy; stray pictures ${orphan.length}`;
     });
     await step("   singles: bad files", async () => {
         const who = { ip: "10.250.0.1" };
@@ -409,10 +446,12 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
             "an SVG called PNG": await send(url(Buffer.from("<svg onload=alert(1)>"), "image/png")),
             "empty": await send("data:image/png;base64,"),
             "not base64": await send("data:image/png;base64,@@@@"),
-            "JPEG header, junk after": await send(url(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), require("crypto").randomBytes(2000)])))
+            "JPEG header, junk after": await send(url(jpegJunk())),
+            "PNG cut short": await send(url(png().subarray(0, 30), "image/png"))
         };
         const out = Object.fromEntries(Object.entries(cases).map(([k, r]) => [k, r.status]));
-        ["over 4MB", "random bytes", "a GIF", "an SVG called PNG", "empty", "not base64"].forEach(k => assert.strictEqual(out[k], 400, k));
+        // Read through as a submission's are (item 6): the last two used to be 201.
+        ["over 4MB", "random bytes", "a GIF", "an SVG called PNG", "empty", "not base64", "JPEG header, junk after", "PNG cut short"].forEach(k => assert.strictEqual(out[k], 400, k));
         assert.strictEqual(out["body over 5.75MB"], 413);
         return JSON.stringify(out);
     });
@@ -422,7 +461,7 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         const s = await call(A, "POST", {}, { op: "start", habboName: "BadAlbum", count: 3 }, who);
         const pic = (n, dataUrl) => call(A, "POST", {}, { op: "picture", id: s.body.id, secret: s.body.secret, n, dataUrl }, who);
         const out = {
-            "JPEG header, junk after": (await pic(1, url(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), require("crypto").randomBytes(2000)])))).status,
+            "JPEG header, junk after": (await pic(1, url(jpegJunk()))).status,
             "PNG cut short": (await pic(1, url(png().subarray(0, 30), "image/png"))).status,
             "a GIF": (await pic(1, url(gif(), "image/gif"))).status,
             "n out of range": (await pic(4, url(jpeg()))).status,
@@ -430,6 +469,38 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         };
         Object.entries(out).forEach(([k, v]) => assert.strictEqual(v, 400, k));
         rows.event_entries_config = rows.event_entries_config.filter(r => r._id !== "albums");
+        return JSON.stringify(out);
+    });
+    await step("   the site's daily bytes (2GB single, 40GB submissions)", async () => {
+        const GB = 1024 * 1024 * 1024;
+        const stamp = new Date(Math.floor(Date.now() / D) * D).toISOString().slice(0, 10);
+        // The day's site-wide counters set by hand, then put back as they were.
+        const counter = id => { let q = S("event_entry_quotas").find(x => x._id === id); if (!q) S("event_entry_quotas").push(q = { _id: id, bytes: 0, at: new Date() }); return q; };
+        const single = counter(`all:${stamp}`), album = counter(`a-all:${stamp}`);
+        const was = [single.bytes, album.bytes];
+        const out = {};
+        // Single pictures: 500 entrants' worth (1.9GB) still leaves room; at 2GB, full.
+        single.bytes = 1.9 * GB;
+        out.single19 = (await call(E, "POST", {}, { habboName: "Bytes1", dataUrl: url(jpeg()) }, { ip: "10.251.0.1" })).status;
+        single.bytes = 2 * GB;
+        const full = await call(E, "POST", {}, { habboName: "Bytes2", dataUrl: url(jpeg()) }, { ip: "10.251.0.2" });
+        out.single20 = full.status;
+        // Submissions: 500 x 40 pictures at ~1MB is ~20GB, well inside; at 40GB, full.
+        rows.event_entries_config.push({ _id: "albums", events: ["xmas26"] });
+        const s = await call(A, "POST", {}, { op: "start", habboName: "Bytes3", count: 2 }, { ip: "10.251.0.3" });
+        album.bytes = 20 * GB;
+        out.album20 = (await call(A, "POST", {}, { op: "picture", id: s.body.id, secret: s.body.secret, n: 1, dataUrl: url(jpeg()) }, { ip: "10.251.0.3" })).status;
+        album.bytes = 40 * GB;
+        const albumFull = await call(A, "POST", {}, { op: "picture", id: s.body.id, secret: s.body.secret, n: 2, dataUrl: url(jpeg()) }, { ip: "10.251.0.3" });
+        out.album40 = albumFull.status;
+        rows.event_entries_config = rows.event_entries_config.filter(r => r._id !== "albums");
+        [single.bytes, album.bytes] = was;
+        S("event_entries").filter(x => !x.album && /^Bytes/.test(x.habboName)).forEach(x => blobs.delete(x.image.key));
+        rows.event_entries = S("event_entries").filter(x => x.album || !/^Bytes/.test(x.habboName));
+        rows.event_album_drafts = S("event_album_drafts").filter(x => x.habboName !== "Bytes3");
+        [...blobs.keys()].filter(k => k.startsWith(`entries/albums/${s.body.id}/`)).forEach(k => blobs.delete(k));
+        assert.deepStrictEqual(out, { single19: 201, single20: 429, album20: 200, album40: 429 }, JSON.stringify(out));
+        assert.ok(/full up/.test(full.body.error) && /full up/.test(albumFull.body.error), "said as the site being full");
         return JSON.stringify(out);
     });
 
@@ -523,7 +594,14 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         }
         const res = await call(E, "GET", { action: "results", event: "xmas26" }, undefined, admin);
         assert.strictEqual(res.body.wheelSaved, 20, "stops at the event's number");
-        return `${saved} saved in ${spins} spins; spin body up to ${(maxBody / 1024).toFixed(1)} KB; replay kept: ${S("event_entry_draws").some(d => d.replay)}`;
+        // Every draw keeps the wheel as it spun, however many names (item 7: none past 400 before).
+        const draws = S("event_entry_draws");
+        assert.ok(draws.length && draws.every(d => d.replay && d.replay.names.length === d.onWheel && d.replay.names[d.replay.win] === d.name), "a replay kept for every draw");
+        // ...and an article's snapshot of it is that wheel, not a rebuilt one.
+        const { WheelDraw } = require(path.join(__dirname, "..", "js", "wheel-draw.js"));
+        const snap = WheelDraw.snapshot(draws[0], "The Big Christmas Maze", []);
+        assert.ok(snap && !snap.rebuilt && snap.names.length === draws[0].onWheel, "the article replays the real wheel");
+        return `${saved} saved in ${spins} spins; spin body up to ${(maxBody / 1024).toFixed(1)} KB; ${Math.max(...draws.map(d => d.onWheel))} on the wheel at most, replay kept on all ${draws.length}`;
     });
     await step("   a submission's link read (500 times)", async () => {
         const tokens = S("event_entries").filter(x => x.album).map(x => x.album.token);
@@ -650,6 +728,8 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
     // ---- the counts
     console.log("\nFinds with no limit (collection, filter fields: times):");
     Object.entries(stats.unbounded).sort((a, b) => b[1] - a[1]).forEach(([k, n]) => console.log(`  ${k}: ${n}`));
+    // Every send read the whole archive of events (item 15); now only those that could be running, with a limit.
+    assert.ok(!Object.keys(stats.unbounded).some(k => /^events \[\]$|^events \["\$or"\]$/.test(k)), "no read of every event");
     console.log("\nResponse sizes:");
     Object.entries(sizes).forEach(([k, s]) => console.log(`  ${k}: ${s.n} calls, largest ${(s.max / 1024).toFixed(1)} KB, mean ${(s.total / s.n / 1024).toFixed(2)} KB`));
     console.log("\nevent stress: all passed");

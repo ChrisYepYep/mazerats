@@ -854,8 +854,11 @@ document.addEventListener("DOMContentLoaded", () => {
             /* No Habbo to check any more (a 409 without `expired`: an admin
                removed the guess meanwhile; 13 Dec 2026, the bug scan): the
                code and Check stayed up, and every press got the same refusal.
-               Back to the offer, redrawn from the profile as it now is. */
-            else if (e.status === 409 && hv.phase === "code") {
+               Back to the offer, redrawn from the profile as it now is.
+               In any phase (16 Dec 2026, the bug scan): the offer's own
+               Verify it / Not now / That's not me got the same refusal on
+               every press, the buttons staying up. */
+            else if (e.status === 409) {
                 hv.phase = "offer";
                 hv.code = "";
                 hv.until = 0;
