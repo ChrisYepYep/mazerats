@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1382 rules, 2290 declarations, hues 350 (surfaces) / 212 (accents).
+   1383 rules, 2291 declarations, hues 350 (surfaces) / 212 (accents).
 */
 :root[data-theme="crimson"] {
     --bg-black: #080506;
@@ -1249,6 +1249,10 @@ html[data-theme="crimson"] body a.header-badge.header-home-link:focus-visible:wh
     color: var(--amber-bright);
 }
 
+[data-theme="crimson"] #gallery-counter:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    background: rgba(0,0,0,0.8);
+}
+
 [data-theme="crimson"] .gallery-pause:hover:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
 [data-theme="crimson"] .gallery-pause:focus-visible:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
     color: #ffffff;
@@ -2109,7 +2113,7 @@ html[data-theme="crimson"] body a.header-badge.header-home-link:focus-visible:wh
 }
 
 [data-theme="crimson"] .console-form-status.is-error:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
-    color: #ff8080;
+    color: #ffc8c8;
 }
 
 [data-theme="crimson"] .console-sending-message:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
@@ -6237,7 +6241,7 @@ html[data-theme="crimson"][data-light] .guides-pill.guides-draft-pill:where(:not
 }
 
 [data-theme="crimson"] .console-entry-closed:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
-    color: #ff8080;
+    color: #ffc8c8;
 }
 
 [data-theme="crimson"] .console-drop:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
@@ -6967,6 +6971,12 @@ html[data-theme="crimson"][data-skin][data-skin] .chrome-list-row .ec-title .ec-
 html[data-theme="crimson"][data-skin][data-skin] #featured-frame-list .chrome-list-row .ec-title .ec-title-name:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
 html[data-theme="crimson"][data-skin][data-skin] .opening-featured .chrome-list-row .ec-title .ec-title-name {
     color: #fff8ec;
+}
+
+html[data-theme="crimson"][data-skin][data-skin][data-light] .chrome-list-row .ec-title .ec-title-name:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
+html[data-theme="crimson"][data-skin][data-skin][data-light] #featured-frame-list .chrome-list-row .ec-title .ec-title-name:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
+html[data-theme="crimson"][data-skin][data-skin][data-light] .opening-featured .chrome-list-row .ec-title .ec-title-name {
+    color: #0d1a2d;
 }
 
 [data-theme="crimson"] .difficulty-easy:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {

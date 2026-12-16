@@ -1325,6 +1325,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const copyrightLine = footer ? footer.querySelector("p:last-child") : null;
     if (!copyrightLine) return;
 
+    /* The year in "© 2026 Maze Rats" (16 Dec 2026 scan): the markup's year stays as the fallback, and this
+       writes the current (UTC) one over it, so the footer isn't a year behind from 1 Jan. Only the text node
+       that holds the © is touched; the links added below are untouched. */
+    const year = String(new Date().getUTCFullYear());
+    for (const node of copyrightLine.childNodes) {
+        if (node.nodeType === 3 && /©\s*\d{4}/.test(node.nodeValue)) {
+            node.nodeValue = node.nodeValue.replace(/(©\s*)\d{4}/, "$1" + year);
+            break;
+        }
+    }
+
     // index.html gets a same-page hash too, not a link to home.html:
     // during Coming Soon/Maintenance that page bounces every non-admin
     // straight back here (see its own pre-load gate), which made the

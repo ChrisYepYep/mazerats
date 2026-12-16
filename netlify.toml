@@ -1062,6 +1062,24 @@
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
+# The Origins News fonts and pictures, Quiz Night's MP3 cues and the console's
+# two sounds (16 Dec 2026 scan): fetched by fixed name, so a day, as /assets/img.
+# All three folders are flat, and no other folder's name starts with theirs.
+[[headers]]
+  for = "/assets/origins/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/assets/quiz-audio/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/assets/sounds/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
 [[headers]]
   for = "/assets/furni-icons/*"
   [headers.values]

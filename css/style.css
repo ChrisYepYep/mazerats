@@ -3789,6 +3789,14 @@ html[data-skin][data-skin] .ec-title-s2 { border-image-source: url('../assets/im
 html[data-skin][data-skin] .chrome-list-row .ec-title .ec-title-name,
 html[data-skin][data-skin] #featured-frame-list .chrome-list-row .ec-title .ec-title-name,
 html[data-skin][data-skin] .opening-featured .chrome-list-row .ec-title .ec-title-name { color: #fff8ec; }
+/* Light mode (Christmas, 16 Dec 2026, the scan): the plate above is 25%
+   black, so on an ice row it goes pale grey and the cream ink read 2.5:1.
+   The same plate, light mode's own dark ink. Written html[data-skin][data-skin]
+   first so tools/themes.js keeps it verbatim (KEEP_SELECTORS), and one
+   attribute more, so it outranks the cream rule in every theme sheet. */
+html[data-skin][data-skin][data-light] .chrome-list-row .ec-title .ec-title-name,
+html[data-skin][data-skin][data-light] #featured-frame-list .chrome-list-row .ec-title .ec-title-name,
+html[data-skin][data-skin][data-light] .opening-featured .chrome-list-row .ec-title .ec-title-name { color: #0d1a2d; }
 
 .chrome-list-row .row-desc {
     font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
@@ -6582,6 +6590,9 @@ html:not([data-theme]):not([data-dark]) .timeline-badge.status-archive { color: 
     font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
     font-size: 0.5625rem;
     font-weight: 400;
+    /* A step darker than the shared 0.65 (16 Dec 2026, the scan): the amber
+       name was 4.2:1 over snowy or bright pictures. */
+    background: rgba(0,0,0,0.8);
 }
 
 /* The room's number/total sits separately, top-right of the image, in the
@@ -9994,7 +10005,9 @@ body[data-page="admin"] .search-box input {
     font-size: 0.5625rem;
     color: #eeeeee;
 }
-.console-form-status.is-error { color: #ff8080; }
+/* A paler red (16 Dec 2026, the scan): #ff8080 at 9px was 2.5-4.1:1 on
+   the screen's scanlines. Shared with .console-entry-closed. */
+.console-form-status.is-error { color: #ffc8c8; }
 
 /* ---- thanks page (shown after a successful Contact Us send) ---- */
 
@@ -23533,7 +23546,8 @@ body.is-viewer #bans-add { display: none !important; }
     font-size: 0.5625rem;
     font-weight: 700;
     line-height: 1.4;
-    color: #ff8080;
+    /* The form errors' paler red: #ff8080 was 2.5:1 on the light scanlines. */
+    color: #ffc8c8;
 }
 .console-entry-closed[hidden] { display: none; }
 

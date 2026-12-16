@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1382 rules, 2290 declarations, hues 208 (surfaces) / 216 (accents).
+   1383 rules, 2291 declarations, hues 208 (surfaces) / 216 (accents).
 */
 :root[data-light] {
     --bg-black: #5f91bd;
@@ -1249,6 +1249,10 @@ html[data-light] .gallery-counter:where(:not(.console-frame,.console-frame *,.is
     color: #1e3558;
 }
 
+html[data-light] #gallery-counter:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    background: rgba(221, 230, 238, 0.8);
+}
+
 html[data-light] .gallery-pause:hover:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
 html[data-light] .gallery-pause:focus-visible:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
     color: #0d1a2d;
@@ -2109,7 +2113,7 @@ html[data-light] .console-form-status:where(:not(.console-frame,.console-frame *
 }
 
 html[data-light] .console-form-status.is-error:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
-    color: #ff8080;
+    color: #ffc8c8;
 }
 
 html[data-light] .console-sending-message:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
@@ -6237,7 +6241,7 @@ html[data-light] .console-entry-event:where(:not(.console-frame,.console-frame *
 }
 
 html[data-light] .console-entry-closed:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
-    color: #ff8080;
+    color: #ffc8c8;
 }
 
 html[data-light] .console-drop:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
@@ -6967,6 +6971,12 @@ html[data-light][data-skin][data-skin] .chrome-list-row .ec-title .ec-title-name
 html[data-light][data-skin][data-skin] #featured-frame-list .chrome-list-row .ec-title .ec-title-name:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
 html[data-light][data-skin][data-skin] .opening-featured .chrome-list-row .ec-title .ec-title-name {
     color: #fff8ec;
+}
+
+html[data-light][data-skin][data-skin][data-light] .chrome-list-row .ec-title .ec-title-name:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
+html[data-light][data-skin][data-skin][data-light] #featured-frame-list .chrome-list-row .ec-title .ec-title-name:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
+html[data-light][data-skin][data-skin][data-light] .opening-featured .chrome-list-row .ec-title .ec-title-name {
+    color: #0d1a2d;
 }
 
 html[data-light] .difficulty-easy:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
