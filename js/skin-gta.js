@@ -860,7 +860,7 @@
         if (mazeReady) return mazeReady;
         mazeReady = new Promise((ok) => {
             const s = document.createElement("script");
-            s.src = "/js/gta-maze.js?v=1";
+            s.src = "/js/gta-maze.js?v=2";
             s.onload = () => ok(!!window.GtaMaze);
             s.onerror = () => { mazeReady = null; ok(false); };
             document.head.appendChild(s);

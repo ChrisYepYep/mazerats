@@ -480,7 +480,7 @@
         const showBoard = () => { select(boardTab); const mine = asked, still = () => mine === asked && boardTab.classList.contains("on"); pane.replaceChildren(el("p", "hw-lp-count", "Loading the board..."));
             /* the Visitor's token in a header, out of the address and the logs (9 Nov scan, finding 11) */
             fetch(LOSTFN, { credentials: "same-origin", headers: { Accept: "application/json", ...(visitor() ? { "X-Hallway-Visitor": visitor() } : {}) } }).then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status)))).then(b => {
-                if (!still()) return; pane.replaceChildren(el("p", "hw-lp-count", "Monday to Sunday: points for everything found this week"));
+                if (!still()) return; pane.replaceChildren(el("p", "hw-lp-count", "Points for everything found this week. " + resetText()));
                 if (!b.rows.length) pane.appendChild(el("p", "hw-lp-empty", "Nobody's on the board yet this week. Be the first."));
                 else { const tb = el("table", "hw-lp-board"), hd = el("tr"); for (const h of ["#", "Mazer", "Points", "Found", "Best"]) hd.appendChild(el("th", "", h)); tb.appendChild(hd); for (const r of b.rows) { const tr = el("tr"); for (const v of [r.rank, r.name || "A Mazer", r.points, r.finds, r.best]) tr.appendChild(el("td", "", String(v))); tb.appendChild(tr); } pane.appendChild(tb); }
                 const p = prog(); pane.appendChild(el("p", "hw-lp-you", b.me ? "You: #" + b.me.rank + " with " + b.me.points + " points, as " + b.me.name : "Find something this week to get on the board." + (p && p.signedIn ? "" : " Signed out, you go on it as a Visitor with a number of your own; sign in with a nickname to use your name.")));
@@ -488,6 +488,15 @@
         shelfTab.addEventListener("click", showShelf); boardTab.addEventListener("click", showBoard); showShelf();
         const w = openWindow("Lost Property", body); w.back.classList.add("hw-lp-window"); if (sheet && window.CustomScrollbar) CustomScrollbar.attach(w.back.querySelector(".hw-sheet-body"));
         if (timer) { const stop = setInterval(() => { if (!w.back.isConnected) { clearInterval(timer); clearInterval(stop); } }, 1000); }
+    }
+
+    /* the board's week runs Monday to Sunday in UTC (hallway-lost.js weekOf), so its reset is said as that, and in the visitor's own clock
+       when that's another hour: "Monday 00:00 UTC" alone was "Monday to Sunday" before, wrong by an hour in UK summer (16 Dec 2026 scan) */
+    function resetText() {
+        const now = new Date(), next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + ((8 - now.getUTCDay()) % 7 || 7)));
+        let mine = "";
+        if (next.getTimezoneOffset()) { try { mine = " (" + next.toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" }) + " your time)"; } catch (e) { mine = ""; } }
+        return "Resets Monday 00:00 UTC" + mine + ".";
     }
 
     /* ---------- the site's window, on the Hallway; a bottom sheet on a phone ---------- */

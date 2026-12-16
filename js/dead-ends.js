@@ -301,7 +301,8 @@
         return k ? k.key : "other";
     }
 
-    const HOTELS = ["COM", "ES", "BR"];
+    // ALL is a real hotel value since 11 Dec 2026 (on every hotel), as in admin.js.
+    const HOTELS = ["COM", "ES", "BR", "ALL"];
     const DIFFICULTIES = [
         { key: "easy", label: "Easy" },
         { key: "medium", label: "Medium" },

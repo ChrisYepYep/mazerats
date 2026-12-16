@@ -44,6 +44,40 @@
        so leaving it null is what actually keeps the editor shut. */
     let Editor = null;
 
+    /* FILES FETCHED WHEN THEY ARE WANTED (16 Dec 2026, the bug scan; open
+       since 13 Dec). The page used to load every script up front, the 1.5MB
+       furni library and the level editor among them, so its loading screen
+       waited behind the library and every player downloaded the editor.
+
+       loadScript adds one of the site's own files and answers true once it
+       has run, false if it didn't arrive (asked again next time).
+       furniLibrary is the library: started by init for a player, awaited by
+       loadLevelFurni (so by Play, Retry and the Beta switch alike) and by the
+       hotel view's falling furni; for ?edit, awaited before the editor
+       opens. Same file and the same window.FurniLibrary as the old tag. */
+    const scripts = new Map();
+    function loadScript(src) {
+        if (scripts.has(src)) return scripts.get(src);
+        const ask = new Promise((resolve) => {
+            const s = document.createElement("script");
+            s.src = src;
+            s.async = false;
+            s.onload = () => resolve(true);
+            s.onerror = () => { scripts.delete(src); s.remove(); resolve(false); };
+            document.body.appendChild(s);
+        });
+        scripts.set(src, ask);
+        return ask;
+    }
+    function furniLibrary() {
+        if (window.FurniLibrary) return Promise.resolve(true);
+        return loadScript("js/furni-library.js?v=2").then((ok) => {
+            // Arrived but didn't run (a cut-off file): asked again next time.
+            if (ok && !window.FurniLibrary) scripts.delete("js/furni-library.js?v=2");
+            return Boolean(window.FurniLibrary);
+        });
+    }
+
     // Director tempo, near enough. A look, not a performance ceiling.
     const FPS = 24;
     const FRAME_MS = 1000 / FPS;
@@ -4251,7 +4285,10 @@
        Owner, specifically, not merely signed in: an "admin" on this site can
        write elsewhere and cannot touch levels. */
     async function admitEditor() {
-        const token = window.RoomEditor && window.RoomEditor.authToken();
+        /* Read here as well as through the editor (16 Dec 2026): room-editor.js
+           only loads with ?edit now, and ?debug asks this without it. */
+        let token = window.RoomEditor ? window.RoomEditor.authToken() : "";
+        if (!token) { try { token = localStorage.getItem("mazerats_admin_token") || ""; } catch { token = ""; } }
         if (!token) return { ok: false, why: "signin" };
         try {
             const res = await fetch("/.netlify/functions/auth", {
@@ -4283,7 +4320,8 @@
                innerHTML below. A name with a tag in it would otherwise be
                markup on the one screen strangers are shown. */
             role: `Signed in as ${escapeText(verdict.username || "an admin")}${verdict.role ? ` (${escapeText(verdict.role)})` : ""}, which cannot edit levels.`,
-            error: "The server couldn't confirm who you are."
+            error: "The server couldn't confirm who you are.",
+            files: "The editor's files didn't load. Check your connection and reload the page."
         }[verdict.why] || "You cannot open the level editor.";
 
         main.innerHTML = "";
@@ -5641,6 +5679,10 @@
     const MIN_META_COVERAGE = 0.5;
 
     async function loadLevelFurni(levels) {
+        /* The library first (see furniLibrary): leaveOutNoArt reads it, and
+           without it every piece would read as having no art. No library is
+           no furni, said as a furnidata failure is, with Retry. */
+        if (!(await furniLibrary())) return false;
         leaveOutNoArt(levels);
         const wanted = new Set();
         for (const lv of levels) for (const c of Levels.furniUsed(lv)) wanted.add(c);
@@ -5718,7 +5760,8 @@
         const fresh = await fetchLevels();
         if (!fresh || !fresh.length || publishedRaw === wasRaw) return;
         published = fresh;
-        if (publishedFurni === wasFurni) leaveOutNoArt(published);
+        // Without the library every piece reads as artless: loadLevelFurni waits for it.
+        if (publishedFurni === wasFurni && window.FurniLibrary) leaveOutNoArt(published);
         else furniLoaded = loadLevelFurni(published);
     }
 
@@ -6287,10 +6330,15 @@
         const list = document.getElementById("ff-board-list");
         if (!box || !list) return;
         const mine = ++boardSeq;
+        /* Ten seconds, body and all (16 Dec 2026, the bug scan): a network
+           that hung kept the board waiting for good. Abort lands in the catch. */
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const leash = ctl ? setTimeout(() => ctl.abort(), 10000) : 0;
         try {
-            const res = await fetch("/.netlify/functions/ff-scores", { credentials: "same-origin" });
+            const res = await fetch("/.netlify/functions/ff-scores", { credentials: "same-origin", signal: ctl ? ctl.signal : undefined });
             if (!res.ok) throw new Error(String(res.status));
             const data = await res.json();
+            clearTimeout(leash);
             if (mine !== boardSeq) return;          // a newer ask is out
             list.innerHTML = "";
             /* EVERY row the server sends, not the first eight. The list has a
@@ -6313,6 +6361,7 @@
             boards.best = (data.top || []).length > 0;
             renderMeet(data.tournament);
         } catch {
+            clearTimeout(leash);
             if (mine !== boardSeq) return;
             boards.best = false;    // no board is better than a broken one
             renderMeet(null);
@@ -8178,7 +8227,17 @@
         if (EDITING) {
             const verdict = await admitEditor();
             if (!verdict.ok) { refuseEditor(verdict); return; }
-            Editor = window.RoomEditor || null;
+            /* The editor's own file only for the builder's page, and only once
+               the server has said owner (16 Dec 2026, the bug scan): every
+               player used to download it for nothing. */
+            const [libIn, editorIn] = await Promise.all([furniLibrary(), loadScript("js/room-editor.js?v=2")]);
+            if (!libIn || !editorIn || !window.RoomEditor) { refuseEditor({ ok: false, why: "files" }); return; }
+            Editor = window.RoomEditor;
+        } else {
+            /* The furni library (1.5MB) is fetched from here rather than by a
+               script tag, so the page draws its loading screen first; whatever
+               needs it waits for furniLibrary() (16 Dec 2026, the bug scan). */
+            furniLibrary();
         }
 
         canvas = document.getElementById("ff-canvas");
@@ -8648,6 +8707,17 @@
         if (Lobby && !Editor) {
             Lobby.preload(() => { dirty = true; });
             loadLobbyFurni();
+            /* The backdrops above come at once; the furni that falls past
+               them once the library is in (furniLibrary): until then the
+               lobby's pool has none of it, and nothing falls. Dealt again
+               when it arrives (still behind the loading bar, which waits for
+               the library), so the screen starts full as before. */
+            furniLibrary().then((ok) => {
+                if (!ok) return;
+                Lobby.preload(() => { dirty = true; });
+                if (!game) Lobby.reset();
+                dirty = true;
+            });
         }
         if (state.name) lookup(state.name, state.hotel);
         watchBoardActivity();

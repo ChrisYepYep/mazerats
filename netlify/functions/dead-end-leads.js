@@ -114,7 +114,11 @@ const LEAD_LIMIT = 6;
    busy; the leads already in are untouched. Same idea as contact.js's
    SITE_PER_HOUR and event-entries.js's GLOBAL_PER_HOUR. */
 const LEADS_SITE_PER_HOUR = 300;
-const UPLOAD_LIMIT = 12;
+/* 24, not 12 (scan 16 Dec): one lead takes up to 8 pictures, so 12 refused
+   a second full lead sent within the window partway through its pictures,
+   and a failed send that re-uploads did the same. The daily byte caps below
+   still bound what any one player can store. */
+const UPLOAD_LIMIT = 24;
 const WINDOW_MS = 10 * 60 * 1000;
 const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
 // A request that made a claim has stopped by now, whatever the function limit.

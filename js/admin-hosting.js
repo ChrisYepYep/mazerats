@@ -37,24 +37,48 @@
     const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
     const full = url => location.origin + url;
 
-    let folders = [], images = [], here = "", status = "", busy = false, loaded = false;
+    /* One folder at a time (16 Dec 2026, the bug scan): the server sends this
+       folder's pictures a page at a time (`more` for older ones), every
+       folder's path, and how many things each subfolder here holds. It used
+       to send every picture there was and stop silently at 5,000. */
+    let folders = [], images = [], counts = {}, here = "", status = "", busy = false, loaded = false;
+    let more = false, warn = "", loading = 0;
 
     async function load() {
+        const ask_ = ++loading, at = here;
         try {
-            const d = await call("GET", "?full=1");
-            folders = d.folders || []; images = d.images || [];
+            const d = await call("GET", "?full=1&path=" + encodeURIComponent(at));
+            if (ask_ !== loading) return;          // a later folder was opened meanwhile
+            folders = d.folders || []; images = d.images || []; counts = d.counts || {}; more = Boolean(d.more);
+            warn = [d.foldersCut ? "Only the first 2,000 folders are listed." : "",
+                d.countsCut ? "Only the first 300 folders here show how much is in them." : ""].filter(Boolean).join(" ");
             loaded = true;
-            if (here && !folders.includes(here)) here = "";
             draw();
         } catch (e) {
+            if (ask_ !== loading) return;
+            if (e.status === 404 && at) { here = ""; status = "That folder has gone."; return load(); }
             app.innerHTML = `<p class="admin-empty" role="alert">${esc(e.message)}</p>`;
         }
     }
+    async function loadMore(btn) {
+        const last = images[images.length - 1];
+        if (!last || !more) return;
+        const at = here, ask_ = loading;
+        btn.disabled = true; btn.textContent = "Loading…";
+        try {
+            const d = await call("GET", "?full=1&path=" + encodeURIComponent(at) + "&before=" + encodeURIComponent(last.createdAt) + "&file=" + encodeURIComponent(last.file));
+            if (ask_ !== loading || here !== at) return;
+            const have = new Set(images.map(i => i.file));
+            images = images.concat((d.images || []).filter(i => !have.has(i.file)));
+            more = Boolean(d.more);
+            draw();
+        } catch (e) { btn.disabled = false; btn.textContent = "Show older pictures"; say(e.message); }
+    }
+    function open(path) { here = path; status = ""; images = []; more = false; app.innerHTML = `<p class="admin-empty">Loading…</p>`; load(); }
 
     const childFolders = () => folders.filter(p => p.startsWith(here ? here + "/" : "") && p.split("/").length === (here ? here.split("/").length + 1 : 1));
     const imagesHere = () => images.filter(i => (i.folder || "") === here);
-    const countIn = p => images.filter(i => i.folder === p || (i.folder || "").startsWith(p + "/")).length
-        + folders.filter(f => f.startsWith(p + "/")).length;
+    const countIn = p => counts[p];
 
     function crumbs() {
         const parts = here ? here.split("/") : [];
@@ -76,6 +100,7 @@
             </div>
             <div class="ih-drop" data-drop>
                 <p class="ih-status" role="status">${esc(status)}</p>
+                ${warn ? `<p class="ih-status" role="alert">${esc(warn)}</p>` : ""}
                 ${!subs.length && !pics.length ? `<p class="ih-empty">${here ? "This folder is empty." : "Nothing hosted yet."} Drop pictures here, paste one, or press Upload pictures. PNG, JPG, GIF or WebP, up to 4MB.</p>` : ""}
                 <div class="ih-list">
                     ${subs.map(p => {
@@ -83,13 +108,13 @@
                         return `<div class="ih-row ih-folder">
                             <button type="button" class="ih-main" data-go="${esc(p)}">
                                 <span class="ih-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg></span>
-                                <span class="ih-text"><span class="ih-name">${esc(name)}</span><span class="ih-meta">${n ? n + (n === 1 ? " item" : " items") : "Empty"}</span></span>
+                                <span class="ih-text"><span class="ih-name">${esc(name)}</span><span class="ih-meta">${n === undefined ? "Folder" : n ? (n >= 10000 ? "10,000+" : n) + (n === 1 ? " item" : " items") : "Empty"}</span></span>
                             </button>
-                            ${n ? "" : `<button type="button" class="admin-action-pill admin-pill-danger" data-delfolder="${esc(p)}">Delete</button>`}
+                            ${n !== 0 ? "" : `<button type="button" class="admin-action-pill admin-pill-danger" data-delfolder="${esc(p)}">Delete</button>`}
                         </div>`;
                     }).join("")}
                     ${pics.map(i => `<div class="ih-row">
-                        <a class="ih-thumb" href="${esc(i.url)}" target="_blank" rel="noopener"><img src="${esc(i.url)}" alt="" loading="lazy"></a>
+                        <a class="ih-thumb" href="${esc(i.url)}" target="_blank" rel="noopener"><img src="${esc(i.thumb || i.url)}" alt="" loading="lazy" decoding="async"></a>
                         <span class="ih-text">
                             <span class="ih-name">${esc(i.name)}.${esc(i.ext)}</span>
                             <span class="ih-meta"><span class="ih-url">${esc(full(i.url))}</span> · ${size(i.bytes)}</span>
@@ -98,16 +123,45 @@
                         <button type="button" class="admin-action-pill admin-pill-danger" data-delfile="${esc(i.file)}">Delete</button>
                     </div>`).join("")}
                 </div>
+                ${more ? `<p class="ih-more" style="margin:14px 0 0;text-align:center"><button type="button" class="admin-action-pill" data-act="more">Show older pictures</button> <span class="ih-meta">Showing the newest ${pics.length}.</span></p>` : ""}
             </div>`;
     }
 
     function say(t) { status = t; const s = app.querySelector(".ih-status"); if (s) s.textContent = t; }
 
     const readAsDataUrl = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error("Couldn't read " + f.name)); r.readAsDataURL(f); });
-    function freeName(base) {
-        const taken = new Set(imagesHere().map(i => i.name));
+    function freeName(base, tried) {
+        const taken = new Set(imagesHere().map(i => i.name).concat(tried || []));
         if (!taken.has(base)) return base;
         for (let n = 2; ; n++) { const s = (base.slice(0, 36) + "-" + n); if (!taken.has(s)) return s; }
+    }
+    /* A small JPEG copy for the list's thumbnail (16 Dec 2026), made here as
+       the event albums' are (console-album.js): the list showed every
+       picture full size. null when the browser can't draw it; the picture
+       is then uploaded without one and listed as itself. */
+    const SMALL_SIDE = 240;
+    async function makeSmall(file) {
+        const src = URL.createObjectURL(file);
+        try {
+            const img = new Image();
+            img.src = src;
+            await img.decode();
+            const scale = Math.min(1, SMALL_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+            const cv = document.createElement("canvas");
+            cv.width = Math.max(1, Math.round(img.naturalWidth * scale));
+            cv.height = Math.max(1, Math.round(img.naturalHeight * scale));
+            const ctx = cv.getContext("2d");
+            ctx.fillStyle = "#ffffff";          // a JPEG has no transparency
+            ctx.fillRect(0, 0, cv.width, cv.height);
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(img, 0, 0, cv.width, cv.height);
+            const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.82));
+            return blob ? await readAsDataUrl(blob) : null;
+        } catch (e) {
+            return null;
+        } finally {
+            URL.revokeObjectURL(src);
+        }
     }
     async function upload(files) {
         files = [...files].filter(f => f && /^image\//.test(f.type || "image/"));
@@ -120,11 +174,21 @@
             say(`Uploading ${done + 1} of ${files.length}…`);
             if (f.size > MAX_BYTES) { errors.push(`${f.name}: over 4MB`); continue; }
             try {
-                const name = freeName(slug(f.name) || "picture");
-                const rec = await call("POST", "", { path: folder, name, dataUrl: await readAsDataUrl(f) });
-                await ready(rec.url);
-                images.unshift(rec); last = rec; done++;
-                if (here === folder) draw();
+                const [dataUrl, small] = await Promise.all([readAsDataUrl(f), makeSmall(f)]);
+                /* Only this folder's loaded pages are known here, so a name
+                   taken further down comes back as a 409: the next free
+                   number is tried, a few times. */
+                const tried = [];
+                let rec = null;
+                for (let go = 0; !rec; go++) {
+                    const name = freeName(slug(f.name) || "picture", tried);
+                    try { rec = await call("POST", "", { path: folder, name, dataUrl, ...(small ? { small } : {}) }); }
+                    catch (er) { if (er.status !== 409 || go >= 5) throw er; tried.push(name); }
+                }
+                await ready(rec.thumb || rec.url);
+                last = rec; done++;
+                // Only this folder's pictures are held (paged): one for a folder since left is listed when it's opened again.
+                if (here === folder) { images.unshift(rec); draw(); }
             } catch (e) { errors.push(`${f.name}: ${e.message}`); }
         }
         busy = false;
@@ -144,7 +208,7 @@
                 const img = new Image();
                 img.onload = () => resolve(true);
                 img.onerror = () => (++tries < 8 ? setTimeout(go, 1200) : resolve(false));
-                img.src = url + (tries ? "?r=" + tries : "");
+                img.src = url + (tries ? (url.includes("?") ? "&r=" : "?r=") + tries : "");
             };
             go();
         });
@@ -156,21 +220,27 @@
     app.addEventListener("click", async e => {
         const b = e.target.closest("button");
         if (!b) return;
-        if (b.dataset.go !== undefined) { here = b.dataset.go; status = ""; draw(); return; }
+        if (b.dataset.go !== undefined) { open(b.dataset.go); return; }
+        if (b.dataset.act === "more") { loadMore(b); return; }
         if (b.dataset.copy) { say((await copy(b.dataset.copy)) ? "Copied " + full(b.dataset.copy) : "Couldn't copy. The link is " + full(b.dataset.copy)); return; }
         if (b.dataset.act === "folder") {
             const v = await prompt_("Letters, numbers and dashes. It becomes part of each picture's address.", { title: "New folder", label: "Folder name", maxlength: 40, placeholder: "e.g. christmas-2026" });
             const name = slug(v || "");
             if (!name) return;
             const path = (here ? here + "/" : "") + name;
-            try { await call("POST", "", { folder: path }); if (!folders.includes(path)) folders.push(path); folders.sort(); draw(); say(`Made the folder “${name}”.`); }
+            try {
+                await call("POST", "", { folder: path });
+                if (!folders.includes(path)) { folders.push(path); if (!(path in counts)) counts[path] = 0; }
+                folders.sort();
+                draw(); say(`Made the folder “${name}”.`);
+            }
             catch (er) { say(er.message); }
             return;
         }
         if (b.dataset.delfolder) {
             const p = b.dataset.delfolder;
             if (!(await ask(`Delete the empty folder “${esc(p.split("/").pop())}”?`, { danger: true }))) return;
-            try { await call("DELETE", "?folder=" + encodeURIComponent(p)); folders = folders.filter(f => f !== p); draw(); }
+            try { await call("DELETE", "?folder=" + encodeURIComponent(p)); folders = folders.filter(f => f !== p); delete counts[p]; draw(); }
             catch (er) { say(er.message); }
             return;
         }

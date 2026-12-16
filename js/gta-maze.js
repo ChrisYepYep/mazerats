@@ -361,8 +361,10 @@
             state = "busted";
             bustedHere = true;
             if (opts.bank) opts.bank.bust();
-            card.innerHTML = `<h3 class="is-bust">Busted</h3><p>Level ${level} · cash already banked stays</p><button type="button" class="gm-retry">Try again ▸</button>`;
+            card.innerHTML = `<h3 class="is-bust">Busted</h3><p>Level ${level} · cash already banked stays</p><button type="button" class="gm-retry" aria-label="Busted. Try again">Try again ▸</button>`;
             card.hidden = false;
+            // The focus, as Mission passed gives Next (16 Dec 2026 scan): Tab and screen readers start here.
+            card.querySelector(".gm-retry").focus({ preventScroll: true });
             if (opts.onBusted) opts.onBusted(level);
         }
         function retry() { if (state === "busted") { newLevel(true); if (opts.onRetry) opts.onRetry(level); host.focus({ preventScroll: true }); } }

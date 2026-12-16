@@ -2702,10 +2702,15 @@
         if (music()) { if (music().playing && !music().sad) music().setMuffled(true); else music().start(1, { muffled: true }); }
         showPanel("board");
         let html;
+        /* Ten seconds, body and all (16 Dec 2026, the bug scan): a network
+           that hung left the board on "Loading…" for good. */
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const leash = ctl ? setTimeout(() => ctl.abort(), 10000) : 0;
         try {
-            const res = await fetch(API + boardQuery(), { credentials: "same-origin", headers: { Accept: "application/json" } });
+            const res = await fetch(API + boardQuery(), { credentials: "same-origin", headers: { Accept: "application/json" }, signal: ctl ? ctl.signal : undefined });
             if (!res.ok) throw new Error(String(res.status));
             const body = await res.json();
+            clearTimeout(leash);
             const rows = (body.top || []).map((r, i) => rowHtml(i + 1, r, false));
             if (body.you && !(body.top || []).some(r => r.name === body.you.name && r.score === body.you.score)) {
                 rows.push(rowHtml(body.you.place || "–", body.you, true));
@@ -2713,6 +2718,7 @@
             html = rows.length ? `<ol class="pura-rows" data-scrollbar="console">${rows.join("")}</ol>`
                 : `<p>${body.open === false ? "The board opens when Pura Panic does." : "Nobody's on the board yet."}</p>`;
         } catch (e) {
+            clearTimeout(leash);
             html = `<p>The leaderboard couldn't be read just now.</p>`;
         }
         if (mode === "board") {

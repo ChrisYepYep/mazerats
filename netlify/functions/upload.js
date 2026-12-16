@@ -7,6 +7,7 @@ const { getDb } = require("./_db");
 const { imagesStore } = require("./_images");
 const { SECURITY_HEADERS } = require("./_headers");
 const { isSafeKey } = require("./_keys");
+const crypto = require("crypto");
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -258,7 +259,11 @@ async function handle(event) {
         if (!mimeType) return json(400, { error: "That file isn't a PNG, JPG, GIF or WebP image." });
         const ext = EXT_BY_MIME[mimeType];
 
-        const key = `${folder}/${slugify(prefix)}/${Date.now()}-${slugify(filename || "image")}.${ext}`;
+        /* Six random hex characters after the name (scan 16 Dec): two
+           uploads of the same file name in the same millisecond made the
+           same key, and the second silently replaced the first while both
+           were answered 201. [a-f0-9] keeps the key inside _keys.js. */
+        const key = `${folder}/${slugify(prefix)}/${Date.now()}-${slugify(filename || "image")}-${crypto.randomBytes(3).toString("hex")}.${ext}`;
         await store.set(key, buffer, { metadata: { contentType: mimeType } });
 
         // Not percent-encoded here: slugify() guarantees the key only ever

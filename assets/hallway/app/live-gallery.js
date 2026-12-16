@@ -1,7 +1,7 @@
 /* The Events Gallery's exhibits (12 Nov 2026, his: each event's main picture in a frame, a placard in front of it; clicking the placard
    brings up the event; clicking a frame does nothing; new events wait in a list in the editor; hidden and admin-only events are left out).
 
-   - An exhibit is a frame (a "g_frame_*" wall item) and a placard (a "gh_placard" piece), each with ev: the event's slug.
+   - An exhibit is a frame (a "g_frame_*" wall item) and a placard (a "gh_placard" piece), each with ev: the event's id (its slug before 16 Dec).
    - The frames and placards are drawn with a plain dark mount (make-gallery-art.js); here each event's own picture is painted into its mount,
      in the light that falls there (read back from the mount as drawn), and cut by whatever stands in front, as the arcade screens are.
    - The events are the site's public list, the one visitors see, so hidden and admin-only ones never appear.
@@ -39,6 +39,9 @@
         return asked;
     }
     const eventOf = k => k ? byKey.get(k) || null : null;
+    /* what an exhibit is hung by: the event's id (16 Dec 2026, the bug scan), which outlives a change of address; the lookup above takes
+       either, so the frames hung by address before then still show, until the Exhibits tab's Switch moves them over */
+    const idOf = e => e.id || e.key;
 
     /* ---- each event's picture, fitted to a size (the middle of it, as wide as the frame wants), as pixels ---- */
     const pics = new Map(), imgs = new Map();
@@ -211,7 +214,13 @@
     }
     /* the list follows the map: an Undo, a Redo or a frame deleted puts its event back in the list, and an event picked on a frame takes it
        out, without clicking the tab again (29 Nov scan: after undoing a Hang the event stayed off the list) */
-    const hungSig = () => [...hung()].sort().join("|");
+    const hungSig = () => [...hung()].sort().join("|") + "#" + byAddress().length;     // and an Undo of a Switch brings its button back
+    /* every frame and placard in the gallery named by an address whose event has an id of its own */
+    function byAddress() {
+        const g = LIVE.root && LIVE.root.gallery, out = []; if (!g) return out;
+        for (const l of g.levels || []) for (const o of [...(l.wallItems || []), ...(l.props || [])]) { if (!o.ev) continue; const e = eventOf(o.ev); if (e && e.id && o.ev !== e.id) out.push(o); }
+        return out;
+    }
     let shownSig = null;
     setInterval(() => {
         if (box && box.isConnected && box.offsetParent && events.length && hungSig() !== shownSig) render();
@@ -223,7 +232,7 @@
     if (LIVE.onPlace) LIVE.onPlace(p => { if (p === "gallery" || !pending) return; const k = pending.k; pending = null; if (api().tool === "wi:" + k) api().setTool("select"); render(); });
     function hang(ev) {
         if (LIVE.place !== "gallery") { LIVE.setPlace("gallery"); }
-        const k = "g_frame_" + style + "_" + size; pending = { ev: ev.key, k, before: framesNow() };
+        const k = "g_frame_" + style + "_" + size; pending = { ev: idOf(ev), k, before: framesNow() };
         api().setTool("wi:" + k); api().flash("Now click a wall in the gallery to hang " + ev.title + ". Esc or another tool cancels."); render();
     }
     /* upcoming or on now, from its dates as the site works it out (js/event-status.js), not the stored status: that one is only saved with
@@ -241,7 +250,12 @@
         box.append(fieldSel("Frame", STYLES, style, v => { style = v; localStorage.setItem("gallery-frame", v); }), fieldSel("Size", SIZES, size, v => { size = v; localStorage.setItem("gallery-size", v); }));
         { const f = el("label", "field"), n = el("span", "f-label", "Picture light"), c = el("span", "f-ctl"), t = el("input"); t.type = "checkbox"; t.checked = withLight; t.addEventListener("change", () => { withLight = t.checked; localStorage.setItem("gallery-light", withLight ? "1" : "0"); }); c.appendChild(t); f.append(n, c); box.appendChild(f); }
         if (!events.length) { box.appendChild(el("p", "hint", asked ? "Fetching the events…" : "Couldn't fetch the events.")); if (!asked) box.appendChild(btn("Try again", () => { load(true).then(render); })); return; }
-        const done = hung(), left = events.filter(e => !done.has(e.key)); shownSig = [...done].sort().join("|");
+        const done = hung(), left = events.filter(e => !done.has(e.key)); shownSig = hungSig();
+        /* exhibits still hung by the event's address: one Switch moves them all to its id, and the next Publish puts that live (16 Dec 2026) */
+        { const old = byAddress(); if (old.length) {
+            box.appendChild(el("p", "hint", old.length + (old.length === 1 ? " frame or placard is" : " frames and placards are") + " hung by the event's web address, so it would go dark if that address changed. Switch them to the event's id, then Publish."));
+            box.appendChild(btn("Switch " + old.length + " to event ids", () => { const n = byAddress(); if (!n.length) return render(); api().snapshot(); for (const o of n) o.ev = idOf(eventOf(o.ev)); api().changed(); render(); api().flash("Switched " + n.length + ". Publish to put it live."); }));
+        } }
         if (pending) { const ev = eventOf(pending.ev); box.appendChild(el("p", "hint", "Hanging " + (ev ? ev.title : pending.ev) + ": click a wall.")); }
         if (!left.length) box.appendChild(el("p", "hint", "Every event is hung."));
         let year = null;
@@ -251,7 +265,7 @@
             const th = el("img"); th.width = 48; th.height = 26; th.style.cssText = "object-fit:cover;border-radius:3px;background:#3a3028;flex:none"; th.alt = ""; th.loading = "lazy"; const u = picUrl(e.thumb); if (u) th.src = u;
             const t = el("div", "", e.title); t.style.cssText = "flex:1;min-width:0;font-size:12px;line-height:1.25";
             { const n = whenOf(e); if (n) { const s = el("span", "", " (" + n + ")"); s.style.opacity = ".6"; t.appendChild(s); } }
-            row.append(th, t, btn(pending && pending.ev === e.key ? "Hanging…" : "Hang", () => hang(e))); box.appendChild(row);
+            row.append(th, t, btn(pending && pending.ev === idOf(e) ? "Hanging…" : "Hang", () => hang(e))); box.appendChild(row);
         }
         const placed = events.filter(e => done.has(e.key)); if (placed.length) { box.appendChild(el("h4", "ex-year", "Hung (" + placed.length + ")")); const p = el("p", "hint", placed.map(e => e.title).join(" · ")); box.appendChild(p); }
     }
@@ -267,10 +281,11 @@
     /* a selected frame or placard: which event it shows */
     Exhibits.inspect = (hit, into) => {
         const isFrame = hit.type === "wallitem" && /^g_frame_/.test(hit.o.k), isCard = hit.type === "prop" && hit.o.k === "gh_placard"; if (!isFrame && !isCard) return;
-        load(); const opts = [["", "None"]].concat(events.map(e => [e.key, (String(e.date).slice(0, 4) || "") + " · " + e.title]));
+        load(); const opts = [["", "None"]].concat(events.map(e => [idOf(e), (String(e.date).slice(0, 4) || "") + " · " + e.title]));
         /* "not in the site's list" only once the list has come: before that (or if it couldn't be fetched) every event would say so (29 Nov scan) */
         if (hit.o.ev && !eventOf(hit.o.ev)) opts.push([hit.o.ev, hit.o.ev + (events.length ? " (not in the site's list)" : "")]);
-        into.appendChild(fieldSel("Event", opts, hit.o.ev || "", v => { api().snapshot(); if (v) hit.o.ev = v; else delete hit.o.ev; api().changed(); render(); }));
+        const cur = hit.o.ev ? (eventOf(hit.o.ev) ? idOf(eventOf(hit.o.ev)) : hit.o.ev) : "";
+        into.appendChild(fieldSel("Event", opts, cur, v => { api().snapshot(); if (v) hit.o.ev = v; else delete hit.o.ev; api().changed(); render(); }));
         if (!events.length) asked && asked.then(() => { if (into.isConnected) api().paint(); });
     };
     load();
