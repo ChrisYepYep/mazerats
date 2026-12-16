@@ -61,7 +61,8 @@ function slugify(text) {
 // site content like the rest.
 // "articles/" holds the Articles' pictures, gallery, thumbnail and the ones
 // set in the text (js/admin-articles.js; 2 Nov 2026), site content too.
-const FOLDER_SCOPES = { rooms: "site", wizard: "wizard", guides: "site", news: "site", articles: "site" };
+// "origins/" holds the Origins News drafts' pictures (js/admin-origins.js; 16 Dec 2026).
+const FOLDER_SCOPES = { rooms: "site", wizard: "wizard", guides: "site", news: "site", articles: "site", origins: "site" };
 const DEFAULT_FOLDER = "rooms";
 
 function folderOfKey(key) {
@@ -126,7 +127,9 @@ const PICTURE_FIELDS = (() => {
            ![caption](address) lines, which the regex finds inside the body. */
         articles: ["thumb", "gallery.image", "wn.image", "body"],
         // The landing page's custom spotlights' pictures (29 Nov 2026; _custom-spotlights.js).
-        settings: ["spotlights.thumb"]
+        settings: ["spotlights.thumb"],
+        // An Origins News draft's header pictures and the ones in its text (origins-drafts.js; 16 Dec 2026).
+        origins_drafts: ["header.image", "header.thumb", "header.source", "header.stamp", "body"]
     };
 })();
 
@@ -163,7 +166,8 @@ async function isInUse(db, key) {
         hit("whats_new", anyOf(PICTURE_FIELDS.whats_new)),
         hit("articles", anyOf(PICTURE_FIELDS.articles)),
         hit("articles", { body: embedPattern(key) }),
-        hit("settings", anyOf(PICTURE_FIELDS.settings))
+        hit("settings", anyOf(PICTURE_FIELDS.settings)),
+        hit("origins_drafts", anyOf(PICTURE_FIELDS.origins_drafts))
     ]);
     return found.some(Boolean);
 }

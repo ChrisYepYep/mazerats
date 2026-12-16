@@ -40,6 +40,8 @@ const OUT = process.env.BUILD_DIST_OUT ? path.resolve(process.env.BUILD_DIST_OUT
 const PUBLIC = [
     "index.html", "home.html", "404.html", "privacy.html", "fallinfurni.html",
     "habbopets.html", "album.html", "quiz.html", "warren.html", "wizard.html", "robots.txt",
+    // An Origins News draft's private preview link (16 Dec 2026; js/admin-origins.js).
+    "origins-preview.html",
     // The offline archive's service worker (2 Nov 2026): at the root, so it
     // may look after the whole site; js/offline.js registers it.
     "sw.js",

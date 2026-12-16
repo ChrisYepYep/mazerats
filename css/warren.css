@@ -1933,6 +1933,99 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
     }
 }
 
+/* ORIGINS NEWS (16 Dec 2026): the drafter of official Habbo Origins
+   articles (js/admin-origins.js). A list of drafts, then an editor: the form
+   on the left, the article as origins.habbo.com would show it on the right
+   (a frame, styled by css/origins-article.css, scaled to fit). */
+#wr-app .wr-ui .od-empty { padding: 28px; text-align: center; border: 1px dashed var(--wr-line-2); border-radius: var(--wr-radius); color: var(--wr-text-2); }
+#wr-app .wr-ui .od-list { display: flex; flex-direction: column; gap: 6px; }
+#wr-app .wr-ui .od-row {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    background: var(--wr-panel-2); border: 1px solid var(--wr-line); border-radius: var(--wr-radius);
+}
+#wr-app .wr-ui .od-row:hover { border-color: var(--wr-line-2); }
+#wr-app .wr-ui .od-row-thumb { flex: none; width: 48px; height: 48px; border-radius: 4px; overflow: hidden; background: var(--wr-raised) repeating-linear-gradient(45deg, rgba(255,255,255,.04) 0 6px, transparent 6px 12px); }
+#wr-app .wr-ui .od-row-thumb img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+#wr-app .wr-ui .od-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; }
+#wr-app .wr-ui .od-row-title { color: var(--wr-text); font: 600 14px/1.3 var(--wr-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wr-app .wr-ui .od-row-meta { color: var(--wr-dim); font: 12px/1.3 var(--wr-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wr-app .wr-ui .od-row-main:focus-visible .od-row-title { text-decoration: underline; }
+#wr-app .wr-ui .od-pill { flex: none; padding: 2px 9px; border-radius: 999px; font: 600 11px/1.6 var(--wr-font); background: var(--wr-raised-2); color: var(--wr-text-2); }
+#wr-app .wr-ui .od-pill-sent { background: rgba(79, 209, 255, .14); color: var(--wr-blue); }
+#wr-app .wr-ui .od-pill-posted { background: rgba(126, 224, 129, .14); color: var(--wr-green); }
+
+#wr-app .wr-ui .od-bar {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: 0 0 12px; padding: 8px 10px; background: var(--wr-panel); border: 1px solid var(--wr-line); border-radius: var(--wr-radius);
+}
+#wr-app .wr-ui .od-bar-title { color: var(--wr-text); font: 600 14px/1.3 var(--wr-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+#wr-app .wr-ui .od-bar-status { margin-left: auto; }
+#wr-app .wr-ui .od-cols { display: grid; grid-template-columns: minmax(380px, 520px) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1100px) { #wr-app .wr-ui .od-cols { grid-template-columns: 1fr; } }
+#wr-app .wr-ui .od-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#wr-app .wr-ui .od-card { margin: 0; padding: 10px 12px 12px; border: 1px solid var(--wr-line); border-radius: var(--wr-radius); background: var(--wr-panel-2); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+#wr-app .wr-ui .od-card > legend { padding: 0 6px; color: var(--wr-gold); font: 600 13px/1.3 var(--wr-font); }
+#wr-app .wr-ui .od-card > legend .admin-hint { font-weight: 400; margin-left: 4px; }
+#wr-app .wr-ui .od-card .admin-field { margin: 0; }
+#wr-app .wr-ui .od-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#wr-app .wr-ui .od-card textarea { width: 100%; resize: vertical; }
+#wr-app .wr-ui .od-body { min-height: 280px; font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+#wr-app .wr-ui .od-row-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#wr-app .wr-ui .od-row-tools label.admin-action-pill, #wr-app .wr-ui .od-hdr-empty label.admin-action-pill, #wr-app .wr-ui .od-tb-pic { position: relative; cursor: pointer; }
+#wr-app .wr-ui .od-row-tools label.admin-action-pill:focus-within, #wr-app .wr-ui .od-hdr-empty label:focus-within, #wr-app .wr-ui .od-tb-pic:focus-within { outline: 2px solid var(--wr-blue); outline-offset: 2px; }
+
+/* The picture at its own size (16 Dec 2026): never stretched, only shrunk
+   to the card when it is wider. Empty, the stage keeps Habbo's shape. */
+#wr-app .wr-ui .od-hdr-stage { position: relative; width: 100%; aspect-ratio: 660 / 260; border-radius: 4px; overflow: hidden; background: #000 repeating-conic-gradient(#1d2026 0 25%, #16181c 0 50%) 0 0 / 20px 20px; border: 1px solid var(--wr-line-2); }
+#wr-app .wr-ui .od-hdr-stage.has-pic { width: fit-content; max-width: 100%; aspect-ratio: auto; }
+#wr-app .wr-ui .od-hdr-canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; touch-action: none; }
+#wr-app .wr-ui .od-hdr-stage:not(.has-pic) .od-hdr-canvas { width: 100%; height: 100%; }
+#wr-app .wr-ui .od-hdr-canvas:focus-visible { outline: 2px solid var(--wr-blue); outline-offset: -2px; }
+#wr-app .wr-ui .od-hdr-canvas.is-dragging { cursor: grabbing !important; }
+#wr-app .wr-ui .od-hdr-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: rgba(14, 15, 18, .82); text-align: center; padding: 12px; }
+#wr-app .wr-ui .od-hdr-empty[hidden] { display: none; }
+#wr-app .wr-ui .od-drop { outline: 2px dashed var(--wr-gold); outline-offset: -4px; }
+#wr-app .wr-ui .od-hdr-tip { margin: -4px 0 0; }
+#wr-app .wr-ui .od-hdr-tools { display: flex; flex-direction: column; gap: 10px; }
+#wr-app .wr-ui .od-hdr-tools[hidden], #wr-app .wr-ui .od-hdr-tip[hidden] { display: none; }
+#wr-app .wr-ui .od-sliders { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+#wr-app .wr-ui .od-slider, #wr-app .wr-ui .od-colour, #wr-app .wr-ui .od-select, #wr-app .wr-ui .od-check { display: inline-flex; align-items: center; gap: 6px; color: var(--wr-text-2); font: 12px/1.3 var(--wr-font); }
+#wr-app .wr-ui .od-slider input[type="range"] { width: 140px; accent-color: var(--wr-gold); }
+#wr-app .wr-ui .od-slider-short input[type="range"] { width: 80px; }
+#wr-app .wr-ui .od-colour input[type="color"] { width: 30px; height: 22px; padding: 0; border: 1px solid var(--wr-line-2); border-radius: 4px; background: none; cursor: pointer; }
+#wr-app .wr-ui .od-check input { accent-color: var(--wr-gold); }
+#wr-app .wr-ui .od-select select { padding: 3px 6px; background: var(--wr-raised); color: var(--wr-text); border: 1px solid var(--wr-line-2); border-radius: 4px; font: 12px var(--wr-font); }
+#wr-app .wr-ui .od-sub { border-top: 1px solid var(--wr-line); padding-top: 8px; }
+#wr-app .wr-ui .od-sub > summary { cursor: pointer; color: var(--wr-text); font: 600 12px/1.6 var(--wr-font); margin-bottom: 6px; }
+#wr-app .wr-ui .od-sub textarea { margin-bottom: 8px; }
+#wr-app .wr-ui .od-thumb-row { display: flex; gap: 12px; align-items: center; border-top: 1px solid var(--wr-line); padding-top: 10px; }
+#wr-app .wr-ui .od-thumb-row .admin-hint { margin: 0 0 6px; }
+#wr-app .wr-ui .od-thumb-canvas { flex: none; width: 120px; height: 120px; border-radius: 3px; border: 1px solid var(--wr-line-2); cursor: grab; touch-action: none; background: #000; }
+
+#wr-app .wr-ui .od-toolbar { display: flex; flex-wrap: wrap; gap: 4px; }
+#wr-app .wr-ui .od-toolbar > button, #wr-app .wr-ui .od-tb-pic {
+    padding: 3px 9px; border: 1px solid var(--wr-line-2); border-radius: 5px; background: var(--wr-raised); color: var(--wr-text);
+    font: 12px/1.5 var(--wr-font); cursor: pointer;
+}
+#wr-app .wr-ui .od-toolbar > button:hover, #wr-app .wr-ui .od-tb-pic:hover { background: var(--wr-raised-2); border-color: var(--wr-gold-2); }
+#wr-app .wr-ui .od-help > summary { cursor: pointer; color: var(--wr-text-2); font: 12px var(--wr-font); }
+#wr-app .wr-ui .od-link { display: flex; flex-direction: column; gap: 6px; }
+#wr-app .wr-ui .od-link .admin-hint { margin: 0; }
+#wr-app .wr-ui .od-link input[readonly] { font: 12px ui-monospace, Consolas, monospace; }
+#wr-app .wr-ui .od-send .admin-hint[role="status"]:empty { display: none; }
+
+#wr-app .wr-ui .od-preview { position: sticky; top: 58px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+#wr-app .wr-ui .od-preview-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#wr-app .wr-ui .od-seg { display: inline-flex; border: 1px solid var(--wr-line-2); border-radius: 6px; overflow: hidden; }
+#wr-app .wr-ui .od-seg button { padding: 4px 12px; border: 0; background: var(--wr-raised); color: var(--wr-text-2); font: 600 12px/1.5 var(--wr-font); cursor: pointer; }
+#wr-app .wr-ui .od-seg button + button { border-left: 1px solid var(--wr-line-2); }
+#wr-app .wr-ui .od-seg button[aria-selected="true"] { background: var(--wr-gold); color: var(--wr-gold-ink); }
+#wr-app .wr-ui .od-frame-wrap { position: relative; width: 100%; overflow: hidden; border-radius: 6px; border: 1px solid var(--wr-line-2); background: #0c3a65; }
+#wr-app .wr-ui .od-frame-wrap.is-actual { overflow: auto; max-height: calc(100vh - 170px); }
+#wr-app .wr-ui .od-actual { margin-left: auto; }
+#wr-app .wr-ui .od-frame { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: #0c3a65; }
+@media (max-width: 1100px) { #wr-app .wr-ui .od-preview { position: static; } }
+
 /* EVERY FIELD AT 16PX ON A TOUCH SCREEN (4 Dec 2026, the owner's, from the
    bug scan): the Warren's fields are 13px, and an iPhone zooms the page in
    on any field under 16px as it takes focus, and leaves it zoomed. The
