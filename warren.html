@@ -63,7 +63,7 @@
          before css/warren.css (2 Nov 2026, see loadFiles there). -->
     <!-- The Warren's workshop dress (25 Oct 2026). data-recolour-skip: it is
          not the site's colours, so the Recolour editor does not catalogue it. -->
-    <link rel="stylesheet" href="css/warren.css?v=32" data-recolour-skip>
+    <link rel="stylesheet" href="css/warren.css?v=33" data-recolour-skip>
     <link rel="stylesheet" href="css/prize-wheel.css?v=5" data-recolour-skip>
     <link rel="stylesheet" href="css/admin-speed.css?v=1" data-recolour-skip>
     <!-- No Umami here. The admin page is not traffic worth counting, and the
@@ -560,6 +560,11 @@
                                     <span class="ctl-sublabel spot-section-label">Events, articles and guides</span>
                                     <p class="admin-hint">Set one up in its own Landing page spotlight section and leave it off: it waits here, ready. Switch it on when you can announce it. Anything else can be switched on from the list below.</p>
                                     <ul class="spot-custom-list" id="spot-switch-list"></ul>
+                                    <!-- Ended ones, folded away (17 Dec 2026, the owner's). -->
+                                    <details class="spot-history" id="spot-switch-history" hidden>
+                                        <summary>Spotlight History <span class="spot-history-count" id="spot-switch-history-count"></span></summary>
+                                        <ul class="spot-custom-list" id="spot-switch-history-list"></ul>
+                                    </details>
                                     <div class="ctl-row spot-switch-add">
                                         <select id="spot-switch-pick" aria-label="Something else to put in the spotlight"></select>
                                         <button type="button" class="ctl-btn" id="spot-switch-on">Switch on</button>
@@ -1875,7 +1880,7 @@
          their section is first opened (2 Nov 2026, WIZARD_FILES and
          RECOLOUR_FILES there): most visits open neither. -->
     <script src="js/admin-address.js?v=3"></script>
-    <script src="js/admin.js?v=46"></script>
+    <script src="js/admin.js?v=50"></script>
     <script src="js/dead-ends.js?v=4"></script>
     <script src="js/admin-dead-ends.js?v=4"></script>
     <!-- The Guides panel's text format (the maze list and the formatting bar

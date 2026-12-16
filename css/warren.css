@@ -2229,3 +2229,31 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
 #wr-app .wr-ui .spot-switch-add { margin-top: 8px; flex-wrap: wrap; }
 #wr-app .wr-ui .spot-switch-add select { flex: 1 1 220px; min-width: 0; max-width: 420px; }
 #wr-app .wr-ui .spot-switch .spot-custom-name .spot-order-kind { margin-right: 4px; }
+
+/* Spotlight History (17 Dec 2026): ended spotlights, folded under the list. */
+#wr-app .wr-ui .spot-history { margin-top: 10px; }
+#wr-app .wr-ui .spot-history > summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--wr-font);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--wr-text-2);
+    padding: 4px 0;
+}
+#wr-app .wr-ui .spot-history > summary::-webkit-details-marker { display: none; }
+#wr-app .wr-ui .spot-history > summary::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-right: 1.6px solid var(--wr-text-2);
+    border-bottom: 1.6px solid var(--wr-text-2);
+    transform: rotate(-45deg);
+    transition: transform 0.15s;
+}
+#wr-app .wr-ui .spot-history[open] > summary::before { transform: rotate(45deg); }
+#wr-app .wr-ui .spot-history-count { font-weight: 400; color: var(--wr-dim); }
+#wr-app .wr-ui .spot-history > .spot-custom-list { margin-top: 6px; }

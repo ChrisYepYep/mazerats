@@ -210,6 +210,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const spotSwitchOn = document.getElementById("spot-switch-on");
     const spotSwitchStatus = document.getElementById("spot-switch-status");
     const spotSwitchBusy = new Set();
+    const spotSwitchHistory = document.getElementById("spot-switch-history");
+    const spotSwitchHistoryList = document.getElementById("spot-switch-history-list");
+    const spotSwitchHistoryCount = document.getElementById("spot-switch-history-count");
     const spotCustomAdd = document.getElementById("spot-custom-add");
     const spotCustomForm = document.getElementById("spot-custom-form");
     const spotCustomStatus = document.getElementById("spot-custom-status");
@@ -8045,16 +8048,29 @@ document.addEventListener("DOMContentLoaded", () => {
         const now = Date.now();
         const shown = items.filter(it => it.rec.spotlight === true || spotSetUp(it.rec))
             .sort((a, b) => (b.rec.spotlight === true) - (a.rec.spotlight === true) || String(a.rec.title || "").localeCompare(String(b.rec.title || "")));
+        /* SPOTLIGHT HISTORY (17 Dec 2026, the owner's): one whose spotlight
+           end has passed drops out of the list into the folded one under it,
+           the latest ended first. Its dates in its own editor bring it back. */
+        const endOf = it => spotOrderTime(it.rec.spotlightUntil);
+        const ended = shown.filter(it => { const t = endOf(it); return t !== null && now >= t; }).sort((a, b) => endOf(b) - endOf(a));
+        const current = shown.filter(it => !ended.includes(it));
         spotSwitchList.innerHTML = "";
-        if (!shown.length) {
+        if (!current.length) {
             const li = document.createElement("li");
             li.className = "ctl-status";
             li.textContent = spotArticlesLoaded ? "Nothing set up yet. Pick one below to switch it on." : "Reading the articles and guides…";
             spotSwitchList.appendChild(li);
         }
-        shown.forEach(it => {
+        if (spotSwitchHistoryList) spotSwitchHistoryList.innerHTML = "";
+        const endedCustom = customSpots.filter(c => spotCustomEnded(c, now)).sort((a, b) => spotOrderTime(b.spotlightUntil) - spotOrderTime(a.spotlightUntil));
+        const pastCount = ended.length + endedCustom.length;
+        if (spotSwitchHistory) spotSwitchHistory.hidden = !pastCount;
+        if (spotSwitchHistoryCount) spotSwitchHistoryCount.textContent = pastCount ? `(${pastCount})` : "";
+        const pastRows = [];
+        current.concat(ended).forEach(it => {
+            const isPast = ended.includes(it);
             const on = it.rec.spotlight === true, name = it.rec.title || it.id;
-            const words = !it.live ? "Not published yet, so not shown" : on ? spotOrderWhen(it.rec, now) : "Off: ready to switch on";
+            const words = !it.live ? "Not published yet, so not shown" : on || isPast ? spotOrderWhen(it.rec, now) + (isPast && on ? ", still ticked" : "") : "Off: ready to switch on";
             const li = document.createElement("li");
             li.className = "spot-custom-row" + (on ? "" : " is-off");
             li.innerHTML = `
@@ -8067,8 +8083,16 @@ document.addEventListener("DOMContentLoaded", () => {
                     <button type="button" class="ctl-btn spot-custom-toggle${on ? " active" : ""}" aria-pressed="${on}" aria-label="Show ${escapeHtml(name)} in the spotlight" ${spotSwitchBusy.has(it.id) ? "disabled" : ""}>${on ? "On" : "Off"}</button>
                 </span>`;
             li.querySelector("button").addEventListener("click", () => switchSpot(it.id, !on));
-            spotSwitchList.appendChild(li);
+            if (isPast) pastRows.push([endOf(it), li]); else spotSwitchList.appendChild(li);
         });
+        if (spotSwitchHistoryList) endedCustom.forEach(c => {
+            const li = customSpotRow(c, now);
+            const name = li.querySelector(".spot-custom-name");
+            if (name) name.insertAdjacentHTML("afterbegin", '<span class="spot-order-kind">Custom</span> ');
+            pastRows.push([spotOrderTime(c.spotlightUntil), li]);
+        });
+        // Latest ended first, every kind together.
+        if (spotSwitchHistoryList) pastRows.sort((a, b) => b[0] - a[0]).forEach(([, li]) => spotSwitchHistoryList.appendChild(li));
         if (spotSwitchPick) {
             const keep = spotSwitchPick.value;
             const rest = items.filter(it => !shown.includes(it) && it.live);
@@ -8264,8 +8288,21 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         if (!customSpotsLoaded) note("Reading the custom spotlights…");
         else if (!customSpots.length) note("None yet.");
+        else if (customSpots.every(c => spotCustomEnded(c, Date.now()))) note("None on or coming up. Ended ones are in Spotlight History.");
         const now = Date.now();
-        customSpots.forEach(s => {
+        // An ended one goes to Spotlight History (17 Dec 2026): see renderSpotSwitches.
+        customSpots.filter(s => !spotCustomEnded(s, now)).forEach(s => spotCustomList.appendChild(customSpotRow(s, now)));
+        if (spotCustomAdd) {
+            spotCustomAdd.disabled = !customSpotsLoaded || customSpots.length >= SPOT_CUSTOM_MAX;
+            spotCustomAdd.title = customSpots.length >= SPOT_CUSTOM_MAX ? `At most ${SPOT_CUSTOM_MAX}: delete one first.` : "";
+        }
+    }
+    function spotCustomEnded(s, now) {
+        const t = typeof s.spotlightUntil === "string" && s.spotlightUntil ? Date.parse(s.spotlightUntil) : NaN;
+        return !isNaN(t) && now >= t;
+    }
+    function customSpotRow(s, now) {
+        /* One row of a custom spotlight, for its list or Spotlight History. */ {
             const on = s.spotlight === true;
             const name = s.name || "Untitled";
             const li = document.createElement("li");
@@ -8287,15 +8324,11 @@ document.addEventListener("DOMContentLoaded", () => {
             li.querySelector('[data-act="toggle"]').addEventListener("click", () => toggleCustomSpot(s.id));
             li.querySelector('[data-act="edit"]').addEventListener("click", () => openCustomForm(s.id));
             li.querySelector('[data-act="delete"]').addEventListener("click", () => deleteCustomSpot(s.id));
-            spotCustomList.appendChild(li);
-        });
-        if (spotCustomAdd) {
-            spotCustomAdd.disabled = !customSpotsLoaded || customSpots.length >= SPOT_CUSTOM_MAX;
-            spotCustomAdd.title = customSpots.length >= SPOT_CUSTOM_MAX ? `At most ${SPOT_CUSTOM_MAX}: delete one first.` : "";
+            return li;
         }
     }
     function focusCustomRow(id, act) {
-        const row = id && spotCustomList ? spotCustomList.querySelector(`li[data-id="${id}"]`) : null;
+        const row = id && spotCustomList ? (spotCustomList.closest("#spotlight-order") || spotCustomList).querySelector(`li.spot-custom-row[data-id="${id}"]`) : null;
         const btn = row ? row.querySelector(`[data-act="${act}"]`) : null;
         (btn || spotCustomAdd || {}).focus && (btn || spotCustomAdd).focus({ preventScroll: true });
     }
