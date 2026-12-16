@@ -77,5 +77,23 @@ const runTimers = async () => { const due = timers.filter(t => t.f && t.at <= cl
     P.save({ hunts: { far: { found: ["c0"] } } }); for (let i = 0; i < 20; i++) await settle(); assert.deepStrictEqual(docs.get("p1").hunts.far.found, ["c0"], "an empty save when the hunt was picked: clue 0 goes in at once");
     clock += 20000; P.save({ hunts: { far: { found: ["c0", "c1"], done: true } } }); for (let i = 0; i < 20; i++) await settle();
     assert.equal(docs.get("p1").hunts.far.done, true, "a real walk is never held up");
+    /* (16 Dec scan) the first ask answered 503 (the record couldn't be reached): asked again, not taken for a guest for the whole visit;
+       what was found meanwhile reaches the account and the browser's copy is cleared */
+    const ls3 = new Map(); let getFails = 1;
+    const flaky = async (url, o = {}) => { if ((o.method || "GET") === "GET" && getFails > 0) { getFails--; return { ok: false, status: 503, json: async () => ({ error: "down" }) }; } return fetch(url, o); };
+    const late = { ...win, fetch: flaky, localStorage: { getItem: k => ls3.has(k) ? ls3.get(k) : null, setItem: (k, v) => ls3.set(k, String(v)), removeItem: k => ls3.delete(k) } };
+    late.window = late; vm.createContext(late); vm.runInContext(fs.readFileSync(path.join(__dirname, "hallway-editor", "progress.js"), "utf8"), late);
+    const L = late.HallwayProgress; await L.load(); for (let i = 0; i < 20; i++) await settle();
+    assert.equal(L.signedIn, false, "not known yet");
+    L.save({ scraps: ["s12"] }); assert.ok(ls3.has("hallway-progress"), "meanwhile it's kept as a guest's would be");
+    clock += 5000; await runTimers();
+    assert.equal(L.signedIn, true, "asked again, signed in");
+    assert.ok(docs.get("p1").scraps.includes("s12"), "what was found meanwhile reached the account");
+    assert.ok(!ls3.has("hallway-progress"), "and the browser's copy is cleared");
+    /* a 401 is a guest, and isn't asked again */
+    let gets = 0; const guestFetch = async (url, o = {}) => { if ((o.method || "GET") === "GET") { gets++; return { ok: false, status: 401, json: async () => ({ error: "Not signed in" }) }; } return fetch(url, o); };
+    const g2 = { ...win, fetch: guestFetch, localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
+    g2.window = g2; vm.createContext(g2); vm.runInContext(fs.readFileSync(path.join(__dirname, "hallway-editor", "progress.js"), "utf8"), g2);
+    await g2.HallwayProgress.load(); clock += 100000; await runTimers(); assert.equal(gets, 1, "a guest is asked once");
     Date.now = realNow; console.log("hallway progress (page): all good");
 })().catch(e => { console.error(e); process.exit(1); });

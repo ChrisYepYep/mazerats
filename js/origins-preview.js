@@ -13,9 +13,13 @@
     const say = text => { root.innerHTML = `<p class="oa-preview-msg">${esc(text)}</p>`; };
 
     if (!/^[a-f0-9]{24}$/.test(key)) { say("This preview link is missing its key."); return; }
-    fetch(`/.netlify/functions/origins-drafts?preview=${encodeURIComponent(key)}`, { cache: "no-store" })
+    // A time limit (16 Dec 2026, the bug scan): a read that hung left "Loading the draft…" up for ever.
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), 15000) : 0;
+    fetch(`/.netlify/functions/origins-drafts?preview=${encodeURIComponent(key)}`, { cache: "no-store", signal: ctl ? ctl.signal : undefined })
         .then(r => r.json().then(body => ({ ok: r.ok, body })))
         .then(({ ok, body }) => {
+            clearTimeout(timer);
             if (!ok) { say(body && body.error ? body.error : "This draft couldn't be opened."); return; }
             document.title = `${body.title || "Draft"} (draft preview)`;
             root.innerHTML = OriginsRender.pageHtml(body, view, { ribbon: "Draft mock-up, not yet on Habbo Origins" });

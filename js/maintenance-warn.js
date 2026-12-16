@@ -146,6 +146,11 @@
                 headers: { "Content-Type": "application/json", "x-admin-token": token },
                 body: JSON.stringify({ action: "verify" })
             });
+            /* Only a refusal is "not an admin" (16 Dec 2026, the bug scan): a 5xx
+               from a database blip was kept as the answer for the whole page, and
+               a signed-in admin was moved to the landing page with everybody else.
+               Anything else is asked again on the next poll, as a failure is. */
+            if (!res.ok && res.status !== 401 && res.status !== 403) return false;
             const r = res.ok ? await res.json() : null;
             admin = !!(r && r.username);
         } catch (e) {

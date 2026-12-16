@@ -32,13 +32,20 @@
         return r.json();
     }
     /* who's here: 401 is a guest, and anything else going wrong leaves what's in the browser, untouched */
+    /* (16 Dec 2026 scan) A dropped answer or a 5xx is asked again after 5, 15 and 45 s: since 16 Dec the server says 401 to a guest before it
+       asks the database, so a 5xx is a signed-in player whose record couldn't be reached. They were taken for a guest for the whole visit,
+       what they found went into the browser's guest copy and never reached their account. Signed in on a later try, what was found
+       meanwhile is merged in and sent, and the browser's copy cleared, as at any sign-in. */
+    let loadTries = 0;
+    const loadAgain = () => { if (loadTries >= 3) return; const ms = [5000, 15000, 45000][loadTries++]; setTimeout(() => { if (signedIn) return; ready = null; load(); }, ms); };
     function load() {
         if (ready) return ready;
         ready = (async () => {
-            let r; try { r = await fetch(FN, { credentials: "same-origin", headers: { Accept: "application/json" } }); } catch (e) { return state; }
-            let online; try { online = await r.json(); } catch (e) { return state; }
+            let r; try { r = await fetch(FN, { credentials: "same-origin", headers: { Accept: "application/json" } }); } catch (e) { loadAgain(); return state; }
+            const unsure = r.status >= 500 || r.status === 429;
+            let online; try { online = await r.json(); } catch (e) { if (unsure) loadAgain(); return state; }
             setClock(online);
-            if (!r.ok) return state;
+            if (!r.ok) { if (unsure) loadAgain(); return state; }
             signedIn = true;
             /* the lift key isn't carried over from a guest's browser (29 Nov 2026, his: they find it again): the server only takes it from the
                spot it lies on now, so a carried one was refused and then lost on the next visit, kept for this one only. Signed in, it's the account's */

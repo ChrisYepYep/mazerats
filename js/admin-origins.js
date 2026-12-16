@@ -117,14 +117,19 @@
     const isDirty = () => !!editing && (formState(editing) !== snapshot || headerDirty);
 
     // ---------- the list ----------
+    /* 16 Dec 2026 scan: a read still out when + New draft or Edit was pressed
+       used to answer into the editor, renderList() wiping it and whatever was
+       typed (or, failing, its error replacing it). The list is only drawn, and
+       the Loading line only shown, while no draft is open. */
     async function load() {
-        app.innerHTML = '<p class="admin-empty">Loading…</p>';
+        if (!editing) app.innerHTML = '<p class="admin-empty">Loading…</p>';
         try {
-            drafts = await call(URL_ + "?full=1", "GET");
+            const list = await call(URL_ + "?full=1", "GET");
+            drafts = Array.isArray(list) ? list : [];
             loaded = true;
-            renderList();
+            if (!editing) renderList();
         } catch (err) {
-            if (sessionGone(err)) return;
+            if (sessionGone(err) || editing) return;
             app.innerHTML = `<p class="admin-empty admin-form-error" role="alert">${esc(err.message)} <button type="button" class="admin-action-pill" data-od-retry>Try again</button></p>`;
             app.querySelector("[data-od-retry]").addEventListener("click", load);
         }
@@ -998,6 +1003,26 @@
     }
 
     window.addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+    /* Another account signing in over a lock-out, or a log out (16 Dec 2026
+       scan; called by resetAccountPanels in admin.js, as the other panels'
+       resets are): a draft left open, typing and all, was handed to whoever
+       signed in next, to save under their name. Closed without deleting its
+       uploads (they were the last account's), and read afresh next showing. */
+    window.AdminOrigins = {
+        reset() {
+            session++;
+            uploaded.clear();
+            editing = null;
+            stored = null;
+            headerDirty = false;
+            drafts = [];
+            addBtn.hidden = false;
+            // The next showing reads again (the observer below), so the list
+            // goes now; a first read that failed keeps its Try again.
+            if (loaded) app.innerHTML = "";
+        }
+    };
 
     /* Read when the section is first opened (admin.js loads this file then),
        and again each time it is shown while the list is up, so another

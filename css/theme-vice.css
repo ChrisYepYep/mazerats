@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1374 rules, 2276 declarations, hues 288 (surfaces) / 330 (accents).
+   1382 rules, 2290 declarations, hues 288 (surfaces) / 330 (accents).
 */
 :root[data-theme="vice"] {
     --bg-black: #080209;
@@ -6234,6 +6234,45 @@ html[data-theme="vice"][data-light] .guides-pill.guides-draft-pill:where(:not(.c
 
 [data-theme="vice"] .console-entry-event:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
     color: #ffffff;
+}
+
+[data-theme="vice"] .console-entry-closed:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    color: #ff8080;
+}
+
+[data-theme="vice"] .console-drop:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    border: 1px dashed rgba(238, 238, 238, 0.75);
+    background: rgba(0, 0, 0, 0.2);
+    color: #eeeeee;
+}
+
+[data-theme="vice"] .console-drop:hover:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)),
+[data-theme="vice"] .console-drop.is-over:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    border-style: solid;
+    border-color: #ffffff;
+    background: rgba(238, 238, 238, 0.12);
+}
+
+[data-theme="vice"] .console-drop:focus-within:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    outline: 1px solid #ffffff;
+}
+
+[data-theme="vice"] .console-drop:has(.console-drop-input:disabled):hover:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    border-style: dashed;
+    border-color: rgba(238, 238, 238, 0.75);
+    background: rgba(0, 0, 0, 0.2);
+}
+
+[data-theme="vice"] .console-drop-thumb:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    border: 1px solid rgba(238, 238, 238, 0.5);
+}
+
+[data-theme="vice"] .console-drop-main:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    color: #ffffff;
+}
+
+[data-theme="vice"] .console-drop-sub:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    color: rgba(238, 238, 238, 0.7);
 }
 
 [data-theme="vice"] .ca-count:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {

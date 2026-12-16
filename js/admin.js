@@ -964,6 +964,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (window.AdminSkin && typeof window.AdminSkin.reset === "function") window.AdminSkin.reset();
         // And the homepage menu's unsaved layout (js/admin-menu.js, 30 Oct 2026).
         if (window.AdminMenu && typeof window.AdminMenu.reset === "function") window.AdminMenu.reset();
+        // And an Origins News draft left open (js/admin-origins.js, 16 Dec 2026 scan).
+        if (window.AdminOrigins && typeof window.AdminOrigins.reset === "function") window.AdminOrigins.reset();
     }
 
     /* The panels that live in files of their own (js/admin-guides.js,
@@ -3433,7 +3435,7 @@ document.addEventListener("DOMContentLoaded", () => {
         whatsnew: ["js/article-text.js?v=12", "js/admin-articles.js?v=18", "js/admin-whats-new.js?v=6"],
         notifications: ["js/admin-notifications.js?v=2"],
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
-        origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=1", "js/admin-origins.js?v=3"],
+        origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=1", "js/admin-origins.js?v=4"],
         // Image Hosting (16 Dec 2026): pictures at /i/<folder>/<name>, with folders.
         hosting: ["js/admin-hosting.js?v=2"]
     };

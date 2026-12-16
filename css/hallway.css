@@ -71,8 +71,9 @@ html.hallway-instant #hallway-stage { transition: none; }
 }
 #hallway-stage iframe.is-ready { opacity: 1; }
 
-/* A state that isn't open yet: the hallway itself behind the site's own window, faded, at 3x on whole pixels
-   and centred on the statue (closedPicture in js/hallway.js draws it from the published pictures, 900 x 520). */
+/* A state that isn't open yet: the hallway itself behind the site's own window, faded, at 2x on whole pixels in a wide window and 1x in a
+   narrow one, centred on the statue (closedPicture in js/hallway.js draws it from the published pictures and sets its size inline, so the
+   width and height here are only what it starts from). */
 #hallway-stage.is-closed { background: var(--bg-black); }
 .hallway-closed-picture {
     position: absolute;
@@ -157,20 +158,8 @@ html[data-light] .hallway-note-body .hallway-note-legal, html[data-light] .hallw
     background-blend-mode: overlay, normal, normal;
 }
 
-/* What an admin is told when walking it before it's live */
-.hallway-pill {
-    position: absolute;
-    top: 42px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 2;
-    padding: 3px 9px;
-    color: #15110c;
-    background: #f4c77b;
-    font-family: "Volter Goldfish", "Pixelify Sans", monospace;      /* the face's real name (10 Nov scan, live 5) */
-    font-size: 0.625rem;
-    pointer-events: none;
-}
+/* (an admin walking it before it's live is told by the DEV MODE pill in the site's top bar, .hallway-dev-pill, since 8 Nov; the old
+   .hallway-pill over the walk is gone, 16 Dec scan) */
 @media (prefers-reduced-motion: reduce) {
     body > main, body > .fellow-fansites, body > .site-footer, #hallway-stage, #hallway-stage iframe { transition-duration: 0.01s !important; transition-delay: 0s !important; }
 }
@@ -199,7 +188,6 @@ html[data-light] .hallway-note-body .hallway-note-legal, html[data-light] .hallw
         font-size: 0.625rem;
         pointer-events: none;
     }
-    .hallway-pill { top: 34px; }
     @keyframes hallway-turn-away { to { opacity: 0; visibility: hidden; } }
     /* out of the way while a drawer or window is open in the walk (20 Nov 2026, the scan: it covered the Menu's last row); js/hallway.js */
     .hallway-turn.is-covered { visibility: hidden; }

@@ -851,6 +851,11 @@ document.addEventListener("DOMContentLoaded", () => {
            screen is ~35 characters wide; Sign in is a button, as Add Maze
            Info's is. */
         entrySignedAs.hidden = false;
+        /* Redrawn on every showing (setEntryAlbum, when the event's answer
+           lands), and showPage has often just put focus on this very Sign in,
+           the page's first button: the new one takes it back rather than
+           letting it fall to the page (16 Dec 2026, the bug scan). */
+        const hadFocus = entrySignedAs.contains(document.activeElement);
         if (player) {
             entrySignedAs.textContent = `Sending as ${player.nick || "you"}.`;
             return;
@@ -862,6 +867,7 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.textContent = "Sign in";
         btn.addEventListener("click", () => { if (window.Account) Account.signIn(); });
         entrySignedAs.append(btn, entryAlbum ? " to hear once it's approved and keep your link here." : " to hear once it's approved.");
+        if (hadFocus) btn.focus({ preventScroll: true });
     }
     if (window.Account) {
         paintEntryIdentity(Account.current);
@@ -1206,6 +1212,26 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
     }
+
+    /* A FILE DROPPED NEXT TO A DROP BOX (16 Dec 2026, the bug scan): the
+       browser's own answer to a file let go anywhere but an enabled file
+       input is to open it in the tab, leaving the site — and with it a form
+       of forty pictures picked, a name typed. A few pixels off the box, or
+       onto one disabled (entries closed, the album full), was enough. So a
+       file dragged over anything else on the page is refused (the no-entry
+       cursor) and its drop does nothing. Only drags carrying files: text
+       and links dragged within the page are left alone, and an enabled
+       file input still takes its drop as before. */
+    const carriesFiles = e => {
+        const types = e.dataTransfer && e.dataTransfer.types;
+        return !!types && Array.prototype.indexOf.call(types, "Files") !== -1;
+    };
+    const takesFiles = t => !!(t && t.tagName === "INPUT" && t.type === "file" && !t.disabled);
+    ["dragover", "drop"].forEach(type => window.addEventListener(type, e => {
+        if (e.defaultPrevented || !carriesFiles(e) || takesFiles(e.target)) return;
+        e.preventDefault();
+        if (type === "dragover" && e.dataTransfer) e.dataTransfer.dropEffect = "none";
+    }));
 
     const choiceEntryBtn = document.getElementById("console-choice-entry");
     if (choiceEntryBtn) choiceEntryBtn.addEventListener("click", () => showPage("entry"));

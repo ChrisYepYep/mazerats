@@ -28,7 +28,7 @@
          on Netlify, and sent with every report so the Errors tab can say
          which deploy a failure started with. -->
     <meta name="mazerats:build" content="dev">
-    <script src="/js/error-report.js?v=7"></script>
+    <script src="/js/error-report.js?v=8"></script>
     <!-- The charset comes before even the gate. A browser only honours a
          charset declaration inside the first 1024 bytes of the document;
          past that it has already guessed an encoding and may re-parse the
@@ -721,7 +721,7 @@
          Wrapped in try/catch: localStorage throws outright in some privacy modes,
          and a colour scheme is not worth a blank page. -->
     <link rel="stylesheet" href="css/style.css?v=30">
-    <link rel="stylesheet" href="css/hallway.css?v=1">
+    <link rel="stylesheet" href="css/hallway.css?v=2">
     <link rel="stylesheet" href="css/streak.css?v=1">
     <link rel="stylesheet" href="css/maintenance-warn.css?v=3">
     <link id="theme-css" rel="stylesheet" blocking="render">
@@ -1356,11 +1356,13 @@
                         </div>
                     </div>
                     <!-- Event Submission: a Habbo Origins username and one
-                         picture, and nothing else. js/console.js wires it and
-                         posts to netlify/functions/event-entries.js, which
-                         decides which event the entry is for; the "Entering:"
-                         line only says so, and stays hidden when no event is
-                         open. The picture is private to the admins. -->
+                         picture, or a submission of several (js/console-album.js)
+                         when the Warren sets the event that way. js/console.js
+                         wires it and posts to netlify/functions/event-entries.js,
+                         which decides which event the entry is for; the
+                         "Entering:" line only says so, and stays hidden when no
+                         event is open. A single picture is private to the
+                         admins; a submission is seen by anyone with its link. -->
                     <div class="console-page" id="console-page-entry" style="display:none;">
                         <h3 class="console-page-title">Event Submission</h3>
                         <div class="console-hashline" aria-hidden="true"></div>
@@ -2136,7 +2138,7 @@
          run time enough: the object simply did not exist yet and every one
          of those checks silently did nothing. A shared service belongs with
          site.js, not among the things that consume it. -->
-    <script src="js/account.js?v=5"></script>
+    <script src="js/account.js?v=6"></script>
     <!-- What a record can be missing — shared with /warren and the
          Dead Ends functions, so it loads before home.js asks it. -->
     <script src="js/dead-ends.js?v=3"></script>
@@ -2149,9 +2151,9 @@
     <script src="js/home.js?v=28"></script>
     <script src="js/style-tab.js?v=1"></script>
     <script src="js/custom-scrollbar.js?v=4"></script>
-    <script src="js/letter-jump.js?v=2"></script>
+    <script src="js/letter-jump.js?v=3"></script>
     <script src="js/console-album.js?v=2"></script>
-    <script src="js/console.js?v=17"></script>
+    <script src="js/console.js?v=18"></script>
     <!-- The console's Add Maze Info form and Missing Pieces list. After
          console.js, whose page switching it uses (window.MazeConsole). -->
     <script src="js/console-info.js?v=3"></script>
@@ -2190,7 +2192,7 @@
     <script src="js/leaderboards.js?v=4"></script>
     <script src="js/track.js?v=3"></script>
     <!-- The two-minute warning before Maintenance moves an open page to the landing page (30 Oct 2026). -->
-    <script src="js/maintenance-warn.js?v=7"></script>
+    <script src="js/maintenance-warn.js?v=8"></script>
     <!-- The offline archive (2 Nov 2026): registers /sw.js and says when the page is offline. Last, after every opener it guards. -->
     <script src="js/offline.js?v=5"></script>
     <script src="/js/presence-live.js?v=3" defer></script>

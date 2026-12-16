@@ -7,6 +7,7 @@ const GRID = 20, W = 230;
 // The booths' own colours, from the picture of the phone boxes.
 const BOOTHS = [["Teal", "#2eb6b5"], ["Pale sky", "#86c2df"], ["Sky", "#60aed2"], ["Azure", "#318fcb"], ["Navy", "#0d5093"], ["Plum", "#51324d"]];
 const HEX = /^#[0-9a-f]{6}$/i;
+const IDOK = /^[A-Za-z0-9_-]{1,40}$/;   // a block or arrow id the store keeps (ID in netlify/functions/flowcharts.js)
 
 // ---- state
 let maps = {}, mapId = null, map = null;   // map = {title, nodes:[], edges:[]}
@@ -380,7 +381,8 @@ side.addEventListener("input", e => {
   if (t.id === "f-label") { const ed = map.edges.find(x => x.id === selEdge); if (ed) { ed.label = t.value.slice(0, 40); wires(); save(); } return; }
   const k = t.dataset.k; if (!k) return;
   const n = nodeById([...sel][0]); if (!n) return;
-  n[k] = t.type === "checkbox" ? t.checked : t.value.slice(0, k === "notes" ? 1000 : 80);
+  // The store's own limits (cleanNode in netlify/functions/flowcharts.js): a teleport is 20, so a longer one came back cut.
+  n[k] = t.type === "checkbox" ? t.checked : t.value.slice(0, k === "notes" ? 1000 : k === "teleIn" || k === "teleOut" ? 20 : 80);
   renderKeepPanel(); save();
 });
 side.addEventListener("change", e => { if (e.target.type === "checkbox") panel(); });
@@ -401,13 +403,31 @@ side.addEventListener("click", e => {
     ns.forEach((n, i) => { if (id === "alignRow") { n.y = y0; n.x = x0 + i * (W + 60); } else { n.x = x0; n.y = y0 + i * 160; } });
     render(); save();
   }
-  else if (id === "rev") { remember(); const ed = map.edges.find(x => x.id === selEdge); [ed.from, ed.to] = [ed.to, ed.from]; render(); save(); }
+  else if (id === "rev") { const ed = map.edges.find(x => x.id === selEdge); if (!ed) return; remember(); [ed.from, ed.to] = [ed.to, ed.from]; render(); save(); }
   else if (id === "delE") { remember(); map.edges = map.edges.filter(x => x.id !== selEdge); selEdge = null; render(); save(); }
   else if (id === "renMap") ask("Rename map", `<input id="dlgIn" value="${esc(map.title)}" maxlength="60">`, "Rename", () => { const v = $("dlgIn").value.trim(); if (v) { map.title = v; save(); fillMaps(); panel(); } });
   else if (id === "delMap") ask("Delete this map?", `<p>“${esc(map.title)}” and all its blocks go for good.</p>`, "Delete map", deleteMap, true);
   else if (id === "copyMap") copyText();
   else if (id === "importMap") ask("Paste in a map", `<p>Paste text copied with “Copy as text”. It replaces this map's blocks (Undo brings them back).</p><textarea id="dlgIn"></textarea>`, "Replace blocks", () => {
-    try { const o = JSON.parse($("dlgIn").value); if (!Array.isArray(o.nodes) || !Array.isArray(o.edges)) throw 0; remember(); map.nodes = o.nodes.map(clean).filter(Boolean); map.edges = o.edges.filter(x => x && x.from && x.to).map(x => ({ id: String(x.id || uid("e")), from: String(x.from), to: String(x.to), label: String(x.label || "").slice(0, 40) })); sel.clear(); render(); fit(); save(); } catch (er) { setSaved("That text isn't a map"); }
+    try {
+      const o = JSON.parse($("dlgIn").value); if (!o || !Array.isArray(o.nodes) || !Array.isArray(o.edges)) throw 0;
+      /* Ids the store takes (16 Dec 2026, the bug scan): it keeps only ids of
+         its own shape, once each, and silently left out any other block, and
+         every arrow to it, on the next save. Others get new ids, arrows follow. */
+      const ids = new Map(), seenIds = new Set();
+      const nodes = o.nodes.map(clean).filter(Boolean).map(n => {
+        const was = n.id;
+        if (!IDOK.test(n.id) || seenIds.has(n.id)) n.id = uid("n");
+        seenIds.add(n.id); if (!ids.has(was)) ids.set(was, n.id);
+        return n;
+      });
+      const eids = new Set();
+      const edges = o.edges.filter(x => x && x.from && x.to && ids.has(String(x.from)) && ids.has(String(x.to))).map(x => {
+        let id = String(x.id || ""); if (!IDOK.test(id) || eids.has(id)) id = uid("e"); eids.add(id);
+        return { id, from: ids.get(String(x.from)), to: ids.get(String(x.to)), label: String(x.label || "").slice(0, 40) };
+      });
+      remember(); map.nodes = nodes; map.edges = edges; sel.clear(); render(); fit(); save();
+    } catch (er) { setSaved("That text isn't a map"); }
   });
 });
 

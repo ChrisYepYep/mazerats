@@ -1370,31 +1370,45 @@ document.addEventListener("DOMContentLoaded", async () => {
         }, () => {});
     }
 
-    // Escapes first, then links what's left — same order and same trailing-
-    // punctuation handling as home.js's linkifyText, so an event's Links &
-    // References reads identically on both pages.
+    /* Finds the URLs in the RAW text and escapes every piece on its way out,
+       as home.js's linkifyText does, so an event's Links & References reads
+       identically on both pages (16 Dec 2026, the bug scan). It used to
+       escape first and match after, so a link in quotes ran on through the
+       &quot; entity: "https://x" linked to https://x&quot and the closing
+       quote vanished into it. */
     function linkifyText(str) {
-        return escapeHtml(str).replace(/((?:https?:\/\/|www\.)[^\s<]+)/gi, match => {
-            let core = match;
-            let trailing = "";
-            while (core.length) {
-                const last = core[core.length - 1];
-                if (".,!?;:".includes(last)) {
-                    trailing = last + trailing;
-                    core = core.slice(0, -1);
-                    continue;
-                }
-                if (last === ")" && (core.match(/\)/g) || []).length > (core.match(/\(/g) || []).length) {
-                    trailing = last + trailing;
-                    core = core.slice(0, -1);
-                    continue;
-                }
-                break;
+        const text = String(str == null ? "" : str);
+        const re = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+        let out = "";
+        let last = 0;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+            out += escapeHtml(text.slice(last, m.index));
+            last = m.index + m[0].length;
+            out += linkifyOne(m[0]);
+        }
+        return out + escapeHtml(text.slice(last));
+    }
+    function linkifyOne(match) {
+        let core = match;
+        let trailing = "";
+        while (core.length) {
+            const last = core[core.length - 1];
+            if (".,!?;:".includes(last)) {
+                trailing = last + trailing;
+                core = core.slice(0, -1);
+                continue;
             }
-            if (!core) return match;
-            const href = /^https?:\/\//i.test(core) ? core : `https://${core}`;
-            return `<a href="${href}" target="_blank" rel="noopener" class="ref-link">${core}</a>${trailing}`;
-        });
+            if (last === ")" && (core.match(/\)/g) || []).length > (core.match(/\(/g) || []).length) {
+                trailing = last + trailing;
+                core = core.slice(0, -1);
+                continue;
+            }
+            break;
+        }
+        if (!core) return escapeHtml(match);
+        const href = /^https?:\/\//i.test(core) ? core : `https://${core}`;
+        return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="ref-link">${escapeHtml(core)}</a>${escapeHtml(trailing)}`;
     }
 
     /* ---- the host's Habbo card ----

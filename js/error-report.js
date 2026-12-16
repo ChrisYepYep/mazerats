@@ -214,6 +214,14 @@
             try { return decodeURIComponent(s.replace(/\+/g, " ")); } catch (e) { return s; }
         }
 
+        /* An event submission's address is the only key to its pictures
+           (/submission/<token>, js/album.js), so its token never goes into a
+           report (16 Dec 2026, the bug scan): the Errors tab is read by
+           accounts that are not meant to open every album. */
+        function privatePath(p) {
+            return String(p || "").replace(/^(\/submission\/)[^/?#]+/i, "$1<token>");
+        }
+
         /* A URL down to its path, the known keys, a search's LENGTH and no
            hash; our own origin dropped, anybody else's host kept. */
         function cleanUrl(raw, max) {
@@ -235,7 +243,7 @@
             var path = u.pathname;
             try { path = decodeURI(path); } catch (e) { /* keep it encoded */ }
             // As the server does: "%00" and friends decode to control characters.
-            path = path.replace(/[\u0000-\u001f\u007f]/g, "");
+            path = privatePath(path.replace(/[\u0000-\u001f\u007f]/g, ""));
             var out = (u.host === location.host ? "" : "//" + u.host) + path + (kept.length ? "?" + kept.join("&") : "");
             return out.slice(0, max || 300);
         }
@@ -377,7 +385,7 @@
         function environment() {
             var env = {};
             try {
-                env.page = location.pathname.slice(0, 200);
+                env.page = privatePath(location.pathname).slice(0, 200);
                 env.url = cleanUrl(location.href, 300);
                 env.title = cut(document.title, 120);
                 env.at = iso();

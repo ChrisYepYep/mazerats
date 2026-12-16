@@ -57,6 +57,10 @@ document.addEventListener("keydown", e => {
         const w = document.getElementById(id);
         if (w && (w.classList.contains("open") || w.contains(active))) return;
     }
+    /* And the Hallway (16 Dec 2026 scan): it slides the archive away rather
+       than hiding it, so the lists still pass the offsetParent test and a
+       letter pressed with the focus outside its frame scrolled them. */
+    if (document.documentElement.classList.contains("hallway-open")) return;
 
     const letter = e.key.toLowerCase();
     /* Matched on the same reading of the name the sort uses (sortableName

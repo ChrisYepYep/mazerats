@@ -1816,7 +1816,10 @@
 
         params.delete("signin");
         const rest = params.toString();
-        history.replaceState({}, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+        // Keeping the state (16 Dec 2026, the bug scan): js/home.js marks its
+        // windows and views in it, and a cancelled sign-in back onto a maze's
+        // address wiped that mark, as clearPrivacyHash in js/console.js says.
+        history.replaceState(history.state, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
     }
 
     Account.onChange(renderButton);

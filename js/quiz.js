@@ -1555,6 +1555,10 @@
         renderCats();
         buildBoards();
         el.optTest.checked = testWanted();
+        /* Firefox puts a checkbox back the way it was on a reload, but
+           draft.xmas starts false, so a switch showing on started an
+           ordinary quiz (16 Dec 2026 scan). The switch is the truth. */
+        draft.xmas = !!el.optXmas.checked;
 
         var saved = load();
         if (saved) {
