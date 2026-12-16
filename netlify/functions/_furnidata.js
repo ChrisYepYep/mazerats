@@ -74,10 +74,15 @@ function parse(xml) {
     return { fetchedAt: Date.now(), count, items };
 }
 
-async function fetchFurnidata() {
+/* `timeoutMs` (16 Dec 2026, the bug scan): furni-meta.js's refresh had no
+   limit, so a hung Origins answer ran into the platform's own timeout and the
+   Warren got a bare 502 instead of furni-meta's "Couldn't read furnidata".
+   The tool passes none and waits as long as it takes. */
+async function fetchFurnidata({ timeoutMs = 0 } = {}) {
     const res = await fetch(ENDPOINT, {
         headers: { "User-Agent": USER_AGENT, Accept: "application/xml" },
-        redirect: "follow"
+        redirect: "follow",
+        ...(timeoutMs > 0 ? { signal: AbortSignal.timeout(timeoutMs) } : {})
     });
     if (!res.ok) throw new Error(`furnidata returned ${res.status}`);
     return parse(await res.text());

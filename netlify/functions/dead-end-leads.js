@@ -529,12 +529,17 @@ async function handleLead(event, db) {
     if (rawItems.length > DeadEnds.LEAD_ITEMS_MAX) return json(400, { error: "That is a lot at once. Send the rest separately." });
     const items = [];
     let imageCount = 0;
+    /* A picture named twice in one lead (16 Dec 2026, the bug scan) is the one picture: the second claim of the same key found it
+       already claimed by the first, and the whole send failed with "One of those images has gone missing". */
+    const seenKeys = new Set();
     for (const raw of rawItems) {
         if (!raw || typeof raw !== "object") return json(400, { error: "Invalid item" });
         const kind = text(raw.kind);
         if (!DeadEnds.isLeadKind(type, kind)) return json(400, { error: "Unknown thing to add" });
         const value = text(raw.value).trim();
-        const keys = Array.isArray(raw.images) ? raw.images.filter(k => typeof k === "string") : [];
+        const keys = Array.isArray(raw.images)
+            ? raw.images.filter(k => typeof k === "string" && !seenKeys.has(k) && seenKeys.add(k))
+            : [];
         if (value.length > DeadEnds.LEAD_ITEM_MAX) return json(400, { error: `Keep each answer under ${DeadEnds.LEAD_ITEM_MAX} characters` });
         if (keys.length && kind !== "images") return json(400, { error: "Images go with Add images" });
         if (kind === "hotel" && value && DeadEnds.HOTELS.indexOf(value) === -1) return json(400, { error: "Unknown hotel" });

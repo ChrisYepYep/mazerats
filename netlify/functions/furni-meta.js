@@ -87,7 +87,8 @@ async function getFurniMeta({ force = false } = {}) {
     try { store = blobStore("furni"); } catch (e) { console.error("furni-meta: store unavailable", e && e.message); }
 
     if (force) {
-        const fresh = await fetchFurnidata();
+        // Under the function's own ten seconds, so a hung answer is our 502, not the platform's.
+        const fresh = await fetchFurnidata({ timeoutMs: 8000 });
         /* A refreshed copy is stored only if it looks like the whole thing.
            Whatever is stored here WINS over the committed snapshot from then
            on (see below), so a truncated download, or a day Origins served

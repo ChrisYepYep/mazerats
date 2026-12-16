@@ -80,7 +80,10 @@ exports.handler = async (event) => {
     const player = await livePlayerFrom(db, event);
     if (!player) return reply(401, { error: "Not signed in" });
     const players = db.collection("players");
-    const row = await players.findOne({ id: String(player.id) }, { projection: { _id: 0, habbo: 1, hallwayLook: 1 } });
+    /* a database hiccup is a 503 to try again, not Netlify's bare 502 (16 Dec 2026 scan: withErrorReporting throws it on) */
+    let row;
+    try { row = await players.findOne({ id: String(player.id) }, { projection: { _id: 0, habbo: 1, hallwayLook: 1 } }); }
+    catch (e) { console.error("hallway-look: players read", e); return reply(503, { error: "Can't reach the database just now" }); }
     const habbo = linkedHabbo(row), was = row && row.hallwayLook;
 
     if (event.httpMethod === "GET") {
@@ -109,10 +112,12 @@ exports.handler = async (event) => {
     const changed = !was || was.figure !== figure;
     const changes = was && was.day === today ? Number(was.changes) || 0 : 0;
     if (changed && changes >= LOOKS_PER_DAY) return reply(429, { error: "That's enough new looks for today" });
-    await players.updateOne({ id: String(player.id) }, { $set: { hallwayLook: {
-        figure, name: habbo.name, hotel: hotelOf(habbo), at: now.toISOString(),
-        day: changed ? today : (was.day || today), changes: changed ? changes + 1 : changes
-    } } });
+    try {
+        await players.updateOne({ id: String(player.id) }, { $set: { hallwayLook: {
+            figure, name: habbo.name, hotel: hotelOf(habbo), at: now.toISOString(),
+            day: changed ? today : (was.day || today), changes: changed ? changes + 1 : changes
+        } } });
+    } catch (e) { console.error("hallway-look: save", e); return reply(503, { error: "Couldn't save just now" }); }
 
     const store = blobStore(STORE);
     const frames = await keepFrames(store, figure, event);

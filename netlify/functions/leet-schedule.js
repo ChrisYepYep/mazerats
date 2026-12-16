@@ -92,7 +92,9 @@ function starts(ev, from, to) {
     }
     return out;
 }
-function schedule(text, now) {
+/* `max` (16 Dec 2026, the bug scan): the handler asks for every slot, drops the ones already over, then keeps MAX. Cut to MAX first,
+   a stream or two that ended in the last six hours took places in the ten and were then thrown away, so fewer upcoming times showed. */
+function schedule(text, now, max = MAX) {
     const evs = events(text), from = now - 6 * 3600000, to = now + AHEAD_DAYS * 86400000, all = [];
     /* a single occurrence moved or cancelled comes as its own event with RECURRENCE-ID: it replaces that one of the series */
     const moved = new Set(); for (const ev of evs) if (ev["RECURRENCE-ID"]) { const r = ev["RECURRENCE-ID"][0]; moved.add(when(r.value, r.params)); }
@@ -100,7 +102,7 @@ function schedule(text, now) {
         const cancelled = ev.STATUS && /CANCEL/i.test(ev.STATUS[0].value), title = String((ev.SUMMARY && ev.SUMMARY[0].value) || "").replace(/\\([,;\\])/g, "$1").replace(/\\n/gi, " ").slice(0, 140);
         for (const s of starts(ev, from, to)) { if (!ev["RECURRENCE-ID"] && moved.has(s.start)) continue; if (cancelled) continue; all.push({ start: new Date(s.start).toISOString(), end: new Date(s.end).toISOString(), title }); }
     }
-    return all.sort((a, b) => a.start < b.start ? -1 : 1).slice(0, MAX);
+    return all.sort((a, b) => a.start < b.start ? -1 : 1).slice(0, max);
 }
 
 /* ---- live: the preview picture is there only while he's live ---- */
@@ -119,8 +121,8 @@ async function handler(event) {
             call("https://api.twitch.tv/helix/schedule/icalendar?broadcaster_id=" + ID, {}, async r => { if (r.status === 404) return ""; if (!r.ok) throw new Error("calendar " + r.status); return r.text(); }),
             isLive().catch(() => false)
         ]);
-        const times = schedule(cal, now), on = times.find(t => Date.parse(t.start) <= now && now < Date.parse(t.end));
-        return cachedJson(event, { ok: true, channel: LOGIN, times: times.filter(t => Date.parse(t.end) > now), live: live ? { since: null, title: on ? on.title : "" } : null, vacation: null }, ONE);
+        const times = schedule(cal, now, Infinity).filter(t => Date.parse(t.end) > now).slice(0, MAX), on = times.find(t => Date.parse(t.start) <= now && now < Date.parse(t.end));
+        return cachedJson(event, { ok: true, channel: LOGIN, times, live: live ? { since: null, title: on ? on.title : "" } : null, vacation: null }, ONE);
     } catch (e) {
         /* kept at the edge briefly too, so while Twitch is down every open Hallway isn't asking it every minute (10 Nov scan, server finding 16) */
         return cachedJson(event, { ok: false, reason: "twitch unreachable", channel: LOGIN, times: [], live: null }, { cdn: "public, s-maxage=30", vary: "_" });

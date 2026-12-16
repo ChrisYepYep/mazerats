@@ -68,6 +68,11 @@ const num = (v, lo, hi, dflt) => {
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
 };
 const pick = (v, list, dflt) => (list.includes(v) ? v : dflt);
+const realDay = s => {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const d = new Date(s + "T12:00:00Z");
+    return !isNaN(d) && d.toISOString().slice(0, 10) === s;
+};
 const colour = (v, dflt) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : dflt);
 
 /* The header tool's settings, rebuilt field by field (the editor's
@@ -96,7 +101,8 @@ function shape(body) {
     if (!title) return "A draft needs a title.";
     const category = body.category === "" || body.category === undefined ? CATEGORIES[0] : body.category;
     if (!CATEGORIES.includes(category)) return "Pick one of Habbo's categories.";
-    const date = typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : "";
+    // A real calendar day only (16 Dec 2026, the bug scan): "2026-02-31" passed the shape and the header showed "Feb 31".
+    const date = realDay(body.date) ? body.date : "";
     const status = body.status === undefined ? "draft" : body.status;
     if (!STATUSES.includes(status)) return `"status" must be draft, sent or posted.`;
     const postedUrl = text(body.postedUrl, LIMITS.postedUrl);

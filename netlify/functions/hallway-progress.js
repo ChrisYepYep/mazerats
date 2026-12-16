@@ -236,6 +236,11 @@ async function handler(event) {
         if (!sameOrigin(event)) return json(403, { error: "Not from this site" });
         if (String(event.body || "").length > MAX_BODY) return json(413, { error: "Too large" });
     }
+    /* A guest is told so before the database is asked anything (16 Dec 2026 scan): every guest opening the Hallway asks here, and with the
+       database down they were answered 503, which the page can't tell from a signed-in player whose record couldn't be reached. Now a 5xx
+       here always means a signed-in player, so progress.js asks again rather than treating them as a guest for the whole visit. */
+    const player = playerFrom(event);
+    if (!player) return json(401, { error: "Not signed in" });
     let db;
     try {
         db = await getDb();
@@ -244,8 +249,6 @@ async function handler(event) {
         return json(503, { error: "Database connection failed" });
     }
     /* As advent.js: a failed players read must not look like being signed out. */
-    const player = playerFrom(event);
-    if (!player) return json(401, { error: "Not signed in" });
     let row;
     try {
         row = await db.collection("players").findOne({ id: String(player.id) }, { projection: { _id: 0, sv: 1, svStrict: 1 } });

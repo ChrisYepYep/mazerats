@@ -115,6 +115,10 @@ async function blockersOf(db, from, id) {
     if (entries) out.push(`${entries} ${entries === 1 ? "entry" : "entries"}${albums ? ` (${albums} with albums)` : ""}`);
     if (draws) out.push(`${draws} prize ${draws === 1 ? "draw" : "draws"}`);
     if (prize && typeof prize.text === "string" && prize.text.trim()) out.push("a prize set for it");
+    /* Its own entry times (16 Dec 2026, event-entries.js handleTimes) live on the
+       same row, keyed by this id: moved, the schedule was lost without a word
+       and its opening still woke open forms (nextOpening there). */
+    if (prize && (prize.entryOpens || prize.entryCloses)) out.push("entry times set for it");
     if (open && open.mode === "event") out.push("Event Entries are open for it");
     if (albumCfg) out.push("its entries are set to be albums");
     if (drafts) out.push(`${drafts} album ${drafts === 1 ? "draft" : "drafts"} being made`);

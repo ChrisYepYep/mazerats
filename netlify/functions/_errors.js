@@ -208,7 +208,9 @@ function cleanUrl(raw, max = 300) {
     /* Control characters out of the decoded path (30 Sept 2026): "%00"
        decodes to a NUL, and a page's path becomes a key in the group's
        `pages` map — a key BSON refuses, so the whole batch failed to record. */
-    const path = decodeSafe(u.pathname).replace(/[\u0000-\u001f\u007f]/g, "");
+    /* An event submission's token is the only key to its pictures (16 Dec
+       2026): masked here too, for older cached copies of error-report.js. */
+    const path = decodeSafe(u.pathname).replace(/[\u0000-\u001f\u007f]/g, "").replace(/^(\/submission\/)[^/?#]+/i, "$1<token>");
     return ((own ? "" : "//" + u.host) + path + (kept.length ? "?" + kept.join("&") : "")).slice(0, max);
 }
 

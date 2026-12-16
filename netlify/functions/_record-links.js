@@ -36,6 +36,23 @@ async function unlinkDeleted(db, kind, id) {
         console.error(`unlink: articles naming ${kind}:${id}`, e);
         did.articles = "failed";
     }
+    /* An event's own entry times (16 Dec 2026, event-entries.js handleTimes)
+       go with it (the bug scan, 16 Dec 2026): left, a deleted event's opening
+       time still woke every open entry form (nextOpening there) to ask again
+       for an event that no longer exists. Its prize, draws and results stay,
+       as the wheel's history. */
+    if (kind === "event") {
+        try {
+            const res = await db.collection("event_entry_prizes").updateOne(
+                { _id: id, $or: [{ entryOpens: { $exists: true } }, { entryCloses: { $exists: true } }] },
+                { $unset: { entryOpens: "", entryCloses: "" } }
+            );
+            did.entryTimes = res.modifiedCount;
+        } catch (e) {
+            console.error(`unlink: entry times of event:${id}`, e);
+            did.entryTimes = "failed";
+        }
+    }
     return did;
 }
 
