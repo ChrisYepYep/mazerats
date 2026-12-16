@@ -59,6 +59,11 @@ const PUBLIC_IMAGE_HEADERS = {
     "Netlify-Vary": "query=key"
 };
 
+/* Image Hosting's pictures (hosted/, 16 Dec 2026; hosted-images.js) keep
+   their address when one is deleted and the name used again, so a browser
+   keeps its copy an hour, not a week. */
+const HOSTED_IMAGE_HEADERS = { ...PUBLIC_IMAGE_HEADERS, "Cache-Control": "public, max-age=3600" };
+
 const refuse = (statusCode, body) => ({
     statusCode,
     headers: headersFor("text/plain; charset=utf-8", { "Cache-Control": "no-store" }),
@@ -141,7 +146,7 @@ exports.handler = async (event) => {
     const contentType = (result.metadata && result.metadata.contentType) || "application/octet-stream";
     return {
         statusCode: 200,
-        headers: headersFor(contentType, isPrivate ? PRIVATE_HEADERS : PUBLIC_IMAGE_HEADERS),
+        headers: headersFor(contentType, isPrivate ? PRIVATE_HEADERS : key.startsWith("hosted/") ? HOSTED_IMAGE_HEADERS : PUBLIC_IMAGE_HEADERS),
         body: Buffer.from(result.data).toString("base64"),
         isBase64Encoded: true
     };

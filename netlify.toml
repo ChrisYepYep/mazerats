@@ -419,6 +419,15 @@
   to = "/privacy.html"
   status = 200
 
+# Image Hosting (16 Dec 2026): pictures uploaded in the Warren's Image Hosting
+# section, at /i/<folder>/<name>.<ext>, for linking from anywhere. Their blobs
+# are "hosted/" + the same path (netlify/functions/hosted-images.js).
+[[redirects]]
+  from = "/i/*"
+  to = "/.netlify/functions/image?key=hosted/:splat"
+  status = 200
+  force = true
+
 # An event album by its link (11 Dec 2026): js/album.js reads the token from
 # the address. A static page for every one, so a link costs nothing until
 # its pictures are asked for.

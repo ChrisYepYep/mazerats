@@ -1,0 +1,183 @@
+/* ===========================================================
+   Maze Rats: the Warren's Image Hosting section (16 Dec 2026, the owner's:
+   "a plain image upload function that will host images at a clean url ...
+   also allow me to make folders within that image hosting section").
+
+   Folders and pictures, Explorer-style: open a folder, upload into it
+   (pick, drop or paste), copy a picture's link. Each picture is served at
+   /i/<folder>/<name>.<ext> (netlify.toml); stored by
+   netlify/functions/hosted-images.js. A folder can only be deleted empty.
+   =========================================================== */
+(function () {
+    "use strict";
+
+    const panel = document.querySelector('.admin-panel[data-panel="hosting"]');
+    if (!panel) return;
+    const app = panel.querySelector("#ih-app");
+    const URL_ = "/.netlify/functions/hosted-images";
+    const MAX_BYTES = 4 * 1024 * 1024;
+
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const token = () => {
+        if (typeof window.AdminToken === "function") return window.AdminToken() || "";
+        try { return localStorage.getItem("mazerats_admin_token") || ""; } catch (e) { return ""; }
+    };
+    async function call(method, q, body) {
+        const res = await fetch(URL_ + (q || ""), {
+            method, headers: { "Content-Type": "application/json", "x-admin-token": token() },
+            body: body !== undefined ? JSON.stringify(body) : undefined
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { const e = new Error(data.error || "Request failed: " + res.status); e.status = res.status; throw e; }
+        return data;
+    }
+    const ask = (html, opts) => (typeof window.AdminConfirm === "function" ? window.AdminConfirm(html, opts) : Promise.resolve(false));
+    const prompt_ = (html, opts) => (typeof window.AdminPrompt === "function" ? window.AdminPrompt(html, opts) : Promise.resolve(null));
+    const slug = v => String(v || "").toLowerCase().replace(/\.[a-z0-9]{2,5}$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+    const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+    const full = url => location.origin + url;
+
+    let folders = [], images = [], here = "", status = "", busy = false, loaded = false;
+
+    async function load() {
+        try {
+            const d = await call("GET", "?full=1");
+            folders = d.folders || []; images = d.images || [];
+            loaded = true;
+            if (here && !folders.includes(here)) here = "";
+            draw();
+        } catch (e) {
+            app.innerHTML = `<p class="admin-empty" role="alert">${esc(e.message)}</p>`;
+        }
+    }
+
+    const childFolders = () => folders.filter(p => p.startsWith(here ? here + "/" : "") && p.split("/").length === (here ? here.split("/").length + 1 : 1));
+    const imagesHere = () => images.filter(i => (i.folder || "") === here);
+    const countIn = p => images.filter(i => i.folder === p || (i.folder || "").startsWith(p + "/")).length
+        + folders.filter(f => f.startsWith(p + "/")).length;
+
+    function crumbs() {
+        const parts = here ? here.split("/") : [];
+        return `<nav class="ih-crumbs" aria-label="Folder">
+            <button type="button" data-go="">Images</button>${parts.map((p, i) => `<span aria-hidden="true">/</span><button type="button" data-go="${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join("")}
+        </nav>`;
+    }
+
+    function draw() {
+        if (!loaded) return;
+        const subs = childFolders(), pics = imagesHere();
+        const depth = here ? here.split("/").length : 0;
+        app.innerHTML = `
+            <div class="ih-bar">
+                ${crumbs()}
+                <span class="ih-spacer"></span>
+                ${depth < 4 ? `<button type="button" class="admin-action-pill" data-act="folder">+ New folder</button>` : ""}
+                <label class="admin-action-pill admin-pill-solid ih-upload">Upload pictures<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden data-act="files"></label>
+            </div>
+            <div class="ih-drop" data-drop>
+                <p class="ih-status" role="status">${esc(status)}</p>
+                ${!subs.length && !pics.length ? `<p class="ih-empty">${here ? "This folder is empty." : "Nothing hosted yet."} Drop pictures here, paste one, or press Upload pictures. PNG, JPG, GIF or WebP, up to 4MB.</p>` : ""}
+                <div class="ih-list">
+                    ${subs.map(p => {
+                        const n = countIn(p), name = p.split("/").pop();
+                        return `<div class="ih-row ih-folder">
+                            <button type="button" class="ih-main" data-go="${esc(p)}">
+                                <span class="ih-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg></span>
+                                <span class="ih-text"><span class="ih-name">${esc(name)}</span><span class="ih-meta">${n ? n + (n === 1 ? " item" : " items") : "Empty"}</span></span>
+                            </button>
+                            ${n ? "" : `<button type="button" class="admin-action-pill admin-pill-danger" data-delfolder="${esc(p)}">Delete</button>`}
+                        </div>`;
+                    }).join("")}
+                    ${pics.map(i => `<div class="ih-row">
+                        <a class="ih-thumb" href="${esc(i.url)}" target="_blank" rel="noopener"><img src="${esc(i.url)}" alt="" loading="lazy"></a>
+                        <span class="ih-text">
+                            <span class="ih-name">${esc(i.name)}.${esc(i.ext)}</span>
+                            <span class="ih-meta"><span class="ih-url">${esc(full(i.url))}</span> · ${size(i.bytes)}</span>
+                        </span>
+                        <button type="button" class="admin-action-pill admin-pill-solid" data-copy="${esc(i.url)}">Copy link</button>
+                        <button type="button" class="admin-action-pill admin-pill-danger" data-delfile="${esc(i.file)}">Delete</button>
+                    </div>`).join("")}
+                </div>
+            </div>`;
+    }
+
+    function say(t) { status = t; const s = app.querySelector(".ih-status"); if (s) s.textContent = t; }
+
+    const readAsDataUrl = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error("Couldn't read " + f.name)); r.readAsDataURL(f); });
+    function freeName(base) {
+        const taken = new Set(imagesHere().map(i => i.name));
+        if (!taken.has(base)) return base;
+        for (let n = 2; ; n++) { const s = (base.slice(0, 36) + "-" + n); if (!taken.has(s)) return s; }
+    }
+    async function upload(files) {
+        files = [...files].filter(f => f && /^image\//.test(f.type || "image/"));
+        if (!files.length || busy) return;
+        busy = true;
+        const folder = here;
+        let done = 0, last = null;
+        const errors = [];
+        for (const f of files) {
+            say(`Uploading ${done + 1} of ${files.length}…`);
+            if (f.size > MAX_BYTES) { errors.push(`${f.name}: over 4MB`); continue; }
+            try {
+                const name = freeName(slug(f.name) || "picture");
+                const rec = await call("POST", "", { path: folder, name, dataUrl: await readAsDataUrl(f) });
+                images.unshift(rec); last = rec; done++;
+                if (here === folder) draw();
+            } catch (e) { errors.push(`${f.name}: ${e.message}`); }
+        }
+        busy = false;
+        if (files.length === 1 && last && !errors.length) {
+            const copied = await copy(last.url);
+            say(copied ? `Uploaded and copied: ${full(last.url)}` : `Uploaded: ${full(last.url)}`);
+        } else say(`${done} uploaded${errors.length ? ". Not uploaded: " + errors.join("; ") : "."}`);
+    }
+    async function copy(url) {
+        try { await navigator.clipboard.writeText(full(url)); return true; } catch (e) { return false; }
+    }
+
+    app.addEventListener("click", async e => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.dataset.go !== undefined) { here = b.dataset.go; status = ""; draw(); return; }
+        if (b.dataset.copy) { say((await copy(b.dataset.copy)) ? "Copied " + full(b.dataset.copy) : "Couldn't copy. The link is " + full(b.dataset.copy)); return; }
+        if (b.dataset.act === "folder") {
+            const v = await prompt_("Letters, numbers and dashes. It becomes part of each picture's address.", { title: "New folder", label: "Folder name", maxlength: 40, placeholder: "e.g. christmas-2026" });
+            const name = slug(v || "");
+            if (!name) return;
+            const path = (here ? here + "/" : "") + name;
+            try { await call("POST", "", { folder: path }); if (!folders.includes(path)) folders.push(path); folders.sort(); draw(); say(`Made the folder “${name}”.`); }
+            catch (er) { say(er.message); }
+            return;
+        }
+        if (b.dataset.delfolder) {
+            const p = b.dataset.delfolder;
+            if (!(await ask(`Delete the empty folder “${esc(p.split("/").pop())}”?`, { danger: true }))) return;
+            try { await call("DELETE", "?folder=" + encodeURIComponent(p)); folders = folders.filter(f => f !== p); draw(); }
+            catch (er) { say(er.message); }
+            return;
+        }
+        if (b.dataset.delfile) {
+            const f = b.dataset.delfile;
+            if (!(await ask(`Delete <b>${esc(f)}</b>? Anywhere it's linked will show a broken picture (within an hour, once caches let go). This can't be undone.`, { danger: true }))) return;
+            try { await call("DELETE", "?file=" + encodeURIComponent(f)); images = images.filter(i => i.file !== f); draw(); say("Deleted " + f + "."); }
+            catch (er) { say(er.message); }
+        }
+    });
+    app.addEventListener("change", e => {
+        if (e.target.matches('[data-act="files"]')) { upload(e.target.files); e.target.value = ""; }
+    });
+    app.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); app.classList.add("ih-over"); } });
+    app.addEventListener("dragleave", e => { if (!app.contains(e.relatedTarget)) app.classList.remove("ih-over"); });
+    app.addEventListener("drop", e => { e.preventDefault(); app.classList.remove("ih-over"); upload(e.dataTransfer.files); });
+    // A picture pasted while this section is open.
+    document.addEventListener("paste", e => {
+        if (panel.hidden || e.target.closest("input, textarea, [contenteditable]")) return;
+        const files = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => /^image\//.test(f.type));
+        if (files.length) { e.preventDefault(); upload(files); }
+    });
+
+    app.innerHTML = `<p class="admin-empty">Loading…</p>`;
+    load();
+    window.AdminHostingReload = load;
+})();

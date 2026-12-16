@@ -3317,6 +3317,7 @@ document.addEventListener("DOMContentLoaded", () => {
         whatsnew: () => openFilesPanel("whatsnew"),
         notifications: () => openFilesPanel("notifications"),
         origins: () => openFilesPanel("origins"),
+        hosting: () => openFilesPanel("hosting"),
         // Flowcharts (16 Dec 2026): its own page in a frame, signed in through
         // this page's Api and AdminToken (flowcharts.html, js/flowcharts.js).
         flowcharts: () => {
@@ -3432,7 +3433,9 @@ document.addEventListener("DOMContentLoaded", () => {
         whatsnew: ["js/article-text.js?v=12", "js/admin-articles.js?v=18", "js/admin-whats-new.js?v=6"],
         notifications: ["js/admin-notifications.js?v=2"],
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
-        origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=1", "js/admin-origins.js?v=3"]
+        origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=1", "js/admin-origins.js?v=3"],
+        // Image Hosting (16 Dec 2026): pictures at /i/<folder>/<name>, with folders.
+        hosting: ["js/admin-hosting.js?v=1"]
     };
     // A section's files without opening it (12 Dec 2026: Controls' Recently added reads What's New's records).
     window.AdminLoadPanelFiles = name => (PANEL_FILES[name] ? loadFiles(PANEL_FILES[name]) : Promise.resolve());
