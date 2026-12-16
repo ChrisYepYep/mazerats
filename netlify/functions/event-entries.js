@@ -425,7 +425,18 @@ async function currentEvent(db) {
        goes to the SHORTEST, the one an entry made now is most likely for;
        of two as long, the one that started most recently. */
     const now = Date.now();
-    const live = (await events.find({}, shape).toArray()).filter(ev => ev && ev.id && isLive(ev, now));
+    /* An event's own times count here too (16 Dec 2026, the bug scan): one
+       with an opening time set was decided above (open, or not yet), and was
+       taken here by its archive dates all the same, before its set time; one
+       with only a closing time set kept taking entries past it. */
+    const live = (await events.find({}, shape).toArray()).filter(ev => {
+        if (!ev || !ev.id) return false;
+        const own = times[ev.id];
+        if (!own) return isLive(ev, now);
+        if (own.opensAt) return false;
+        const w = windowOf(ev, times);
+        return Number.isFinite(w.start) && w.start <= now && Number.isFinite(w.end) && now < w.end;
+    });
     if (!live.length) return null;
     const ranked = live.map(ev => ({ ev, span: spanOf(ev) })).sort((a, b) => {
         const la = a.span ? a.span.end - a.span.start : Infinity;
@@ -434,6 +445,10 @@ async function currentEvent(db) {
         return (b.span ? b.span.start : -Infinity) - (a.span ? a.span.start : -Infinity);
     });
     const pick = ranked[0].ev;
+    if (times[pick.id]) {
+        const w = windowOf(pick, times);
+        return { id: pick.id, title: pick.title || pick.id, quiet: true, ...(Number.isFinite(w.end) ? { closesAt: new Date(w.end).toISOString() } : {}) };
+    }
     return { id: pick.id, title: pick.title || pick.id };
 }
 
@@ -815,7 +830,9 @@ async function handleList(event, db, q) {
     }
 
     const entries = db.collection(COLLECTION);
-    let cursor = entries.find(filter, { projection }).sort({ createdAt: -1 });
+    // Oldest first on asking (16 Dec 2026), for judging in the order they came.
+    const order = q.sort === "old" ? 1 : -1;
+    let cursor = entries.find(filter, { projection }).sort({ createdAt: order, id: order });
     if (page && typeof cursor.skip === "function") cursor = cursor.skip(page * PAGE_SIZE);
     /* The tabs' numbers are the event (and name) being viewed, not every
        event's (16 Dec 2026, the owner's bug: they kept Vermin's Vault's).
@@ -981,6 +998,22 @@ async function handleReview(event, db, id) {
     if (!Object.keys(update).length) return json(200, { id });
     const res = await db.collection(COLLECTION).updateOne({ id }, update);
     if (!res.matchedCount) return json(404, { error: "No such entry" });
+    /* Two admins giving one place at once (16 Dec 2026, the bug scan): both
+       passed the check above before either wrote, and both kept it. Read
+       back: whichever request reads last sees both, so any request that
+       finds more than one holder settles it the same way, keeping the
+       entry with the lowest id and taking the place off the rest. */
+    if (set.place) {
+        const holders = await db.collection(COLLECTION).find({ eventId, place: set.place },
+            { projection: { _id: 0, id: 1, habboName: 1 } }).limit(PLACES_MAX).toArray();
+        if (holders.length > 1) {
+            const keep = holders.reduce((a, b) => (b.id < a.id ? b : a));
+            await db.collection(COLLECTION).updateMany({ eventId, place: set.place, id: { $ne: keep.id } }, { $unset: { place: "", placedBy: "", placedAt: "" } });
+            if (keep.id !== id) {
+                return json(409, { error: `${ordinal(set.place)} place has just been given to ${oneLine(text(keep.habboName))}. Refresh, then try again.` });
+            }
+        }
+    }
     if (approving) {
         const claim = await db.collection(COLLECTION).updateOne({ id, approvalNoticed: { $ne: true } }, { $set: { approvalNoticed: true } });
         if (claim.modifiedCount) {

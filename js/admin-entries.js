@@ -69,6 +69,17 @@
     let resultsFor = "";
     let resultsDirty = false;       // the results form has unsaved typing: the minute's refresh waits
     let kindPick = "";              // the event that line is showing, once one is picked
+    /* Layout B (16 Dec 2026, the owner's pick of the mock-ups): a list on the
+       left, the picked entry on the right, and three tabs. */
+    let tab = "review";             // review, results or settings
+    let selectedId = "";            // the entry the preview shows
+    let selIndex = 0;               // where it was, for picking the next when it leaves
+    let selEdge = "";               // "first" or "last": what to pick once a page turned by J/K loads
+    let picN = 1;                   // which of its pictures the preview shows
+    let sort = "new";               // "new" newest first, "old" oldest first
+    let statusBeforeFind = "";      // the tab to go back to when a search is cleared
+    let settleTimer = null;
+    const pending = new Set();      // entries whose new status is still being saved
     let page = 0;
     let entries = [];
     let total = 0;
@@ -123,13 +134,8 @@
     }
 
     function flash(message, bad) {
-        let el = panel.querySelector(".ee-flash");
-        if (!el) {
-            el = document.createElement("p");
-            el.className = "ctl-status ee-flash";
-            el.setAttribute("role", "status");
-            listEl.parentNode.insertBefore(el, listEl);
-        }
+        const el = panel.querySelector(".ee-flash");
+        if (!el) return;
         el.textContent = message;
         el.classList.toggle("is-bad", Boolean(bad));
         clearTimeout(flashTimer);
@@ -248,7 +254,7 @@
             if (!events.length) await loadEvents();
             const want = eventFilter;
             const [data, res] = await Promise.all([
-                Api.getEventEntries(token(), { status, event: eventFilter, page, find }),
+                Api.getEventEntries(token(), { status, event: eventFilter, page, find, sort: sort === "old" ? "old" : "" }),
                 want ? Api._write(`${RESULTS_FN}?action=results&event=${encodeURIComponent(want)}`, "GET", token()).catch(err => { if (err && err.status === 401) throw err; return null; }) : null
             ]);
             if (gen !== loadGen || mine !== sessionNo) return;
@@ -267,6 +273,7 @@
             albumEvents = (data && data.albumEvents) || [];
             entryTimes = (data && data.entryTimes) || {};
             loadedAt = Date.now();
+            pruneImages();
             /* A page emptied by deletes steps back rather than showing nothing.
                Once (26 Oct 2026, the bug scan): a total that disagreed with
                the pages (an entry deleted between the count and the read)
@@ -296,6 +303,7 @@
     // ------------------------------------------------------------ render
 
     function render() {
+        renderBar();
         renderOpen();
         renderKind();
         renderFilters();
@@ -368,7 +376,8 @@
     /* What one event takes. The event taking entries now until another is
        picked here, or the latest when none is. */
     function renderKind() {
-        const id = kindPick || (open && open.id) || (events[0] && events[0].id) || "none";
+        // The event picked at the top, once one is (16 Dec 2026, layout B).
+        const id = kindPick || eventFilter || (open && open.id) || (events[0] && events[0].id) || "none";
         const album = albumEvents.includes(id);
         const titled = albumEvents.map(x => (x === "none" ? "entries under no event" : eventTitle(x))).join(", ");
         kindEl.innerHTML = `
@@ -394,7 +403,14 @@
        owner's), typed in UTC. Blank uses the event's dates in the archive.
        They count on Automatic, and when the event is picked above. */
     const toBox = iso => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16) : ""; };
-    const fromBox = v => (v ? new Date(v + ":00Z").toISOString() : "");
+    /* With seconds too (16 Dec 2026, the bug scan): a box given "…T19:00:30"
+       made "…:30:00Z", and toISOString threw before Save could say anything.
+       null for a time that can't be read. */
+    const fromBox = v => {
+        if (!v) return "";
+        const t = Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) ? v + ":00Z" : v + "Z");
+        return Number.isFinite(t) ? new Date(t).toISOString() : null;
+    };
     function timesRow(id) {
         const own = entryTimes[id] || {};
         const ev = events.find(e => e.id === id);
@@ -419,6 +435,7 @@
         const clear = btn.hasAttribute("data-times-clear");
         const opensAt = clear ? "" : fromBox(row.querySelector("#entries-opens").value);
         const closesAt = clear ? "" : fromBox(row.querySelector("#entries-closes").value);
+        if (opensAt === null || closesAt === null) { flash("That isn't a time that can be read. Pick the date and time again.", true); return; }
         if (opensAt && closesAt && Date.parse(closesAt) <= Date.parse(opensAt)) { flash("Entries have to close after they open.", true); return; }
         const mine = sessionNo;
         loadGen++;
@@ -478,7 +495,10 @@
         clearTimeout(findTimer);
         const want = findEl.value.trim();
         if (want === find) return;
-        if (want && !find) status = "all";
+        /* Under every status while it looks, and back to the tab it was on
+           once the box is cleared (16 Dec 2026, the bug scan: it stayed on All). */
+        if (want && !find) { statusBeforeFind = status; status = "all"; }
+        else if (!want && find) { status = statusBeforeFind || status; statusBeforeFind = ""; }
         find = want;
         page = 0;
         load();
@@ -488,58 +508,651 @@
         findEl.addEventListener("keydown", e => { if (e.key === "Enter") findNow(); });
     }
 
+    // ------------------------------------------------- the bar and the tabs
+
+    /* Layout B (16 Dec 2026, the owner's pick of the mock-ups): the event
+       being looked at, whether entries are being taken, and three tabs:
+       Review (the list and the picked entry), Results (places and the
+       wheel) and Settings (where entries go, and what an event takes). */
+    const eventSel = panel.querySelector("#entries-event");
+    const liveEl = panel.querySelector("#entries-live");
+    const tabsEl = panel.querySelector("#entries-tabs");
+    const previewEl = panel.querySelector("#entries-preview");
+    const sortEl = panel.querySelector("#entries-sort");
+    const ALBUM_FN = "/.netlify/functions/event-albums";
+
+    function renderBar() {
+        if (eventSel && document.activeElement !== eventSel) {
+            const seen = entries.filter(x => x.eventId).map(x => ({ id: x.eventId, title: x.eventTitle || x.eventId }));
+            if (eventFilter && eventFilter !== "none") seen.push({ id: eventFilter, title: eventTitle(eventFilter) });
+            eventSel.innerHTML = `
+                <option value=""${eventFilter === "" ? " selected" : ""}>Every event</option>
+                <option value="none"${eventFilter === "none" ? " selected" : ""}>No event</option>
+                ${eventOptions(eventFilter, seen)}`;
+        }
+        if (liveEl) {
+            const w = liveWord();
+            liveEl.textContent = w.text;
+            liveEl.title = w.title || "";
+            liveEl.className = `ee-live ee-live-${w.kind}`;
+            liveEl.hidden = !w.text;
+        }
+    }
+
+    /* Is the event being looked at taking entries? Said from the same
+       answer as the line in Settings (renderOpen). */
+    function liveWord() {
+        if (!loadedAt) return { kind: "shut", text: "" };
+        if (config.mode === "closed") return { kind: "shut", text: "Entries closed", title: "Settings: no entries are taken at all." };
+        const goes = open && open.id ? open.id : "none";
+        const name = open && open.title ? open.title : "no event";
+        if (open && open.title && open.shut === "before") {
+            const mine = !eventFilter || eventFilter === goes;
+            return mine ? { kind: "soon", text: `Opens ${when(open.opensAt)}`, title: `Entries for ${open.title} open by themselves then.` }
+                : { kind: "shut", text: "Not taking entries", title: `New entries will go to ${open.title}.` };
+        }
+        if (open && open.title && open.shut === "after") return { kind: "shut", text: "Entries closed", title: `${open.title} has ended.` };
+        if (!eventFilter) return { kind: "live", text: `Taking entries${goes === "none" ? " (no event)" : `: ${name}`}`, title: open && open.closesAt ? `Until ${when(open.closesAt)}.` : "" };
+        if (eventFilter === goes) return { kind: "live", text: "Taking entries", title: open && open.closesAt ? `Until ${when(open.closesAt)}.` : "" };
+        return { kind: "shut", text: "Not taking entries", title: goes === "none" ? "New entries go under no event." : `New entries go to ${name}.` };
+    }
+
+    if (eventSel) eventSel.addEventListener("change", () => {
+        eventFilter = eventSel.value;
+        // Settings follow the event picked here.
+        if (eventFilter) kindPick = eventFilter;
+        page = 0;
+        selectedId = "";
+        selIndex = 0;
+        load();
+    });
+
+    function showTab(next) {
+        tab = next;
+        tabsEl.querySelectorAll("[data-tab]").forEach(b => {
+            const on = b.dataset.tab === next;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-selected", String(on));
+            b.tabIndex = on ? 0 : -1;
+        });
+        panel.querySelectorAll("[data-pane]").forEach(p => { p.hidden = p.dataset.pane !== next; });
+    }
+    if (tabsEl) {
+        tabsEl.addEventListener("click", e => {
+            const b = e.target.closest("[data-tab]");
+            if (b) showTab(b.dataset.tab);
+        });
+        // Arrow keys between the tabs, as a tab list does.
+        tabsEl.addEventListener("keydown", e => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            const all = Array.from(tabsEl.querySelectorAll("[data-tab]"));
+            const i = all.findIndex(b => b.dataset.tab === tab);
+            const n = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
+            e.preventDefault();
+            e.stopPropagation();
+            showTab(n.dataset.tab);
+            n.focus();
+        });
+        showTab("review");
+    }
+
+    if (sortEl) sortEl.addEventListener("change", () => {
+        sort = sortEl.value === "old" ? "old" : "new";
+        page = 0;
+        selectedId = "";
+        selIndex = 0;
+        load();
+    });
+
     function renderFilters() {
-        const seen = entries.filter(x => x.eventId).map(x => ({ id: x.eventId, title: x.eventTitle || x.eventId }));
         const sum = STATUS_TABS.slice(0, 4).reduce((n, [k]) => n + (Number(counts[k]) || 0), 0);
         filtersEl.innerHTML = `
             <div class="ctl-seg" role="group" aria-label="Which entries">
                 ${STATUS_TABS.map(([k, label]) => {
                     const n = k === "all" ? sum : Number(counts[k]) || 0;
-                    return `<button type="button" class="btn-enter-mini${k === status ? " active" : ""}" data-status="${k}" aria-pressed="${k === status}">${escapeHtml(label)}${n ? ` (${n})` : ""}</button>`;
+                    return `<button type="button" class="btn-enter-mini${k === status ? " active" : ""}" data-status="${k}" aria-pressed="${k === status}">${escapeHtml(label)}${n ? ` <span class="ee-count">${n}</span>` : ""}</button>`;
                 }).join("")}
-            </div>
-            <div class="sort-box">
-                <select data-f="event" aria-label="Which event">
-                    <option value=""${eventFilter === "" ? " selected" : ""}>Every event</option>
-                    <option value="none"${eventFilter === "none" ? " selected" : ""}>No event</option>
-                    ${eventOptions(eventFilter, seen)}
-                </select>
-            </div>
-            ${eventFilter && window.PrizeWheel ? `<button type="button" class="ctl-btn ee-wheel-here" data-wheel title="Draw a winner from this event's approved entrants">Prize wheel for this event</button>` : ""}`;
+            </div>`;
     }
 
     filtersEl.addEventListener("click", e => {
-        // Straight to the wheel from an event's entries (2 Nov 2026).
-        if (e.target.closest("[data-wheel]")) { openWheel(eventFilter); return; }
         const b = e.target.closest("[data-status]");
         if (!b || b.dataset.status === status) return;
         status = b.dataset.status;
+        // A search still typed keeps its tab once cleared: this one.
+        if (find) statusBeforeFind = status;
         page = 0;
+        selectedId = "";
+        selIndex = 0;
         load();
     });
-    filtersEl.addEventListener("change", e => {
-        if (e.target.dataset.f !== "event") return;
-        eventFilter = e.target.value;
-        page = 0;
-        load();
-    });
+
+    // ------------------------------------------------------------- the list
+
+    const STATUS_DOT = { new: "New", reviewed: "Approved", winner: "Winner", rejected: "Rejected" };
+
+    // "16 Dec 21:45:50": the list's own short time, in UTC.
+    function whenShort(iso) {
+        const t = Date.parse(iso);
+        if (!Number.isFinite(t)) return "";
+        const d = new Date(t);
+        const two = n => String(n).padStart(2, "0");
+        return `${d.getUTCDate()} ${d.toLocaleString("en-GB", { timeZone: "UTC", month: "short" })} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`;
+    }
+
+    function liveAlbum(entry) {
+        return entry.album && entry.album.token && !entry.album.gone ? entry.album : null;
+    }
+    function pictureCount(entry) {
+        const album = liveAlbum(entry);
+        if (album) return Math.max(1, Number(album.count) || 1);
+        return entry.image && entry.image.key ? 1 : 0;
+    }
+    // A submission's picture is public by its link; a single one needs the admin token.
+    function albumPicture(entry, n, small) {
+        return `${ALBUM_FN}?a=${encodeURIComponent(entry.album.token)}&n=${n}${small ? "&small=1" : ""}`;
+    }
+
+    /* Single pictures are fetched only as they scroll into sight (16 Dec
+       2026, the stress test: thirty 4MB pictures were fetched at once,
+       whatever loading="lazy" said, because fetch() ran as the row was
+       built). */
+    const seer = "IntersectionObserver" in window ? new IntersectionObserver(seen => {
+        seen.forEach(s => {
+            if (!s.isIntersecting) return;
+            seer.unobserve(s.target);
+            if (s.target._fill) s.target._fill();
+        });
+    }, { rootMargin: "200px" }) : null;
+
+    function fillShot(box, entry, label) {
+        box.textContent = "";
+        box.classList.remove("is-missing");
+        const album = liveAlbum(entry);
+        const key = entry.image && entry.image.key;
+        const im = document.createElement("img");
+        im.alt = label;
+        im.decoding = "async";
+        if (album) {
+            im.loading = "lazy";
+            im.src = albumPicture(entry, 1, true);
+            im.addEventListener("error", () => { box.classList.add("is-missing"); box.textContent = "gone"; }, { once: true });
+            box.appendChild(im);
+            return;
+        }
+        if (!key) {
+            box.classList.add("is-missing");
+            box.textContent = entry.album ? "deleted" : "no picture";
+            return;
+        }
+        box.appendChild(im);
+        box._fill = () => {
+            imageUrl(key).then(url => { im.src = url; }).catch(err => {
+                if (sessionGone(err)) return;
+                box.classList.add("is-missing");
+                box.textContent = "gone";
+            });
+        };
+        if (seer) seer.observe(box); else box._fill();
+    }
+
+    /* The pictures fetched with the token for entries no longer on the page
+       are let go (16 Dec 2026, the stress test: paging through 500 kept them
+       all, a gigabyte or two). */
+    function pruneImages() {
+        const keep = new Set(entries.map(e => e.image && e.image.key).filter(Boolean));
+        Array.from(imageUrls.keys()).forEach(k => { if (!keep.has(k)) dropImage(k); });
+    }
+
+    function item(entry) {
+        const st = entry.status || "new";
+        const b = document.createElement("div");
+        b.className = "ee-item";
+        b.id = `ee-item-${entry.id}`;
+        b.dataset.id = entry.id;
+        b.dataset.status = st;
+        b.setAttribute("role", "option");
+        const on = entry.id === selectedId;
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+        if (pending.has(entry.id)) b.classList.add("is-saving");
+
+        const shot = document.createElement("span");
+        shot.className = "ee-item-shot";
+        fillShot(shot, entry, "");
+        b.appendChild(shot);
+
+        const info = document.createElement("span");
+        info.className = "ee-item-info";
+        const name = document.createElement("span");
+        name.className = "ee-item-name";
+        name.textContent = entry.habboName || "(no name)";
+        info.appendChild(name);
+        if (entry.correction === true) {
+            const c = document.createElement("span");
+            c.className = "ee-tag ee-tag-fix";
+            c.textContent = "Correction";
+            c.title = "This entrant's second entry for this event, sent to correct their first";
+            info.appendChild(c);
+        }
+        if (Number.isInteger(entry.place) && entry.place > 0 && (st === "reviewed" || st === "winner")) {
+            const p = document.createElement("span");
+            p.className = "ee-tag ee-tag-place";
+            p.textContent = ordinal(entry.place);
+            info.appendChild(p);
+        }
+        const sub = document.createElement("span");
+        sub.className = "ee-item-sub";
+        const n = pictureCount(entry);
+        const bits = [];
+        if (!eventFilter) bits.push(entry.eventId ? eventTitle(entry.eventId, entry.eventTitle) : "No event");
+        if (liveAlbum(entry)) bits.push(`${n} picture${n === 1 ? "" : "s"}`);
+        bits.push(whenShort(entry.createdAt));
+        sub.textContent = bits.join(" · ");
+        sub.title = whenTitle(entry.createdAt);
+        info.appendChild(sub);
+        b.appendChild(info);
+
+        const dot = document.createElement("span");
+        dot.className = `ee-dot ee-dot-${st}`;
+        dot.title = STATUS_DOT[st] || "New";
+        const said = document.createElement("span");
+        said.className = "visually-hidden";
+        said.textContent = STATUS_DOT[st] || "New";
+        dot.appendChild(said);
+        b.appendChild(dot);
+
+        b.addEventListener("click", () => {
+            select(entry.id, { focus: true });
+            // On a narrow screen the preview is under the list.
+            if (previewEl && window.matchMedia("(max-width: 980px)").matches) previewEl.scrollIntoView({ block: "start", behavior: "smooth" });
+        });
+        return b;
+    }
 
     function renderList() {
         listEl.innerHTML = "";
         if (!entries.length) {
+            selectedId = "";
             const p = document.createElement("p");
             p.className = "admin-empty";
-            p.textContent = find ? `No entries from a name with "${find}" in it.` : status === "new" && !eventFilter ? "No new entries." : "Nothing here.";
+            p.textContent = total > 0 ? "Loading…"
+                : find ? `No entries from a name with "${find}" in it.`
+                : status === "new" ? "No new entries. All caught up." : "Nothing here.";
             listEl.appendChild(p);
+            renderPreview();
             return;
         }
-        entries.forEach(entry => listEl.appendChild(row(entry)));
+        /* The one picked stays picked; one that has left the list (approved
+           out of New, say) hands over to the entry now in its place. */
+        if (selEdge) { selectedId = (selEdge === "last" ? entries[entries.length - 1] : entries[0]).id; selEdge = ""; }
+        if (!entries.some(e => e.id === selectedId)) selectedId = entries[Math.min(selIndex, entries.length - 1)].id;
+        selIndex = entries.findIndex(e => e.id === selectedId);
+        listEl.setAttribute("aria-activedescendant", `ee-item-${selectedId}`);
+        entries.forEach(entry => listEl.appendChild(item(entry)));
+        renderPreview();
     }
+
+    function select(id, opts) {
+        if (!entries.some(e => e.id === id)) return;
+        const changed = id !== selectedId;
+        selectedId = id;
+        selIndex = entries.findIndex(e => e.id === id);
+        listEl.setAttribute("aria-activedescendant", `ee-item-${id}`);
+        let el = null;
+        listEl.querySelectorAll(".ee-item").forEach(x => {
+            const on = x.dataset.id === id;
+            x.setAttribute("aria-selected", String(on));
+            x.tabIndex = on ? 0 : -1;
+            if (on) el = x;
+        });
+        if (el) {
+            el.scrollIntoView({ block: "nearest" });
+            if (opts && opts.focus) el.focus({ preventScroll: true });
+        }
+        if (changed) { picN = 1; renderPreview(); }
+    }
+
+    /* The next or the one before, turning the page at either end. */
+    function step(by) {
+        if (!entries.length) return;
+        const i = entries.findIndex(e => e.id === selectedId);
+        const to = i + by;
+        if (to >= 0 && to < entries.length) { select(entries[to].id, { focus: true }); return; }
+        if (to >= entries.length && (page + 1) * pageSize < total) { page++; selEdge = "first"; load().then(focusPicked); return; }
+        if (to < 0 && page > 0) { page--; selEdge = "last"; load().then(focusPicked); }
+    }
+    function focusPicked() {
+        const el = listEl.querySelector(".ee-item[aria-selected='true']");
+        if (el) { el.scrollIntoView({ block: "nearest" }); el.focus({ preventScroll: true }); }
+    }
+
+    // ---------------------------------------------------------- the preview
+
+    function renderPreview() {
+        if (!previewEl) return;
+        previewEl.innerHTML = "";
+        const entry = entries.find(e => e.id === selectedId);
+        if (!entry) {
+            const p = document.createElement("p");
+            p.className = "admin-empty ee-preview-empty";
+            p.textContent = entries.length ? "Pick an entry on the left." : "Nothing to look at here.";
+            previewEl.appendChild(p);
+            return;
+        }
+        const st = entry.status || "new";
+        const album = liveAlbum(entry);
+        const albumUrl = album ? `${location.origin}/submission/${album.token}` : "";
+        const count = pictureCount(entry);
+        if (picN > count || picN < 1) picN = 1;
+        const who = entry.habboName || "someone";
+
+        // The name, its status, and when.
+        const head = document.createElement("div");
+        head.className = "ee-pv-head";
+        const titles = document.createElement("div");
+        titles.className = "ee-pv-titles";
+        const h = document.createElement("h3");
+        h.className = "ee-pv-name";
+        h.textContent = entry.habboName || "(no name)";
+        const chip = document.createElement("span");
+        chip.className = `de-chip ee-status-${st}`;
+        chip.textContent = STATUS_WORD[st] || "New";
+        h.appendChild(chip);
+        if (Number.isInteger(entry.place) && entry.place > 0 && (st === "reviewed" || st === "winner")) {
+            const pl = document.createElement("span");
+            pl.className = "de-chip ee-place";
+            pl.textContent = `${ordinal(entry.place)} place`;
+            h.appendChild(pl);
+        }
+        if (entry.correction === true) {
+            const fix = document.createElement("span");
+            fix.className = "de-chip";
+            fix.textContent = "Correction";
+            fix.title = "This entrant's second entry for this event, sent to correct their first";
+            h.appendChild(fix);
+        }
+        titles.appendChild(h);
+        const sent = document.createElement("p");
+        sent.className = "ee-pv-when";
+        const t = document.createElement("time");
+        t.dateTime = entry.createdAt || "";
+        t.title = whenTitle(entry.createdAt);
+        t.textContent = whenExact(entry.createdAt);
+        sent.append("Sent ", t);
+        /* A submission of many pictures is in when the last arrives; when
+           they pressed Send is said too (16 Dec 2026). The date as well when
+           it was another day (16 Dec 2026, the bug scan). */
+        if (entry.startedAt && Date.parse(entry.startedAt) && Math.abs(Date.parse(entry.createdAt) - Date.parse(entry.startedAt)) >= 1000) {
+            const a = whenExact(entry.startedAt);
+            const sameDay = new Date(entry.startedAt).toISOString().slice(0, 10) === new Date(entry.createdAt).toISOString().slice(0, 10);
+            sent.append(` · started sending ${sameDay ? a.replace(/^\S+ \S+ \S+ /, "") : a}`);
+        }
+        sent.append(` · ${entry.eventId ? eventTitle(entry.eventId, entry.eventTitle) : "No event"}`);
+        titles.appendChild(sent);
+        head.appendChild(titles);
+        if (albumUrl) {
+            const tools = document.createElement("div");
+            tools.className = "ee-pv-tools";
+            tools.appendChild(button("Copy link", async () => {
+                try { await navigator.clipboard.writeText(albumUrl); flash(`${who}'s submission link is copied.`); }
+                catch (e) { window.prompt("Copy the submission's link:", albumUrl); }
+            }));
+            const go = document.createElement("a");
+            go.className = "ctl-btn";
+            go.href = albumUrl;
+            go.target = "_blank";
+            go.rel = "noopener";
+            go.textContent = "Open submission ↗";
+            tools.appendChild(go);
+            head.appendChild(tools);
+        }
+        previewEl.appendChild(head);
+
+        // The picture, big, with the others under it.
+        const stage = document.createElement("div");
+        stage.className = "ee-pv-stage";
+        const big = document.createElement("button");
+        big.type = "button";
+        big.className = "ee-pv-big";
+        big.title = "See it full size (Enter)";
+        const img = document.createElement("img");
+        img.alt = `Entry from ${who}${count > 1 ? `, picture ${picN} of ${count}` : ""}`;
+        big.appendChild(img);
+        stage.appendChild(big);
+        const counter = document.createElement("span");
+        counter.className = "ee-pv-count";
+        let prevBtn = null;
+        let nextBtn = null;
+        if (count > 1) {
+            prevBtn = document.createElement("button");
+            prevBtn.type = "button";
+            prevBtn.className = "ee-pv-nav ee-pv-prev";
+            prevBtn.setAttribute("aria-label", "Picture before (left arrow)");
+            prevBtn.textContent = "‹";
+            prevBtn.addEventListener("click", () => stepPic(-1));
+            nextBtn = document.createElement("button");
+            nextBtn.type = "button";
+            nextBtn.className = "ee-pv-nav ee-pv-next";
+            nextBtn.setAttribute("aria-label", "Next picture (right arrow)");
+            nextBtn.textContent = "›";
+            nextBtn.addEventListener("click", () => stepPic(1));
+            stage.append(prevBtn, nextBtn, counter);
+        }
+        previewEl.appendChild(stage);
+
+        let strip = null;
+        if (album && count > 1) {
+            strip = document.createElement("div");
+            strip.className = "ee-pv-strip";
+            strip.setAttribute("role", "group");
+            strip.setAttribute("aria-label", "Its pictures");
+            for (let n = 1; n <= count; n++) {
+                const th = document.createElement("button");
+                th.type = "button";
+                th.className = "ee-pv-thumb";
+                th.dataset.n = String(n);
+                th.setAttribute("aria-label", `Picture ${n}`);
+                const ti = document.createElement("img");
+                ti.alt = "";
+                ti.loading = "lazy";
+                ti.decoding = "async";
+                ti.src = albumPicture(entry, n, true);
+                th.appendChild(ti);
+                th.addEventListener("click", () => showPic(n));
+                strip.appendChild(th);
+            }
+            previewEl.appendChild(strip);
+        }
+
+        function showPic(n) {
+            picN = n;
+            img.alt = `Entry from ${who}${count > 1 ? `, picture ${n} of ${count}` : ""}`;
+            counter.textContent = `${n} / ${count}`;
+            if (prevBtn) prevBtn.disabled = n <= 1;
+            if (nextBtn) nextBtn.disabled = n >= count;
+            if (strip) strip.querySelectorAll(".ee-pv-thumb").forEach(th => {
+                const on = Number(th.dataset.n) === n;
+                th.classList.toggle("is-on", on);
+                th.setAttribute("aria-current", on ? "true" : "false");
+                if (on) th.scrollIntoView({ block: "nearest", inline: "nearest" });
+            });
+            big.classList.remove("is-missing");
+            if (album) {
+                img.src = albumPicture(entry, n, false);
+                big._url = img.src;
+            } else if (entry.image && entry.image.key) {
+                imageUrl(entry.image.key).then(url => {
+                    if (selectedId !== entry.id) return;
+                    img.src = url;
+                    big._url = url;
+                }).catch(err => {
+                    if (sessionGone(err)) return;
+                    big.classList.add("is-missing");
+                    img.removeAttribute("src");
+                    big._url = "";
+                });
+            } else {
+                big.classList.add("is-missing");
+                big._url = "";
+            }
+        }
+        img.addEventListener("error", () => { big.classList.add("is-missing"); });
+        img.addEventListener("load", () => { big.classList.remove("is-missing"); });
+        big.addEventListener("click", () => { if (big._url) openViewer(big._url, img.alt, big); });
+        previewEl._showPic = showPic;
+        previewEl._count = count;
+        if (count) showPic(picN); else { big.classList.add("is-missing"); big.textContent = entry.album ? "Its pictures have been deleted." : "No picture."; }
+
+        // Who sent it, and what has been said about it.
+        const facts = document.createElement("dl");
+        facts.className = "ee-pv-facts";
+        const fact = (k, v) => {
+            if (!v) return;
+            const dt = document.createElement("dt");
+            dt.textContent = k;
+            const dd = document.createElement("dd");
+            dd.textContent = v;
+            facts.append(dt, dd);
+        };
+        if (entry.from) {
+            const handle = entry.from.username && entry.from.name ? ` @${entry.from.username}` : "";
+            // The nickname last: a view-only account is sent nothing else (event-entries.js).
+            fact("Discord", `${entry.from.name || entry.from.username || entry.from.nick || "an account"}${handle} (signed in)`);
+        } else fact("Discord", "Not signed in");
+        if (album) fact("Pictures", `${count}, deleted on ${when(album.deletesAt)}`);
+        else if (entry.album) fact("Pictures", "Deleted: they are kept for 60 days after the event.");
+        if (entry.reviewedBy) fact(STATUS_WORD[st] ? `${STATUS_WORD[st]} by` : "Changed by", entry.reviewedBy);
+        if (entry.note) fact(entry.noteBy ? `Note (${entry.noteBy})` : "Note", entry.note);
+        // The rejection's comment, as their link shows it (16 Dec 2026).
+        if (st === "rejected" && entry.reason) fact("Comment on their link", entry.reason);
+        previewEl.appendChild(facts);
+
+        if (canWrite()) previewEl.appendChild(actionsFor(entry));
+        const keys = document.createElement("p");
+        keys.className = "admin-hint ee-keys";
+        keys.textContent = canWrite()
+            ? "Keys: J / K next and previous · A approve · R reject · W winner · U back to new · N note · 1–9 place · ← → pictures · Enter full size"
+            : "Keys: J / K next and previous · ← → pictures · Enter full size";
+        previewEl.appendChild(keys);
+    }
+
+    function stepPic(by) {
+        const n = picN + by;
+        if (!previewEl || typeof previewEl._showPic !== "function" || n < 1 || n > (previewEl._count || 0)) return;
+        previewEl._showPic(n);
+    }
+
+    function keyed(label, key, onClick, extra) {
+        const b = button(label, onClick, extra);
+        if (key) {
+            const k = document.createElement("kbd");
+            k.className = "ee-kbd";
+            k.textContent = key;
+            b.appendChild(k);
+            b.setAttribute("aria-keyshortcuts", key);
+        }
+        return b;
+    }
+
+    /* Approve, Reject and Winner first; Note and Delete apart, Delete last
+       and away from the rest (16 Dec 2026, the bug scan: it sat beside Note
+       and was easy to hit). */
+    function canPlace(entry) {
+        const st = entry.status || "new";
+        const evKey = entry.eventId ? entry.eventId : "none";
+        return (st === "reviewed" || st === "winner") && results && resultsFor === evKey;
+    }
+    function actionsFor(entry) {
+        const st = entry.status || "new";
+        const wrap = document.createElement("div");
+        wrap.className = "ee-pv-actions";
+        const main = document.createElement("div");
+        main.className = "ee-pv-main";
+        if (st !== "reviewed") main.appendChild(keyed("Approve", "A", () => setStatus(entry, "reviewed"), "ee-go"));
+        if (st !== "rejected") main.appendChild(keyed("Reject…", "R", () => reject(entry), "ee-stop"));
+        else main.appendChild(keyed("Comment…", "R", () => reject(entry, true)));
+        if (st !== "winner") main.appendChild(keyed("Winner", "W", () => setStatus(entry, "winner")));
+        if (st !== "new") main.appendChild(keyed("Back to new", "U", () => setStatus(entry, "new")));
+        wrap.appendChild(main);
+
+        const more = document.createElement("div");
+        more.className = "ee-pv-more";
+        if (canPlace(entry)) {
+            const sel = document.createElement("select");
+            sel.className = "ee-place-pick";
+            sel.setAttribute("aria-label", `Place for ${entry.habboName || "this entry"}`);
+            const cur = Number.isInteger(entry.place) ? entry.place : 0;
+            const n = Math.max(results.places || 0, cur);
+            sel.appendChild(new Option("No place", "0", false, cur === 0));
+            for (let i = 1; i <= n; i++) {
+                const holder = (results.placed || []).find(p => p.place === i && p.entryId !== entry.id);
+                sel.appendChild(new Option(`${ordinal(i)} place${holder ? ` (now ${holder.name})` : ""}`, String(i), false, cur === i));
+            }
+            sel.addEventListener("change", () => setPlace(entry, Number(sel.value), sel));
+            const box = document.createElement("div");
+            box.className = "sort-box";
+            box.appendChild(sel);
+            more.appendChild(box);
+        } else if (st === "reviewed" || st === "winner") {
+            /* The place box needs the event's results, read once it is
+               picked at the top (16 Dec 2026, the bug scan: nothing said so). */
+            const hint = document.createElement("span");
+            hint.className = "admin-hint";
+            hint.textContent = "Pick this event at the top to give it a place.";
+            more.appendChild(hint);
+        }
+        more.appendChild(keyed("Note…", "N", () => editNote(entry)));
+        const gap = document.createElement("span");
+        gap.className = "ee-gap";
+        more.appendChild(gap);
+        more.appendChild(button("Delete", () => remove(entry), "admin-delete-btn"));
+        wrap.appendChild(more);
+        return wrap;
+    }
+
+    /* The keys, while Review is showing and nothing is being typed or open
+       over it. Delete has none on purpose. */
+    document.addEventListener("keydown", e => {
+        if (panel.hidden || tab !== "review" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+        const t = e.target;
+        if (t && t !== document.body && !panel.contains(t)) return;
+        if (t && t.closest && t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+        if (document.querySelector(".modal-overlay.open")) return;
+        if (viewer && viewer.overlay.classList.contains("open")) return;
+        if (window.PrizeWheel && window.PrizeWheel.isOpen()) return;
+        const entry = entries.find(x => x.id === selectedId);
+        const st = entry ? entry.status || "new" : "";
+        const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        // On a button, Enter is the button's.
+        if (k === "Enter" && t && t.closest && t.closest("button, a") && !t.closest(".ee-item")) return;
+        let did = true;
+        if (k === "j" || k === "ArrowDown") step(1);
+        else if (k === "k" || k === "ArrowUp") step(-1);
+        else if (k === "ArrowRight") stepPic(1);
+        else if (k === "ArrowLeft") stepPic(-1);
+        else if (k === "Enter" && entry) { const big = previewEl && previewEl.querySelector(".ee-pv-big"); if (big) big.click(); }
+        else if (!entry || !canWrite()) did = false;
+        else if (k === "a") { if (st !== "reviewed") setStatus(entry, "reviewed"); }
+        else if (k === "r") reject(entry, st === "rejected");
+        else if (k === "w") { if (st !== "winner") setStatus(entry, "winner"); }
+        else if (k === "u") { if (st !== "new") setStatus(entry, "new"); }
+        else if (k === "n") editNote(entry);
+        else if (/^[0-9]$/.test(k)) {
+            const n = Number(k);
+            if (!canPlace(entry)) flash(st === "reviewed" || st === "winner" ? "Pick this event at the top to give places." : "Approve it first, then give it a place.", true);
+            else if (n > Math.max(results.places || 0, entry.place || 0)) flash(`This event has ${results.places} place${results.places === 1 ? "" : "s"}. More can be set under Results.`, true);
+            else setPlace(entry, n, previewEl.querySelector(".ee-place-pick"));
+        }
+        else did = false;
+        if (did) e.preventDefault();
+    });
 
     /* An entry's picture full size, over the Warren rather than in a new tab
        (30 Sept 2026). The homepage's own lightbox look (.lightbox-* in
        css/style.css), built once on first use. Closed by the ×, a click
-       anywhere on it, or Escape; focus goes back to the thumbnail. */
+       anywhere on it, or Escape; focus goes back to what opened it, or the
+       entry's preview if that has been redrawn meanwhile. */
     let viewer = null;
     function openViewer(url, label, from) {
         if (!viewer) {
@@ -564,19 +1177,23 @@
                 overlay.classList.remove("open");
                 img.removeAttribute("src");
                 document.removeEventListener("keydown", onKey, true);
-                /* The list re-renders every minute while it is showing (1
-                   Oct 2026), so the thumbnail that opened this may have been
-                   replaced meanwhile; its stand-in has the same object URL. */
                 let back = viewer.from;
-                if (back && !document.contains(back)) {
-                    const href = back.getAttribute("href");
-                    back = href ? Array.from(listEl.querySelectorAll("a.ee-shot")).find(a => a.getAttribute("href") === href) || null : null;
-                }
+                if (back && !document.contains(back)) back = previewEl ? previewEl.querySelector(".ee-pv-big") : null;
                 if (back) back.focus();
             };
+            /* ← → step through a submission's pictures here too, the
+               preview following (16 Dec 2026). */
             const onKey = e => {
                 if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hide(); }
                 else if (e.key === "Tab") { e.preventDefault(); close.focus(); }
+                else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && previewEl && previewEl._count > 1) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stepPic(e.key === "ArrowRight" ? 1 : -1);
+                    const big = previewEl.querySelector(".ee-pv-big");
+                    const pic = big && big.querySelector("img");
+                    if (big && big._url) { img.src = big._url; img.alt = pic ? pic.alt : img.alt; caption.textContent = img.alt; }
+                }
             };
             overlay.addEventListener("click", hide);
             viewer = { overlay, img, caption, close, hide, onKey, from: null };
@@ -591,190 +1208,24 @@
         viewer.close.focus();
     }
 
-    /* Built from nodes, not markup: every word here came from a visitor. */
-    function row(entry) {
-        const r = document.createElement("div");
-        r.className = "chrome-list-row admin-row ee-row";
-        r.dataset.status = entry.status || "new";
-
-        // The picture, opened full size in the lightbox (openViewer); the
-        // href stays for a middle-click or "open in new tab".
-        const key = entry.image && entry.image.key;
-        // An album's opens the album itself, in a tab of its own.
-        const album = entry.album && entry.album.token ? entry.album : null;
-        const albumUrl = album && !album.gone ? `${location.origin}/submission/${album.token}` : "";
-        const shot = document.createElement("a");
-        shot.className = "de-shot ee-shot";
-        shot.rel = "noopener";
-        shot.title = albumUrl ? "Open the submission" : "Open the full picture";
-        if (albumUrl) { shot.href = albumUrl; shot.target = "_blank"; }
-        shot.addEventListener("click", e => {
-            if (albumUrl) return;
-            if (!shot.href || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-            e.preventDefault();
-            openViewer(shot.href, `Entry from ${entry.habboName || "someone"}`, shot);
-        });
-        if (key) {
-            const im = document.createElement("img");
-            im.alt = `Entry from ${entry.habboName || "someone"}`;
-            im.loading = "lazy";
-            shot.appendChild(im);
-            imageUrl(key)
-                .then(url => { im.src = url; if (!albumUrl) shot.href = url; })
-                .catch(err => {
-                    if (sessionGone(err)) return;
-                    shot.classList.add("is-missing");
-                    shot.textContent = "gone";
-                });
-        } else {
-            shot.classList.add("is-missing");
-            shot.textContent = album ? "deleted" : "no picture";
-        }
-        r.appendChild(shot);
-
-        const info = document.createElement("div");
-        info.className = "row-info";
-        const h = document.createElement("h3");
-        h.appendChild(document.createTextNode(entry.habboName || "(no name)"));
-        const meta = document.createElement("span");
-        meta.className = "admin-contributor-count";
-        const evName = entry.eventId ? eventTitle(entry.eventId, entry.eventTitle) : "No event";
-        meta.appendChild(document.createTextNode(` - ${evName} · `));
-        const t = document.createElement("time");
-        t.dateTime = entry.createdAt || "";
-        t.title = whenTitle(entry.createdAt);
-        t.textContent = whenExact(entry.createdAt);
-        meta.appendChild(t);
-        /* A submission of many pictures is in when the last arrives; when
-           they pressed Send is said too (16 Dec 2026). */
-        if (entry.startedAt && Date.parse(entry.startedAt) && Math.abs(Date.parse(entry.createdAt) - Date.parse(entry.startedAt)) >= 1000) {
-            meta.appendChild(document.createTextNode(` (started sending ${whenExact(entry.startedAt).replace(/^\S+ \S+ \S+ /, "")})`));
-        }
-        h.appendChild(meta);
-        info.appendChild(h);
-
-        const chips = document.createElement("div");
-        chips.className = "de-chips";
-        const chip = document.createElement("span");
-        chip.className = `de-chip ee-status-${entry.status || "new"}`;
-        chip.textContent = STATUS_WORD[entry.status] || "New";
-        chips.appendChild(chip);
-        /* An entrant's second entry for an event is their correction (2 Oct
-           2026: two an event, the second only to fix the first). */
-        if (Number.isInteger(entry.place) && entry.place > 0 && (entry.status === "reviewed" || entry.status === "winner")) {
-            const pl = document.createElement("span");
-            pl.className = "de-chip ee-place";
-            pl.textContent = `${ordinal(entry.place)} place`;
-            chips.appendChild(pl);
-        }
-        if (entry.correction === true) {
-            const fix = document.createElement("span");
-            fix.className = "de-chip";
-            fix.textContent = "Correction";
-            fix.title = "This entrant's second entry for this event, sent to correct their first";
-            chips.appendChild(fix);
-        }
-        if (album) {
-            const many = document.createElement("span");
-            many.className = "de-chip";
-            many.textContent = `${album.count} picture${album.count === 1 ? "" : "s"}`;
-            chips.appendChild(many);
-        }
-        info.appendChild(chips);
-
-        if (album) {
-            const line = document.createElement("div");
-            line.className = "ee-album";
-            const words = document.createElement("span");
-            words.className = "de-lead-who";
-            words.textContent = albumUrl ? `Pictures will be deleted on ${when(album.deletesAt)}` : "Its pictures have been deleted: they are kept for 60 days after the event.";
-            if (albumUrl) {
-                const copy = button("Copy link", async () => {
-                    try { await navigator.clipboard.writeText(albumUrl); flash(`${entry.habboName || "That"}'s submission link is copied.`); }
-                    catch (e) { window.prompt("Copy the submission's link:", albumUrl); }
-                });
-                line.append(copy);
-            }
-            line.append(words);
-            info.appendChild(line);
-        }
-
-        const who = document.createElement("p");
-        who.className = "de-lead-who";
-        if (entry.from) {
-            const handle = entry.from.username && entry.from.name ? ` @${entry.from.username}` : "";
-            // The nickname last: a view-only account is sent nothing else (event-entries.js).
-            who.textContent = `Discord: ${entry.from.name || entry.from.username || entry.from.nick || "an account"}${handle} (signed in)`;
-        } else {
-            who.textContent = "Not signed in";
-        }
-        info.appendChild(who);
-
-        if (entry.reviewedBy || entry.note) {
-            const rv = document.createElement("p");
-            rv.className = "de-lead-who";
-            const by = entry.reviewedBy ? `${STATUS_WORD[entry.status] || "Changed"} by ${entry.reviewedBy}` : "";
-            // The note's own author (3 Oct 2026) — see noteBy in
-            // netlify/functions/event-entries.js. Older notes have none.
-            const note = entry.note ? (entry.noteBy ? `Note by ${entry.noteBy}: ${entry.note}` : `Note: ${entry.note}`) : "";
-            rv.textContent = [by, note].filter(Boolean).join(" · ");
-            info.appendChild(rv);
-        }
-        // The rejection's comment, as their link shows it (16 Dec 2026).
-        if ((entry.status || "new") === "rejected" && entry.reason) {
-            const rc = document.createElement("p");
-            rc.className = "de-lead-who";
-            rc.textContent = `Comment on their link: ${entry.reason}`;
-            info.appendChild(rc);
-        }
-        r.appendChild(info);
-
-        if (canWrite()) {
-            const actions = document.createElement("div");
-            actions.className = "admin-row-actions";
-            const st = entry.status || "new";
-            if (st !== "reviewed") actions.appendChild(button("Approve", () => setStatus(entry, "reviewed")));
-            if (st !== "winner") actions.appendChild(button("Winner", () => setStatus(entry, "winner")));
-            if (st !== "rejected") actions.appendChild(button("Reject", () => reject(entry)));
-            else actions.appendChild(button("Comment…", () => reject(entry, true)));
-            if (st !== "new") actions.appendChild(button("Back to new", () => setStatus(entry, "new")));
-            /* A place, for an approved entry of the event being viewed. */
-            const evKey = entry.eventId ? entry.eventId : "none";
-            if ((st === "reviewed" || st === "winner") && results && resultsFor === evKey) {
-                const sel = document.createElement("select");
-                sel.className = "ee-place-pick";
-                sel.setAttribute("aria-label", `Place for ${entry.habboName || "this entry"}`);
-                const cur = Number.isInteger(entry.place) ? entry.place : 0;
-                const n = Math.max(results.places || 0, cur);
-                sel.appendChild(new Option("No place", "0", false, cur === 0));
-                for (let i = 1; i <= n; i++) {
-                    const holder = (results.placed || []).find(p => p.place === i && p.entryId !== entry.id);
-                    sel.appendChild(new Option(`${ordinal(i)} place${holder ? ` (now ${holder.name})` : ""}`, String(i), false, cur === i));
-                }
-                sel.addEventListener("change", () => setPlace(entry, Number(sel.value), sel));
-                actions.appendChild(sel);
-            }
-            actions.appendChild(button("Note…", () => editNote(entry)));
-            actions.appendChild(button("Delete", () => remove(entry), "admin-delete-btn"));
-            r.appendChild(actions);
-        }
-        return r;
-    }
-
     function renderPager() {
-        if (!entries.length) { pagerEl.innerHTML = ""; return; }
+        if (!entries.length || total <= pageSize) {
+            pagerEl.innerHTML = entries.length ? `<span class="admin-hint">${total} entr${total === 1 ? "y" : "ies"}</span>` : "";
+            return;
+        }
         const from = page * pageSize + 1;
         const to = page * pageSize + entries.length;
         pagerEl.innerHTML = `
-            <span class="admin-hint">Showing ${from}–${to} of ${total}</span>
-            <button type="button" class="ctl-btn" data-page="prev"${page > 0 ? "" : " disabled"}>Previous</button>
-            <button type="button" class="ctl-btn" data-page="next"${to < total ? "" : " disabled"}>Next</button>`;
+            <span class="admin-hint">${from}–${to} of ${total}</span>
+            <button type="button" class="ctl-btn" data-page="prev" aria-label="Previous page"${page > 0 ? "" : " disabled"}>‹ Prev</button>
+            <button type="button" class="ctl-btn" data-page="next" aria-label="Next page"${to < total ? "" : " disabled"}>Next ›</button>`;
     }
     pagerEl.addEventListener("click", e => {
         const b = e.target.closest("[data-page]");
         if (!b || b.disabled) return;
         page = b.dataset.page === "next" ? page + 1 : Math.max(0, page - 1);
-        load().then(() => panel.scrollIntoView({ block: "start", behavior: "smooth" }));
+        selEdge = "first";
+        load().then(() => { listEl.scrollTop = 0; });
     });
 
     // ------------------------------------------------------------ writes
@@ -782,37 +1233,65 @@
     /* Each write's answer is dropped if the account changed while it was
        out (26 Oct 2026, the bug scan), as the reads' are: its flash and its
        re-read landed under whoever had signed in by then. */
+    /* Shown straight away (16 Dec 2026, layout B): the entry moves on, the
+       next one is picked, and the list is read again once every change in
+       hand has been saved. A refusal reads it again at once. */
     async function setStatus(entry, next) {
-        if (busy || !canWrite()) return;
+        const was = entry.status || "new";
+        if (busy || !canWrite() || pending.has(entry.id) || was === next) return;
         const mine = sessionNo;
-        busy = true;
+        pending.add(entry.id);
+        loadGen++;                  // a read already out carries the old status
+        clearTimeout(settleTimer);
+        entry.status = next;
+        if (counts[was]) counts[was]--;
+        counts[next] = (Number(counts[next]) || 0) + 1;
+        if (status !== "all" && status !== next) {
+            const i = entries.indexOf(entry);
+            if (i >= 0) entries.splice(i, 1);
+            total = Math.max(0, total - 1);
+            if (selectedId === entry.id) { selectedId = ""; selIndex = Math.max(0, i); }
+        }
+        renderFilters();
+        renderList();
+        renderPager();
+        if (selectedId) focusPicked();
+        let failed = false;
         try {
             await Api.updateEventEntry(token(), entry.id, { status: next });
             if (mine !== sessionNo) return;
-            flash(next === "winner" ? `${entry.habboName || "That entry"} is marked as a winner.` : `Marked ${STATUS_WORD[next].toLowerCase()}.`);
+            const who = entry.habboName || "That entry";
+            flash(next === "winner" ? `${who} is marked as a winner.` : next === "new" ? `${who} is back in New.` : `${who} is ${STATUS_WORD[next].toLowerCase()}.`);
         } catch (err) {
             if (mine !== sessionNo) return;
-            busy = false;
-            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
-            return;
+            failed = true;
+            if (!sessionGone(err)) flash(`${entry.habboName || "That entry"} not saved: ${(err && err.message) || "something went wrong"}`, true);
+        } finally {
+            pending.delete(entry.id);
         }
-        busy = false;
-        await load();
+        if (mine === sessionNo) settle(failed ? 0 : 900);
+    }
+    function settle(wait) {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+            if (pending.size) return;           // the last one to finish reads again
+            if (token()) load({ auto: true });
+        }, wait);
     }
 
     /* Gives an entry a place, or takes it off (0). A place someone else has
        moves, said first. */
     async function setPlace(entry, place, sel) {
         const cur = Number.isInteger(entry.place) ? entry.place : 0;
-        if (busy || !canWrite() || place === cur) { sel.value = String(cur); return; }
+        if (busy || !canWrite() || place === cur) { if (sel) sel.value = String(cur); return; }
         const holder = place && results ? (results.placed || []).find(p => p.place === place && p.entryId !== entry.id) : null;
         if (holder) {
             const ok = await ask(`${escapeHtml(holder.name)} is in ${ordinal(place)} place. Give it to ${escapeHtml(entry.habboName || "this entry")} instead? ${escapeHtml(holder.name)} will have no place.`);
-            if (!ok) { sel.value = String(cur); return; }
+            if (!ok) { if (sel) sel.value = String(cur); return; }
         }
         const mine = sessionNo;
         busy = true;
-        sel.disabled = true;
+        if (sel) sel.disabled = true;
         try {
             // Who this page shows holding it: the server refuses if that has changed.
             await Api.updateEventEntry(token(), entry.id, { place, expect: holder ? holder.entryId : null });
@@ -821,8 +1300,7 @@
         } catch (err) {
             if (mine !== sessionNo) return;
             busy = false;
-            sel.disabled = false;
-            sel.value = String(cur);
+            if (sel) { sel.disabled = false; sel.value = String(cur); }
             if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
             return;
         }
@@ -833,32 +1311,43 @@
     /* The results bar, for the event being viewed. */
     function renderResults() {
         if (!resultsEl) return;
-        if (!results || !resultsFor || resultsFor !== eventFilter) { resultsEl.hidden = true; resultsEl.innerHTML = ""; return; }
+        resultsEl.hidden = false;
+        if (!results || !resultsFor || resultsFor !== eventFilter) {
+            resultsEl.innerHTML = `<p class="admin-empty">${eventFilter && loadedAt ? "This event's results couldn't be read. Press Refresh." : "Pick an event at the top to see its places and its prize wheel."}</p>`;
+            return;
+        }
         const r = results;
         const write = canWrite();
         const off = write ? "" : " disabled";
         const lines = [];
         for (let i = 1; i <= r.places; i++) {
             const p = (r.placed || []).find(x => x.place === i);
-            lines.push(`<li><strong>${ordinal(i)}</strong> ${p ? escapeHtml(p.name) : '<span class="admin-hint">not given</span>'}</li>`);
+            lines.push(`<li class="ee-pod${p ? "" : " is-empty"}${i <= 3 ? ` ee-pod-${i}` : ""}"><span class="ee-pod-place">${ordinal(i)}</span><span class="ee-pod-name">${p ? escapeHtml(p.name) : "not given"}</span></li>`);
         }
+        /* How far the wheel has got, as a bar (16 Dec 2026, layout B). */
+        const share = r.wheelWinners ? Math.min(100, Math.round((r.wheelSaved / r.wheelWinners) * 100)) : 0;
         const wheel = r.wheelWinners
-            ? `Wheel winners saved: <strong>${r.wheelSaved} of ${r.wheelWinners}</strong>${r.wheelSaved >= r.wheelWinners ? ". All picked: the wheel draws no more." : "."}`
-            : `Wheel winners saved: <strong>${r.wheelSaved}</strong>. No limit set.`;
-        resultsEl.hidden = false;
+            ? `<strong>${r.wheelSaved} of ${r.wheelWinners}</strong> wheel winners saved${r.wheelSaved >= r.wheelWinners ? ". All picked: the wheel draws no more." : "."}`
+            : `<strong>${r.wheelSaved}</strong> wheel winner${r.wheelSaved === 1 ? "" : "s"} saved. No limit set.`;
         resultsEl.innerHTML = `
             <div class="ee-results-head">
-                <strong>Results for ${escapeHtml(eventFilter === "none" ? "No event" : eventTitle(eventFilter))}</strong>
-                <span class="admin-hint">Give approved entries a place with the box on their row. Placed entrants are left off the prize wheel.</span>
+                <h4 class="ee-card-title">Places for ${escapeHtml(eventFilter === "none" ? "No event" : eventTitle(eventFilter))}</h4>
+                <span class="admin-hint">Give an approved entry its place in Review: the box beside Note, or keys 1–9. Placed entrants are left off the prize wheel.</span>
             </div>
             <ol class="ee-podium">${lines.join("")}</ol>
-            <p class="ee-results-wheel">${wheel}</p>
+            <div class="ee-results-wheel">
+                <p>${wheel}</p>
+                ${r.wheelWinners ? `<div class="ee-wheel-bar" role="progressbar" aria-label="Wheel winners saved" aria-valuemin="0" aria-valuemax="${r.wheelWinners}" aria-valuenow="${Math.min(r.wheelSaved, r.wheelWinners)}" data-share="${share}"><i></i></div>` : ""}
+            </div>
             <form class="ee-results-form" data-results-form>
                 <label><span class="ctl-label">Top places</span><input type="number" class="ctl-input" name="places" min="1" max="50" step="1" value="${r.places}"${off}></label>
                 <label><span class="ctl-label">Wheel winners</span><input type="number" class="ctl-input" name="wheelWinners" min="0" max="1000" step="1" value="${r.wheelWinners}" title="0 for no limit"${off}></label>
                 <label class="ee-results-label"><span class="ctl-label">Wheel winner's link says</span><input type="text" class="ctl-input" name="wheelLabel" maxlength="30" value="${escapeHtml(r.wheelLabel)}" placeholder="WINNER"${off}></label>
                 ${write ? '<button type="submit" class="ctl-btn">Save</button>' : ""}
             </form>`;
+        // Set here, not in the markup: the CSP has no inline styles.
+        const bar = resultsEl.querySelector(".ee-wheel-bar");
+        if (bar) bar.firstElementChild.style.width = `${bar.dataset.share}%`;
     }
     if (resultsEl) resultsEl.addEventListener("input", () => { resultsDirty = true; });
     if (resultsEl) resultsEl.addEventListener("submit", async e => {
@@ -1215,7 +1704,7 @@
         if (!token()) return;
         if (!panelTimer) {
             panelTimer = setInterval(() => {
-                if (panel.hidden || document.hidden || !token() || busy || kindSaving) return;
+                if (panel.hidden || document.hidden || !token() || busy || kindSaving || pending.size) return;
                 /* Not under the Prize Wheel (1 Nov 2026, the bug scan): the
                    list is out of sight, and a session that ran out mid-draw
                    answered this read 401, whose lock-out closed the wheel on
@@ -1290,6 +1779,18 @@
         albumEvents = [];
         kindPick = "";
         kindEl.innerHTML = "";
+        selectedId = "";
+        selIndex = 0;
+        selEdge = "";
+        picN = 1;
+        sort = "new";
+        if (sortEl) sortEl.value = "new";
+        statusBeforeFind = "";
+        clearTimeout(settleTimer);
+        pending.clear();
+        if (previewEl) previewEl.innerHTML = "";
+        if (eventSel) eventSel.innerHTML = "";
+        if (liveEl) liveEl.hidden = true;
         page = 0;
         entries = [];
         total = 0;
@@ -1297,7 +1798,7 @@
         results = null;
         resultsFor = "";
         resultsDirty = false;
-        if (resultsEl) { resultsEl.hidden = true; resultsEl.innerHTML = ""; }
+        if (resultsEl) resultsEl.innerHTML = "";
         config = { mode: "auto", eventId: null };
         open = null;
         events = [];

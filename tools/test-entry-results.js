@@ -321,6 +321,24 @@ const row = id => store.event_entries.find(x => x.id === id);
     assert.strictEqual(r.body.entryTimes.duck, undefined);
     r = await call("PUT", { action: "times", event: "no-such" }, { opensAt: soon });
     assert.strictEqual(r.status, 404);
+    /* Automatic, an event live by its archive dates whose own times say
+       otherwise (16 Dec 2026, the bug scan): the times win. */
+    store.events.push({ id: "arch", title: "Archive Dated", date: new Date(Date.now() - 3600e3).toISOString(), endDate: new Date(Date.now() + 2 * 3600e3).toISOString() });
+    store.event_entries_config = [{ _id: "open", mode: "auto" }];
+    o = await openNow();
+    assert.strictEqual(o.event && o.event.id, "arch", "live by its dates");
+    await call("PUT", { action: "times", event: "arch" }, { opensAt: soon });
+    o = await openNow();
+    assert.ok(!o.event || o.event.id !== "arch", "not before its own opening time");
+    await call("PUT", { action: "times", event: "arch" }, { opensAt: "", closesAt: past });
+    o = await openNow();
+    assert.ok(!o.event || o.event.id !== "arch", "not after its own closing time");
+    await call("PUT", { action: "times", event: "arch" }, { opensAt: "", closesAt: later });
+    o = await openNow();
+    assert.strictEqual(o.event && o.event.id, "arch", "open by its dates until its own closing time");
+    assert.ok(o.changesAt && Date.parse(o.changesAt) <= Date.now() + 10 * 60e3 + 1000, "the closing time stays unsaid");
+    await call("PUT", { action: "times", event: "arch" }, { opensAt: "", closesAt: "" });
+    store.events = store.events.filter(e => e.id !== "arch");
     store.event_entries_config = [];
     console.log("entry times: ok");
     console.log("ALL GOOD");

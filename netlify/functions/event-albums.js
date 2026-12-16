@@ -121,7 +121,15 @@ async function start(event, db, body) {
 async function draftOf(db, body) {
     if (typeof body.id !== "string" || !ID.test(body.id)) return null;
     const draft = await db.collection(A.DRAFTS).findOne({ id: body.id });
-    return draft && same(draft.secret, body.secret) ? draft : null;
+    if (!draft || !same(draft.secret, body.secret)) return null;
+    /* Not one the hourly sweep may be deleting (16 Dec 2026, the bug scan):
+       it takes drafts past DRAFT_MS, and one still taking pictures, or being
+       finished, as it ran lost them after the entry had its link. A minute
+       short of that, the send starts again (the console does so by itself);
+       a finished one still answers with its link. */
+    const age = Date.now() - new Date(draft.createdAt).getTime();
+    if (!draft.done && !(age < DRAFT_MS - 60 * 1000)) return null;
+    return draft;
 }
 
 const DATA_URL = /^data:[^;,]+;base64,([A-Za-z0-9+/=]*)$/;
