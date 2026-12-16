@@ -22,13 +22,14 @@ const matches = (d, q) => Object.entries(q).every(([k, v]) => {
     const parts = k.split("."); if (parts.length === 2 && Array.isArray(d[parts[0]])) return d[parts[0]].some(x => test(x && x[parts[1]], v));
     return test(get(d, k), v);
 });
-const upd = (d, u) => { Object.entries(u.$set || {}).forEach(([k, v]) => { d[k] = clone(v); }); Object.keys(u.$unset || {}).forEach(k => { delete d[k]; }); };
+const upd = (d, u) => { Object.entries(u.$set || {}).forEach(([k, v]) => { d[k] = clone(v); }); Object.keys(u.$unset || {}).forEach(k => { delete d[k]; }); Object.entries(u.$inc || {}).forEach(([k, v]) => { d[k] = (d[k] || 0) + v; }); };
 const coll = name => (store[name] = store[name] || [], {
     find(q) { return { toArray: async () => clone(store[name].filter(d => matches(d, q))) }; },
     async findOne(q) { return clone(store[name].find(d => matches(d, q))); },
     async countDocuments(q) { return store[name].filter(d => matches(d, q)).length; },
     async updateOne(f, u, o = {}) { let d = store[name].find(x => matches(x, f)); if (!d) { if (!o.upsert) return { matchedCount: 0 }; d = { ...f }; store[name].push(d); } upd(d, u); return { matchedCount: 1 }; },
     async updateMany(f, u) { const rows = store[name].filter(x => matches(x, f)); rows.forEach(d => upd(d, u)); return { matchedCount: rows.length }; },
+    async findOneAndUpdate(f, u) { const d = store[name].find(x => matches(x, f)); if (!d) return null; upd(d, u); return clone(d); },
     async bulkWrite(ops) { for (const op of ops) await this.updateOne(op.updateOne.filter, op.updateOne.update); }
 });
 for (const n of ["rooms", "guides", "daily_deals", "dead_end_leads", "wizard", "whats_new", "articles"]) store[n] = [];
@@ -192,6 +193,37 @@ const good = { name: "The Hallway", link: "/hallway", thumb: PIC, spotlight: tru
     assert.strictEqual(await upload.isInUse(await fakes["./_db"].getDb(), "rooms/spotlight-the-hallway/1-plaque.png"), false, "free once deleted");
 
     /* at most 20 */
+    /* one spotlight on or off from Controls (17 Dec 2026) */
+    store.guides.push({ id: "gd1", title: "A guide", spotlight: false, rev: 5 });
+    const ev2 = () => store.events.find(e => e.id === "ev2");
+    r = await call(events, "PUT", { spotlightSwitch: "ev2", on: true });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(ev2().spotlight, true);
+    assert.ok(ev2().spotlightAt && r.body.spotlightAt === ev2().spotlightAt, "stamped, so an open editor's old tick is refused");
+    assert.strictEqual(ev2().title, "Event two", "nothing else touched");
+    r = await call(events, "PUT", { spotlightSwitch: "article:art2", on: true });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(store.articles.find(a => a.id === "art2").spotlight, true);
+    assert.strictEqual(r.body.rev, 1, "an article's rev moves");
+    r = await call(events, "PUT", { spotlightSwitch: "guide:gd1", on: true });
+    assert.strictEqual(store.guides[0].spotlight, true);
+    assert.strictEqual(store.guides[0].rev, 6);
+    r = await call(events, "PUT", { spotlightSwitch: "ev2", on: false });
+    assert.strictEqual(ev2().spotlight, false);
+    assert.strictEqual((await call(events, "PUT", { spotlightSwitch: "nosuch", on: true })).status, 404);
+    assert.strictEqual((await call(events, "PUT", { spotlightSwitch: "guide:nosuch", on: true })).status, 404);
+    assert.strictEqual((await call(events, "PUT", { spotlightSwitch: "ev2", on: "yes" })).status, 400, "on is a boolean");
+    assert.strictEqual((await call(events, "PUT", { spotlightSwitch: "ev2", on: true, title: "x" })).status, 400, "nothing else rides along");
+    assert.strictEqual((await call(events, "PUT", { spotlightSwitch: "spot:" + id, on: true })).status, 400, "custom ones switch in the settings");
+    assert.strictEqual((await call(events, "PUT", { spotlightSwitch: "ev2", on: true }, "viewer")).status, 403);
+    assert.strictEqual(ev2().spotlight, false, "a viewer changes nothing");
+    /* an event's own spotlight picture (17 Dec 2026): kept, and a script address dropped */
+    r = await call(events, "PUT", { id: "ev2", spotlightImage: "/.netlify/functions/image?key=events/ev2/wide.png" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(ev2().spotlightImage, "/.netlify/functions/image?key=events/ev2/wide.png");
+    r = await call(events, "PUT", { id: "ev2", spotlightImage: "javascript:alert(1)" });
+    assert.strictEqual(ev2().spotlightImage, "", "a script address is dropped");
+    console.log("spotlight switch + event spotlight picture: ok");
     for (let i = 0; i < CS.MAX_CUSTOM_SPOTLIGHTS; i++) assert.strictEqual((await call(settings, "PUT", { spotlightSave: { ...good, name: "n" + i } })).status, 200);
     await refuse({ spotlightSave: good }, "the 21st");
     console.log("delete, limit, picture in use: ok");

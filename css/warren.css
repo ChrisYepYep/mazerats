@@ -2223,3 +2223,9 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
     #wr-app .wr-ui .od-row-main { flex: 1 1 calc(100% - 58px); }
     #wr-app .wr-ui .od-row .od-pill { margin-left: 58px; }
 }
+
+/* Every spotlight's On/Off (17 Dec 2026): the picker for the rest under the list. */
+#wr-app .wr-ui .spot-switch { margin-bottom: 14px; }
+#wr-app .wr-ui .spot-switch-add { margin-top: 8px; flex-wrap: wrap; }
+#wr-app .wr-ui .spot-switch-add select { flex: 1 1 220px; min-width: 0; max-width: 420px; }
+#wr-app .wr-ui .spot-switch .spot-custom-name .spot-order-kind { margin-right: 4px; }

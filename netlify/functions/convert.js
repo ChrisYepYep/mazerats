@@ -52,7 +52,7 @@ const COMMON = ["hotel", "tags", "thumb", "description", "details", "linksRefere
 // What only one kind has: put aside on the way out, given back on the way in.
 const OWN = {
     maze: ["creator", "added", "status", "collab", "difficulty", "furni", "furniRev", "furniComplete"],
-    event: ["host", "date", "endDate", "status", "ecSeason", "article", ...SPOTLIGHT_FIELDS, "spotlightOrder", "spotlightAt"]
+    event: ["host", "date", "endDate", "status", "ecSeason", "article", ...SPOTLIGHT_FIELDS, "spotlightImage", "spotlightOrder", "spotlightAt"]
 };
 const CHOICES = {
     maze: { difficulty: ["", "easy", "medium", "hard", "very-hard", "extreme", "impossible"], status: ["open", "closed", "unknown"], hotel: ["", "ALL", "COM", "ES", "BR"] },

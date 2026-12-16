@@ -738,7 +738,8 @@ const spotlightTime = v => {
 // Unplaced is last; two unplaced give NaN, which the sort reads as a tie.
 const spotlightPlace = ev => Number.isInteger(ev.spotlightOrder) ? ev.spotlightOrder : Infinity;
 function spotlightThumb(ev) {
-    return [ev.thumb, ev.thumbnail, ev.image].find(v => typeof v === "string" && v) || "";
+    // An event's own spotlight picture first (17 Dec 2026), else its thumbnail.
+    return [ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].find(v => typeof v === "string" && v) || "";
 }
 function spotlightLive(ev, now) {
     if (!ev || ev.spotlight !== true || !ev.id || !spotlightThumb(ev) || spotlightBroken.has(ev.id)) return false;

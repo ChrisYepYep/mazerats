@@ -91,7 +91,7 @@ function folderOfKey(key) {
 
    One query per collection, each an $or over every field that can hold a
    picture, all side by side:
-     rooms, events   thumb; entrance, finish, gallery[] and relatedImages[],
+     rooms, events   thumb (and an event's spotlightImage, 17 Dec 2026); entrance, finish, gallery[] and relatedImages[],
                      each as a bare string (the oldest records) or as
                      { image }, and every oldVersions[] under them, again
                      either shape — Mongo's dotted paths reach through arrays;
@@ -116,6 +116,9 @@ const PICTURE_FIELDS = (() => {
     const either = (base) => [base, `${base}.image`, `${base}.oldVersions`, `${base}.oldVersions.image`];
     return {
         rooms: ["thumb", ...either("entrance"), ...either("finish"), ...either("gallery"),
+            ...either("relatedImages"), "oldVersions", "oldVersions.image"],
+        // An event's too, and its own spotlight picture (17 Dec 2026).
+        events: ["thumb", "spotlightImage", ...either("entrance"), ...either("finish"), ...either("gallery"),
             ...either("relatedImages"), "oldVersions", "oldVersions.image"],
         guides: ["thumb", "spotlightImage", "sections.image", "sections.revealImage"],
         dead_end_leads: ["promoted"],
@@ -159,7 +162,7 @@ async function isInUse(db, key) {
     const day = (offset) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
     const found = await Promise.all([
         hit("rooms", anyOf(PICTURE_FIELDS.rooms)),
-        hit("events", anyOf(PICTURE_FIELDS.rooms)),
+        hit("events", anyOf(PICTURE_FIELDS.events)),
         hit("guides", anyOf(PICTURE_FIELDS.guides)),
         hit("daily_deals", { day: { $in: [day(0), day(1)] }, ...anyOf(["rounds.image", "rounds.tiles.image"]) }),
         hit("dead_end_leads", anyOf(PICTURE_FIELDS.dead_end_leads)),

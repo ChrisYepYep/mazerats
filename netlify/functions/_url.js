@@ -78,6 +78,8 @@ function cleanImageRefs(record) {
         });
     };
     if (!record || typeof record !== "object") return record;
+    // An event's own spotlight picture (17 Dec 2026): a bare address, or "" for none.
+    if ("spotlightImage" in record) record.spotlightImage = safeImageRef(record.spotlightImage);
     PICTURE_FIELDS.forEach(f => {
         if (!(f in record)) return;
         if (typeof record[f] === "string") record[f] = IMAGE_KEYS.has(f) ? safeImageRef(record[f]) : record[f];

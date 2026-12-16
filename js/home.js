@@ -3842,7 +3842,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         function update(list) {
             if (!spotlightSlide) return;
-            const next = JSON.stringify(list.map(ev => [ev.id, ev.thumb || ev.thumbnail || ev.image || "", ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAtHome || "", ev.spotlightCaptionAt || "", ev.title || "", ev.slug || "", ev._link || ""]));
+            const next = JSON.stringify(list.map(ev => [ev.id, ev.spotlightImage || ev.thumb || ev.thumbnail || ev.image || "", ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAtHome || "", ev.spotlightCaptionAt || "", ev.title || "", ev.slug || "", ev._link || ""]));
             el.hidden = !list.length;
             // Which records it holds decides what is drawn under it (see renderOpening's `now` and `added`).
             const ids = JSON.stringify(list.map(ev => ev.id));
@@ -13722,7 +13722,8 @@ document.addEventListener("DOMContentLoaded", () => {
             const t = typeof v === "string" && v ? Date.parse(v) : NaN;
             return isNaN(t) ? null : t;
         };
-        const thumb = ev => [ev.thumb, ev.thumbnail, ev.image].find(v => typeof v === "string" && v) || "";
+        // An event's own spotlight picture first (17 Dec 2026), else its thumbnail.
+        const thumb = ev => [ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].find(v => typeof v === "string" && v) || "";
         const place = ev => Number.isInteger(ev.spotlightOrder) ? ev.spotlightOrder : Infinity;
         const live = (ev, now) => {
             if (!ev || ev.spotlight !== true || !ev.id || !thumb(ev) || broken.has(ev.id)) return false;

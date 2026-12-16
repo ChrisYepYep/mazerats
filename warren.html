@@ -63,7 +63,7 @@
          before css/warren.css (2 Nov 2026, see loadFiles there). -->
     <!-- The Warren's workshop dress (25 Oct 2026). data-recolour-skip: it is
          not the site's colours, so the Recolour editor does not catalogue it. -->
-    <link rel="stylesheet" href="css/warren.css?v=31" data-recolour-skip>
+    <link rel="stylesheet" href="css/warren.css?v=32" data-recolour-skip>
     <link rel="stylesheet" href="css/prize-wheel.css?v=5" data-recolour-skip>
     <link rel="stylesheet" href="css/admin-speed.css?v=1" data-recolour-skip>
     <!-- No Umami here. The admin page is not traffic worth counting, and the
@@ -553,12 +553,25 @@
                                     <form class="spot-custom-form" id="spot-custom-form" hidden novalidate></form>
                                     <p class="ctl-status" id="spot-custom-status" role="status" style="display:none;"></p>
                                 </div>
+                                <!-- ON AND OFF FOR EVERY SPOTLIGHT (17 Dec 2026, the owner's):
+                                     events, articles and guides, each switched here without
+                                     opening it. Built by renderSpotSwitches in js/admin.js. -->
+                                <div class="spot-custom spot-switch" id="spot-switch">
+                                    <span class="ctl-sublabel spot-section-label">Events, articles and guides</span>
+                                    <p class="admin-hint">Set one up in its own Landing page spotlight section and leave it off: it waits here, ready. Switch it on when you can announce it. Anything else can be switched on from the list below.</p>
+                                    <ul class="spot-custom-list" id="spot-switch-list"></ul>
+                                    <div class="ctl-row spot-switch-add">
+                                        <select id="spot-switch-pick" aria-label="Something else to put in the spotlight"></select>
+                                        <button type="button" class="ctl-btn" id="spot-switch-on">Switch on</button>
+                                    </div>
+                                    <p class="ctl-status" id="spot-switch-status" role="status" style="display:none;"></p>
+                                </div>
                                 <span class="ctl-sublabel spot-section-label">Spotlight order</span>
                                 <ol class="spot-order-list" id="spotlight-order-list"></ol>
                                 <div class="ctl-row">
                                     <button type="button" class="ctl-btn btn-solid" id="spotlight-order-save" disabled>Save order</button>
                                 </div>
-                                <p class="admin-hint">Events and articles are ticked in their own Landing page spotlight section, custom spotlights switched on above; an article shows here once it is published. One not yet started keeps its place for when it is on; one that has ended drops off the list.</p>
+                                <p class="admin-hint">Events, articles and guides are switched on above (or ticked in their own Landing page spotlight section), custom spotlights too; an article shows here once it is published. One not yet started keeps its place for when it is on; one that has ended drops off the list.</p>
                                 <p class="ctl-status" id="spotlight-order-status" style="display:none;"></p>
                             </div>
 
@@ -1853,7 +1866,7 @@
 
     <script src="js/rooms-data.js?v=2"></script>
     <script src="js/events-data.js?v=2"></script>
-    <script src="js/api.js?v=8"></script>
+    <script src="js/api.js?v=9"></script>
     <script src="js/event-status.js?v=2"></script>
     <script src="js/site.js?v=6"></script>
     <!-- The atlas (js/wizard-map.js, js/admin-wizard.js, and the GIF maker
@@ -1862,7 +1875,7 @@
          their section is first opened (2 Nov 2026, WIZARD_FILES and
          RECOLOUR_FILES there): most visits open neither. -->
     <script src="js/admin-address.js?v=3"></script>
-    <script src="js/admin.js?v=45"></script>
+    <script src="js/admin.js?v=46"></script>
     <script src="js/dead-ends.js?v=4"></script>
     <script src="js/admin-dead-ends.js?v=4"></script>
     <!-- The Guides panel's text format (the maze list and the formatting bar

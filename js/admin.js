@@ -204,6 +204,12 @@ document.addEventListener("DOMContentLoaded", () => {
        SPOTLIGHTS. Up here, before anything can draw the order, which reads
        them. As the settings answer last gave them; not loaded until then. */
     const spotCustomList = document.getElementById("spot-custom-list");
+    // Every spotlight's On/Off (17 Dec 2026): see ON AND OFF FOR EVERY SPOTLIGHT.
+    const spotSwitchList = document.getElementById("spot-switch-list");
+    const spotSwitchPick = document.getElementById("spot-switch-pick");
+    const spotSwitchOn = document.getElementById("spot-switch-on");
+    const spotSwitchStatus = document.getElementById("spot-switch-status");
+    const spotSwitchBusy = new Set();
     const spotCustomAdd = document.getElementById("spot-custom-add");
     const spotCustomForm = document.getElementById("spot-custom-form");
     const spotCustomStatus = document.getElementById("spot-custom-status");
@@ -3705,6 +3711,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (typeof entry === "object") (entry.oldVersions || []).forEach(v => add(v && (typeof v === "string" ? v : v.image)));
         };
         add(record.thumb);
+        add(record.spotlightImage);     // an event's own spotlight picture (17 Dec 2026)
         withOld(record.entrance);
         withOld(record.finish);
         (record.gallery || []).forEach(withOld);
@@ -3764,6 +3771,7 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         return imageKeysOf({
             thumb: value("thumb"),
+            spotlightImage: value("spotlightImage"),
             entrance: { image: value("entranceImage"), oldVersions: formEl._entranceOldVersions || [] },
             finish: { image: value("finishImage"), oldVersions: formEl._finishOldVersions || [] },
             gallery: formEl._galleryDraft || [],
@@ -5155,11 +5163,14 @@ document.addEventListener("DOMContentLoaded", () => {
         render();
     }
 
-    function wireThumbUpload(formEl, uploadPrefix) {
-        const fileInput = formEl.querySelector(".admin-thumb-file");
-        const textInput = formEl.querySelector('input[name="thumb"]');
-        const status = formEl.querySelector(".admin-thumb-status");
-        if (!fileInput) return;
+    /* `field` (17 Dec 2026): "thumb", or an event's own "spotlightImage",
+       each in its own .admin-thumb-upload box marked data-pic with its name. */
+    function wireThumbUpload(formEl, uploadPrefix, field = "thumb") {
+        const box = formEl.querySelector(`.admin-thumb-upload[data-pic="${field}"]`) || formEl;
+        const fileInput = box.querySelector(".admin-thumb-file");
+        const textInput = box.querySelector(`input[name="${field}"]`);
+        const status = box.querySelector(".admin-thumb-status");
+        if (!fileInput || !textInput) return;
         wireDropzone(fileInput);
         fileInput.addEventListener("change", async () => {
             const file = fileInput.files[0];
@@ -7280,7 +7291,7 @@ document.addEventListener("DOMContentLoaded", () => {
             ${derivedStatusFieldHtml}
             ${tagsFieldHtml}
             ${fieldRow("Thumbnail image", `
-                <div class="admin-thumb-upload">
+                <div class="admin-thumb-upload" data-pic="thumb">
                     <input type="text" name="thumb" value="${escapeHtml(item.thumb || "")}" placeholder="assets/... or https://...">
                     <input type="file" class="admin-thumb-file" accept="image/png,image/jpeg,image/gif,image/webp">
                     <span class="admin-thumb-status"></span>
@@ -7336,6 +7347,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const uploadPrefix = item.id || `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
         wireThumbUpload(cfg.formEl, uploadPrefix);
+        if (isEvents) wireThumbUpload(cfg.formEl, uploadPrefix, "spotlightImage");
         wireFormatting(cfg.formEl);
         if (isEvents) wireDerivedStatus(cfg.formEl);
         // The stored copy travels on the form, not in the field — the field
@@ -7745,7 +7757,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 <label class="admin-check"><input type="checkbox" name="spotlight" value="1" ${item.spotlight ? "checked" : ""}> ${custom ? "On: show this spotlight on the landing page and the homepage" : `Show this ${thing} in the spotlight on the landing page`}</label>
                 <p class="admin-hint">${custom
                     ? "Its picture goes under the Enter button and in the homepage's Spotlight tab and opening view, with the caption across its foot, and its link is followed when pressed. It takes turns with the spotlighted events, in the order set below. A link to /hallway is left off the homepage for visitors while the Hallway's switch is Hidden."
-                    : `Its ${thing === "guide" ? "spotlight picture (or else its thumbnail)" : "thumbnail"} goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns, in the order set in Controls.`}</p>
+                    : `Its ${thing === "guide" || thing === "event" ? "spotlight picture (or else its thumbnail)" : "thumbnail"} goes under the Enter button, with the caption below across its foot, and opens the ${thing} when pressed. Several spotlighted ${thing}s at once take turns, in the order set in Controls.`}</p>
+                ${thing === "event" ? fieldRow("Spotlight picture (optional)", `
+                    <div class="admin-thumb-upload" data-pic="spotlightImage">
+                        <input type="text" name="spotlightImage" value="${escapeHtml(item.spotlightImage || "")}" placeholder="Blank uses the thumbnail">
+                        <input type="file" class="admin-thumb-file" accept="image/png,image/jpeg,image/gif,image/webp">
+                        <span class="admin-thumb-status"></span>
+                    </div>`) + '<p class="admin-hint">A wider picture made for the spotlight, if you have one. The event\'s card and page keep the thumbnail.</p>' : ""}
                 ${fieldRow("Spotlight from (UTC, optional)", `<input type="date" name="spotlightFromDate" value="${from.date}">`)}
                 ${fieldRow("Spotlight from time (UTC, 24-hour)", `<input type="time" name="spotlightFromTime" value="${from.time}">`)}
                 ${fieldRow("Spotlight until (UTC, optional)", `<input type="date" name="spotlightUntilDate" value="${until.date}">`)}
@@ -7935,7 +7953,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const d = new Date(t);
             return `${d.getUTCDate()} ${d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
         };
-        if (![ev.thumb, ev.thumbnail, ev.image].some(v => typeof v === "string" && v)) return "No thumbnail, so not shown";
+        if (![ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].some(v => typeof v === "string" && v)) return "No thumbnail, so not shown";
         const from = spotOrderTime(ev.spotlightFrom), until = spotOrderTime(ev.spotlightUntil);
         if (until !== null && now >= until) return "Ended " + short(until);
         if (from !== null && now < from) return "From " + short(from);
@@ -7993,7 +8011,99 @@ document.addEventListener("DOMContentLoaded", () => {
            saved without them would take every one of their places away. */
         // And the articles (4 Dec 2026), for the same reason.
         if (spotOrderSave) spotOrderSave.disabled = spotOrderSaving || !spotOrderChanged() || !customSpotsLoaded || !spotArticlesLoaded;
+        renderSpotSwitches();
     }
+
+    /* ---------- ON AND OFF FOR EVERY SPOTLIGHT (17 Dec 2026, the owner's) ----------
+
+       "I need to be able to turn on/off any spotlight, not just manual
+       spotlights": he sets one up ahead (caption, picture, dates) and
+       switches it on at the go-ahead. Listed: every event, article and guide
+       that is on, or off but set up for it (any spotlight field filled), with
+       On/Off; the rest are in the picker under it. Each press saves at once
+       (Api.switchSpotlight; THE SPOTLIGHT ON OR OFF in events.js), and the
+       order below follows. Drawn with the order, which every list read
+       already redraws. */
+    function saySwitchStatus(text, bad) {
+        if (!spotSwitchStatus) return;
+        spotSwitchStatus.textContent = text;
+        spotSwitchStatus.classList.toggle("is-bad", !!bad);
+        spotSwitchStatus.style.display = text ? "block" : "none";
+    }
+    // Every event, article and guide as one list, named as the order names them.
+    function spotSwitchItems() {
+        const evs = workingEvents.filter(ev => ev && ev.id).map(ev => ({ id: ev.id, kind: "Event", rec: ev, pic: ev.spotlightImage || ev.thumb || "", live: true }));
+        const arts = spotArticles.filter(a => a && a.id).map(a => ({ id: "article:" + a.id, kind: "Article", rec: a,
+            pic: a.thumb || (Array.isArray(a.gallery) && a.gallery[0] && a.gallery[0].image) || "", live: a.status === "published" }));
+        const guides = spotGuides.filter(g => g && g.id).map(g => ({ id: "guide:" + g.id, kind: "Guide", rec: g, pic: g.spotlightImage || g.thumb || "", live: g.status === "published" }));
+        return evs.concat(arts, guides);
+    }
+    const spotSetUp = r => [r.spotlightImage, r.spotlightCaption, r.spotlightFrom, r.spotlightUntil, r.spotlightColour].some(v => typeof v === "string" && v.trim());
+    function renderSpotSwitches() {
+        if (!spotSwitchList) return;
+        const items = spotSwitchItems();
+        const now = Date.now();
+        const shown = items.filter(it => it.rec.spotlight === true || spotSetUp(it.rec))
+            .sort((a, b) => (b.rec.spotlight === true) - (a.rec.spotlight === true) || String(a.rec.title || "").localeCompare(String(b.rec.title || "")));
+        spotSwitchList.innerHTML = "";
+        if (!shown.length) {
+            const li = document.createElement("li");
+            li.className = "ctl-status";
+            li.textContent = spotArticlesLoaded ? "Nothing set up yet. Pick one below to switch it on." : "Reading the articles and guides…";
+            spotSwitchList.appendChild(li);
+        }
+        shown.forEach(it => {
+            const on = it.rec.spotlight === true, name = it.rec.title || it.id;
+            const words = !it.live ? "Not published yet, so not shown" : on ? spotOrderWhen(it.rec, now) : "Off: ready to switch on";
+            const li = document.createElement("li");
+            li.className = "spot-custom-row" + (on ? "" : " is-off");
+            li.innerHTML = `
+                <span class="spot-custom-pic">${it.pic ? `<img src="${escapeHtml(imgCdn(it.pic, 160, 90, 65))}" alt="" loading="lazy" decoding="async">` : ""}</span>
+                <span class="spot-custom-text">
+                    <span class="spot-custom-name"><span class="spot-order-kind">${it.kind}</span> ${escapeHtml(name)}</span>
+                    <span class="spot-custom-when">${escapeHtml(words)}</span>
+                </span>
+                <span class="spot-custom-actions">
+                    <button type="button" class="ctl-btn spot-custom-toggle${on ? " active" : ""}" aria-pressed="${on}" aria-label="Show ${escapeHtml(name)} in the spotlight" ${spotSwitchBusy.has(it.id) ? "disabled" : ""}>${on ? "On" : "Off"}</button>
+                </span>`;
+            li.querySelector("button").addEventListener("click", () => switchSpot(it.id, !on));
+            spotSwitchList.appendChild(li);
+        });
+        if (spotSwitchPick) {
+            const keep = spotSwitchPick.value;
+            const rest = items.filter(it => !shown.includes(it) && it.live);
+            spotSwitchPick.innerHTML = `<option value="">Something else…</option>` + ["Event", "Article", "Guide"].map(k => {
+                const of = rest.filter(it => it.kind === k).sort((a, b) => String(a.rec.title || "").localeCompare(String(b.rec.title || "")));
+                return of.length ? `<optgroup label="${k}s">${of.map(it => `<option value="${escapeHtml(it.id)}">${escapeHtml(it.rec.title || it.id)}</option>`).join("")}</optgroup>` : "";
+            }).join("");
+            if (rest.some(it => it.id === keep)) spotSwitchPick.value = keep;
+            if (spotSwitchOn) spotSwitchOn.disabled = !spotSwitchPick.value;
+        }
+    }
+    async function switchSpot(id, on) {
+        if (spotSwitchBusy.has(id)) return;
+        const it = spotSwitchItems().find(x => x.id === id);
+        if (!it) return;
+        spotSwitchBusy.add(id);
+        saySwitchStatus("Saving…");
+        renderSpotSwitches();
+        try {
+            const d = await Api.switchSpotlight(adminToken, id, on);
+            it.rec.spotlight = on;
+            if (d && d.spotlightAt) it.rec.spotlightAt = d.spotlightAt;
+            if (d && Number.isInteger(d.rev)) it.rec.rev = d.rev;
+            saySwitchStatus(`${it.rec.title || id} is ${on ? "on" : "off"}. Visitors see it within a minute.`);
+            if (it.kind === "Event") renderList("events"); else renderSpotlightOrder();
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            saySwitchStatus(err.message || "Couldn't switch that spotlight.", true);
+        } finally {
+            spotSwitchBusy.delete(id);
+            renderSpotSwitches();
+        }
+    }
+    if (spotSwitchPick) spotSwitchPick.addEventListener("change", () => { if (spotSwitchOn) spotSwitchOn.disabled = !spotSwitchPick.value; });
+    if (spotSwitchOn) spotSwitchOn.addEventListener("click", () => { const id = spotSwitchPick && spotSwitchPick.value; if (id) { spotSwitchPick.value = ""; switchSpot(id, true); } });
     // A moved order not yet saved, for the log out and leave-page questions.
     function spotOrderChanged() {
         return !!spotOrderDraft && spotOrderDraft.join("\n") !== spotOrderSaved().map(ev => ev.id).join("\n");
@@ -8581,6 +8691,8 @@ document.addEventListener("DOMContentLoaded", () => {
             // so unticking or clearing one actually clears it.
             const pairIso = (d, t) => (d || "").trim() && (t || "").trim() ? `${d.trim()}T${t.trim()}:00Z` : "";
             payload.spotlight = data.spotlight === "1";
+            // Its own picture for the spotlight (17 Dec 2026); blank uses the thumbnail.
+            payload.spotlightImage = (data.spotlightImage || "").trim();
             payload.spotlightFrom = pairIso(data.spotlightFromDate, data.spotlightFromTime);
             payload.spotlightUntil = pairIso(data.spotlightUntilDate, data.spotlightUntilTime);
             /* Not cut short here (30 Oct 2026, the bug scan): the 1st button

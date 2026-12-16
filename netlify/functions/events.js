@@ -41,7 +41,7 @@ const { checkSpotlight, SPOTLIGHT_FIELDS, SPOTLIGHT_INSTANT } = require("./_spot
    a new event saves without it (an edit, the PUT, still takes it). */
 const NEW_EVENT_FIELDS = [
     "title", "host", "date", "endDate", "status", "hotel", "ecSeason", "tags",
-    "thumb", "description", "details", "linksReferences", "article",
+    "thumb", "spotlightImage", "description", "details", "linksReferences", "article",
     "gallery", "relatedImages", "entrance", "finish",
     ...SPOTLIGHT_FIELDS,
     "slug", "slugAliases", "slugManual"
@@ -284,6 +284,38 @@ async function handle(event) {
        article's ordinary save never sends it, so it survives an edit), and
        every article not named loses any it had. Before this an article
        always followed the ordered slides. */
+    /* ONE SPOTLIGHT ON OR OFF (17 Dec 2026, the owner's: "I need to be able
+       to turn on/off any spotlight, not just manual spotlights", so one can be
+       made ready and switched on at the go-ahead). A PUT of { spotlightSwitch:
+       id, on } and nothing else, from Controls: an event's id, or
+       "article:<id>" / "guide:<id>" as the order names them. Only the tick
+       moves. An event's spotlightAt is stamped and an article's or guide's
+       rev moved, as their own saves do, so an editor left open with the old
+       tick is refused rather than putting it back. Custom spotlights switch
+       through the settings, as before. */
+    if (event.httpMethod === "PUT" && body && Object.prototype.hasOwnProperty.call(body, "spotlightSwitch")) {
+        const id = body.spotlightSwitch;
+        if (typeof id !== "string" || !id || id.length > 200 || typeof body.on !== "boolean" ||
+            Object.keys(body).some(k => k !== "spotlightSwitch" && k !== "on") || id.startsWith(SPOT_PREFIX)) {
+            return json(400, { error: "Say which spotlight, and on or off." });
+        }
+        const on = body.on;
+        const kind = id.startsWith(ARTICLE_PREFIX) ? "article" : id.startsWith(GUIDE_PREFIX) ? "guide" : "event";
+        if (kind === "event") {
+            const spotlightAt = new Date().toISOString();
+            const res = await events.updateOne({ id }, { $set: { spotlight: on, spotlightAt } });
+            if (!res.matchedCount) return json(404, { error: "That event has been deleted. Reload the Warren.", conflict: true });
+            return json(200, { id, spotlight: on, spotlightAt });
+        }
+        const col = db.collection(kind === "article" ? "articles" : "guides");
+        const own = id.slice((kind === "article" ? ARTICLE_PREFIX : GUIDE_PREFIX).length);
+        const after = await col.findOneAndUpdate({ id: own }, { $set: { spotlight: on }, $inc: { rev: 1 } },
+            { returnDocument: "after", projection: { _id: 0, rev: 1 } });
+        const doc = after && Object.prototype.hasOwnProperty.call(after, "value") ? after.value : after;
+        if (!doc) return json(404, { error: `That ${kind} has been deleted. Reload the Warren.`, conflict: true });
+        return json(200, { id, spotlight: on, rev: doc.rev });
+    }
+
     if (event.httpMethod === "PUT" && body && Array.isArray(body.spotlightOrder)) {
         const ids = body.spotlightOrder;
         if (ids.length > 100 + MAX_CUSTOM_SPOTLIGHTS || !ids.every(id => typeof id === "string" && id) || new Set(ids).size !== ids.length) {
@@ -536,7 +568,7 @@ async function handle(event) {
             // An unset tick is an untick: an event from before the spotlight
             // is not "changed" by its first save writing spotlight: false.
             const norm = (k, v) => k === "spotlight" ? String(v === true) : canon(v);
-            const spotMoved = SPOTLIGHT_FIELDS.some(k => Object.prototype.hasOwnProperty.call(update, k) &&
+            const spotMoved = SPOTLIGHT_FIELDS.concat("spotlightImage").some(k => Object.prototype.hasOwnProperty.call(update, k) &&
                 norm(k, previous[k]) !== norm(k, update[k]));
             if (spotMoved) {
                 if (base !== null && stamp(previous.spotlightAt) !== sentSpotlightAt) {
