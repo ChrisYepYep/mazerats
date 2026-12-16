@@ -42,14 +42,14 @@
        folder's path, and how many things each subfolder here holds. It used
        to send every picture there was and stop silently at 5,000. */
     let folders = [], images = [], counts = {}, here = "", status = "", busy = false, loaded = false;
-    let more = false, warn = "", loading = 0;
+    let more = false, warn = "", loading = 0, shared = new Set();
 
     async function load() {
         const ask_ = ++loading, at = here;
         try {
             const d = await call("GET", "?full=1&path=" + encodeURIComponent(at));
             if (ask_ !== loading) return;          // a later folder was opened meanwhile
-            folders = d.folders || []; images = d.images || []; counts = d.counts || {}; more = Boolean(d.more);
+            folders = d.folders || []; shared = new Set(d.shared || []); images = d.images || []; counts = d.counts || {}; more = Boolean(d.more);
             warn = [d.foldersCut ? "Only the first 2,000 folders are listed." : "",
                 d.countsCut ? "Only the first 300 folders here show how much is in them." : ""].filter(Boolean).join(" ");
             loaded = true;
@@ -95,6 +95,9 @@
             <div class="ih-bar">
                 ${crumbs()}
                 <span class="ih-spacer"></span>
+                ${here ? (shared.has(here)
+                    ? `<button type="button" class="admin-action-pill admin-pill-solid" data-copy="/f/${esc(here)}" title="Anyone with the link sees every picture in this folder">Copy folder link</button><button type="button" class="admin-action-pill" data-share="off">Stop sharing</button>`
+                    : `<button type="button" class="admin-action-pill" data-share="on" title="Make a link that shows every picture in this folder">Share folder</button>`) : ""}
                 ${depth < 4 ? `<button type="button" class="admin-action-pill" data-act="folder">+ New folder</button>` : ""}
                 <label class="admin-action-pill admin-pill-solid ih-upload">Upload pictures<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden data-act="files"></label>
             </div>
@@ -108,7 +111,7 @@
                         return `<div class="ih-row ih-folder">
                             <button type="button" class="ih-main" data-go="${esc(p)}">
                                 <span class="ih-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg></span>
-                                <span class="ih-text"><span class="ih-name">${esc(name)}</span><span class="ih-meta">${n === undefined ? "Folder" : n ? (n >= 10000 ? "10,000+" : n) + (n === 1 ? " item" : " items") : "Empty"}</span></span>
+                                <span class="ih-text"><span class="ih-name">${esc(name)}</span><span class="ih-meta">${shared.has(p) ? "Shared · " : ""}${n === undefined ? "Folder" : n ? (n >= 10000 ? "10,000+" : n) + (n === 1 ? " item" : " items") : "Empty"}</span></span>
                             </button>
                             ${n !== 0 ? "" : `<button type="button" class="admin-action-pill admin-pill-danger" data-delfolder="${esc(p)}">Delete</button>`}
                         </div>`;
@@ -222,6 +225,22 @@
         if (!b) return;
         if (b.dataset.go !== undefined) { open(b.dataset.go); return; }
         if (b.dataset.act === "more") { loadMore(b); return; }
+        /* A folder's own link, /f/<folder> (17 Dec 2026): its pictures on one
+           page for anyone who has it. Off until shared; subfolders aren't
+           included and are shared on their own. */
+        if (b.dataset.share) {
+            const on = b.dataset.share === "on", at = here;
+            if (!on && !(await ask(`Stop sharing “${esc(at.split("/").pop())}”? Its folder link will stop working. The pictures' own links keep working.`))) return;
+            b.disabled = true;
+            try {
+                const d = await call("POST", "", { share: at, on });
+                if (on) shared.add(at); else shared.delete(at);
+                draw();
+                if (on) say((await copy(d.url)) ? "Shared and copied: " + full(d.url) : "Shared: " + full(d.url));
+                else say("No longer shared.");
+            } catch (er) { b.disabled = false; say(er.message); }
+            return;
+        }
         if (b.dataset.copy) { say((await copy(b.dataset.copy)) ? "Copied " + full(b.dataset.copy) : "Couldn't copy. The link is " + full(b.dataset.copy)); return; }
         if (b.dataset.act === "folder") {
             const v = await prompt_("Letters, numbers and dashes. It becomes part of each picture's address.", { title: "New folder", label: "Folder name", maxlength: 40, placeholder: "e.g. christmas-2026" });

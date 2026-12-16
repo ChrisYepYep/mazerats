@@ -3437,7 +3437,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
         origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=5"],
         // Image Hosting (16 Dec 2026): pictures at /i/<folder>/<name>, with folders.
-        hosting: ["js/admin-hosting.js?v=3"]
+        hosting: ["js/admin-hosting.js?v=4"]
     };
     // A section's files without opening it (12 Dec 2026: Controls' Recently added reads What's New's records).
     window.AdminLoadPanelFiles = name => (PANEL_FILES[name] ? loadFiles(PANEL_FILES[name]) : Promise.resolve());

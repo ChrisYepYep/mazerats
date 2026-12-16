@@ -16,6 +16,10 @@
                                ("" = top); `small` is an optional small copy (smallOf).
    DELETE ?file=<path/name.ext>  deletes one picture.
    DELETE ?folder=<path>         deletes a folder, only when nothing is in it.
+   POST { share: path, on }    shares a folder, or stops (17 Dec 2026, the owner's: "allow
+                               me to link to a folder to show all the images in it").
+   GET ?shared=<path>          a shared folder's pictures, for anyone: the page at
+                               /f/<path> (album.html). Not shared, or gone: 404.
 
    A folder path is up to 4 parts of a-z, 0-9 and "-", joined by "/". A name
    is one such part; the type (png/jpg/gif/webp) comes from the file's own
@@ -70,6 +74,7 @@ const IMAGE_URL = "/.netlify/functions/image?key=";
 const PAGE = 200;
 const FOLDER_MAX = 2000;
 const ALL_MAX = 5000;
+const SHARED_MAX = 1000;    // pictures on a shared folder's page
 const CHILD_MAX = 300;      // subfolders counted per listing
 const COUNT_MAX = 10000;    // "10,000+" past this
 
@@ -88,7 +93,7 @@ async function listFolder(images, folders, params) {
     }
     await ensureIndex(images, { folder: 1, createdAt: -1, file: 1 });
     const [f, i] = await Promise.all([
-        folders.find({}, { projection: { _id: 0, path: 1 } }).limit(FOLDER_MAX + 1).toArray(),
+        folders.find({}, { projection: { _id: 0, path: 1, shared: 1 } }).limit(FOLDER_MAX + 1).toArray(),
         images.find(query, { projection: { _id: 0 } }).sort({ createdAt: -1, file: 1 }).limit(PAGE + 1).toArray()
     ]);
     const all = f.slice(0, FOLDER_MAX).map(x => x.path).sort();
@@ -105,6 +110,7 @@ async function listFolder(images, folders, params) {
     }));
     return json(200, {
         path, folders: all, counts: Object.fromEntries(counts),
+        shared: f.slice(0, FOLDER_MAX).filter(x => x.shared === true).map(x => x.path).sort(),
         images: i.slice(0, PAGE), more: i.length > PAGE,
         ...(f.length > FOLDER_MAX ? { foldersCut: true } : {}),
         ...(kids.length > CHILD_MAX ? { countsCut: true } : {})
@@ -165,6 +171,32 @@ function smallOf(dataUrl) {
     return clean ? { buffer: clean, type } : null;
 }
 
+/* A SHARED FOLDER'S PAGE (17 Dec 2026). Only a folder the owner has shared
+   (the Share button in the Warren) is listed, and only its own pictures, in
+   the order they went up: the page reads like an album. Each picture's
+   address is already public at /i/...; this is the list of them. Nothing
+   about who uploaded or when goes out. A folder never shared, unshared, or
+   gone all answer the same 404, so a guessed name tells nobody anything. */
+async function sharedFolder(images, folders, raw) {
+    const path = folderPath(raw);
+    const none = json(404, { error: "No shared folder here." });
+    if (!path) return none;
+    const f = await folders.findOne({ path });
+    if (!f || f.shared !== true) return none;
+    await ensureIndex(images, { folder: 1, createdAt: 1, file: 1 });
+    const list = await images.find({ folder: path }, { projection: { _id: 0, url: 1, thumb: 1, name: 1, ext: 1 } })
+        .sort({ createdAt: 1, file: 1 }).limit(SHARED_MAX + 1).toArray();
+    return {
+        statusCode: 200,
+        headers: { ...SECURITY_HEADERS, "Cache-Control": "public, max-age=60", "X-Robots-Tag": "noindex, nofollow" },
+        body: JSON.stringify({
+            path, name: path.split("/").pop(),
+            images: list.slice(0, SHARED_MAX).map(i => ({ url: i.url, name: i.name + "." + i.ext, ...(i.thumb ? { thumb: i.thumb } : {}) })),
+            ...(list.length > SHARED_MAX ? { cut: true } : {})
+        })
+    };
+}
+
 exports.handler = async (event) => {
     let db;
     try {
@@ -177,6 +209,7 @@ exports.handler = async (event) => {
     const params = event.queryStringParameters || {};
 
     try {
+        if (event.httpMethod === "GET" && params.shared !== undefined) return await sharedFolder(images, folders, params.shared);
         if (event.httpMethod === "GET") {
             if (params.full !== "1") return json(400, { error: "Missing ?full=1" });
             if (!(await hasAccount(event))) return UNAUTHORIZED;
@@ -234,6 +267,15 @@ exports.handler = async (event) => {
         }
         if (!body || typeof body !== "object") return json(400, { error: "Invalid request body" });
         const now = new Date().toISOString();
+
+        // A folder shared, or not.
+        if (body.share !== undefined) {
+            const path = folderPath(body.share);
+            if (!path) return json(400, { error: "Only a folder can be shared." });
+            const res = await folders.updateOne({ path }, { $set: { shared: body.on === true, sharedAt: now, sharedBy: who } });
+            if (!res.matchedCount) return json(404, { error: "That folder has gone. Reload the list." });
+            return json(200, { folder: path, shared: body.on === true, url: "/f/" + path });
+        }
 
         // A new folder, and the ones above it.
         if (body.folder !== undefined && body.dataUrl === undefined) {

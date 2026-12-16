@@ -1,6 +1,10 @@
 /* An event album's own page, /submission/<token> (11 Dec 2026, the owner's):
    album.html, filled from netlify/functions/event-albums.js. Everything in it
-   came from a stranger and is set as text, never markup. */
+   came from a stranger and is set as text, never markup.
+
+   Also a shared Image Hosting folder, /f/<folder> (17 Dec 2026, the owner's:
+   "allow me to link to a folder to show all the images in it"): the same
+   grid and viewer, its list from hosted-images.js ?shared=. */
 (function () {
     "use strict";
     const FN = "/.netlify/functions/event-albums";
@@ -8,7 +12,10 @@
     const title = $("album-title"), facts = $("album-facts"), grid = $("album-grid"), until = $("album-until"), copyBtn = $("album-copy");
     const m = /^\/submission\/([A-Za-z0-9]{16})\/?$/.exec(location.pathname);
     const token = m && m[1];
-    const pic = (n, small) => `${FN}?a=${token}&n=${n}${small ? "&small=1" : ""}`;
+    const fm = !m && /^\/f\/([a-z0-9-]+(?:\/[a-z0-9-]+){0,3})\/?$/.exec(location.pathname);
+    const folder = fm ? fm[1] : null;
+    let shared = [];
+    const pic = (n, small) => folder ? (small && shared[n - 1].thumb) || shared[n - 1].url : `${FN}?a=${token}&n=${n}${small ? "&small=1" : ""}`;
     const day = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : ""; };
 
     function nothing(head, words, again) {
@@ -18,8 +25,29 @@
         document.title = `${head} | Maze Rats`;
     }
 
+    async function loadFolder() {
+        const bar = document.querySelector(".chrome-titlebar h2");
+        if (bar) bar.textContent = "Shared Folder";
+        let res, data = {};
+        try {
+            res = await fetch("/.netlify/functions/hosted-images?shared=" + encodeURIComponent(folder), { headers: { Accept: "application/json" } });
+            data = await res.json().catch(() => ({}));
+        } catch (e) { res = null; }
+        if (res && res.status === 404) { nothing("No shared folder here", "The link may be wrong, or the folder may no longer be shared."); return; }
+        if (!res || !res.ok || !Array.isArray(data.images)) { nothing("The folder couldn't be opened", "Check your connection and try again in a moment.", true); return; }
+        shared = data.images.filter(i => i && typeof i.url === "string" && i.url.startsWith("/i/"));
+        count = shared.length;
+        name = data.name || folder.split("/").pop();
+        title.textContent = name;
+        document.title = `${name} | Maze Rats`;
+        facts.textContent = count ? `${count} picture${count === 1 ? "" : "s"}${data.cut ? " (the first 1,000)" : ""}` : "This folder is empty.";
+        copyBtn.hidden = false;
+        tiles();
+    }
+
     async function load() {
         $("album-again").hidden = true;
+        if (folder) return loadFolder();
         if (!token) { nothing("No submission here", "Check the link: it should end in sixteen letters and numbers."); return; }
         let res, data = {};
         try {
@@ -53,6 +81,10 @@
         facts.textContent = [a.event, `${a.count} picture${a.count === 1 ? "" : "s"}`, `Sent ${day(a.createdAt)}`].filter(Boolean).join(" · ");
         until.textContent = `This submission will be deleted on ${day(a.deletesAt)}. Save anything you'd like to keep before then.`;
         until.hidden = copyBtn.hidden = false;
+        tiles();
+    }
+    function tiles() {
+        grid.textContent = "";
         for (let n = 1; n <= count; n++) {
             const li = document.createElement("li");
             const b = document.createElement("button");
@@ -84,7 +116,7 @@
         const full = new Image();
         big.classList.add("is-loading");
         big.src = pic(n, true);
-        big.alt = `Picture ${n} of ${count} from ${name}'s submission`;
+        big.alt = folder ? `Picture ${n} of ${count} in ${name}` : `Picture ${n} of ${count} from ${name}'s submission`;
         full.onload = () => { if (at === n) { big.src = full.src; big.classList.remove("is-loading"); } };
         full.onerror = () => { if (at === n) { big.classList.remove("is-loading"); counter.textContent = `${n} of ${count}: couldn't load this one full size`; } };
         counter.textContent = `${n} of ${count}`;
@@ -140,7 +172,7 @@
     let backTo = 0;
     copyBtn.addEventListener("click", async () => {
         let ok = false;
-        try { await navigator.clipboard.writeText(location.origin + "/submission/" + token); ok = true; } catch (e) { /* the address bar has it */ }
+        try { await navigator.clipboard.writeText(location.origin + (folder ? "/f/" + folder : "/submission/" + token)); ok = true; } catch (e) { /* the address bar has it */ }
         copyBtn.textContent = ok ? "Copied" : "Copy it from the address bar";
         clearTimeout(backTo);
         backTo = setTimeout(() => { copyBtn.textContent = "Copy link"; }, 2500);

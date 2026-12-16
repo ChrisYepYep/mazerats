@@ -233,6 +233,28 @@ const has = (k, s) => blobs.get(k).data.includes(Buffer.from(s));
     assert.ok(!r.body.cut);
     console.log(`ok  14: ${N} pictures in a folder came in ${pages} pages, none missed or doubled; subfolder counts right`);
 
+    // ---- a shared folder's page (17 Dec 2026)
+    {
+        const pub = q => call(IH, "GET", q, undefined, false);
+        assert.strictEqual((await pub({ shared: "xmas/day-1" })).status, 404, "not shared yet");
+        assert.strictEqual((await call(IH, "POST", {}, { share: "xmas/day-1", on: true }, false)).status, 401, "sharing needs an account");
+        r = await call(IH, "POST", {}, { share: "xmas/day-1", on: true });
+        assert.strictEqual(r.status, 200); assert.strictEqual(r.body.url, "/f/xmas/day-1");
+        assert.strictEqual((await call(IH, "POST", {}, { share: "nope", on: true })).status, 404, "a folder that isn't there");
+        assert.strictEqual((await call(IH, "POST", {}, { share: "", on: true })).status, 400, "the top can't be");
+        r = await pub({ shared: "xmas/day-1" });
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(r.body.images.length, N, "every picture");
+        assert.ok(r.body.images.every(i => /^\/i\/xmas\/day-1\/p-\d+\.png$/.test(i.url) && Object.keys(i).every(k => ["url", "name", "thumb"].includes(k))), "addresses only, nobody's name");
+        assert.strictEqual((await pub({ shared: "xmas" })).status, 404, "its parent isn't shared with it");
+        r = await call(IH, "GET", { full: "1", path: "xmas" });
+        assert.deepStrictEqual(r.body.shared, ["xmas/day-1"], "the Warren knows which are shared");
+        await call(IH, "POST", {}, { share: "xmas/day-1", on: false });
+        assert.strictEqual((await pub({ shared: "xmas/day-1" })).status, 404, "unshared");
+        assert.strictEqual((await pub({ shared: "../tips" })).status, 404);
+        console.log(`ok  share: a shared folder lists its ${N} pictures to anyone; unshared, parent and odd paths 404`);
+    }
+
     // ---- folder delete still refuses a full one
     assert.strictEqual((await call(IH, "DELETE", { folder: "xmas/day-1" })).status, 409);
     console.log("all hosted-images tests passed");
