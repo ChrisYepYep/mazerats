@@ -805,6 +805,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const entryStatus = document.getElementById("console-entry-status");
     const entryEventEl = document.getElementById("console-entry-event");
     const entrySignedAs = document.getElementById("console-entry-signed-as");
+    const entryClosedEl = document.getElementById("console-entry-closed");
     const entryFormReady = !!(entryUsername && entryImage && entryHp && entryCancel && entrySend && entryStatus);
 
     /* AN ALBUM (11 Dec 2026, the owner's): the Warren can set an event to take
@@ -845,11 +846,22 @@ document.addEventListener("DOMContentLoaded", () => {
            told so before sending. Signed in, the nickname, never the Discord
            name (nicknames apply to the whole site). A comma, not a dash:
            Volter draws U+2014 as a picture. */
+        /* One line each (16 Dec 2026, the owner's): the page fits the
+           screen without a scroll when closed or taking one picture. The
+           screen is ~35 characters wide; Sign in is a button, as Add Maze
+           Info's is. */
         entrySignedAs.hidden = false;
-        entrySignedAs.textContent = player
-            ? `Sending as ${player.nick || "you"}, signed in with Discord. We'll let you know when it's approved.`
-            : entryAlbum ? "Sign in with Discord to be notified when your entry's approved, and to find your submission's link here again."
-            : "Sign in with Discord to be notified when your entry's approved.";
+        if (player) {
+            entrySignedAs.textContent = `Sending as ${player.nick || "you"}.`;
+            return;
+        }
+        entrySignedAs.textContent = "";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "console-link-btn";
+        btn.textContent = "Sign in";
+        btn.addEventListener("click", () => { if (window.Account) Account.signIn(); });
+        entrySignedAs.append(btn, entryAlbum ? " to hear once it's approved and keep your link here." : " to hear once it's approved.");
     }
     if (window.Account) {
         paintEntryIdentity(Account.current);
@@ -879,8 +891,42 @@ document.addEventListener("DOMContentLoaded", () => {
         entryImage.disabled = entryClosed;
         if (window.EntryAlbum) EntryAlbum.lock(entryClosed);
         entrySend.disabled = entryClosed || entrySending;
-        if (entryClosed) entrySay(ENTRY_CLOSED, true);
-        else if (was && liveText.get(entryStatus) === wasSaying) entrySay("");
+        paintEntryDrop();
+        /* Said at the top of the page (16 Dec 2026), not in the status line
+           under Send. One that was said there before is taken away. */
+        if (entryClosedEl) {
+            entryClosedEl.hidden = !entryClosed;
+            entryClosedEl.textContent = entryClosed ? ENTRY_CLOSED : "";
+        }
+        if (liveText.get(entryStatus) === wasSaying && (entryClosed || was)) entrySay("");
+    }
+
+    /* The single picture's drop box: what was chosen, with a little copy
+       of it, or what to do. */
+    const entryThumb = document.getElementById("console-entry-thumb");
+    const entryDropMain = document.getElementById("console-entry-drop-main");
+    const entryDropSub = document.getElementById("console-entry-drop-sub");
+    let entryThumbUrl = "";
+    function paintEntryDrop() {
+        if (!entryThumb || !entryDropMain || !entryDropSub || !entryImage) return;
+        const file = entryImage.files && entryImage.files[0];
+        if (entryThumbUrl) { URL.revokeObjectURL(entryThumbUrl); entryThumbUrl = ""; }
+        if (file && ENTRY_TYPES.includes(file.type)) {
+            entryThumbUrl = URL.createObjectURL(file);
+            entryThumb.src = entryThumbUrl;
+            entryThumb.hidden = false;
+        } else {
+            entryThumb.removeAttribute("src");
+            entryThumb.hidden = true;
+        }
+        if (file) {
+            entryDropMain.textContent = file.name || "Your picture";
+            const kb = file.size / 1024;
+            entryDropSub.textContent = (kb >= 1024 ? `${(kb / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(kb))}KB`) + ", click to change";
+        } else {
+            entryDropMain.textContent = "Drop your entry or click";
+            entryDropSub.textContent = "PNG or JPG, up to 4MB";
+        }
     }
 
     /* Whether the Event Submission page is what the console shows now —
@@ -1023,7 +1069,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (window.EntryAlbum) EntryAlbum.clear();
         entryHp.value = "";
         entryRef = null;
-        entrySay(entryClosed ? ENTRY_CLOSED : "", entryClosed);
+        entrySay("");
+        paintEntryDrop();
     }
 
     /* A change made while a send is in flight is held until it answers, as
@@ -1043,7 +1090,18 @@ document.addEventListener("DOMContentLoaded", () => {
             if (text) entryStatusInView();
         });
         entryUsername.addEventListener("input", entryEdited);
-        entryImage.addEventListener("change", () => { entryEdited(); if (!entryClosed) entrySay(""); });
+        entryImage.addEventListener("change", () => { entryEdited(); paintEntryDrop(); if (!entryClosed) entrySay(""); });
+        /* A file dragged over either drop box lights it. The drop itself is
+           the file input's own: it fills the box. */
+        document.querySelectorAll("#console-page-entry .console-drop").forEach(drop => {
+            const input = drop.querySelector("input[type=file]");
+            if (!input) return;
+            const off = () => drop.classList.remove("is-over");
+            input.addEventListener("dragenter", () => { if (!input.disabled) drop.classList.add("is-over"); });
+            input.addEventListener("dragleave", off);
+            input.addEventListener("drop", off);
+            input.addEventListener("change", off);
+        });
         entryCancel.addEventListener("click", () => {
             clearEntryForm();
             showPage("contact");
@@ -1051,7 +1109,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         entrySend.addEventListener("click", async () => {
             if (entrySending) return;
-            if (entryClosed) { entrySay(ENTRY_CLOSED, true); return; }
+            if (entryClosed) return;
             const habboName = entryUsername.value.trim();
             if (!habboName) {
                 entrySay("What's your Habbo name?", true);

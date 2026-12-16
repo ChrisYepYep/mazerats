@@ -1365,14 +1365,25 @@
                         <h3 class="console-page-title">Event Submission</h3>
                         <div class="console-hashline" aria-hidden="true"></div>
                         <p class="console-blurb console-entry-event" id="console-entry-event" hidden></p>
+                        <!-- Closed, said first (16 Dec 2026, the owner's): it was
+                             the status line under Send, below the fold. -->
+                        <p class="console-entry-closed" id="console-entry-closed" role="status" hidden></p>
                         <label class="console-field-label console-info-label" for="console-entry-username">YOUR HABBO NAME</label>
                         <input type="text" class="console-input console-input-line" id="console-entry-username" maxlength="60" autocomplete="nickname" required>
                         <!-- One picture or an album, as the Warren has the event
-                             (11 Dec 2026): neither until the server has said. -->
+                             (11 Dec 2026): neither until the server has said.
+                             Both pick in a drop box (16 Dec 2026): the file input
+                             fills the box, unseen, so a click opens the chooser
+                             and a dropped file lands in the input itself. -->
                         <div id="console-entry-single" hidden>
-                            <label class="console-field-label console-info-label" for="console-entry-image">YOUR ENTRY</label>
-                            <input type="file" class="console-input console-file" id="console-entry-image" accept="image/png,image/jpeg,.png,.jpg,.jpeg" required>
-                            <p class="console-note">PNG or JPG, up to 4MB.</p>
+                            <div class="console-drop" id="console-entry-drop">
+                                <input type="file" class="console-drop-input" id="console-entry-image" aria-label="Your entry" accept="image/png,image/jpeg,.png,.jpg,.jpeg" required>
+                                <img class="console-drop-thumb" id="console-entry-thumb" alt="" hidden>
+                                <span class="console-drop-text">
+                                    <span class="console-drop-main" id="console-entry-drop-main">Drop your entry or click</span>
+                                    <span class="console-drop-sub" id="console-entry-drop-sub">PNG or JPG, up to 4MB</span>
+                                </span>
+                            </div>
                         </div>
                         <!-- js/console-album.js's. -->
                         <div class="console-album" id="console-entry-album" hidden>
@@ -1381,9 +1392,14 @@
                                 <span class="ca-count" id="console-entry-count" aria-live="polite"></span>
                             </div>
                             <ul class="ca-grid" id="console-entry-grid" hidden></ul>
-                            <button type="button" class="console-btn" id="console-entry-add">Choose pictures</button>
-                            <input type="file" multiple hidden accept="image/png,image/jpeg,.png,.jpg,.jpeg">
-                            <p class="console-note">PNG or JPG. You'll get a link to share, and anyone who has it can see your pictures. They can't be changed once sent, and they're deleted 60 days after the event.</p>
+                            <div class="console-drop">
+                                <input type="file" multiple class="console-drop-input" aria-label="Your pictures" accept="image/png,image/jpeg,.png,.jpg,.jpeg">
+                                <span class="console-drop-text">
+                                    <span class="console-drop-main" id="console-entry-add">Drop pictures or click</span>
+                                    <span class="console-drop-sub">PNG or JPG</span>
+                                </span>
+                            </div>
+                            <p class="console-note">You'll get a link to share, and anyone who has it can see your pictures. They can't be changed once sent, and they're deleted 60 days after the event.</p>
                         </div>
                         <p class="console-note console-signed-as" id="console-entry-signed-as" hidden></p>
                         <input type="text" class="console-hp-field" id="console-entry-hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -2134,8 +2150,8 @@
     <script src="js/style-tab.js?v=1"></script>
     <script src="js/custom-scrollbar.js?v=4"></script>
     <script src="js/letter-jump.js?v=2"></script>
-    <script src="js/console-album.js?v=1"></script>
-    <script src="js/console.js?v=14"></script>
+    <script src="js/console-album.js?v=2"></script>
+    <script src="js/console.js?v=17"></script>
     <!-- The console's Add Maze Info form and Missing Pieces list. After
          console.js, whose page switching it uses (window.MazeConsole). -->
     <script src="js/console-info.js?v=3"></script>

@@ -23519,6 +23519,77 @@ body.is-viewer #bans-add { display: none !important; }
 }
 .console-entry-event[hidden] { display: none; }
 #console-page-entry .console-signed-as[hidden] { display: none; }
+#console-page-entry .console-signed-as { margin: 0 0 6px; }
+#console-page-entry .console-entry-event { margin-bottom: 0; }
+/* The name's label sits closer under the line above it, and the drop box
+   under the name: the page fits the screen unscrolled. */
+#console-page-entry .console-info-label { margin-top: 6px; }
+#console-entry-single .console-drop { margin-top: 2px; }
+
+/* Closed (16 Dec 2026, the owner's): said at the top, under the hashline,
+   in the status line's red, rather than under Send below the fold. */
+.console-entry-closed {
+    margin: 0 0 2px;
+    font-size: 0.5625rem;
+    font-weight: 700;
+    line-height: 1.4;
+    color: #ff8080;
+}
+.console-entry-closed[hidden] { display: none; }
+
+/* A drop box for the entry's pictures (16 Dec 2026): the Warren's dashed
+   drop zone in the screen's white hairline. The file input fills it unseen,
+   so a click opens the chooser and a dropped file lands in the input. */
+.console-drop {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    margin: 0 0 8px;
+    padding: 3px 6px;
+    border: 1px dashed rgba(238, 238, 238, 0.75);
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.2);
+    color: #eeeeee;
+    box-sizing: border-box;
+}
+.console-drop:hover,
+.console-drop.is-over { border-style: solid; border-color: #ffffff; background: rgba(238, 238, 238, 0.12); }
+.console-drop:focus-within { outline: 1px solid #ffffff; outline-offset: 1px; }
+.console-drop:has(.console-drop-input:disabled) { opacity: 0.45; }
+.console-drop:has(.console-drop-input:disabled):hover { border-style: dashed; border-color: rgba(238, 238, 238, 0.75); background: rgba(0, 0, 0, 0.2); }
+.console-drop-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: var(--cursor-pointer);
+    font-size: 0;
+}
+.console-drop-input:disabled { cursor: default; }
+.console-drop-thumb {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    object-fit: cover;
+    border: 1px solid rgba(238, 238, 238, 0.5);
+    pointer-events: none;
+}
+.console-drop-thumb[hidden] { display: none; }
+.console-drop-text { display: flex; flex-direction: column; min-width: 0; pointer-events: none; }
+.console-drop-main,
+.console-drop-sub {
+    font-size: 0.5625rem;
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.console-drop-main { font-weight: 700; color: #ffffff; }
+.console-drop-sub { color: rgba(238, 238, 238, 0.7); }
 
 /* An album's part of the form, and the links of those sent (11 Dec 2026;
    js/console-album.js). */
@@ -23567,7 +23638,7 @@ body.is-viewer #bans-add { display: none !important; }
         1px -1px #eeeeee, 2px -2px #eeeeee, 3px -3px #eeeeee, -1px 1px #eeeeee, -2px 2px #eeeeee, -3px 3px #eeeeee;
 }
 .ca-remove:hover { background: #000000; }
-#console-entry-add { margin-bottom: 12px; }
+
 .ca-mine { margin-top: 14px; padding-top: 4px; border-top: 1px dashed rgba(238, 238, 238, 0.5); }
 .ca-mine ul { margin: 0; padding: 0; list-style: none; }
 .ca-mine li { margin: 0 0 14px; }

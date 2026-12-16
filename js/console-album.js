@@ -23,6 +23,7 @@
     const KEPT = "mazerats_albums_sent";
 
     const input = box.querySelector("input[type=file]");
+    // The drop box's words (16 Dec 2026): the input under them is the control.
     const addBtn = box.querySelector("#console-entry-add");
     const countEl = box.querySelector("#console-entry-count");
     const grid = box.querySelector("#console-entry-grid");
@@ -104,7 +105,7 @@
             paint();
             changed("");
             const next = pictures[Math.min(at, pictures.length - 1)];
-            (next ? next.tile.querySelector("button") : addBtn).focus({ preventScroll: true });
+            (next ? next.tile.querySelector("button") : input).focus({ preventScroll: true });
         });
         li.append(img, x);
         return li;
@@ -112,12 +113,12 @@
 
     function paint() {
         countEl.textContent = `${pictures.length} of ${max}`;
-        addBtn.textContent = pictures.length ? "Add more" : "Choose pictures";
-        addBtn.disabled = closed || sending || pictures.length >= max;
+        const full = pictures.length >= max;
+        addBtn.textContent = full ? "That's all you can send" : pictures.length ? "Drop more or click" : "Drop pictures or click";
+        input.disabled = closed || sending || full;
         grid.hidden = !pictures.length;
     }
 
-    addBtn.addEventListener("click", () => input.click());
     input.addEventListener("change", () => {
         const files = Array.from(input.files || []);
         input.value = "";           // so the same file can be chosen again after Remove
