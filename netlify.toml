@@ -189,9 +189,9 @@
   schedule = "3,30 0 * * *"
 
 # /ecshop's furni list re-read from Habbo Origins (17 Dec 2026, the owner's):
-# daily at 18:00 UTC. See netlify/functions/ecshop-refresh.js and _ecshop.js.
+# every hour, on the hour. See netlify/functions/ecshop-refresh.js and _ecshop.js.
 [functions."ecshop-refresh"]
-  schedule = "0 18 * * *"
+  schedule = "0 * * * *"
 
 # ------------------------------------------------------------ THE ADMIN PANEL
 #

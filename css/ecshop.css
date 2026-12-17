@@ -303,3 +303,157 @@
 .ec-search-clear:hover,
 .ec-search-clear:focus-visible { background: rgba(58, 40, 18, 0.15); color: #3a2812; }
 .ec-search-clear[hidden] { display: none; }
+
+/* THE LOADING BAR (17 Dec 2026): the site's pixel bar (.daily-bar.is-progress
+   in style.css), wider, with how far it has got and what it is doing. It
+   stands where the list will be; the list and the cart are hidden under it
+   until they are drawn, then it fades. */
+.ec-loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 360px;
+    text-align: center;
+    transition: opacity 0.3s ease;
+}
+.ec-loading.is-done { opacity: 0; }
+.ec-loading[hidden] { display: none; }
+.ec-loading .ec-loading-bar { width: min(320px, 80%); height: 14px; }
+.ec-loading-pct {
+    font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
+    font-size: 0.75rem;
+    color: var(--parchment);
+    font-variant-numeric: tabular-nums;
+}
+.ec-loading-step { font-size: 0.8rem; color: var(--parchment-dim); max-width: 420px; }
+.ec-loading.is-failed .ec-loading-step { color: var(--danger-text); }
+.ec-layout.is-loading { display: none; }
+
+/* NEW FURNI ADDED (17 Dec 2026): a shut box under the top line; open, every
+   recent furni as tiles that wrap. No max-height and no scroll of its own:
+   hundreds of furni make it as tall as they need and the page below moves
+   down, as the owner asked. */
+.ec-added {
+    margin: -4px 0 12px;
+    background: var(--chrome-row);
+    border: 1px solid var(--chrome-border);
+    border-radius: 6px;
+}
+.ec-added[hidden] { display: none; }
+.ec-added > summary {
+    padding: 9px 12px;
+    font-size: 0.82rem;
+    color: var(--parchment-dim);
+    cursor: var(--cursor-pointer);
+    list-style-position: inside;
+}
+.ec-added > summary::marker { color: var(--amber-bright); }
+.ec-added > summary:hover { color: var(--parchment); }
+.ec-added-title { color: var(--amber-bright); font-weight: 700; }
+.ec-added strong { color: var(--parchment); }
+.ec-added-count { margin-left: 4px; }
+.ec-added-body { padding: 0 12px 12px; border-top: 1px solid var(--chrome-highlight); }
+.ec-added-day {
+    font: 700 0.72rem 'Roboto', sans-serif;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-shadow: none;
+    color: var(--amber-bright);
+    margin: 12px 0 6px;
+}
+.ec-added-day span { color: var(--parchment-dim); font-weight: 400; margin-left: 4px; }
+.ec-added-grid {
+    list-style: none; margin: 0; padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 5px;
+}
+.ec-added-tile {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--chrome-fill);
+    border: 1px solid var(--chrome-border);
+    border-radius: 5px;
+    padding: 3px 5px 3px 3px;
+    min-width: 0;
+}
+.ec-added-tile.in-cart { box-shadow: inset 3px 0 0 var(--amber-bright); }
+.ec-added-find {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: none; border: 0; padding: 0;
+    text-align: left;
+    color: inherit;
+    cursor: var(--cursor-pointer);
+}
+.ec-added-find:hover .ec-added-name { text-decoration: underline; }
+.ec-added-pic { flex: 0 0 34px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; }
+.ec-added-text { min-width: 0; display: flex; flex-direction: column; }
+.ec-added-name { font-size: 0.76rem; font-weight: 700; color: var(--parchment); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec-added-class { font: 0.68rem ui-monospace, Consolas, monospace; color: var(--amber-bright); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ec-added-add { flex: 0 0 auto; }
+
+/* PULL DATA (17 Dec 2026): over the right end of the New furni added summary.
+   Greyed and unpressable unless a Warren owner or admin is signed in. While a
+   pull runs it says so and the site's pixel bar slides under its label. */
+.ec-added-wrap { position: relative; margin: -4px 0 12px; }
+.ec-added-wrap[hidden] { display: none; }
+.ec-added-wrap > .ec-added { margin: 0; }
+.ec-added > summary { padding-right: 130px; }
+.ec-pull {
+    position: absolute;
+    top: 5px; right: 6px;
+    min-width: 112px;
+    height: 28px;
+    padding: 0 12px;
+    font: 700 0.72rem 'Roboto', sans-serif;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #1d140c;
+    background: var(--amber-bright);
+    border: 1px solid var(--chrome-border);
+    border-radius: 999px;
+    cursor: var(--cursor-pointer);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.ec-pull:hover:not(:disabled) { background: var(--parchment); box-shadow: 0 0 8px 2px rgba(199, 166, 121, 0.35); }
+.ec-pull:disabled { background: var(--frame-bg-light); color: var(--parchment-dim); opacity: 0.55; cursor: not-allowed; }
+.ec-pull .ec-pull-bar { display: none; width: 80px; height: 6px; border-width: 1px; box-shadow: none; }
+.ec-pull .ec-pull-bar > span { top: 1px; bottom: 1px; width: 18px; }
+.ec-pull.is-busy { opacity: 1; background: var(--amber); color: #1d140c; cursor: progress; }
+.ec-pull.is-busy .ec-pull-bar { display: block; border-color: #1d140c; }
+.ec-pull.is-busy .ec-pull-bar > span { color: #1d140c; animation-duration: 0.9s; }
+.ec-pull.is-busy .ec-pull-label { font-size: 0.62rem; }
+
+.ec-pull-msg {
+    margin: -4px 0 12px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--chrome-border);
+    background: var(--chrome-fill);
+    font-size: 0.82rem;
+    color: var(--parchment-dim);
+}
+.ec-pull-msg[hidden] { display: none; }
+.ec-pull-msg.is-found { border-color: var(--amber-bright); color: var(--parchment); }
+.ec-pull-msg.is-found strong { color: var(--amber-bright); }
+.ec-pull-msg.is-error { color: var(--danger-text); }
+
+/* The furni the last pull found: lit, and they arrive with a glow. */
+.ec-added-tile.is-fresh { border-color: var(--amber-bright); animation: ec-fresh-in 1.4s ease-out both; }
+@keyframes ec-fresh-in {
+    from { opacity: 0; transform: translateY(4px); box-shadow: 0 0 14px 3px rgba(199, 166, 121, 0.7); }
+    40% { opacity: 1; transform: none; }
+    to { box-shadow: 0 0 0 0 rgba(199, 166, 121, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .ec-added-tile.is-fresh { animation: none; } }
+@media (max-width: 560px) {
+    .ec-added > summary { padding-right: 12px; padding-bottom: 42px; }
+    .ec-pull { top: auto; bottom: 7px; right: auto; left: 12px; }
+}

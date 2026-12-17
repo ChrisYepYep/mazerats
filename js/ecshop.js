@@ -15,6 +15,7 @@
     const SENT_KEY = "mazerats_ecshop_sent";
     // The opening view becomes Popular once this many lists have been copied, with at least MIN_POPULAR furni on them.
     const POPULAR_AFTER = 5;
+    const RECENT_MS = 7 * 24 * 60 * 60 * 1000;   // Recently Added: the last 7 days
     const MIN_POPULAR = 3;
     const CART_KEY = "mazerats_ecshop_cart";
     const POLL_MS = 10 * 60 * 1000;
@@ -35,7 +36,7 @@
         popular: { label: "Popular", title: "The furni most often on copied lists" },
         all: { label: "All" },
         r: { label: "Released", title: "On FurniIndex, with a release date" },
-        new: { label: "New", title: "First seen in Origins' list in the last two weeks" },
+        new: { label: "Recently Added", title: "Added to Habbo Origins in the last 7 days" },
         u: { label: "Not on FurniIndex", title: "Named by Origins but not on FurniIndex (yet) — may be unreleased" },
         t: { label: "Test / placeholder", title: "Origins has no proper name for it: likely staff, test or ad furni" }
     };
@@ -55,7 +56,18 @@
     };
     const fmtWhen = ms => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     const nameOf = it => it.n || it.c;
-    const isNew = it => state.data && it.fs > state.data.trackingSince && Date.now() - it.fs < state.data.newForMs;
+    /* When a furni was added: the later of its first FurniIndex release date
+       and when this list first saw it in Origins' texts (not counting the
+       furni already there when the list started keeping track). */
+    const addedAt = it => {
+        if (it._a !== undefined) return it._a;
+        let t = 0;
+        it._ad = false;     // true when the time is only a date (a release date)
+        if (state.data && it.fs > state.data.trackingSince) t = it.fs;
+        if (it.rd && it.rd.length) { const r = Date.parse(it.rd[0] + "T00:00:00Z"); if (r > t) { t = r; it._ad = true; } }
+        return (it._a = t);
+    };
+    const isNew = it => { const t = addedAt(it); return !!t && Date.now() - t < RECENT_MS; };
     const clampQty = n => Math.max(0, Math.min(MAX_QTY, Math.floor(Number(n) || 0)));
 
     function loadCart() {
@@ -81,13 +93,16 @@
         state.byClass = new Map(data.items.map(it => [it.c, it]));
         state.byLower = new Map(data.items.map(it => [it.c.toLowerCase(), it]));
         renderStatus();
+        renderAdded();
         renderChanges();
         renderChips();
         applyFilters(false);
         renderCart();
     }
 
-    async function fetchData(since) {
+    /* onBytes(received) is called as the body arrives, when given: the
+       first load's loading bar. Anything else reads it whole. */
+    async function fetchData(since, onBytes) {
         const url = since ? `${DATA}?v=${encodeURIComponent(since)}` : DATA;
         const res = await fetch(url, { cache: "no-cache" });
         if (res.status === 204) return null;
@@ -96,16 +111,113 @@
             try { msg = (await res.json()).error || msg; } catch (e) { /* not JSON */ }
             throw new Error(msg);
         }
-        return res.json();
+        if (!onBytes || !res.body || !res.body.getReader) return res.json();
+        const reader = res.body.getReader();
+        const parts = [];
+        let got = 0;
+        onBytes(0, res);
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            parts.push(value);
+            got += value.length;
+            onBytes(got, res);
+        }
+        const all = new Uint8Array(got);
+        let at = 0;
+        for (const p of parts) { all.set(p, at); at += p.length; }
+        try { localStorage.setItem(SIZE_KEY, String(got)); } catch (e) { /* next time guesses again */ }
+        await loader.step(0.86, "Reading the list…");
+        return JSON.parse(new TextDecoder().decode(all));
     }
 
+    /* ---------- THE LOADING BAR ----------
+       Up to 6%: the request is out and nothing has come back. A cold copy
+       makes the server read Origins first, which takes seconds, so the bar
+       creeps (never reaching 6%) and says so after a moment.
+       6% to 85%: the list's bytes as they arrive, out of its size last time
+       (it is about a megabyte; Content-Length can't be used, it is the
+       compressed size and the bytes counted here are not).
+       85% to 100%: reading it, then drawing the first rows. */
+    const SIZE_KEY = "mazerats_ecshop_size";
+    const loader = (() => {
+        const box = $("ec-loading"), bar = box.querySelector(".ec-loading-bar"), pct = $("ec-loading-pct"), step = $("ec-loading-step");
+        let v = 0, timer = 0, slowTimer = 0;
+        const paint = () => {
+            bar.style.setProperty("--fill", v.toFixed(3));
+            const n = Math.floor(v * 100);
+            pct.textContent = n + "%";
+            box.setAttribute("aria-valuenow", String(n));
+        };
+        const set = (value, label) => {
+            v = Math.max(v, Math.min(1, value));
+            if (label) step.textContent = label;
+            paint();
+        };
+        // Edges towards a mark it never reaches, for a wait nothing measures.
+        const creep = to => {
+            clearInterval(timer);
+            timer = setInterval(() => { if (v < to) { v += (to - v) * 0.04; paint(); } }, 100);
+        };
+        return {
+            start() {
+                set(0.01);
+                creep(0.06);
+                slowTimer = setTimeout(() => set(0, "Habbo Origins is sending today's list — this can take a few seconds…"), 1500);
+            },
+            bytes(got) {
+                clearTimeout(slowTimer);
+                clearInterval(timer);
+                let total = 0;
+                try { total = Number(localStorage.getItem(SIZE_KEY)) || 0; } catch (e) { /* guess */ }
+                if (!total) total = 1000000;
+                const share = Math.min(got / total, 0.98);
+                const mb = n => (n / 1048576).toFixed(1);
+                set(0.06 + 0.79 * share, `Downloading the furni list… ${mb(got)} of ${mb(Math.max(total, got))} MB`);
+            },
+            // Sets the bar, then gives the browser a frame to show it before blocking work.
+            step(value, label) {
+                clearTimeout(slowTimer);
+                clearInterval(timer);
+                set(value, label);
+                // A background tab gets no frames at all, so a timer goes too, whichever comes first.
+                return new Promise(r => {
+                    let gone = false;
+                    const go = () => { if (!gone) { gone = true; setTimeout(r, 0); } };
+                    requestAnimationFrame(go);
+                    setTimeout(go, 80);
+                });
+            },
+            done() {
+                clearInterval(timer);
+                set(1, "Ready");
+                setTimeout(() => {
+                    $("ec-layout").classList.remove("is-loading");
+                    box.classList.add("is-done");
+                    setTimeout(() => { box.hidden = true; }, 300);
+                }, 180);
+            },
+            failed(msg) {
+                clearTimeout(slowTimer);
+                clearInterval(timer);
+                step.textContent = msg + " Trying again in a minute…";
+                box.classList.add("is-failed");
+            }
+        };
+    })();
+
     async function firstLoad() {
+        loader.start();
         try {
-            useData(await fetchData());
+            const data = await fetchData(null, got => loader.bytes(got));
+            await loader.step(0.94, `Laying out ${data.items.length.toLocaleString()} furni…`);
+            useData(data);
+            loader.done();
         } catch (e) {
             els.status.textContent = e.message + " Retrying in a minute…";
             els.status.classList.add("is-error");
-            setTimeout(firstLoad, 60000);
+            loader.failed(e.message);
+            setTimeout(() => { $("ec-loading").classList.remove("is-failed"); firstLoad(); }, 60000);
         }
     }
 
@@ -145,6 +257,51 @@
             (kept.length ? ` <span class="ec-warn">(${esc(kept.join(" and "))} couldn't be reached; using the last copy for ${kept.length > 1 ? "those" : "that"})</span>` : "");
     }
 
+    /* The New furni added box. The summary is the latest arrival's date (and
+       time, when this list saw it arrive rather than FurniIndex dating it);
+       inside, every furni added in the last 7 days, or the latest day's if
+       none are that recent, newest day first. */
+    const addedWhen = it => {
+        const t = addedAt(it);
+        return it._ad ? fmtDate(new Date(t).toISOString().slice(0, 10)) : fmtWhen(t);
+    };
+    const dayOf = it => new Date(addedAt(it)).toISOString().slice(0, 10);
+    function renderAdded() {
+        const sum = $("ec-added-sum"), body = $("ec-added-body");
+        const added = state.data.items.filter(it => addedAt(it)).sort((a, b) => addedAt(b) - addedAt(a) || nameOf(a).localeCompare(nameOf(b)));
+        $("ec-added-wrap").hidden = false;
+        if (!added.length) {
+            sum.innerHTML = '<span class="ec-added-title">New furni added:</span> <span class="ec-added-count">none recorded yet</span>';
+            body.innerHTML = '<p class="ec-empty">Nothing has been added since this list started keeping track.</p>';
+            return;
+        }
+        const latest = added[0];
+        let shown = added.filter(isNew);
+        if (!shown.length) shown = added.filter(it => dayOf(it) === dayOf(latest));
+        const latestCount = added.filter(it => dayOf(it) === dayOf(latest)).length;
+        sum.innerHTML = `<span class="ec-added-title">New furni added:</span> <strong>${esc(addedWhen(latest))}</strong>` +
+            ` <span class="ec-added-count">${latestCount.toLocaleString()} furni${shown.length > latestCount ? ` · ${shown.length.toLocaleString()} in the last 7 days` : ""}</span>`;
+        const days = [];
+        for (const it of shown) {
+            const k = dayOf(it);
+            if (!days.length || days[days.length - 1].k !== k) days.push({ k, items: [] });
+            days[days.length - 1].items.push(it);
+        }
+        body.innerHTML = days.map(day =>
+            `<h3 class="ec-added-day">${esc(fmtDate(day.k))} <span>${day.items.length.toLocaleString()} furni</span></h3>` +
+            `<ul class="ec-added-grid">` + day.items.map(it => {
+                const q = qtyOf(it.c);
+                return `<li class="ec-added-tile${q ? " in-cart" : ""}${justFound.has(it.c) ? " is-fresh" : ""}" data-c="${esc(it.c)}">
+                    <button type="button" class="ec-added-find" data-find="${esc(it.c)}" title="Find ${esc(nameOf(it))} in the list">
+                        <span class="ec-added-pic">${pic(it, "ec-img-sm")}</span>
+                        <span class="ec-added-text"><span class="ec-added-name">${esc(nameOf(it))}</span><span class="ec-added-class">${esc(it.c)}</span></span>
+                    </button>
+                    <button type="button" class="ec-btn ec-btn-sm ec-added-add" data-add1="${esc(it.c)}" aria-label="Add one ${esc(nameOf(it))}">+1</button>
+                </li>`;
+            }).join("") + `</ul>`
+        ).join("");
+    }
+
     function renderChanges() {
         const ch = (state.data.changes || []).slice(0, 10);
         els.changes.hidden = !ch.length;
@@ -166,7 +323,7 @@
         const counts = { popular: state.popular ? state.popular.size : 0, all: items.length, r: 0, new: 0, u: 0, t: 0 };
         items.forEach(it => { counts[it.s]++; if (isNew(it)) counts.new++; });
         els.chips.innerHTML = Object.entries(STATUS).map(([k, s]) =>
-            ((k === "new" || k === "popular") && !counts[k]) ? "" :
+            (k === "popular" && !counts[k]) ? "" :
             `<button type="button" class="ec-chip ec-chip-${k}${state.filter === k ? " is-on" : ""}" data-filter="${k}" aria-pressed="${state.filter === k}"${s.title ? ` title="${esc(s.title)}"` : ""}>${esc(s.label)} <span>${counts[k].toLocaleString()}</span></button>`
         ).join("");
     }
@@ -196,6 +353,7 @@
             return dir * x.localeCompare(y) || byName(a, b);
         };
         if (f === "popular") out.sort((a, b) => state.popular.get(a.c).rank - state.popular.get(b.c).rank);
+        else if (f === "new") out.sort((a, b) => addedAt(b) - addedAt(a) || byName(a, b));
         else switch (els.sort.value) {
             case "za": out.sort((a, b) => byName(b, a)); break;
             case "date-desc": out.sort(byDate(-1)); break;
@@ -229,7 +387,7 @@
         if (it.s === "r") badges.push('<span class="ec-badge ec-badge-r">Released</span>');
         if (it.s === "u") badges.push(`<span class="ec-badge ec-badge-u" title="${esc(STATUS.u.title)}">Not on FurniIndex</span>`);
         if (it.s === "t") badges.push(`<span class="ec-badge ec-badge-t" title="${esc(STATUS.t.title)}">Test / placeholder</span>`);
-        if (isNew(it)) badges.push(`<span class="ec-badge ec-badge-new" title="First seen ${esc(fmtWhen(it.fs))}">New</span>`);
+        if (isNew(it)) badges.push(`<span class="ec-badge ec-badge-new" title="Added ${esc(fmtDate(new Date(addedAt(it)).toISOString()))}">New</span>`);
         if (it.fo) badges.push('<span class="ec-badge ec-badge-u" title="FurniIndex lists it, but Origins\' texts don\'t name it">Not in Origins\' texts</span>');
         const facts = [];
         facts.push(it.k === "w" ? "Wall" : "Floor");
@@ -264,7 +422,8 @@
     function renderList() {
         const total = state.results.length;
         const vis = state.results.slice(0, state.shown);
-        els.list.innerHTML = vis.length ? vis.map(rowHtml).join("") : '<li class="ec-empty">No furni match that.</li>';
+        const none = (state.filter === "new" && !els.q.value.trim()) ? "Nothing added to Habbo Origins in the last 7 days." : "No furni match that.";
+        els.list.innerHTML = vis.length ? vis.map(rowHtml).join("") : `<li class="ec-empty">${none}</li>`;
         els.count.textContent = total ? `Showing ${vis.length.toLocaleString()} of ${total.toLocaleString()}` : "";
         els.more.hidden = vis.length >= total;
         els.more.textContent = `Show more (${Math.min(PAGE, total - vis.length)})`;
@@ -291,6 +450,8 @@
         else state.cart.push({ c, q });
         saveCart();
         renderCart();
+        const tile = $("ec-added-body").querySelector(`.ec-added-tile[data-c="${CSS.escape(c)}"]`);
+        if (tile) tile.classList.toggle("in-cart", q > 0);
         // Update the catalogue row in place, so typing in it keeps focus.
         const row = els.list.querySelector(`.ec-row[data-c="${CSS.escape(c)}"]`);
         if (row) {
@@ -363,6 +524,71 @@
         els.pasteReport.innerHTML = parts.join(" ");
         if (!unknown.length) els.pasteText.value = "";
     }
+
+    /* ---------- PULL DATA (admins only) ----------
+       The Warren keeps its sign-in in this browser (mazerats_admin_token);
+       the button lights only when the server says that sign-in is a live
+       owner or admin. Everyone else sees it greyed out. */
+    const ADMIN_TOKEN_KEY = "mazerats_admin_token";
+    const justFound = new Set();       // furni the last pull found, lit up in the box
+    const adminToken = () => { try { return localStorage.getItem(ADMIN_TOKEN_KEY) || ""; } catch (e) { return ""; } };
+    const pullBtn = $("ec-pull"), pullMsg = $("ec-pull-msg");
+    async function postData(body) {
+        return fetch(DATA, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-admin-token": adminToken() },
+            body: JSON.stringify(body)
+        });
+    }
+    async function checkCanPull() {
+        let can = false;
+        if (adminToken()) {
+            try { const r = await postData({ action: "can" }); can = r.ok && !!(await r.json()).canPull; } catch (e) { /* stays grey */ }
+        }
+        pullBtn.disabled = !can;
+        pullBtn.title = can ? "Check Habbo Origins for new furni now" : "Sign in to the Warren as an admin to pull data";
+    }
+    function pullSay(html, kind) {
+        pullMsg.className = "ec-pull-msg" + (kind ? " is-" + kind : "");
+        pullMsg.innerHTML = html;
+        pullMsg.hidden = false;
+    }
+    async function pull() {
+        if (pullBtn.disabled || pullBtn.classList.contains("is-busy")) return;
+        pullBtn.classList.add("is-busy");
+        pullBtn.disabled = true;
+        pullBtn.querySelector(".ec-pull-label").textContent = "Pulling…";
+        pullSay("Checking Habbo Origins for new furni… this takes a few seconds.", "busy");
+        try {
+            const r = await postData({ action: "pull" });
+            const res = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(res.error || "The pull didn't work.");
+            justFound.clear();
+            (res.added || []).forEach(c => justFound.add(c));
+            useData(res.data);
+            const n = justFound.size;
+            const extra = [];
+            if (res.released && res.released.length) extra.push(`${res.released.length} now on FurniIndex`);
+            if (res.renamed && res.renamed.length) extra.push(`${res.renamed.length} renamed`);
+            if (res.removed && res.removed.length) extra.push(`${res.removed.length} gone`);
+            const also = extra.length ? ` (${extra.join(", ")})` : "";
+            if (n) {
+                pullSay(`<strong>New furni found!</strong> ${n.toLocaleString()} added${also}. They're lit up in the box below.`, "found");
+                $("ec-added").open = true;
+                toast(`New furni found! ${n.toLocaleString()} added.`);
+            } else {
+                pullSay(`No new furni found. Checked ${esc(fmtWhen(res.data.checkedAt))}${also}.`, "none");
+            }
+        } catch (e) {
+            pullSay(esc(e.message), "error");
+        }
+        pullBtn.classList.remove("is-busy");
+        pullBtn.querySelector(".ec-pull-label").textContent = "Pull data";
+        checkCanPull();
+    }
+    pullBtn.addEventListener("click", pull);
+    // Signing in or out of the Warren in another tab lights or greys it here.
+    addEventListener("storage", e => { if (e.key === ADMIN_TOKEN_KEY || e.key === null) checkCanPull(); });
 
     /* ---------- popular ---------- */
     async function loadPopular() {
@@ -450,10 +676,12 @@
         applyFilters();
         els.q.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-    els.changesBody.addEventListener("click", e => {
+    [els.changesBody, $("ec-added-body")].forEach(el => el.addEventListener("click", e => {
+        const add = e.target.closest("[data-add1]");
+        if (add) { setQty(add.dataset.add1, qtyOf(add.dataset.add1) + 1); return; }
         const b = e.target.closest("[data-find]");
         if (b) findInCatalogue(b.dataset.find);
-    });
+    }));
 
     els.copy.addEventListener("click", async () => {
         if (!els.csv.value) return;
@@ -499,4 +727,5 @@
     renderCart();
     firstLoad();
     loadPopular();
+    checkCanPull();
 })();

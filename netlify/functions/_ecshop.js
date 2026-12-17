@@ -22,9 +22,10 @@
    Both are extras: if either fails the list is still built, with the last
    copy's extras carried over. The texts are not optional.
 
-   Refreshed daily at 18:00 UTC (ecshop-refresh.js) and by ecshop-data.js when
-   the stored copy is over a day and a bit old, so a missed schedule mends
-   itself on the next visit. */
+   Refreshed every hour (ecshop-refresh.js) and by ecshop-data.js when the
+   stored copy is over two hours old, so a missed schedule mends itself on
+   the next visit. The texts are read every time; furnidata (7MB, and only
+   sizes) every FURNIDATA_EVERY_MS, its last answer carried between. */
 
 const { blobStore } = require("./_blobs.js");
 
@@ -38,7 +39,8 @@ const UA = { "User-Agent": "Mozilla/5.0 (compatible; MazeRats/1.0; +https://maze
 const STORE = "ecshop";
 const KEY = "catalogue.json";
 const DAY_MS = 24 * 60 * 60 * 1000;
-const NEW_FOR_MS = 14 * DAY_MS;        // how long a furni counts as new
+const NEW_FOR_MS = 7 * DAY_MS;         // how long a furni counts as recently added
+const FURNIDATA_EVERY_MS = 6 * 60 * 60 * 1000;
 const KEEP_CHANGES = 40;               // change log entries kept
 
 async function fetchWith(url, ms, as = "text") {
@@ -102,11 +104,13 @@ const lower = s => String(s || "").toLowerCase();
 
 /* One full build. prev is the stored copy (or null). Throws only when the
    texts can't be had and there is nothing stored to fall back on. */
-async function build(prev, { timeoutMs = 8000 } = {}) {
+async function build(prev, { timeoutMs = 8000, fresh = false } = {}) {
     const now = Date.now();
     const [texts, fd, fiIndex, fiCat] = await Promise.allSettled([
         fetchWith(TEXTS, timeoutMs),
-        fetchWith(FURNIDATA, timeoutMs, "json"),
+        (!fresh && prev && prev.furnidataAt && now - prev.furnidataAt < FURNIDATA_EVERY_MS)
+            ? Promise.reject(new Error("not due"))
+            : fetchWith(FURNIDATA, timeoutMs, "json"),
         fetchWith(FI_INDEX, timeoutMs, "json"),
         require("./furni-catalogue.js").getCatalogue({ wait: false })
     ]);
@@ -196,9 +200,10 @@ async function build(prev, { timeoutMs = 8000 } = {}) {
         builtAt: changed ? now : prev.builtAt,
         trackingSince,
         newForMs: NEW_FOR_MS,
+        furnidataAt: fd.status === "fulfilled" ? now : ((prev && prev.furnidataAt) || 0),
         sources: {
             texts: "ok",
-            furnidata: fd.status === "fulfilled" ? "ok" : "kept",
+            furnidata: fd.status === "fulfilled" || (fd.reason && fd.reason.message === "not due") ? "ok" : "kept",
             furniindex: fiCat.status === "fulfilled" ? "ok" : "kept"
         },
         firstSeen,

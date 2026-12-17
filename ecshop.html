@@ -12,10 +12,28 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="theme-color" content="#050607">
     <title>EC Shop | Maze Rats</title>
+    <!-- The share card (17 Dec 2026): coloured rares on a Habbo floor behind
+         the title, made by tools/og-ecshop.py in the Habbo Pets card's style.
+         Search engines are still kept out (robots above); a pasted link
+         still gets its picture. -->
+    <meta name="description" content="EC furni requests for Habbo Origins: every furni by its real class name, updated every hour from Habbo's own data.">
+    <link rel="canonical" href="https://mazerats.net/ecshop">
+    <meta property="og:url" content="https://mazerats.net/ecshop">
+    <meta property="og:site_name" content="Maze Rats">
+    <meta property="og:title" content="EC Shop | Maze Rats">
+    <meta property="og:description" content="EC furni requests for Habbo Origins: every furni by its real class name, updated every hour from Habbo's own data.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://mazerats.net/assets/img/og-ecshop.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://mazerats.net/assets/img/og-ecshop.png">
+    <meta property="og:image:alt" content="EC SHOP, Every furni. Every class name., in gold letters on a dark band across a Habbo floor crowded with dragon lamps, ice cream machines and fans in every colour">
+    <meta name="twitter:image:alt" content="EC SHOP, Every furni. Every class name., in gold letters on a dark band across a Habbo floor crowded with dragon lamps, ice cream machines and fans in every colour">
     <link rel="icon" href="/assets/icons/favicon.ico" sizes="32x32">
     <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
     <link rel="stylesheet" href="css/style.css?v=31">
-    <link rel="stylesheet" href="css/ecshop.css?v=3">
+    <link rel="stylesheet" href="css/ecshop.css?v=7">
     <!-- Always classic dark (17 Dec 2026, the owner's): the classic palette
          with the dark layer over it, whatever the site's own switch says, so
          no switch script here; html carries data-dark from the start. -->
@@ -40,8 +58,36 @@
             </div>
             <div class="chrome-frame ec-frame">
                 <div class="ec-status" id="ec-status" role="status" aria-live="polite">Loading Habbo Origins' furni list…</div>
+                <!-- New furni added (17 Dec 2026, the owner's): shut, it says when
+                     the latest furni arrived; open, every furni added in the last
+                     7 days, grouped by day. Hundreds can land at once, so it has
+                     no height of its own: it grows and pushes the page down. -->
+                <div class="ec-pull-msg" id="ec-pull-msg" role="status" aria-live="polite" hidden></div>
+                <div class="ec-added-wrap" id="ec-added-wrap" hidden>
+                    <details class="ec-added" id="ec-added">
+                        <summary id="ec-added-sum"></summary>
+                        <div class="ec-added-body" id="ec-added-body"></div>
+                    </details>
+                    <!-- PULL DATA: re-reads Habbo Origins now (ecshop-data.js, POST
+                         "pull"). Outside the summary, so pressing it never opens or
+                         shuts the box; drawn over the summary's right end. Only a
+                         signed-in Warren owner or admin can press it. -->
+                    <button type="button" class="ec-pull" id="ec-pull" disabled title="Sign in to the Warren as an admin to pull data">
+                        <span class="ec-pull-label">Pull data</span>
+                        <span class="daily-bar ec-pull-bar" aria-hidden="true"><span></span></span>
+                    </button>
+                </div>
 
-                <div class="ec-layout">
+                <!-- The loading bar (17 Dec 2026, the owner's): it fills from what has
+                     actually arrived — the list's bytes as they download, then
+                     reading and drawing it — and goes once the list is on screen.
+                     js/ecshop.js (THE LOADING BAR) drives it. -->
+                <div class="ec-loading" id="ec-loading" role="progressbar" aria-label="Loading the furni list" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <span class="daily-bar is-progress ec-loading-bar" aria-hidden="true"><span></span></span>
+                    <div class="ec-loading-pct" id="ec-loading-pct">0%</div>
+                    <div class="ec-loading-step" id="ec-loading-step">Asking for Habbo Origins' furni list…</div>
+                </div>
+                <div class="ec-layout is-loading" id="ec-layout">
                     <section class="ec-catalogue" aria-label="Furni">
                         <div class="ec-filters">
                             <div class="ec-search">
@@ -106,11 +152,11 @@
                     <summary>What changed in Origins' list</summary>
                     <div id="ec-changes-body"></div>
                 </details>
-                <p class="ec-foot">Names and class names come from Habbo Origins' own game texts, checked every day at 18:00 UTC; this page picks up a new copy by itself. Pictures, release dates and links are from <a href="https://furniindex.com" target="_blank" rel="noopener">FurniIndex</a>, which doesn't list every furni yet.</p>
+                <p class="ec-foot">Names and class names come from Habbo Origins' own game texts, checked every hour; this page picks up a new copy by itself. Pictures, release dates and links are from <a href="https://furniindex.com" target="_blank" rel="noopener">FurniIndex</a>, which doesn't list every furni yet.</p>
             </div>
         </div>
     </main>
     <div class="ec-toast" id="ec-toast" role="status" aria-live="polite" hidden></div>
-    <script src="js/ecshop.js?v=5"></script>
+    <script src="js/ecshop.js?v=12"></script>
 </body>
 </html>
