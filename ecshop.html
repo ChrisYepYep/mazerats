@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en" data-classic-only data-dark>
+<head>
+    <meta charset="UTF-8">
+    <!-- /ecshop (17 Dec 2026, the owner's): an EC furni request list, built
+         from Habbo Origins' own furni names so every line is a real class
+         name. Unlisted: in no menu and not for search engines. -->
+    <base href="/">
+    <meta name="mazerats:build" content="dev">
+    <script src="/js/error-report.js?v=8"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#050607">
+    <title>EC Shop | Maze Rats</title>
+    <link rel="icon" href="/assets/icons/favicon.ico" sizes="32x32">
+    <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
+    <link rel="stylesheet" href="css/style.css?v=31">
+    <link rel="stylesheet" href="css/ecshop.css?v=3">
+    <!-- Always classic dark (17 Dec 2026, the owner's): the classic palette
+         with the dark layer over it, whatever the site's own switch says, so
+         no switch script here; html carries data-dark from the start. -->
+    <link rel="stylesheet" href="/css/theme-dark.css">
+</head>
+<body data-page="ecshop">
+    <!-- The page's own name in the bar, and the pill naming the site it's on,
+         as on /wizard (see the notes there). -->
+    <header class="site-header">
+        <div class="brand-group">
+            <div class="brand">
+                <span class="brand-text">EC SHOP</span>
+                <span class="brand-tagline">Habbo Origins furni requests.</span>
+            </div>
+            <a class="header-badge header-home-link" href="/home">Powered by mazerats.net</a>
+        </div>
+    </header>
+    <main class="ec-page" id="ec-main">
+        <div class="chrome-window ec-window">
+            <div class="chrome-titlebar">
+                <h1>EC Furni Requests</h1>
+            </div>
+            <div class="chrome-frame ec-frame">
+                <div class="ec-status" id="ec-status" role="status" aria-live="polite">Loading Habbo Origins' furni list…</div>
+
+                <div class="ec-layout">
+                    <section class="ec-catalogue" aria-label="Furni">
+                        <div class="ec-filters">
+                            <div class="ec-search">
+                                <label class="ec-label" for="ec-q">Search</label>
+                                <div class="ec-search-box">
+                                    <input type="search" id="ec-q" placeholder="Name, class name or description" autocomplete="off" spellcheck="false">
+                                    <button type="button" class="ec-search-clear" id="ec-q-clear" aria-label="Clear the search" title="Clear the search" hidden>×</button>
+                                </div>
+                            </div>
+                            <div class="ec-chips" id="ec-status-chips" role="group" aria-label="Status"></div>
+                            <div class="ec-selects">
+                                <label><span class="ec-label">Type</span>
+                                    <select id="ec-kind">
+                                        <option value="">Floor and wall</option>
+                                        <option value="f">Floor</option>
+                                        <option value="w">Wall</option>
+                                    </select>
+                                </label>
+                                <label><span class="ec-label">Sort</span>
+                                    <select id="ec-sort">
+                                        <option value="az">Name A–Z</option>
+                                        <option value="za">Name Z–A</option>
+                                        <option value="date-desc">Release date, newest first</option>
+                                        <option value="date-asc">Release date, oldest first</option>
+                                        <option value="class">Class name</option>
+                                    </select>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="ec-count" id="ec-count"></div>
+                        <ul class="ec-list" id="ec-list"></ul>
+                        <button type="button" class="ec-btn ec-more" id="ec-more" hidden>Show more</button>
+                    </section>
+
+                    <aside class="ec-cart" aria-label="Your list">
+                        <div class="ec-cart-inner">
+                            <h2>Your list</h2>
+                            <div class="ec-cart-stats" id="ec-cart-stats">Nothing added yet.</div>
+                            <ul class="ec-cart-list" id="ec-cart-list"></ul>
+                            <label class="ec-label" for="ec-csv">For the EC form <span class="ec-hint">(classname,quantity)</span></label>
+                            <textarea id="ec-csv" readonly rows="7" spellcheck="false" placeholder="Add furni and the list appears here."></textarea>
+                            <div class="ec-cart-actions">
+                                <button type="button" class="ec-btn ec-btn-go" id="ec-copy">Copy list</button>
+                                <button type="button" class="ec-btn" id="ec-paste-open">Paste a list</button>
+                                <button type="button" class="ec-btn ec-btn-danger" id="ec-clear">Clear</button>
+                            </div>
+                            <div class="ec-paste" id="ec-paste" hidden>
+                                <label class="ec-label" for="ec-paste-text">Paste classname,quantity lines</label>
+                                <textarea id="ec-paste-text" rows="6" spellcheck="false" placeholder="rare_dragonlamp*4,1&#10;poster_1000,3"></textarea>
+                                <div class="ec-cart-actions">
+                                    <button type="button" class="ec-btn ec-btn-go" id="ec-paste-add">Add to list</button>
+                                    <button type="button" class="ec-btn" id="ec-paste-replace">Replace list</button>
+                                    <button type="button" class="ec-btn" id="ec-paste-cancel">Cancel</button>
+                                </div>
+                                <div class="ec-paste-report" id="ec-paste-report" role="status" aria-live="polite"></div>
+                            </div>
+                        </div>
+                    </aside>
+                </div>
+
+                <details class="ec-changes" id="ec-changes" hidden>
+                    <summary>What changed in Origins' list</summary>
+                    <div id="ec-changes-body"></div>
+                </details>
+                <p class="ec-foot">Names and class names come from Habbo Origins' own game texts, checked every day at 18:00 UTC; this page picks up a new copy by itself. Pictures, release dates and links are from <a href="https://furniindex.com" target="_blank" rel="noopener">FurniIndex</a>, which doesn't list every furni yet.</p>
+            </div>
+        </div>
+    </main>
+    <div class="ec-toast" id="ec-toast" role="status" aria-live="polite" hidden></div>
+    <script src="js/ecshop.js?v=5"></script>
+</body>
+</html>

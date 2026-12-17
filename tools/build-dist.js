@@ -44,6 +44,8 @@ const PUBLIC = [
     "origins-preview.html",
     // The Warren's Flowcharts editor (16 Dec 2026), which /warren frames.
     "flowcharts.html",
+    // /ecshop, the EC furni request list (17 Dec 2026), unlisted.
+    "ecshop.html",
     // The offline archive's service worker (2 Nov 2026): at the root, so it
     // may look after the whole site; js/offline.js registers it.
     "sw.js",

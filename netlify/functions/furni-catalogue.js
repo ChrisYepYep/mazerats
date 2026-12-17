@@ -149,7 +149,9 @@ function compact(d, day) {
     rec.m = d.motto || "";
     rec.u = d.furniIndexUrl;
     rec.d = dates[0] || "";
-    rec.i = vis.icon && vis.icon.available ? 1 : 0;
+    // Every date when there is more than one (17 Dec 2026, for /ecshop's re-releases).
+    if (dates.length > 1) rec.D = dates;
+    rec.i =vis.icon && vis.icon.available ? 1 : 0;
     const L = views(vis.large), S = views(vis.small);
     if (L) rec.L = L;
     if (!S) rec.S = null;
@@ -186,6 +188,7 @@ function itemOf(rec) {
         icon: rec.i ? `${PICTURES}${enc}/icon` : site((old && old.icon) || ""),
         url: rec.u,
         releaseDate: rec.d || "",
+        releaseDates: rec.D || (rec.d ? [rec.d] : []),
         largeImages: large,
         smallImages: small
     };

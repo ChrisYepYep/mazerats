@@ -188,6 +188,11 @@
 [functions."odd-warm"]
   schedule = "3,30 0 * * *"
 
+# /ecshop's furni list re-read from Habbo Origins (17 Dec 2026, the owner's):
+# daily at 18:00 UTC. See netlify/functions/ecshop-refresh.js and _ecshop.js.
+[functions."ecshop-refresh"]
+  schedule = "0 18 * * *"
+
 # ------------------------------------------------------------ THE ADMIN PANEL
 #
 # It lives at /warren, and it used to live at /admin.
@@ -597,6 +602,21 @@
   from = "/quiz"
   to = "/quiz.html"
   status = 200
+
+# /ecshop (17 Dec 2026, the owner's): an EC furni request list built from
+# Habbo Origins' own furni names. Unlisted: in no menu, noindex, not in the
+# sitemap. Forced, as /habbopets is: ecshop.html is a real file.
+[[redirects]]
+  from = "/ecshop.html"
+  to = "/ecshop"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/ecshop"
+  to = "/ecshop.html"
+  status = 200
+  force = true
 
 # The Sorcerer's Atlas, at the clean /wizard URL. Same rewrite treatment
 # as /warren above (it said /admin, the panel's address before the rename),
