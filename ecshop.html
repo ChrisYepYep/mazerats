@@ -33,7 +33,7 @@
     <link rel="icon" href="/assets/icons/favicon.ico" sizes="32x32">
     <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
     <link rel="stylesheet" href="css/style.css?v=31">
-    <link rel="stylesheet" href="css/ecshop.css?v=7">
+    <link rel="stylesheet" href="css/ecshop.css?v=8">
     <!-- Always classic dark (17 Dec 2026, the owner's): the classic palette
          with the dark layer over it, whatever the site's own switch says, so
          no switch script here; html carries data-dark from the start. -->
@@ -157,6 +157,43 @@
         </div>
     </main>
     <div class="ec-toast" id="ec-toast" role="status" aria-live="polite" hidden></div>
-    <script src="js/ecshop.js?v=12"></script>
+    <!-- The picture viewer (17 Dec 2026, the owner's): any furni picture on the
+         page opens here, big, with every picture FurniIndex has of it: each
+         size (large, small, icon), each way round and each state, with or
+         without its shadow. Filled by js/ecshop.js (openViewer). -->
+    <dialog class="ec-viewer" id="ec-viewer" aria-labelledby="ec-v-name">
+        <div class="chrome-window ec-viewer-window">
+            <div class="chrome-titlebar ec-viewer-bar">
+                <h2>Furni picture</h2>
+                <button type="button" class="ec-viewer-x" id="ec-v-close" aria-label="Close">×</button>
+            </div>
+            <div class="chrome-frame ec-viewer-frame">
+                <div class="ec-v-head">
+                    <div>
+                        <div class="ec-v-name" id="ec-v-name"></div>
+                        <button type="button" class="ec-class" id="ec-v-class" title="Copy the class name"></button>
+                    </div>
+                    <a class="ec-btn ec-btn-sm ec-v-fi" id="ec-v-fi" target="_blank" rel="noopener" hidden>FurniIndex ↗</a>
+                </div>
+                <div class="ec-v-stage" id="ec-v-stage">
+                    <img class="ec-v-img" id="ec-v-img" alt="">
+                    <div class="ec-v-wait" id="ec-v-wait" hidden>Loading…</div>
+                </div>
+                <div class="ec-v-tools">
+                    <div class="ec-v-group" role="group" aria-label="Size" id="ec-v-sizes"></div>
+                    <div class="ec-v-group" role="group" aria-label="Zoom" id="ec-v-zooms"></div>
+                    <label class="ec-v-shadow"><input type="checkbox" id="ec-v-shadow"> Shadow</label>
+                </div>
+                <div class="ec-label ec-v-label" id="ec-v-count"></div>
+                <ul class="ec-v-thumbs" id="ec-v-thumbs"></ul>
+                <div class="ec-v-foot">
+                    <span id="ec-v-dims"></span>
+                    <a id="ec-v-open" target="_blank" rel="noopener">Open this picture ↗</a>
+                </div>
+                <p class="ec-v-note" id="ec-v-note" hidden></p>
+            </div>
+        </div>
+    </dialog>
+    <script src="js/ecshop.js?v=13"></script>
 </body>
 </html>

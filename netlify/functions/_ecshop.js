@@ -77,13 +77,20 @@ function parseTexts(text) {
     return out;
 }
 
-// furnidata_json: classname -> { k, cat, x, y }, and a lower-cased lookup for case slips.
+/* furnidata_json: classname -> { k, cat, x, y }, and a lower-cased lookup for case slips.
+
+   Origins' own furni (category "origins", 292 on 17 Dec 2026) carry their
+   name and description here too, and some are named nowhere else: the texts
+   file has no line for custom_book (Bound Book), writable_book or
+   habbo_statue. Those keep on / od. */
 function parseFurnidata(fd) {
     const map = new Map();
     const add = (list, k) => {
         for (const f of list || []) {
             if (!f || !f.classname || map.has(f.classname)) continue;
-            map.set(f.classname, { k, cat: f.category || "", x: f.xdim || 0, y: f.ydim || 0 });
+            const rec = { k, cat: f.category || "", x: f.xdim || 0, y: f.ydim || 0 };
+            if (f.category === "origins" && f.name) { rec.on = String(f.name).trim(); rec.od = String(f.description || "").trim(); }
+            map.set(f.classname, rec);
         }
     };
     add(fd && fd.roomitemtypes && fd.roomitemtypes.furnitype, "f");
@@ -101,6 +108,30 @@ function isPlaceholder(name, cls) {
 }
 
 const lower = s => String(s || "").toLowerCase();
+
+/* Every picture FurniIndex draws of a furni, for /ecshop's picture viewer:
+   { L: { state: [rotations] }, S: the same for the small size (left out
+   when it matches L, null when there is none), i: 1 when there is an icon }.
+   Read back from the catalogue's own sprite grids, so the viewer only ever
+   asks for pictures FurniIndex says it has. */
+function viewsOf(fi) {
+    const grid = rows => {
+        const out = {};
+        for (const row of rows || []) for (const u of row || []) {
+            const m = /\/r(\d+)\/s(\d+)(?:\/|$)/.exec(u || "");
+            if (m) (out[m[2]] = out[m[2]] || []).push(+m[1]);
+        }
+        return Object.keys(out).length ? out : null;
+    };
+    const L = grid(fi.largeImages), S = grid(fi.smallImages);
+    if (!L && !fi.icon) return null;
+    const v = {};
+    if (L) v.L = L;
+    if (!S) v.S = null;
+    else if (JSON.stringify(S) !== JSON.stringify(L)) v.S = S;
+    if (fi.icon && /furniindex\.com/.test(fi.icon)) v.i = 1;
+    return v;
+}
 
 /* One full build. prev is the stored copy (or null). Throws only when the
    texts can't be had and there is nothing stored to fall back on. */
@@ -121,6 +152,27 @@ async function build(prev, { timeoutMs = 8000, fresh = false } = {}) {
     const prevByClass = new Map(((prev && prev.items) || []).map(i => [i.c, i]));
     const dims = fd.status === "fulfilled" ? parseFurnidata(fd.value) : null;
     const dimsLower = dims ? new Map([...dims].map(([c, v]) => [lower(c), v])) : null;
+
+    /* Origins' furnidata names (see parseFurnidata): fill a texts entry with no
+       name, and add the ones the texts leave out altogether. Kept between the
+       6-hourly furnidata reads like the sizes are. */
+    let originsNamed = (prev && prev.originsNamed) || {};
+    if (dims) {
+        originsNamed = {};
+        for (const [c, v] of dims) if (v.on) originsNamed[c] = [v.on, v.od, v.k];
+    }
+    {
+        const textsLower = new Map([...named.keys()].map(c => [lower(c), c]));
+        for (const [c, [n, d, k]] of Object.entries(originsNamed)) {
+            const have = named.get(c) || named.get(textsLower.get(lower(c)));
+            if (have) {
+                if (isPlaceholder(have.n, have.c)) have.n = n;
+                if (!have.d) have.d = d;
+            } else {
+                named.set(c, { c, n, d, k: k || "f" });
+            }
+        }
+    }
 
     // FurniIndex: what it lists (with a page), and every classname it holds pictures for.
     const fiList = new Map();
@@ -164,11 +216,13 @@ async function build(prev, { timeoutMs = 8000, fresh = false } = {}) {
             if (dates.length) item.rd = dates;
             const pic = (fi.largeImages && fi.largeImages[0] && fi.largeImages[0][0]) || fi.icon;
             if (pic) item.p = pic;
+            const v = viewsOf(fi);
+            if (v) item.v = v;
             if (!item.n && !/_name$/.test(fi.name || "")) item.n = fi.name || "";
             if (!item.d && !/_desc$/.test(fi.motto || "")) item.d = fi.motto || "";
         } else if (fiCat.status !== "fulfilled" && old) {
             // FurniIndex unreachable today: keep yesterday's extras.
-            for (const f of ["u", "rd", "p"]) if (old[f]) item[f] = old[f];
+            for (const f of ["u", "rd", "p", "v"]) if (old[f]) item[f] = old[f];
         }
         if (!item.p && (held ? held.has(lc) : old && old.p)) item.p = (old && old.p) || FI_PICTURES + encodeURIComponent(c) + "/icon";
         item.s = item.u ? "r" : (isPlaceholder(rec.n, c) ? "t" : "u");
@@ -207,6 +261,7 @@ async function build(prev, { timeoutMs = 8000, fresh = false } = {}) {
             furniindex: fiCat.status === "fulfilled" ? "ok" : "kept"
         },
         firstSeen,
+        originsNamed,
         changes: changes.slice(0, KEEP_CHANGES),
         items
     };

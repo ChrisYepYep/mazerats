@@ -59,8 +59,57 @@ async function handlePost(event) {
 const STALE_MS = 2 * 60 * 60 * 1000;
 let building = null;   // one build at a time per container
 
+/* ?views=<classname>: the pictures FurniIndex has of one furni, for the
+   picture viewer, when the list carries none (furni FurniIndex draws but has
+   no page for: about 2,000). The page can't ask FurniIndex itself, the
+   site's connect-src doesn't name it. Only classnames on the list are looked
+   up, so this is no open proxy; answers are cached a day at the CDN. */
+const FI_FURNIDATA = "https://api.furniindex.com/furnidata/";
+async function handleViews(cls) {
+    const headers = { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-Robots-Tag": "noindex" };
+    const state = await load();
+    const known = state && state.items && state.items.some(i => i.c === cls);
+    if (!known) return { statusCode: 404, headers: { ...headers, "Cache-Control": "no-store" }, body: JSON.stringify({ error: "Not on the list." }) };
+    let v = null;
+    try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 6000);
+        const res = await fetch(FI_FURNIDATA + encodeURIComponent(cls).replace(/%2A/g, "*"), {
+            headers: { "User-Agent": "Mozilla/5.0 (compatible; MazeRats/1.0; +https://mazerats.net)" }, signal: ctrl.signal
+        }).finally(() => clearTimeout(t));
+        if (res.ok) {
+            const vis = (await res.json()).visualizations || {};
+            const grid = g => {
+                if (!g || !g.available) return null;
+                const out = {};
+                for (const [s, st] of Object.entries(g.states || {})) {
+                    const rots = ((st && st.rotations) || g.rotations || []).map(Number).filter(Number.isFinite);
+                    if (rots.length) out[s] = rots;
+                }
+                return Object.keys(out).length ? out : null;
+            };
+            const L = grid(vis.large), S = grid(vis.small);
+            if (L || (vis.icon && vis.icon.available)) {
+                v = {};
+                if (L) v.L = L;
+                if (!S) v.S = null; else if (JSON.stringify(S) !== JSON.stringify(L)) v.S = S;
+                if (vis.icon && vis.icon.available) v.i = 1;
+            }
+        } else if (res.status !== 404) {
+            throw new Error("FurniIndex answered " + res.status);
+        }
+    } catch (e) {
+        return { statusCode: 502, headers: { ...headers, "Cache-Control": "no-store" }, body: JSON.stringify({ error: "FurniIndex didn't answer." }) };
+    }
+    return {
+        statusCode: 200,
+        headers: { ...headers, "Cache-Control": "public, max-age=3600", "Netlify-CDN-Cache-Control": "public, s-maxage=86400" },
+        body: JSON.stringify({ v })
+    };
+}
+
 function publicCopy(s) {
-    const { firstSeen, ...rest } = s;
+    const { firstSeen, originsNamed, ...rest } = s;
     return rest;
 }
 
@@ -69,6 +118,8 @@ exports.handler = async (event) => {
     if (event.httpMethod !== "GET") {
         return { statusCode: 405, headers: { ...SECURITY_HEADERS, Allow: "GET, POST" }, body: "" };
     }
+    const q = event.queryStringParameters || {};
+    if (q.views) return handleViews(q.views);
     let state = await load();
     if (!state || Date.now() - state.checkedAt > STALE_MS) {
         try {

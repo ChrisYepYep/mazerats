@@ -457,3 +457,95 @@
     .ec-added > summary { padding-right: 12px; padding-bottom: 42px; }
     .ec-pull { top: auto; bottom: 7px; right: auto; left: 12px; }
 }
+
+/* ---------- the picture viewer (17 Dec 2026) ---------- */
+.ec-zoom { cursor: zoom-in; }
+button.ec-pic { padding: 0; font: inherit; color: inherit; }
+button.ec-pic:hover, .ec-cart-pic.ec-zoom:hover, .ec-added-pic.ec-zoom:hover { border-color: var(--amber); }
+button.ec-pic:focus-visible { outline: 2px solid var(--amber-bright); outline-offset: 2px; }
+.ec-cart-pic.ec-zoom, .ec-added-pic.ec-zoom { border: 1px solid transparent; border-radius: 4px; }
+
+.ec-viewer {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--parchment);
+    width: min(620px, calc(100vw - 24px));
+    max-height: calc(100vh - 24px);
+    overflow: visible;
+}
+.ec-viewer::backdrop { background: rgba(5, 6, 7, 0.78); }
+.ec-viewer[open] { animation: ec-viewer-in 0.16s ease-out; }
+@keyframes ec-viewer-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+.chrome-window.ec-viewer-window { width: auto; margin: 0; }
+.ec-viewer-bar { position: relative; }
+.ec-viewer-x {
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    width: 26px; height: 26px; border-radius: 5px;
+    border: 1px solid var(--chrome-border); background: var(--wood-mid); color: var(--parchment);
+    font: 700 1.05rem/1 'Roboto', sans-serif; cursor: var(--cursor-pointer); z-index: 2;
+}
+.ec-viewer-x:hover { border-color: var(--amber-bright); color: var(--amber-bright); }
+.ec-viewer-frame {
+    padding: 14px; font-family: 'Roboto', sans-serif;
+    max-height: calc(100vh - 90px); overflow-y: auto; box-sizing: border-box;
+}
+.ec-v-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.ec-v-name { font-weight: 700; font-size: 1.05rem; color: var(--parchment); margin-bottom: 2px; }
+.ec-v-fi { text-decoration: none; white-space: nowrap; }
+.ec-v-stage {
+    position: relative;
+    min-height: 220px;
+    max-height: 56vh;
+    overflow: auto;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    border: 1px solid var(--chrome-border);
+    border-radius: 6px;
+    /* A soft check, so pale art and dark art both stand out. */
+    background-color: #1a1510;
+    background-image:
+        linear-gradient(45deg, #221b14 25%, transparent 25%, transparent 75%, #221b14 75%),
+        linear-gradient(45deg, #221b14 25%, transparent 25%, transparent 75%, #221b14 75%);
+    background-size: 24px 24px;
+    background-position: 0 0, 12px 12px;
+}
+.ec-v-img { image-rendering: pixelated; display: block; max-width: none; }
+.ec-v-wait {
+    position: absolute; inset: auto 0 10px; text-align: center;
+    font-size: 0.78rem; color: var(--parchment-dim);
+}
+.ec-v-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 10px; }
+.ec-v-group { display: flex; gap: 5px; flex-wrap: wrap; }
+.ec-v-shadow { font-size: 0.8rem; color: var(--parchment-dim); display: inline-flex; align-items: center; gap: 5px; cursor: var(--cursor-pointer); }
+.ec-v-shadow:has(input:disabled) { opacity: 0.45; cursor: default; }
+.ec-v-label { margin: 4px 0 6px; }
+.ec-v-label:empty { display: none; }
+.ec-v-thumbs {
+    list-style: none; margin: 0; padding: 0;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px;
+}
+.ec-v-thumb {
+    position: relative; width: 100%; height: 72px; padding: 4px;
+    display: grid; place-items: center;
+    background: var(--frame-bg); border: 1px solid var(--chrome-border); border-radius: 5px;
+    cursor: var(--cursor-pointer);
+}
+.ec-v-thumb img { max-width: 100%; max-height: 62px; image-rendering: pixelated; object-fit: contain; }
+.ec-v-thumb:hover { border-color: var(--amber); }
+.ec-v-thumb.is-on { border-color: var(--amber-bright); box-shadow: 0 0 0 1px var(--amber-bright) inset; }
+.ec-v-thumb span {
+    position: absolute; right: 3px; bottom: 2px;
+    font-size: 0.62rem; color: var(--parchment-dim);
+}
+.ec-v-foot {
+    display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-top: 10px; font-size: 0.76rem; color: var(--parchment-dim);
+}
+.ec-v-foot a { color: var(--amber-text, var(--amber)); }
+.ec-v-note {
+    margin: 10px 0 0; padding: 8px 10px; font-size: 0.78rem; line-height: 1.45;
+    background: var(--chrome-row); border: 1px solid var(--chrome-border); border-radius: 5px; color: var(--parchment-dim);
+}
+@media (prefers-reduced-motion: reduce) { .ec-viewer[open] { animation: none; } }

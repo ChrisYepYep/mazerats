@@ -293,7 +293,7 @@
                 const q = qtyOf(it.c);
                 return `<li class="ec-added-tile${q ? " in-cart" : ""}${justFound.has(it.c) ? " is-fresh" : ""}" data-c="${esc(it.c)}">
                     <button type="button" class="ec-added-find" data-find="${esc(it.c)}" title="Find ${esc(nameOf(it))} in the list">
-                        <span class="ec-added-pic">${pic(it, "ec-img-sm")}</span>
+                        <span class="ec-added-pic${it.p ? " ec-zoom" : ""}"${it.p ? ` data-zoom="${esc(it.c)}" title="Enlarge"` : ""}>${pic(it, "ec-img-sm")}</span>
                         <span class="ec-added-text"><span class="ec-added-name">${esc(nameOf(it))}</span><span class="ec-added-class">${esc(it.c)}</span></span>
                     </button>
                     <button type="button" class="ec-btn ec-btn-sm ec-added-add" data-add1="${esc(it.c)}" aria-label="Add one ${esc(nameOf(it))}">+1</button>
@@ -388,7 +388,7 @@
         if (it.s === "u") badges.push(`<span class="ec-badge ec-badge-u" title="${esc(STATUS.u.title)}">Not on FurniIndex</span>`);
         if (it.s === "t") badges.push(`<span class="ec-badge ec-badge-t" title="${esc(STATUS.t.title)}">Test / placeholder</span>`);
         if (isNew(it)) badges.push(`<span class="ec-badge ec-badge-new" title="Added ${esc(fmtDate(new Date(addedAt(it)).toISOString()))}">New</span>`);
-        if (it.fo) badges.push('<span class="ec-badge ec-badge-u" title="FurniIndex lists it, but Origins\' texts don\'t name it">Not in Origins\' texts</span>');
+        if (it.fo) badges.push('<span class="ec-badge ec-badge-u" title="Seen in the game by FurniIndex, but Habbo Origins\' own data gives it no name. The class name is FurniIndex\'s.">Unnamed by Habbo</span>');
         const facts = [];
         facts.push(it.k === "w" ? "Wall" : "Floor");
         if (it.x) facts.push(`${it.x}×${it.y}`);
@@ -397,7 +397,9 @@
         if (pop) facts.push(`<span class="ec-pop">On ${pop.lists.toLocaleString()} list${pop.lists === 1 ? "" : "s"}</span>`);
         if (it.u) facts.push(`<a href="${esc(it.u)}" target="_blank" rel="noopener">FurniIndex ↗</a>`);
         return `<li class="ec-row${q ? " in-cart" : ""}" data-c="${esc(it.c)}">
-            <div class="ec-pic">${pic(it, "ec-img")}</div>
+            ${it.p
+                ? `<button type="button" class="ec-pic ec-zoom" data-zoom="${esc(it.c)}" aria-label="Enlarge the picture of ${esc(nameOf(it))}" title="Enlarge">${pic(it, "ec-img")}</button>`
+                : `<div class="ec-pic">${pic(it, "ec-img")}</div>`}
             <div class="ec-info">
                 <div class="ec-name">${esc(nameOf(it))} ${badges.join(" ")}</div>
                 <button type="button" class="ec-class" data-copy="${esc(it.c)}" title="Copy the class name">${esc(it.c)}</button>
@@ -473,7 +475,7 @@
             const it = state.byClass.get(r.c);
             const gone = state.data && !it;
             return `<li class="ec-cart-row${gone ? " is-gone" : ""}" data-c="${esc(r.c)}">
-                <div class="ec-cart-pic">${it ? pic(it, "ec-img-sm") : '<span class="ec-img-sm ec-nopic">!</span>'}</div>
+                <div class="ec-cart-pic${it && it.p ? " ec-zoom" : ""}"${it && it.p ? ` data-zoom="${esc(it.c)}" title="Enlarge"` : ""}>${it ? pic(it, "ec-img-sm") : '<span class="ec-img-sm ec-nopic">!</span>'}</div>
                 <div class="ec-cart-info">
                     <div class="ec-cart-name">${esc(it ? nameOf(it) : r.c)}</div>
                     <div class="ec-cart-class">${esc(r.c)}${gone ? ' — <span class="ec-warn">Origins no longer names this</span>' : ""}</div>
@@ -636,6 +638,163 @@
         applyFilters();
     });
     els.more.addEventListener("click", () => { state.shown += PAGE; renderList(); });
+
+    /* ---------- the picture viewer ---------- */
+    /* Every picture FurniIndex has of a furni: it.v is { L: { state: [rotations] },
+       S: the small size's (absent = as L, null = none), i: icon }, from the list;
+       furni FurniIndex draws without a page of its own have none there, and
+       ecshop-data.js?views= asks FurniIndex for them (the page can't: the site's
+       connect-src doesn't name FurniIndex). Habbo publishes no furni pictures
+       for Origins, so FurniIndex's renders of the game's own art are the source. */
+    const PICS = "https://api.furniindex.com/furni/";
+    const viewer = {
+        el: $("ec-viewer"), img: $("ec-v-img"), stage: $("ec-v-stage"), wait: $("ec-v-wait"),
+        name: $("ec-v-name"), cls: $("ec-v-class"), fi: $("ec-v-fi"), sizes: $("ec-v-sizes"),
+        zooms: $("ec-v-zooms"), shadow: $("ec-v-shadow"), count: $("ec-v-count"), thumbs: $("ec-v-thumbs"),
+        dims: $("ec-v-dims"), open: $("ec-v-open"), note: $("ec-v-note"),
+        it: null, v: null, size: "large", pick: 0, zoom: 0, views: new Map()
+    };
+    const ZOOMS = [1, 2, 3, 4];
+    const SIZE_NAMES = { large: "Large", small: "Small", icon: "Icon" };
+    const picUrl = (c, size, r, s, shadow) => size === "icon"
+        ? PICS + encodeURIComponent(c) + "/icon"
+        : `${PICS}${encodeURIComponent(c)}/${size}/r${r}/s${s}${shadow ? "" : "/noshadow"}`;
+    // The way round a furni faces, as the game counts it.
+    const ROT_NAMES = { 0: "facing right", 2: "facing left", 4: "facing away left", 6: "facing away right" };
+
+    function viewsFor(size) {
+        const v = viewer.v;
+        if (!v) return [];
+        if (size === "icon") return v.i ? [{ r: null, s: null }] : [];
+        const g = size === "large" ? v.L : (v.S === undefined ? v.L : v.S);
+        const out = [];
+        for (const s of Object.keys(g || {}).sort((a, b) => a - b)) {
+            for (const r of g[s].slice().sort((a, b) => a - b)) out.push({ r, s: +s });
+        }
+        return out;
+    }
+
+    function viewerSizes() {
+        return ["large", "small", "icon"].filter(z => viewsFor(z).length);
+    }
+
+    function renderViewer() {
+        const it = viewer.it;
+        const sizes = viewerSizes();
+        if (!sizes.includes(viewer.size)) viewer.size = sizes[0] || "large";
+        const list = viewsFor(viewer.size);
+        if (viewer.pick >= list.length) viewer.pick = 0;
+        const cur = list[viewer.pick];
+        const states = new Set(list.map(x => x.s)).size;
+        const shadow = viewer.shadow.checked && viewer.size !== "icon";
+
+        viewer.sizes.innerHTML = sizes.map(z =>
+            `<button type="button" class="ec-chip${z === viewer.size ? " is-on" : ""}" data-size="${z}" aria-pressed="${z === viewer.size}">${SIZE_NAMES[z]}</button>`).join("");
+        const zoom = ZOOMS[viewer.zoom];
+        viewer.zooms.innerHTML = ZOOMS.map((z, i) =>
+            `<button type="button" class="ec-chip${i === viewer.zoom ? " is-on" : ""}" data-zoomto="${i}" aria-pressed="${i === viewer.zoom}">${z}×</button>`).join("");
+        viewer.shadow.disabled = viewer.size === "icon";
+
+        const src = cur ? picUrl(it.c, viewer.size, cur.r, cur.s, shadow) : it.p;
+        if (viewer.img.getAttribute("src") !== src) {
+            viewer.img.removeAttribute("style");
+            viewer.dims.textContent = "";
+            viewer.img.src = src;
+        } else sizeImg();
+        viewer.img.alt = `${nameOf(it)}${cur && cur.r != null ? ", " + (ROT_NAMES[cur.r] || "r" + cur.r) : ""}`;
+        viewer.open.href = src;
+
+        viewer.count.textContent = list.length > 1
+            ? `${list.length} pictures at this size${states > 1 ? ` · ${states} states` : ""}`
+            : "";
+        viewer.thumbs.hidden = list.length < 2;
+        viewer.thumbs.innerHTML = list.length < 2 ? "" : list.map((x, i) =>
+            `<li><button type="button" class="ec-v-thumb${i === viewer.pick ? " is-on" : ""}" data-pick="${i}" aria-pressed="${i === viewer.pick}"
+                title="${esc((ROT_NAMES[x.r] || "r" + x.r) + (states > 1 ? ", state " + x.s : ""))}">
+                <img src="${esc(picUrl(it.c, viewer.size === "icon" ? "large" : viewer.size, x.r, x.s, shadow))}" alt="" loading="lazy" decoding="async">
+                ${states > 1 ? `<span>${x.s}</span>` : ""}
+            </button></li>`).join("");
+    }
+
+    // Whole pixels only, so the art stays crisp at every zoom.
+    function sizeImg() {
+        const w = viewer.img.naturalWidth, h = viewer.img.naturalHeight;
+        if (!w) return;
+        const zoom = ZOOMS[viewer.zoom];
+        viewer.img.style.width = w * zoom + "px";
+        viewer.img.style.height = h * zoom + "px";
+        viewer.dims.textContent = `${w} × ${h} px${zoom > 1 ? `, shown at ${zoom}×` : ""}`;
+    }
+    viewer.img.addEventListener("load", () => { viewer.wait.hidden = true; sizeImg(); });
+    viewer.img.addEventListener("error", () => { viewer.wait.hidden = false; viewer.wait.textContent = "FurniIndex has no picture for this one."; viewer.dims.textContent = ""; });
+
+    async function openViewer(c) {
+        const it = state.byClass.get(c);
+        if (!it || !it.p) return;
+        Object.assign(viewer, { it, size: "large", pick: 0, v: it.v || viewer.views.get(c) || null });
+        viewer.zoom = 1;
+        viewer.shadow.checked = false;
+        viewer.name.textContent = nameOf(it);
+        viewer.cls.textContent = it.c;
+        viewer.cls.dataset.copy = it.c;
+        viewer.fi.hidden = !it.u;
+        if (it.u) viewer.fi.href = it.u;
+        viewer.note.hidden = true;
+        if (/^custom_book$|^writable_book$/.test(it.c)) {
+            viewer.note.hidden = false;
+            viewer.note.textContent = "Habbo's data has one class name for this book, with no colour versions: its look is chosen on the book itself in the game. The request is always " + it.c + ",1.";
+        }
+        viewer.wait.hidden = true;
+        viewer.img.removeAttribute("src");
+        renderViewer();
+        if (!viewer.el.open) viewer.el.showModal();
+        if (!viewer.v) {
+            viewer.wait.hidden = false;
+            viewer.wait.textContent = "Finding every picture…";
+            try {
+                const res = await fetch(DATA + "?views=" + encodeURIComponent(c));
+                const body = res.ok ? await res.json() : null;
+                if (body && body.v) viewer.views.set(c, body.v);
+                if (viewer.it === it) {
+                    viewer.v = (body && body.v) || null;
+                    renderViewer();
+                }
+            } catch (e) { /* the one picture we have still shows */ }
+            if (viewer.it === it && viewer.img.complete && viewer.img.naturalWidth) viewer.wait.hidden = true;
+        }
+    }
+
+    viewer.el.addEventListener("click", e => {
+        if (e.target === viewer.el) { viewer.el.close(); return; }      // the backdrop
+        const sz = e.target.closest("[data-size]");
+        if (sz) { viewer.size = sz.dataset.size; viewer.pick = 0; renderViewer(); return; }
+        const zm = e.target.closest("[data-zoomto]");
+        if (zm) { viewer.zoom = +zm.dataset.zoomto; renderViewer(); sizeImg(); return; }
+        const pk = e.target.closest("[data-pick]");
+        if (pk) { viewer.pick = +pk.dataset.pick; renderViewer(); return; }
+        if (e.target.closest("#ec-v-class")) {
+            navigator.clipboard.writeText(viewer.it.c).then(() => toast(`Copied ${viewer.it.c}`), () => {});
+        }
+    });
+    viewer.shadow.addEventListener("change", renderViewer);
+    $("ec-v-close").addEventListener("click", () => viewer.el.close());
+    viewer.el.addEventListener("keydown", e => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const n = viewsFor(viewer.size).length;
+        if (n < 2) return;
+        e.preventDefault();
+        viewer.pick = (viewer.pick + (e.key === "ArrowRight" ? 1 : n - 1)) % n;
+        renderViewer();
+    });
+    viewer.el.addEventListener("close", () => { viewer.it = null; });
+    // Any furni picture on the page opens the viewer, ahead of its row's own click.
+    document.addEventListener("click", e => {
+        const z = e.target.closest && e.target.closest("[data-zoom]");
+        if (!z || viewer.el.contains(z)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openViewer(z.dataset.zoom);
+    }, true);
 
     els.list.addEventListener("click", e => {
         const copy = e.target.closest("[data-copy]");
