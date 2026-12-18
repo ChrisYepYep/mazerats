@@ -316,6 +316,20 @@ body.wr-on > .site-footer { display: none !important; }
     color: var(--wr-dim);
 }
 #wr-app .wr-rail-group:first-child { margin-top: 2px; }
+
+/* Hiding the rail (18 Dec 2026, the owner's): the button at the left of the
+   top bar (js/warren-shell.js). Only beside the stage; under 860px the rail
+   is the strip along the top and the button isn't shown. */
+#wr-app .wr-rail-toggle { width: 32px; padding: 0; justify-content: center; flex: none; }
+#wr-app .wr-rail-toggle[hidden] { display: none; }
+#wr-app .wr-rail-toggle svg { width: 18px; height: 18px; }
+#wr-app .wr-rail-toggle .wr-rail-pane { fill: currentColor; stroke: none; opacity: 0.55; }
+#wr-app .wr-rail-toggle[aria-expanded="false"] .wr-rail-pane { opacity: 0; }
+@media (min-width: 861px) {
+    #wr-app.wr-rail-off .wr-body { grid-template-columns: minmax(0, 1fr); }
+    #wr-app.wr-rail-off .wr-rail { display: none; }
+}
+@media (max-width: 860px) { #wr-app .wr-rail-toggle { display: none; } }
 #wr-app .wr-rail .chrome-nav-btn {
     all: unset;
     box-sizing: border-box;
@@ -2053,8 +2067,17 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
 }
 
 /* Flowcharts (16 Dec 2026): the editor page in a frame, filling the panel's height. */
-#wr-app .wr-ui.fc-panel .fc-frame-box { height: calc(100vh - 240px); height: calc(100dvh - 240px); min-height: 480px; border: 1px solid var(--wr-line); border-radius: var(--wr-radius); overflow: hidden; background: var(--wr-bg); }
-#wr-app .wr-ui.fc-panel .fc-frame { display: block; width: 100%; height: 100%; border: 0; }
+/* The whole of the stage since 18 Dec 2026 (the owner's): it stopped at the
+   other sections' 1240px, so a bigger window gave it no more room. */
+#wr-app .wr-stage > .admin-panel.fc-panel { max-width: none; }
+#wr-app .wr-stage > .admin-panel.fc-panel:not([hidden]) { flex: 1 0 auto; display: flex; flex-direction: column; }
+#wr-app .wr-stage:has(> .fc-panel:not([hidden])) { padding: 12px 14px 14px; }
+#wr-app .wr-ui.fc-panel .admin-panel-head { margin: 0 0 10px; padding: 0 0 10px; }
+#wr-app .wr-ui.fc-panel .admin-panel-head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+#wr-app .wr-ui.fc-panel .admin-panel-head .admin-hint { margin: 0; max-width: none; }
+#wr-app .wr-ui.fc-panel .fc-frame-box { position: relative; flex: 1 0 auto; min-height: 480px; border: 1px solid var(--wr-line); border-radius: var(--wr-radius); overflow: hidden; background: var(--wr-bg); }
+#wr-app .wr-ui.fc-panel .fc-frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; }
+@media (max-width: 860px) { #wr-app .wr-ui.fc-panel .fc-frame-box { min-height: calc(100dvh - 190px); } }
 
 /* Image Hosting (16 Dec 2026; js/admin-hosting.js). */
 #wr-app .wr-ui .ih-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 10px; background: var(--wr-panel); border: 1px solid var(--wr-line); border-radius: var(--wr-radius); }

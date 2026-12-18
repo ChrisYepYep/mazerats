@@ -14,7 +14,8 @@
 
    A MAP is { id, title, nodes, edges, rev, createdAt/By, updatedAt/By }.
    A node is { id, type, x, y, name, rooms, teleIn, teleOut, checked, notes,
-   color? }; an edge { id, from, to, label }. Both are rebuilt field by field
+   color? }; an edge { id, from, to, label, via? }, via being the points
+   its line was dragged through, [[x, y], ...]. Both are rebuilt field by field
    here, the same limits as the editor's clean(). */
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, usernameFromToken, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
@@ -42,6 +43,12 @@ function cleanNode(n) {
     return out;
 }
 
+// Up to 12 [x, y] points (MAX_VIA in js/flowcharts.js); none, and the arrow finds its own way.
+function cleanVia(v) {
+    if (!Array.isArray(v)) return [];
+    return v.filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).slice(0, 12).map(p => [coord(p[0]), coord(p[1])]);
+}
+
 function shape(body) {
     const id = String(body.id || "");
     if (!ID.test(id)) return "Missing map id";
@@ -59,7 +66,8 @@ function shape(body) {
         const eid = String(e.id || ""), from = String(e.from || ""), to = String(e.to || "");
         if (!ID.test(eid) || eids.has(eid) || !ids.has(from) || !ids.has(to)) continue;
         eids.add(eid);
-        edges.push({ id: eid, from, to, label: str(e.label, 40) });
+        const via = cleanVia(e.via);
+        edges.push({ id: eid, from, to, label: str(e.label, 40), ...(via.length ? { via } : {}) });
     }
     return { id, title: str(body.title, 60).trim() || "Untitled map", nodes, edges };
 }

@@ -10,7 +10,10 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 var(--font);display:flex;flex-direction:column;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 var(--font);display:flex;flex-direction:column;overflow:hidden;
+/* clicks and drags never pick up the page's words (18 Dec 2026); boxes you type in still can */
+user-select:none;-webkit-user-select:none}
+input,textarea{user-select:text;-webkit-user-select:text}
 button,input,select,textarea{font:inherit;color:inherit}
 button{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 12px;min-height:36px;cursor:pointer;white-space:nowrap}
 button:hover{border-color:var(--grey)}
@@ -30,15 +33,17 @@ header select{width:auto;max-width:240px}
 main{flex:1;display:flex;min-height:0}
 #stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab;
 background-color:var(--bg);background-image:radial-gradient(var(--dot) 1.2px,transparent 1.3px)}
-#stage.panning{cursor:grabbing}
+#stage.panning,#stage.bending,#stage.bending *{cursor:grabbing!important}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 #wires{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 #wires path.w{fill:none;stroke:var(--grey);stroke-width:2.2}
-#wires path.hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
-#wires g.on path.w{stroke:var(--sel);stroke-width:3}
+#wires path.hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:grab}
+#wires g[data-e]:hover path.w{stroke:var(--ink)}
+#wires circle.via{fill:var(--sel);stroke:var(--bg);stroke-width:2;pointer-events:all;cursor:grab}
+#wires g.on path.w,#wires g.on[data-e]:hover path.w{stroke:var(--sel);stroke-width:3}
 #wires text{font:600 13px var(--font);fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:5px}
 #wires path.temp{fill:none;stroke:var(--sel);stroke-width:2;stroke-dasharray:6 5}
-.node{position:absolute;width:230px;border-radius:12px;border:2px solid var(--grey);background:var(--greyf);padding:10px 12px 10px;cursor:move;user-select:none;-webkit-user-select:none}
+.node{position:absolute;width:240px;border-radius:12px;border:2px solid var(--grey);background:var(--greyf);padding:10px 12px 10px;cursor:move;user-select:none;-webkit-user-select:none}
 .node.ok{border-color:var(--green);background:var(--greenf)}
 .node.loose{border-color:var(--amber);background:var(--amberf)}
 .node.hub{border-color:var(--grey);background:var(--greyf)}
@@ -54,6 +59,14 @@ background-color:var(--bg);background-image:radial-gradient(var(--dot) 1.2px,tra
 .chip{font-size:12px;font-weight:600;border-radius:99px;padding:1px 8px;background:var(--bg);border:1px solid var(--line)}
 .chip.warn{background:var(--amber);border-color:var(--amber);color:#2a1d00}
 .chip.okc{color:var(--green);border-color:var(--green)}
+/* Checked or not: a tick box on the block itself */
+.chip.tick{display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 6px;cursor:pointer}
+.chip.tick:hover{border-color:var(--ink);color:var(--ink)}
+.chip.tick i{width:13px;height:13px;border:1.5px solid currentColor;border-radius:4px;flex:none;position:relative}
+.chip.tick.okc i{background:var(--green);border-color:var(--green)}
+.chip.tick.okc i::after{content:"";position:absolute;left:3px;top:0;width:3px;height:7px;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
+aside label.tickrow{display:flex;align-items:center;gap:10px;margin:12px 0 4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:14px;cursor:pointer}
+aside label.tickrow input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--green);cursor:pointer}
 .h{position:absolute;width:22px;height:22px;border-radius:50%;background:var(--sel);color:#fff;display:flex;align-items:center;justify-content:center;font:800 16px/1 var(--font);cursor:crosshair;opacity:0;transition:opacity .12s}
 .h.right{right:-12px;top:calc(50% - 11px)}.h.bottom{bottom:-12px;left:calc(50% - 11px)}
 .node:hover .h,.node.on .h{opacity:1}

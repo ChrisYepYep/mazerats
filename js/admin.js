@@ -3337,7 +3337,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const f = document.createElement("iframe");
             f.className = "fc-frame";
             f.title = "Flowcharts editor";
-            f.src = "flowcharts.html?v=1";
+            f.src = "flowcharts.html?v=2";
             box.appendChild(f);
         },
         activity: () => loadActivity(),

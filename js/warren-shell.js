@@ -101,6 +101,28 @@
         window.addEventListener("online", sayNet);
         window.addEventListener("offline", sayNet);
         sayNet();
+
+        /* Hiding the rail of sections (18 Dec 2026, the owner's), kept in this
+           browser. The button shows only while signed in, as the rail does. */
+        const app = $("wr-app"), toggle = $("wr-rail-toggle"), RAIL = "warren_rail_hidden";
+        if (app && toggle) {
+            let off = false;
+            try { off = localStorage.getItem(RAIL) === "1"; } catch (e) { /* storage blocked: shown */ }
+            const drawRail = () => {
+                app.classList.toggle("wr-rail-off", off);
+                toggle.setAttribute("aria-expanded", String(!off));
+                toggle.title = off ? "Show the sections panel" : "Hide the sections panel";
+                toggle.setAttribute("aria-label", "Sections panel");
+                toggle.hidden = !content || content.style.display === "none";
+            };
+            toggle.addEventListener("click", () => {
+                off = !off;
+                try { if (off) localStorage.setItem(RAIL, "1"); else localStorage.removeItem(RAIL); } catch (e) { /* this visit only */ }
+                drawRail();
+            });
+            if (content) new MutationObserver(drawRail).observe(content, { attributes: true, attributeFilter: ["style"] });
+            drawRail();
+        }
     }
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

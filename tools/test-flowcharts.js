@@ -159,6 +159,12 @@ const node = (id, extra) => ({ id, type: "chain", x: 0, y: 0, name: id, ...extra
     assert.strictEqual(r.body.nodes[2].notes, "a\nb");
     assert.deepStrictEqual(r.body.edges.map(e => e.id), ["e1", "e5"], "repeated ids, bad ids and arrows to missing blocks left out");
     assert.strictEqual(r.body.edges[0].label.length, 40);
+    r = await call("PUT", {}, { id: "m6", _baseRev: null, nodes: [node("a"), node("b")], edges: [
+        { id: "e1", from: "a", to: "b", via: [[10.4, 20], ["x", 5], null, [30], [1e9, -40], [null, 3]] },
+        { id: "e2", from: "b", to: "a", via: Array.from({ length: 30 }, (_, i) => [i, i]) }, { id: "e3", from: "b", to: "a", via: "no" }] });
+    assert.deepStrictEqual(r.body.edges[0].via, [[10, 20], [1e6, -40]], "only whole points are kept");
+    assert.strictEqual(r.body.edges[1].via.length, 12, "at most 12 points");
+    assert.ok(!("via" in r.body.edges[2]), "an arrow with none has no via");
     console.log("blocks and arrows rebuilt: ok");
 
     /* limits and shape */
