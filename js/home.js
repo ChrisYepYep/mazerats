@@ -3004,7 +3004,9 @@ document.addEventListener("DOMContentLoaded", () => {
     // The guides arrive on their own request; a log already on screen
     // redraws to include them — in place (10 Oct 2026), as any render
     // nobody asked for must, so a reader part-way down keeps their place.
-    if (window.Guides) Guides.onLoad(() => { if (showWhatsNew) renderInPlace(); });
+    // The opening view too (18 Dec 2026): a pinned guide that landed after the
+    // cards were drawn was left off Recently added.
+    if (window.Guides) Guides.onLoad(() => { if (showWhatsNew || showOpening) renderInPlace(); });
 
     /* ARTICLES (2 Nov 2026, the owner's), in the log as entries of their own
        kind with their own label, "Article": each published article once, on
