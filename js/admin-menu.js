@@ -34,14 +34,14 @@
         ["guides", "Guides", "archive"], ["articles", "Articles", "archive"], ["hallway", "The Hallway", "archive"], ["missing-pieces", "Missing Pieces", "archive"],
         ["guess", "Guess the Maze", "games"], ["odd", "Odd One Out", "games"], ["fallin-furni", "Fallin' Furni", "games"],
         ["pura", "Pura Panic", "games"], ["scout", "Scout's Trail", "games"], ["leaderboards", "Leaderboards", "games"],
-        ["review", "Year in Review (from 21 December)", "loose"], ["profile", "Your Profile", "loose"], ["alt-codes", "Alt Codes (never on a phone)", "loose"]
+        ["review", "Year in Review", "loose"], ["profile", "Your Profile", "loose"], ["alt-codes", "Alt Codes (never on a phone)", "loose"]
     ].map(([id, name, home]) => ({ id, name, home }));
     const NAME = Object.fromEntries(ROWS.map(r => [r.id, r.name]));
     /* Rows that are Admins only until a saved layout places them (2 Nov
        2026, the owner's: the Articles row, "ADMIN-ONLY for now"), as the
        homepage reads them (ADMINS_FIRST in js/home.js). A layout from before
        the row existed does not place it, so it reads here as Admins only. */
-    const ADMINS_FIRST = ["articles", "hallway"];
+    const ADMINS_FIRST = ["articles", "hallway", "review"];
     const isFold = id => Object.prototype.hasOwnProperty.call(FOLDS, id);
 
     const $ = id => document.getElementById(id);

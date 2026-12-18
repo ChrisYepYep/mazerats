@@ -587,9 +587,9 @@
         if (popAsked) return;
         popAsked = true;
         const link = document.createElement("link");
-        link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=1";
+        link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=2";
         // Its window is laid out by its sheet: without it, no pop-up.
-        link.onload = () => { const s = document.createElement("script"); s.src = "/js/xmas-popup.js?v=1"; document.head.appendChild(s); };
+        link.onload = () => { const s = document.createElement("script"); s.src = "/js/xmas-popup.js?v=2"; document.head.appendChild(s); };
         document.head.appendChild(link);
     }
     document.addEventListener("mazerats:skin-changed", christmasPopup);

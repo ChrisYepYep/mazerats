@@ -12531,24 +12531,23 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /* THE YEAR IN REVIEW (18 Dec 2026, the owner's): the light show from the
        Christmas pop-up (js/xmas-popup.js), by its menu row and at /review2026,
-       The row is there from 21 December on, and before that for a checked admin
-       only; the address works for anybody who has it from the start (the
-       owner's, to share it with people first). The row starts it at once, so the music
+       The row is Shown, Admins only or Hidden in the Warren's menu card and
+       nothing else decides it, no date (the owner's: "i'll just toggle it when
+       ready"); the address works for anybody who has it (the owner's, to share
+       it with people first). The row starts it at once, so the music
        is begun here, inside the press itself: Safari would not let it play once
        the script had been fetched. The address opens its window, whose button
        is the press. */
-    const REVIEW_FROM = new Date(2026, 11, 21);
-    const reviewLive = () => (window.SkinWear && SkinWear.today ? SkinWear.today() : new Date()) >= REVIEW_FROM;
     let reviewLoading = null;
     function loadYearReview() {
         if (window.XmasPopup) return Promise.resolve();
         if (!reviewLoading) {
             reviewLoading = new Promise((resolve, reject) => {
                 const link = document.createElement("link");
-                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=1";
+                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=2";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/xmas-popup.js?v=1")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/xmas-popup.js?v=2")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
@@ -13176,7 +13175,7 @@ document.addEventListener("DOMContentLoaded", () => {
        anywhere, as if it were in `admins`; the Warren's menu card shows it
        as "Admins only" (js/admin-menu.js), and once a layout saved there
        places it, that layout decides, Shown included. */
-    const ADMINS_FIRST = ["articles", "hallway"];
+    const ADMINS_FIRST = ["articles", "hallway", "review"];
     /* Once the Warren's switch says Live, the Hallway's row is everybody's, placed or not */
     const adminsFirstNow = () => ADMINS_FIRST.filter(id => !(id === "hallway" && hallwayState === "live"));
     function applyMenuLayout(entries) {
@@ -13511,14 +13510,14 @@ document.addEventListener("DOMContentLoaded", () => {
             // The end of the GAMES fold: what follows sits on its own, at
             // the foot of the menu.
             { endGroup: true },
-            // The year's light show (18 Dec 2026, the owner's), from 21 December; before then an admin's to look at.
-            ...(reviewLive() || adminVerifiedNow() ? [{
+            // The year's light show (18 Dec 2026, the owner's). Who sees it is the Warren's menu card's (see ADMINS_FIRST).
+            {
                 name: "Year in Review",
-                state: reviewLive() ? "Our 2026, in lights" : "From 21 December (admins only)",
+                state: "Our 2026, in lights",
                 badge: "",
                 on: false,
                 run: () => window.openYearReview()
-            }] : []),
+            },
             /* Your Profile, on its own between the GAMES fold and Alt Codes
                (4 Oct 2026, the owner's): it is about the player across the
                whole site — mazes, games and badges — not one more archive

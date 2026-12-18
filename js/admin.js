@@ -11343,7 +11343,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (btn.classList.contains("active")) return;
         const on = btn.dataset.oneMore === "1";
         if (on && oneMoreDirty()) { oneMoreStatus.textContent = "Save the names first, then switch it on."; oneMoreStatus.style.display = "block"; return; }
-        saveOneMore({ oneMoreOn: on }, on ? "On. It plays after the year in review, from 21 December." : "Off. The show ends with the year in review.");
+        saveOneMore({ oneMoreOn: on }, on ? "On. It plays at the end of the year in review." : "Off. The show ends with the year in review.");
     }));
     if (oneMoreSave) oneMoreSave.addEventListener("click", () => saveOneMore({ oneMoreHosts: oneMoreBox.value.split(/\r?\n/).map(n => n.trim()).filter(Boolean) }, "Names saved."));
 

@@ -1,5 +1,5 @@
 /* "One more thing..." (netlify/functions/settings.js, 18 Dec 2026) against an in-memory database: nothing here
-   reaches the real one. The names stay out of visitors' answers until 21 December.
+   reaches the real one. The switch alone decides whether a visitor is sent the names, whatever the date.
    node tools/test-one-more.js */
 "use strict";
 const Module = require("module"), path = require("path"), assert = require("assert");
@@ -38,17 +38,19 @@ const OFF = { on: false, hosts: [] };
     r = await call("PUT", { oneMoreOn: true });
     assert.strictEqual(r.body.oneMore.on, true);
     r = await call("GET", null, "");
-    assert.deepStrictEqual(r.body.oneMore, OFF, "kept from visitors on the 19th"); assert.ok(!r.text.includes("HostOne"));
+    assert.deepStrictEqual(r.body.oneMore, { on: true, hosts: ["HostOne", "HostTwo", "bThree"] }, "on is on for a visitor on the 19th");
     r = await call("GET", null, "admin");
     assert.strictEqual(r.body.oneMore.hosts.length, 3, "the Warren sees them"); assert.match(JSON.stringify(r.headers), /no-store/);
     assert.strictEqual((await call("PUT", { oneMoreHosts: [] })).status, 400, "not emptied while on");
-    for (const [d, h, seen] of [[20, 9, false], [20, 11, true], [21, 12, true], [25, 20, true], [40, 11, true]]) {
-        day = Date.UTC(2026, 11, d, h);
-        assert.strictEqual((await call("GET", null, "")).body.oneMore.on, seen, `the ${d}th at ${h}`);
+    for (const on of [true, false]) {
+        await call("PUT", { oneMoreOn: on });
+        for (const d of [1, 20, 25, 40, 200]) {
+            day = Date.UTC(2026, 11, d, 12);
+            r = await call("GET", null, "");
+            assert.strictEqual(r.body.oneMore.on, on, `${on ? "on" : "off"}, December ${d}`);
+            assert.strictEqual(r.text.includes("HostOne"), on, "the names go out only while it is on");
+        }
     }
-    day = Date.UTC(2026, 11, 24, 12);
-    await call("PUT", { oneMoreOn: false });
-    r = await call("GET", null, ""); assert.deepStrictEqual(r.body.oneMore, OFF, "off on the day"); assert.ok(!r.text.includes("HostOne"));
     assert.deepStrictEqual((await call("PUT", { oneMoreHosts: [] })).body.oneMore, OFF);
     console.log("one more thing: ok");
 })().catch(e => { console.error(e); process.exit(1); });

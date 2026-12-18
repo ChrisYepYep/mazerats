@@ -109,15 +109,14 @@ const DEFAULT_HALLWAY_STATE = "hidden";
 /* "ONE MORE THING..." (18 Dec 2026, the owner's; js/xmas-popup.js): the new EC
    hosts announced after the Christmas show, on or off in the Warren. Kept in
    the settings and nowhere in the code, which is public. A visitor is given
-   the names only while it is on and the show has gone live somewhere, on 21
-   December; before that only the Warren is, so it can be switched on early
-   without giving the surprise away. */
-const ONE_MORE_MAX = 8, ONE_MORE_NAME = 24, ONE_MORE_FROM = Date.UTC(2026, 11, 20, 10);
+   the names only while it is on, and nothing else decides it: no date (the
+   owner's: it "should always play if its switched on"). */
+const ONE_MORE_MAX = 8, ONE_MORE_NAME = 24;
 const oneMoreHosts = (doc) => (doc && Array.isArray(doc.oneMoreHosts) ? doc.oneMoreHosts.filter(n => typeof n === "string" && n) : []);
 function oneMoreOf(doc, admin) {
     const hosts = oneMoreHosts(doc), on = !!(doc && doc.oneMoreOn === true) && hosts.length > 0;
     if (admin) return { on, hosts };
-    return on && Date.now() >= ONE_MORE_FROM ? { on, hosts } : { on: false, hosts: [] };
+    return on ? { on, hosts } : { on: false, hosts: [] };
 }
 const hallwayXmasOf = (doc) => !!(doc && doc.hallwayXmas === true);
 const hallwayState = (doc) => (doc && VALID_HALLWAY_STATES.includes(doc.hallwayState)) ? doc.hallwayState : DEFAULT_HALLWAY_STATE;
@@ -357,7 +356,7 @@ const MENU_ROWS = {
     // "hallway" (7 Nov 2026): the same, the admin-only row for The Hallway; js/admin-menu.js offers it, so it must pass here.
     archive: ["home", "mazes", "events", "timeline", "furni", "whats-new", "guides", "articles", "hallway", "missing-pieces"],
     games: ["guess", "odd", "fallin-furni", "pura", "scout", "leaderboards"],
-    // "review" (18 Dec 2026): the Year in Review, which js/home.js shows from 21 December.
+    // "review" (18 Dec 2026): the Year in Review, for admins until a layout places it (ADMINS_FIRST in js/home.js).
     loose: ["review", "profile", "alt-codes"]
 };
 const MENU_ALL = [].concat(MENU_ROWS.archive, MENU_ROWS.games, MENU_ROWS.loose);

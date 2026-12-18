@@ -588,8 +588,8 @@ const FIXED_PAGES = {
     review2026: {
         title: "Our 2026 in Review",
         description: "A year of Habbo Origins mazes and events, written across the night sky in lights. Sound on!",
-        image: "og-review2026.png",
-        alt: "The words Our Year in Review made of points of light in a starry night sky, with searchlights shining up from below"
+        image: "og-review2026.png?v=2",
+        alt: "OUR YEAR IN REVIEW, 2026, mazerats.net: the 2026 in large figures filled with rooms from the year's mazes, on a starry night sky with searchlights"
     },
     /* Fallin' Furni (25 Oct 2026), a window on the homepage now: the card
        its own page always had, its words and its picture. Those words

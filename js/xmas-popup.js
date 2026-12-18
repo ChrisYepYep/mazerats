@@ -25,7 +25,10 @@
    time, and XmasPopup.review() plays the show.
 
    THE SHOW ALSO HAS A MENU ROW (Year in Review) AND AN ADDRESS, /review2026
-   (js/home.js, openYearReview), both from 21 December on. The address opens
+   (js/home.js, openYearReview). No dates on it (the owner's): the row is
+   Shown, Admins only or Hidden in the Warren's menu card, and this pop-up's
+   button plays the show only while the row is Shown, plain fireworks
+   otherwise. The address always plays it, so it can be shared first. It opens
    the same window with a Start button, as a browser plays no sound until
    something is pressed. */
 (function () {
@@ -177,7 +180,7 @@
         document.addEventListener("keydown", onKey, true);
         hangLights();
         // The year in review's pages and first pictures, so the button has them ready.
-        if (W.fireworks) getReview(W.link).then((R) => { if (R) fetchPics(R, 0, 3); });
+        if (W.fireworks) getReview().then((R) => { if (R) fetchPics(R, 0, 3); });
         win.focus({ preventScroll: true });
     }
 
@@ -228,9 +231,8 @@
        with it (LAMPS, below). line is said by the cards and not by the
        drones. not: ones the archive dates to the year that were not in it.
 
-       REVIEW.year only: another Christmas, or no archive to read, and the
-       button sets off plain fireworks as it first did. For next year's, write
-       its scenes and change the year. */
+       No archive to read, and the button sets off plain fireworks as it first
+       did. For next year's, write its scenes and change the year. */
     const REVIEW = {
         year: 2026,
         not: ["the-nuts-with-friends-maze", "the-great-holiday-duck-out"],
@@ -280,9 +282,8 @@
     // Names carry the hotel's odd glyphs, which only its own font draws.
     const plain = (s) => String(s || "").replace(/[ªÕ*]/g, "").replace(/\[\s*\]/g, "").replace(/\s+/g, " ").trim();
     let reviewAsked = null;
-    // byLink: asked for by its menu row or its address, which go on working after the year is out.
-    function getReview(byLink) {
-        if ((!byLink && today().getFullYear() !== REVIEW.year) || typeof Api === "undefined" || !Api.getRooms || !Api.getEvents) return Promise.resolve(null);
+    function getReview() {
+        if (typeof Api === "undefined" || !Api.getRooms || !Api.getEvents) return Promise.resolve(null);
         if (!reviewAsked) reviewAsked = Promise.all([Api.getRooms(), Api.getEvents()]).then(([rooms, events]) => {
             const find = { maze: rooms || [], event: events || [] }, of = (v) => String(v || "").startsWith(REVIEW.year + "-");
             const scenes = REVIEW.scenes.map((s) => ({
@@ -308,18 +309,25 @@
     const fetchPics = (R, from, n) => R.scenes.slice(from, from + n).forEach((s) => s.cards.forEach((c) => { fetchPic(c.title); c.pics.forEach((p) => fetchPic(p.src)); }));
     const RAT = "/assets/img/review-santa-rat.png", EC = "/assets/img/review-ec.png";
     /* The new EC hosts to announce after it all, or null: switched on, and
-       named, in the Warren (oneMoreOf in netlify/functions/settings.js, which
-       keeps the names from everyone else until the day). An admin looking at
-       another date asks with their own sign-in, and so is told early. */
-    function getMore() {
-        const ask = () => {
-            let token = "";
-            try { token = previewing() || today() < new Date(REVIEW.year, 11, 21) ? localStorage.getItem("mazerats_admin_token") || "" : ""; } catch (e) { /* private mode */ }
-            if (token) return fetch("/.netlify/functions/settings?fresh=" + Date.now(), { headers: { "x-admin-token": token } }).then((r) => r.json());
-            return typeof Api !== "undefined" && Api.getSiteSettings ? Api.getSiteSettings() : Promise.resolve(null);
-        };
-        return Promise.race([ask(), new Promise((ok) => setTimeout(ok, 1800))])
-            .then((s) => { const o = s && s.oneMore; return o && o.on && Array.isArray(o.hosts) && o.hosts.length ? o.hosts.slice(0, 8).map(String) : null; }, () => null);
+       named, in the Warren (oneMoreOf in netlify/functions/settings.js). That
+       switch alone decides it, whatever the date. */
+    function moreOf(s) {
+        const o = s && s.oneMore;
+        return o && o.on === true && Array.isArray(o.hosts) && o.hosts.length ? o.hosts.slice(0, 8).map(String) : null;
+    }
+    // Is the menu row Shown? As js/home.js reads the layout: placed nowhere, it is the admins' (ADMINS_FIRST there).
+    function rowShown(s) {
+        const l = s && s.menuLayout, has = (list) => Array.isArray(list) && list.includes("review");
+        if (!l || has(l.hidden) || has(l.admins)) return false;
+        return has(l.top) || Object.values(l.folds || {}).some(has);
+    }
+    /* The Warren's switches as they are now, not as they were when the page was
+       opened, so one just switched off does not play in a tab left open. Given
+       long enough for a phone on a slow line: too short a wait lost the ending. */
+    function switches() {
+        const now = fetch("/.netlify/functions/settings?fresh=" + Math.floor(Date.now() / 10000)).then((r) => { if (!r.ok) throw new Error("settings " + r.status); return r.json(); })
+            .catch(() => (typeof Api !== "undefined" && Api.getSiteSettings ? Api.getSiteSettings() : null));
+        return Promise.race([now, new Promise((ok) => setTimeout(() => ok(null), 8000))]).catch(() => null);
     }
 
     // ---------- the light show ----------
@@ -592,8 +600,12 @@ void main() {
         if (song && !begun) { song.volume = 0; const p = song.play(); if (p) p.then(() => { if (!song.wanted) song.pause(); }, () => {}); }
         let gone = false;
         const instead = () => { leaveAddress(); if (air) air.close(); fireworks(); };
-        const late = setTimeout(() => { gone = true; instead(); }, link ? 9000 : 2500);     // a slow archive does not hold the button up
-        Promise.all([getReview(link), getMore()]).then(([R, more]) => { if (gone) return; clearTimeout(late); if (R) review(R, song, more, air); else instead(); });
+        const late = setTimeout(() => { gone = true; instead(); }, link ? 9000 : 5000);     // a slow archive does not hold the button up
+        Promise.all([getReview(), switches()]).then(([R, s]) => {
+            if (gone) return;
+            clearTimeout(late);
+            if (R && (link || previewing() || rowShown(s))) review(R, song, moreOf(s), air); else instead();
+        });
     }
 
     /* The stops, and when each starts in the music (seconds). The quiet
