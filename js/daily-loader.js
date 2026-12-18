@@ -75,7 +75,7 @@
                would open onto rounds it has no pictures for.
                v=5 (2 Nov 2026): the streak strip, which needs daily.js's
                Daily.streakStrip; both games and daily.js moved together. */
-            src: "js/guess.js?v=10",
+            src: "js/guess.js?v=11",
             open: "openGuessGame",
             overlay: "guess-overlay",
             win: "guess-window",
@@ -86,7 +86,7 @@
             body: "guess-deck"
         },
         odd: {
-            src: "js/oddoneout.js?v=9",
+            src: "js/oddoneout.js?v=10",
             open: "openOddOneOut",
             overlay: "odd-overlay",
             win: "odd-window",
@@ -115,7 +115,13 @@
             const tag = document.createElement("script");
             tag.src = game.src;
             tag.async = true;
-            tag.onload = resolve;
+            tag.onload = () => {
+                resolve();
+                /* Said aloud (18 Dec 2026, the bug scan): the opening view's
+                   tiles and an open side menu read today's progress from the
+                   game's file, and can be drawn before it is here (js/home.js). */
+                try { document.dispatchEvent(new CustomEvent("mazerats:daily-loaded", { detail: { game: name } })); } catch (e) { /* an old browser: next draw */ }
+            };
             tag.onerror = () => reject(new Error("could not load " + game.src));
             document.head.appendChild(tag);
         }).catch(err => {

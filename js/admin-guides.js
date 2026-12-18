@@ -149,9 +149,13 @@
     /* Counted, so a read still out when the account changed (see reset)
        is dropped rather than drawing the last account's guides. */
     let loadGen = 0;
+    let readOut = 0;            // the read still out, by its number (see spotlightSwitched)
+    // The Controls' spotlight lists hold copies of these (18 Dec 2026, the bug scan).
+    const tellControls = () => { if (window.AdminSpotlight && window.AdminSpotlight.changed) window.AdminSpotlight.changed(); };
 
     async function load() {
         const gen = ++loadGen;
+        readOut = gen;
         listEl.innerHTML = '<p class="admin-empty">Loading…</p>';
         try {
             /* &retired=1 (28 Sept 2026): the deleted guides' addresses come
@@ -161,6 +165,7 @@
                and is read as it always was. */
             const data = await call(`${URL_}?full=1&retired=1`, "GET");
             if (gen !== loadGen) return;
+            readOut = 0;
             if (Array.isArray(data)) {
                 guides = data;
             } else {
@@ -171,6 +176,7 @@
             renderStarter();
         } catch (err) {
             if (gen !== loadGen) return;
+            readOut = 0;
             if (sessionGone(err)) {
                 // The sign-in box is up; what is left here once it is done
                 // is a way to try the list again, not a "Loading…" forever.
@@ -220,6 +226,7 @@
         starterEl.querySelectorAll("button").forEach(x => { x.disabled = true; });
         try {
             await call(URL_, "POST", { ...window.GUIDES_STARTER, status: b.dataset.starter });
+            tellControls();
             await load();
         } catch (err) {
             if (sessionGone(err)) return;
@@ -270,6 +277,7 @@
         deletesOut.add(g.id);
         try {
             await call(`${URL_}?id=${encodeURIComponent(g.id)}`, "DELETE");
+            tellControls();
             /* The server deletes only the record; its pictures are cleared
                here (see netlify/functions/guides.js). If the guide was open
                in the form, that includes the pictures uploaded in this edit
@@ -1034,6 +1042,7 @@
                 delete body.id;
                 saved = await call(URL_, "POST", body);
             }
+            tellControls();
             // Pictures the guide no longer uses: the ones it had before and
             // the ones uploaded this time, less whatever the saved copy keeps.
             const keep = keysIn(saved);
@@ -1442,6 +1451,35 @@
             if (!saving) return false;
             showError("Still saving - wait for it to finish.");
             return true;
+        },
+        /* Switched on or off in Controls (18 Dec 2026, the bug scan), which
+           moves its rev: the list's copy and the open form take the new tick
+           and rev, so the next save isn't refused as somebody else's. Each
+           only from the rev just before the switch: an older copy has missed
+           a real edit, and the form's save is still refused for that. What is
+           typed stays; only the spotlight tick is set. */
+        spotlightSwitched(id, on, rev) {
+            if (!Number.isInteger(rev)) return;
+            const revOf = x => Number(x.rev) || 0;
+            const inList = guides.find(x => x.id === id);
+            const listRev = inList ? revOf(inList) : -1;
+            if (stored && stored.id === id && revOf(stored) === rev - 1) {
+                stored.rev = rev;
+                stored.spotlight = on;
+                const box = formEl.querySelector('[name="spotlight"]');
+                if (box) box.checked = on;
+                if (editing) {
+                    editing.spotlight = on;
+                    try { const snap = JSON.parse(snapshot); snap.spotlight = on; snapshot = JSON.stringify(snap); } catch (e) { /* asks once more on leaving */ }
+                }
+            }
+            if (listRev === rev - 1) {
+                inList.rev = rev;
+                inList.spotlight = on;
+                renderList();
+            }
+            // A read that set off before the switch, or a copy older than it: read again (the open form is left alone).
+            if (mounted && ((readOut && readOut === loadGen) || listRev < rev - 1)) load();
         },
         close() {
             if (editing) closeEditor();

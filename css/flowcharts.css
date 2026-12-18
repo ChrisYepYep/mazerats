@@ -122,3 +122,8 @@ button.go{background:#f2cc4e;color:#241a04;border-color:#f2cc4e}
 .h{color:#241a04}
 .chip.warn{color:#241a04}
 #zoom .fitb{width:auto;padding:0 10px}
+
+/* A view-only account (18 Dec 2026, the bug scan): nothing on the canvas looks as if it can be dragged or ticked */
+.view-only .h{display:none}
+.view-only .node,.view-only #wires path.hit,.view-only #wires circle.via{cursor:pointer}
+.view-only .chip.tick{pointer-events:none}

@@ -1309,7 +1309,7 @@
                     <p class="guess-points"><strong>${score()}</strong><span>points</span></p>
                     <p class="daily-bonus" id="odd-bonus"${bonus ? "" : " hidden"}>${escapeHtml(bonus)}</p>
                     <p class="guess-score" role="status" aria-live="polite">${verdictFor(right)}</p>
-                    <p class="guess-grid" aria-label="Result grid">${shareGrid()}</p>
+                    <p class="guess-grid" role="img" aria-label="${escapeHtml(gridWords())}">${shareGrid()}</p>
                     <div id="odd-streak-slot"></div>
                     <dl class="guess-stats" id="odd-stats">${statsHtml()}</dl>
                     <div class="guess-summary-actions">
@@ -1385,6 +1385,8 @@
     }
 
     const shareGrid = () => state.picks.map(p => (p.right ? "🟩" : "🟥")).join("");
+    // The same grid in words, for a screen reader, as Guess the Maze's (18 Dec 2026, the bug scan).
+    const gridWords = () => state.picks.map((p, i) => `Round ${i + 1} ${p.right ? "right" : "wrong"}`).join(", ");
 
     /* The pasted result, in the one format both games share (Daily.shareText
        in js/daily.js): spotted out of the rounds dealt, and the total the
@@ -1892,6 +1894,7 @@
 
     function close() {
         if (!el.overlay) return;
+        const wasOpen = el.overlay.classList.contains("open");
         stopFootTimer();
         el.overlay.classList.remove("open");
         // Not while another window is still up under this one (30 Nov 2026
@@ -1913,6 +1916,10 @@
         // A pasted /odd link should not leave the address bar claiming the
         // game is open once it has been closed.
         if (atOwnAddress()) history.replaceState({}, "", "/home");
+        // The window shut, the day saved as each pick was made: said for whoever waits on it (18 Dec 2026).
+        if (wasOpen) try {
+            document.dispatchEvent(new CustomEvent("mazerats:daily-closed", { detail: { game: "odd" } }));
+        } catch (e) { /* an old browser: nobody is told */ }
     }
 
     function mount() {

@@ -108,12 +108,16 @@
     // ------------------------------------------------------------ loading
 
     let loadGen = 0;
+    let readOut = 0;            // the read still out, by its number (see spotlightSwitched)
     let lastRead = 0;
+    // The Controls' spotlight lists hold copies of these (18 Dec 2026, the bug scan).
+    const tellControls = () => { if (window.AdminSpotlight && window.AdminSpotlight.changed) window.AdminSpotlight.changed(); };
     /* `quiet`: a re-read, on opening the tab or by the panel's Refresh. The
        list stays up while it reads and if it fails. `freshEvents`: the events
        the Refresh has just read, rather than admin.js's copy. */
     async function load(quiet, freshEvents) {
         const gen = ++loadGen;
+        readOut = gen;
         if (quiet !== true) listEl.innerHTML = '<p class="admin-empty">Loading the articles…</p>';
         try {
             const [data, evs, mzs] = await Promise.all([
@@ -122,6 +126,7 @@
                 loadMazes()
             ]);
             if (gen !== loadGen) return;
+            readOut = 0;
             articles = Array.isArray(data) ? data : (Array.isArray(data && data.records) ? data.records : []);
             retiredAddresses = Array.isArray(data && data.retired) ? data.retired : [];
             takeEvents(evs);
@@ -131,6 +136,7 @@
             notify();
         } catch (err) {
             if (gen !== loadGen) return;
+            readOut = 0;
             if (sessionGone(err)) { mounted = false; listEl.innerHTML = '<p class="admin-empty">Sign in again to see the articles.</p>'; return; }
             if (quiet === true && lastRead) return;
             listEl.innerHTML = `<p class="admin-empty">Couldn't load the articles: ${esc(err.message)} <button type="button" class="ctl-btn" data-art-retry>Try again</button></p>`;
@@ -235,6 +241,7 @@
         deletesOut.add(a.id);
         try {
             await call(`${URL_}?id=${encodeURIComponent(a.id)}`, "DELETE");
+            tellControls();
             const doomed = keysIn(a);
             // A refused save's pictures, waiting for an edit that will
             // never come now.
@@ -1068,6 +1075,7 @@
             } else {
                 saved = await call(URL_, "POST", body);
             }
+            tellControls();
             const keep = keysIn(saved);
             forget([...new Set([...keysIn(stored), ...uploaded])].filter(k => !keep.has(k)));
             uploaded.clear();
@@ -1365,6 +1373,36 @@
         },
         isDirty: () => !!dirty(),
         isSaving: () => saving,
+        /* Switched on or off in Controls (18 Dec 2026, the bug scan), which
+           moves its rev: the list's copy and the open form take the new tick
+           and rev, so the next save isn't refused as somebody else's. Each
+           only from the rev just before the switch: an older copy has missed
+           a real edit, and the form's save is still refused for that. What is
+           typed stays; only the spotlight tick is set. */
+        spotlightSwitched(id, on, rev) {
+            if (!Number.isInteger(rev)) return;
+            const revOf = x => Number(x.rev) || 0;
+            const inList = articles.find(x => x.id === id);
+            const listRev = inList ? revOf(inList) : -1;
+            if (stored && stored.id === id && revOf(stored) === rev - 1) {
+                stored.rev = rev;
+                stored.spotlight = on;
+                const box = formEl.querySelector('[name="spotlight"]');
+                if (box) box.checked = on;
+                if (editing) {
+                    editing.spotlight = on;
+                    try { const snap = JSON.parse(snapshot); snap.spotlight = on; snapshot = JSON.stringify(snap); } catch (e) { /* asks once more on leaving */ }
+                }
+            }
+            if (listRev === rev - 1) {
+                inList.rev = rev;
+                inList.spotlight = on;
+                renderList();
+                notify();
+            }
+            // A read that set off before the switch, or a copy older than it: read again (the open form is left alone).
+            if (mounted && ((readOut && readOut === loadGen) || listRev < rev - 1)) load(true);
+        },
         close() {
             if (editing) closeEditor();
             const leftover = [];

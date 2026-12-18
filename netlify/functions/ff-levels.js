@@ -112,7 +112,8 @@ function cleanLevel(body) {
            gained and this list never heard of is silently thrown away — which
            is what happened to `zones` while this still read the flat `drops`
            list it replaced. Every save quietly emptied the level. */
-        zones: Array.isArray(body.zones) ? body.zones.slice(0, 50).map(z => ({
+        // An empty zone (null) is a blank one, not a server error (18 Dec 2026, the bug scan).
+        zones: Array.isArray(body.zones) ? body.zones.slice(0, 50).map(z => z || {}).map(z => ({
             ...pick(z, ["id", "name"]),
             area: pick(z.area || {}, ["x", "y", "w", "h"]),
             items: Array.isArray(z.items) ? z.items.slice(0, 50).map(i =>

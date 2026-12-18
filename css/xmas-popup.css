@@ -1,0 +1,116 @@
+/* The Christmas pop-up (18 Dec 2026; js/xmas-popup.js, 24 and 25 December
+   only). The site's own window with its body in night blue whatever palette
+   the page wears, so the words read the same on all of them. */
+.modal-overlay.xp-overlay { z-index: 320; background: rgba(3, 7, 16, 0.78); overflow-y: auto; }
+.modal.xp-window { width: 100%; max-width: 460px; outline: none; }
+.xp-window .chrome-frame.xp-frame { background: #14233b; padding: 0; overflow: hidden; }
+.xp-scene { position: relative; overflow: hidden; border-bottom: 1px solid #05080f; background: #0d1c3c; }
+.xp-pic { display: block; width: 100%; height: auto; aspect-ratio: 430 / 248; object-fit: cover; }
+.xp-lights { position: absolute; left: 0; pointer-events: none; image-rendering: pixelated; }
+.xp-words { padding: 20px 22px 0; text-align: center; }
+.xp-words p { margin: 0 auto; text-shadow: none; }
+.xp-words .xp-head { font: 900 30px/1.08 Montserrat, sans-serif; color: #f4f8ff; margin-bottom: 10px; }
+.xp-words .xp-text { font: 16px/1.5 Roboto, sans-serif; color: #cfdcec; max-width: 370px; text-wrap: pretty; }
+.xp-words .xp-sign { font: 700 29px/1 Caveat, cursive; color: #ffd36a; margin: 14px 0 16px; }
+.xp-foot { padding: 0 22px 22px; text-align: center; }
+/* Not the buttons' pixel face: its capital C reads as a G, and this one says "mince". */
+.xp-foot .btn-enter-mini.xp-go { font: 800 14px/1.25 Montserrat, sans-serif; letter-spacing: 0.02em; text-transform: none; display: inline-block; width: auto; min-width: 220px; padding-left: 26px; padding-right: 26px; }
+@media (max-width: 480px) {
+    .xp-words { padding: 16px 14px 0; }
+    .xp-words .xp-head { font-size: 25px; }
+    .xp-foot { padding: 0 14px 18px; }
+}
+
+/* The fireworks: over everything, and presses go through to the page. */
+.xp-fireworks { position: fixed; inset: 0; z-index: 330; pointer-events: none; background: rgba(3, 7, 16, 0.72); animation: xp-night 0.35s ease-out; transition: opacity 0.65s; }
+.xp-fireworks canvas { display: block; width: 100%; height: 100%; }
+.xp-fireworks.is-going { opacity: 0; }
+@keyframes xp-night { from { opacity: 0; } }
+/* A shade brighter than the site's buttons, the same on every palette (the owner's, 18 Dec 2026). */
+.xp-foot .btn-enter-mini.xp-go { background: #2f5f9e; border: 1px solid #5f93d6; border-radius: 6px; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 0 #0a1526; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45); }
+.xp-foot .btn-enter-mini.xp-go:hover, .xp-foot .btn-enter-mini.xp-go:focus-visible { background: #3a72ba; }
+
+/* The year in review, over the fireworks (18 Dec 2026). */
+.xp-fireworks.is-review { pointer-events: auto; background: none; }
+/* The page goes out of the way (js/xmas-popup.js, clearStage): down below the window, the top bar up, the night sky in behind. */
+.xp-sky, .xp-fireworks.is-review::before { background: #060b1c url("/assets/img/xmas-night-sky.webp?v=1") center / cover; }
+.xp-sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 1.4s ease; }
+html.xp-show .xp-sky { opacity: 1; }
+/* And once the page is out, the same sky over whatever else is fixed to the window. */
+.xp-fireworks.is-review::before { content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity 0.5s ease; }
+html.xp-away .xp-fireworks.is-review::before { opacity: 1; }
+html.xp-show, html.xp-show body { overflow: hidden; }
+html.xp-show { scrollbar-gutter: auto; }
+body > main, body > .fellow-fansites, body > .site-footer, body > .site-header { transition: transform 1.25s cubic-bezier(0.2, 0.7, 0.3, 1); }
+html.xp-show body > main, html.xp-show body > .fellow-fansites, html.xp-show body > .site-footer { transform: translateY(var(--xp-down, 120vh)); transition-timing-function: cubic-bezier(0.55, 0, 0.8, 0.4); }
+html.xp-show body > .site-header { transform: translateY(-260px); transition-timing-function: cubic-bezier(0.55, 0, 0.8, 0.4); }
+html.xp-away body > main, html.xp-away body > .fellow-fansites, html.xp-away body > .site-footer, html.xp-away body > .site-header { visibility: hidden; }
+.xm-snowfall { transition: opacity 0.9s ease; }
+html.xp-show .xm-snowfall, html.xp-show .xm-dig, html.xp-show .xm-drift { opacity: 0; }
+.xp-fireworks.is-review > canvas { position: absolute; inset: 0; }
+.xp-review { position: absolute; inset: 0; display: flex; flex-direction: column; outline: none; color: #f4f8ff; text-align: center; user-select: none; }
+.xp-scenes { position: relative; flex: 1 1 auto; min-height: 0; }
+.xp-scene-one { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(10px, 2.6vh, 24px); padding: 20px 20px 4px; transition: opacity 0.3s; }
+.xp-scene-one.is-out { opacity: 0; }
+.xp-scene-one p { margin: 0; text-shadow: 0 2px 8px #03070f, 0 0 2px #03070f; transition: opacity 0.5s, transform 0.5s; }
+.xp-scene-one:not(.is-in) p:not(.xp-year) { opacity: 0; transform: translateY(8px); }
+.xp-review p.xp-when { font: 900 clamp(24px, 4.4vw, 42px)/1.1 Montserrat, sans-serif; color: #ffd36a; }
+.xp-review p.xp-line { color: #f4f8ff; font: 500 clamp(16px, 1.9vw, 21px)/1.4 Roboto, sans-serif; max-width: 640px; text-wrap: balance; }
+.xp-review p.xp-year { width: min(760px, 88vw); height: clamp(110px, 24vw, 240px); font: 900 clamp(100px, 22vw, 220px)/1.1 Montserrat, sans-serif; color: #ffd36a; }
+.xp-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(12px, 2.4vw, 28px); }
+.xp-card { margin: 0; width: min(440px, 84vw, 62vh); background: #14233b; border: 3px solid #f4f8ff; border-radius: 8px; overflow: hidden; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6); opacity: 0; transform: scale(0.15); transition: opacity 0.2s, transform 0.5s cubic-bezier(0.2, 1.5, 0.4, 1); }
+.xp-card.is-in { opacity: 1; transform: none; }
+.xp-card:not(:only-child) { width: min(380px, 84vw, 50vh); }
+/* The whole picture, whatever its shape, with a blurred copy of it filling what is left over. */
+.xp-card-pic { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #0d1c3c; }
+.xp-card-pic::before { content: ""; position: absolute; inset: -20px; background: var(--pic) center / cover; filter: blur(12px) brightness(0.5); }
+.xp-card-pic img { position: relative; display: block; width: 100%; height: 100%; object-fit: contain; }
+.xp-card figcaption { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 14px 12px; }
+.xp-card-kind { font: 800 11px/1 Montserrat, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 8px; border-radius: 4px; background: #2f5f9e; color: #fff; }
+.xp-card.is-maze .xp-card-kind { background: #2c7a45; }
+.xp-card-name { font: 800 18px/1.25 Montserrat, sans-serif; }
+.xp-card-by { font: 14px/1.3 Roboto, sans-serif; color: #b8c9de; }
+/* "One more thing...", where there are no drones to show it. */
+.xp-ec { width: clamp(110px, 24vmin, 216px); height: auto; image-rendering: pixelated; }
+.xp-hosts { display: flex; align-items: center; gap: clamp(18px, 5vw, 56px); text-align: left; }
+.xp-hosts > div { min-width: min(54vw, 420px); display: grid; gap: clamp(6px, 1.6vh, 14px); }
+.xp-review p.xp-host { font: 900 clamp(20px, 5.6vmin, 44px)/1.15 Montserrat, sans-serif; color: #f4f8ff; opacity: 0; transition: opacity 0.4s; }
+.xp-review p.xp-host.is-in { opacity: 1; }
+.xp-ctl { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 4px; }
+.xp-ctl-btn { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: none; color: #f4f8ff; opacity: 0.6; cursor: var(--cursor-pointer); }
+.xp-ctl-btn:hover { opacity: 1; background: rgba(244, 248, 255, 0.12); }
+/* The volume's slider comes out to the left of its speaker when that is pointed at; on a touch screen it is always out. */
+.xp-vol { display: flex; align-items: center; border-radius: 6px; }
+.xp-vol-bar { appearance: none; -webkit-appearance: none; width: 0; height: 40px; margin: 0; padding: 0; border: 0; background: none; opacity: 0; cursor: var(--cursor-pointer); transition: width 0.2s, opacity 0.2s; }
+.xp-vol:hover .xp-vol-bar, .xp-vol-bar:focus-visible, .xp-vol:has(:focus-visible) .xp-vol-bar, .xp-vol-bar:active { width: 88px; margin: 0 4px 0 8px; opacity: 0.9; }
+@media (hover: none) { .xp-vol-bar { width: 88px; margin: 0 4px 0 8px; opacity: 0.6; } }
+.xp-vol-bar:focus-visible { outline: 2px solid #ffd36a; outline-offset: -8px; }
+.xp-vol-bar::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #f4f8ff var(--v, 50%), rgba(244, 248, 255, 0.3) 0); }
+.xp-vol-bar::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #f4f8ff var(--v, 50%), rgba(244, 248, 255, 0.3) 0); }
+.xp-vol-bar::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 2px; background: #f4f8ff; }
+.xp-vol-bar::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 2px; background: #f4f8ff; }
+.xp-ctl-btn:focus-visible { opacity: 1; outline: 2px solid #ffd36a; outline-offset: 2px; }
+.xp-said { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.xp-review p.xp-year.is-long { font-size: clamp(38px, 8vw, 84px); display: grid; place-items: center; }
+/* In lights (18 Dec 2026): everything shown is drawn on .xp-lightshow. */
+.xp-lightshow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* Two cards on a phone held upright: side by side they would be slivers, so they stack, each with a shorter picture. */
+@media (max-width: 560px) and (orientation: portrait) {
+    .xp-card:not(:only-child) { width: min(310px, 84vw); }
+    .xp-card:not(:only-child) .xp-card-pic { aspect-ratio: auto; height: min(148px, 17.5vh); }
+    .xp-card:not(:only-child) figcaption { padding: 7px 10px 9px; }
+    .xp-card:not(:only-child) .xp-card-name { font-size: 16px; }
+    .xp-scene-one { gap: clamp(6px, 1.8vh, 18px); padding-top: 10px; }
+}
+@media (max-width: 560px) and (max-height: 600px) and (orientation: portrait) { .xp-card:not(:only-child) .xp-card-pic { height: 15vh; } }
+/* Short windows (a phone on its side): the picture gives way. */
+@media (max-height: 480px) {
+    .xp-scene-one { gap: 6px; padding-top: 8px; }
+    .xp-card, .xp-card:not(:only-child) { width: min(250px, 42vw); }
+    .xp-card-pic { aspect-ratio: 2.6; }
+    .xp-card figcaption { padding: 5px 8px 7px; }
+    .xp-card-name { font-size: 14px; }
+    .xp-review p.xp-when { font-size: 22px; }
+    .xp-review p.xp-year { height: 120px; font-size: 110px; }
+}
+@media (prefers-reduced-motion: reduce) { .xp-card, .xp-scene-one, .xp-scene-one p, .xp-vol-bar, .xp-sky, .xp-fireworks.is-review::before, html.xp-show body > *, body > main, body > .fellow-fansites, body > .site-footer, body > .site-header { transition: none; } }

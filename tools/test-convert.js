@@ -53,7 +53,7 @@ const fakes = {
     // hook: a test's way to change one collection's behaviour for one request.
     "./_db": { getDb: async () => ({ collection: n => (hook ? hook(n, coll(n)) : coll(n)) }), ensureUniqueIndex: async () => {} },
     "./_auth": {
-        isAuthorized: e => ["admin", "viewer"].includes((e.headers || {})["x-admin-token"]),
+        isAuthorized: e => ["admin", "viewer", "removed"].includes((e.headers || {})["x-admin-token"]),
         hasAccount: async e => ["admin", "viewer"].includes((e.headers || {})["x-admin-token"]),
         canWrite: async e => e.headers["x-admin-token"] === "admin",
         refuseWrite: async () => ({ statusCode: 403, headers: {}, body: JSON.stringify({ error: "view only" }) }),
@@ -101,6 +101,8 @@ const open = async (p) => {
     assert.strictEqual((await call("POST", { from: "maze", id: "spooky", fields: { title: "S", date: "31/10/2024" } })).status, 400, "a bad date");
     let r = await call("GET", undefined, "admin", { from: "event", id: "busy" });
     assert.deepStrictEqual(r.body.blockers, ["1 entry (1 with albums)"]);
+    assert.strictEqual((await call("GET", undefined, "viewer", { from: "event", id: "busy" })).status, 200, "view only may look");
+    assert.strictEqual((await call("GET", undefined, "removed", { from: "event", id: "busy" })).status, 401, "a signed token whose account has gone (18 Dec 2026)");
     r = await call("POST", { from: "event", id: "busy", fields: { title: "Busy" } });
     assert.strictEqual(r.status, 409, "an event with entries stays one");
     assert.ok(store.events.some(e => e.id === "busy"));

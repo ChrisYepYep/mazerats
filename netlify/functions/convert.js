@@ -33,7 +33,7 @@
    =========================================================== */
 "use strict";
 const { getDb, ensureUniqueIndex } = require("./_db");
-const { isAuthorized, canWrite, refuseWrite, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
+const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
 const { checkRecord } = require("./_url");
 const { assignSlugs, settleSlug, idFor, loadRetired, retireAddresses, PROJECTION: SLUG_FIELDS } = require("./_slugs");
@@ -210,6 +210,8 @@ async function handler(event) {
     const q = event.queryStringParameters || {};
 
     if (event.httpMethod === "GET") {
+        // A live account, not just a signed token (18 Dec 2026, the bug scan), as the other Warren reads ask.
+        if (!(await hasAccount(event))) return UNAUTHORIZED;
         const from = q.from, id = q.id;
         if (!COLL[from] || typeof id !== "string" || !id) return json(400, { error: "from (maze or event) and id" });
         const record = await db.collection(COLL[from]).findOne({ id }, { projection: { _id: 0, furni: 0, [CLAIM]: 0 } });

@@ -7,9 +7,11 @@
    with a copy in hand serves the copy. The page asks again every few
    minutes and on coming back to the tab, so a new copy reaches an open page
    without a reload; ?v= is the page's last checkedAt, answered 204 when
-   nothing has changed, so those asks cost almost nothing. */
+   nothing has changed, so those asks cost almost nothing. A ?v= answer is
+   never kept (18 Dec 2026, the bug scan): the page asks once straight after
+   its first draw, as the plain address can be an hour behind at the edge. */
 
-const { load, refresh } = require("./_ecshop.js");
+const { loadOrWarm, refresh } = require("./_ecshop.js");
 const { SECURITY_HEADERS } = require("./_headers");
 const { roleOf, canWrite } = require("./_auth");
 
@@ -19,8 +21,9 @@ const { roleOf, canWrite } = require("./_auth");
    x-admin-token:
      { action: "can" }   -> { canPull }   whether to light the button
      { action: "pull" }  -> { added: [class…], removed, renamed, released, data }
-   A pull reads everything fresh, furnidata included, and is logged like any
-   other admin write (canWrite). Anyone else gets 401 for a pull. */
+   A pull reads everything fresh, furnidata and the FurniIndex catalogue
+   included, and is logged like any other admin write (canWrite). The reads
+   run side by side with 8s at most, inside a function's ten seconds. Anyone else gets 401 for a pull. */
 const PULLERS = ["owner", "admin"];
 const json = (status, body) => ({
     statusCode: status,
@@ -31,6 +34,7 @@ const json = (status, body) => ({
 async function handlePost(event) {
     let body;
     try { body = JSON.parse(event.body || "{}"); } catch (e) { return json(400, { error: "Invalid request body" }); }
+    if (!body || typeof body !== "object") return json(400, { error: "Invalid request body" });   // "null" parses
     if (body.action === "can") {
         const role = await roleOf(event).catch(() => null);
         return json(200, { canPull: PULLERS.includes(role) });
@@ -42,10 +46,13 @@ async function handlePost(event) {
     }
     let next;
     try {
-        building = building || refresh({ timeoutMs: 9000, fresh: true }).finally(() => { building = null; });
+        building = building || refresh({ timeoutMs: 8000, fresh: true, catalogue: "now" }).finally(() => { building = null; });
         next = await building;
     } catch (e) {
         console.warn("ecshop-data: pull failed -", e.message);
+        if (e.shrunk) {
+            return json(502, { error: `Habbo Origins sent a much shorter list than usual (${e.shrunk.n} furni, not ${e.shrunk.had}), so it wasn't used. If it stays that size for a day, it will be.` });
+        }
         return json(502, { error: "Couldn't reach Habbo Origins just now. Try again in a minute." });
     }
     const last = next.changes[0] && next.changes[0].at === next.checkedAt ? next.changes[0] : null;
@@ -67,7 +74,11 @@ let building = null;   // one build at a time per container
 const FI_FURNIDATA = "https://api.furniindex.com/furnidata/";
 async function handleViews(cls) {
     const headers = { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8", "X-Robots-Tag": "noindex" };
-    const state = await load();
+    let state;
+    try { state = await loadOrWarm(); } catch (e) {
+        console.warn("ecshop-data: the stored list couldn't be read -", e.message);
+        return { statusCode: 503, headers: { ...headers, "Cache-Control": "no-store" }, body: JSON.stringify({ error: "Couldn't read the furni list just now." }) };
+    }
     const known = state && state.items && state.items.some(i => i.c === cls);
     if (!known) return { statusCode: 404, headers: { ...headers, "Cache-Control": "no-store" }, body: JSON.stringify({ error: "Not on the list." }) };
     let v = null;
@@ -120,28 +131,34 @@ exports.handler = async (event) => {
     }
     const q = event.queryStringParameters || {};
     if (q.views) return handleViews(q.views);
-    let state = await load();
+    const unavailable = () => ({
+        statusCode: 503,
+        headers: { ...SECURITY_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" },
+        body: JSON.stringify({ error: "Couldn't read Habbo Origins' furni list just now. Try again in a minute." })
+    });
+    let state;
+    try { state = await loadOrWarm(); } catch (e) {
+        // A failed read isn't "no copy yet": building one here would save over the good one.
+        console.warn("ecshop-data: the stored list couldn't be read -", e.message);
+        return unavailable();
+    }
     if (!state || Date.now() - state.checkedAt > STALE_MS) {
         try {
             building = building || refresh({ timeoutMs: 7000 }).finally(() => { building = null; });
             state = await building;
         } catch (e) {
             console.warn("ecshop-data: build failed -", e.message);
-            if (!state) {
-                return {
-                    statusCode: 503,
-                    headers: { ...SECURITY_HEADERS, "Content-Type": "application/json", "Cache-Control": "no-store" },
-                    body: JSON.stringify({ error: "Couldn't read Habbo Origins' furni list just now. Try again in a minute." })
-                };
-            }
+            if (!state) return unavailable();
         }
     }
-    const v = (event.queryStringParameters || {}).v;
+    const v = q.v;
     const headers = {
         ...SECURITY_HEADERS,
         "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "public, max-age=0, must-revalidate",
-        "Netlify-CDN-Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600",
+        ...(v ? { "Cache-Control": "no-store", "Netlify-CDN-Cache-Control": "no-store" } : {
+            "Cache-Control": "public, max-age=0, must-revalidate",
+            "Netlify-CDN-Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"
+        }),
         "X-Robots-Tag": "noindex"
     };
     if (v && String(state.checkedAt) === v) return { statusCode: 204, headers, body: "" };

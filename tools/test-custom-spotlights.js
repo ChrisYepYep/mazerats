@@ -29,7 +29,7 @@ const coll = name => (store[name] = store[name] || [], {
     async countDocuments(q) { return store[name].filter(d => matches(d, q)).length; },
     async updateOne(f, u, o = {}) { let d = store[name].find(x => matches(x, f)); if (!d) { if (!o.upsert) return { matchedCount: 0 }; d = { ...f }; store[name].push(d); } upd(d, u); return { matchedCount: 1 }; },
     async updateMany(f, u) { const rows = store[name].filter(x => matches(x, f)); rows.forEach(d => upd(d, u)); return { matchedCount: rows.length }; },
-    async findOneAndUpdate(f, u) { const d = store[name].find(x => matches(x, f)); if (!d) return null; upd(d, u); return clone(d); },
+    async findOneAndUpdate(f, u, o = {}) { const d = store[name].find(x => matches(x, f)); if (!d) return null; const was = clone(d); upd(d, u); return o.returnDocument === "before" ? was : clone(d); },
     async bulkWrite(ops) { for (const op of ops) await this.updateOne(op.updateOne.filter, op.updateOne.update); }
 });
 for (const n of ["rooms", "guides", "daily_deals", "dead_end_leads", "wizard", "whats_new", "articles"]) store[n] = [];
@@ -201,6 +201,18 @@ const good = { name: "The Hallway", link: "/hallway", thumb: PIC, spotlight: tru
     assert.strictEqual(ev2().spotlight, true);
     assert.ok(ev2().spotlightAt && r.body.spotlightAt === ev2().spotlightAt, "stamped, so an open editor's old tick is refused");
     assert.strictEqual(ev2().title, "Event two", "nothing else touched");
+    /* a form left open across a switch (18 Dec 2026): refused with the stamp it opened at, saved with the new one */
+    assert.strictEqual(r.body.before, "", "never switched before");
+    const opened = ev2().spotlightAt;
+    const form = (spotlight, spotlightAt, details) => call(events, "PUT", { id: "ev2", title: "Event two", _baseUpdatedAt: ev2().updatedAt || "", spotlight, spotlightAt, details });
+    await new Promise(res => setTimeout(res, 5));
+    r = await call(events, "PUT", { spotlightSwitch: "ev2", on: false });
+    assert.strictEqual(r.body.before, opened, "the stamp just before the switch");
+    assert.strictEqual((await form(true, opened, "typed")).status, 409, "the old tick is not put back");
+    assert.strictEqual(ev2().spotlight, false);
+    assert.strictEqual((await form(false, r.body.spotlightAt, "typed")).status, 200, "the form that took the switch saves");
+    assert.strictEqual(ev2().details, "typed", "with what was typed in it");
+    r = await call(events, "PUT", { spotlightSwitch: "ev2", on: true });
     r = await call(events, "PUT", { spotlightSwitch: "article:art2", on: true });
     assert.strictEqual(r.status, 200);
     assert.strictEqual(store.articles.find(a => a.id === "art2").spotlight, true);
@@ -223,6 +235,17 @@ const good = { name: "The Hallway", link: "/hallway", thumb: PIC, spotlight: tru
     assert.strictEqual(ev2().spotlightImage, "/.netlify/functions/image?key=events/ev2/wide.png");
     r = await call(events, "PUT", { id: "ev2", spotlightImage: "javascript:alert(1)" });
     assert.strictEqual(ev2().spotlightImage, "", "a script address is dropped");
+    /* another website's picture refused (18 Dec 2026), one already stored kept through an unrelated edit */
+    const OUT = "https://example.com/wide.png";
+    r = await call(events, "PUT", { id: "ev2", spotlightImage: OUT });
+    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.body.error, CS.cleanItem({ ...good, thumb: OUT }).error, "in the custom spotlights' words");
+    assert.strictEqual((await call(events, "POST", { title: "New", spotlightImage: OUT })).status, 400, "nor on a new event");
+    store.events.find(e => e.id === "ev2").spotlightImage = OUT;
+    r = await call(events, "PUT", { id: "ev2", spotlightImage: OUT, details: "edited" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(ev2().details, "edited");
+    assert.strictEqual((await call(events, "PUT", { id: "ev2", spotlightImage: "" })).status, 200, "and it can be cleared");
     console.log("spotlight switch + event spotlight picture: ok");
     for (let i = 0; i < CS.MAX_CUSTOM_SPOTLIGHTS; i++) assert.strictEqual((await call(settings, "PUT", { spotlightSave: { ...good, name: "n" + i } })).status, 200);
     await refuse({ spotlightSave: good }, "the 21st");

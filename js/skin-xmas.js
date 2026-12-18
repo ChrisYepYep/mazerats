@@ -1360,6 +1360,7 @@
            wait) and on <html>'s class for the Hallway and a phone's Fallin' Furni. */
         const doc = document.documentElement;
         const inHall = () => doc.classList.contains("hallway-open") || doc.classList.contains("ff-phone-open")
+            || doc.classList.contains("xp-away")          // the year in review (js/xmas-popup.js)
             || !!document.querySelector("#ff-overlay.open, #pura-overlay.open, #rr-overlay.open");
         const wake = () => { if (!id && !inHall()) { last = performance.now(); id = requestAnimationFrame(frame); } };
         const hallMo = new MutationObserver(wake);
@@ -1971,17 +1972,14 @@
        Thickness, drifts and lips wander with a smooth noise over the whole
        window, never per tile, so nothing repeats.
 
-       And the trees are our own (conifer): built in three dimensions from
-       whorls of drooping branches, each a run of needle sprays, lit from the
-       maze's own side (the left), darker towards the trunk, with snow lying
-       wherever a spray has open sky above it. Each stands on a corridor's
+       And the trees are the owner's two snowy pines (see THE TREES). Each stands on a corridor's
        floor, sunk in a little rise of the snow, with its shadow cast across
        the snow to the right.
 
        The snow and the shadows are drawn at the TILE'S scale, on the tile's own
        pixel grid (the page shows the 200px tile at 220px, smoothed), into one
        picture that is then shown exactly as the maze is: enlarged a tenth and
-       smoothed. The trees go on top with pixels of their own (see conifer).
+       smoothed. The trees go on top with pixels of their own (see drawTree).
 
        IN the maze, not on it: every pixel knows how near the viewer it is,
        as the ground row it stands on (a wall's pixels stand where that wall
@@ -1990,7 +1988,6 @@
        trunk covers its base, and a drift banks against the wall behind it. */
     const TILE_PX = 220, TILE_SRC = 200, K_TILE = TILE_PX / TILE_SRC;
     const TREE_ROOM = 6;          // the least clear floor round a tree's foot (in half-steps along a diagonal, tile pixels)
-    const WALL_CLEAR = 14;        // page pixels up from a tree's foot to clear the tops of the walls beside it
     // How much of the day's light each keeps, before the page's own shade: snow on the ground, snow on a tree, needles, bark.
     const NIGHT = { g: 0.66, s: 0.88, f: 0.8, t: 0.8, o: 1 };
     // What each colour of the original tile is.
@@ -2031,172 +2028,36 @@
         return R[Math.max(0, Math.min(R.length - 1, Math.round(p)))];
     }
 
-    /* A CONIFER (redrawn 4 Nov 2026, the owner's: the first ones were "distorted"
-       and needed to sit in the maze properly). Two things caused it. Each was
-       drawn on the tile's own pixel grid, dithered and flecked with grain, and
-       the whole picture then enlarged by a tenth and smoothed, which turned
-       the fine pattern into mush. And each crown was wider than the trench it
-       stood in, so the walls in front sliced pieces out of it.
+    /* THE TREES (18 Dec 2026, the owner's: their own two snowy pines, in place
+       of the conifers this used to draw, picked from before-and-after pictures
+       as "C"). Two pictures, 62x164 and 68x160, shown whole and never
+       resampled (see drawTree), and a smaller cut of each for the one that
+       now and then stands beside a big one. Only the trunk can go behind a
+       wall: their boughs come nearly to the ground.
 
-       So a tree now has pixels of its own, shown whole and never resampled
-       (see drawTree), in flat shaded steps with no dither. Its boughs all hang
-       above the height of the walls round it, so a crown passes over them
-       and only the trunk, down in the trench, can go behind one, as it would.
+       On the dark page the night's shade turned their white snow a flat grey,
+       so there it is given the blue of moonlight first; light mode keeps the
+       pictures' own colours.
 
-       Built as a real one is: up a trunk, tiers of drooping boughs, each bough
-       a run of needle strokes with a shelf of snow along its top, painted from
-       the back and bottom of the tree to its front and top, as the maze's
-       raised view sees them. Light from the maze's own side, the left.
-
-       `scale` keeps its size in page pixels on any screen. Returns its pixels,
-       which part of the tree each one is (for the night's grading), its foot
-       (fx, fy), spread (R), height, and the row the walls' tops reach (crownY). */
-    const TREE_NEEDLES = [[10, 26, 28], [15, 40, 37], [22, 58, 47], [33, 78, 57], [50, 102, 70], [78, 130, 88]];
-    const TREE_SNOW = [[92, 124, 178], [140, 172, 222], [190, 214, 244], [230, 240, 252], [255, 255, 255]];
-    const TREE_BARK = [[30, 20, 17], [52, 35, 26], [78, 54, 38], [104, 74, 50]];
-    const TREE_OUTLINE = [5, 11, 15];
-    const step = (R, v) => R[Math.max(0, Math.min(R.length - 1, Math.round(v * (R.length - 1))))];
-
-    function conifer(seed, small, scale) {
-        const rnd = prng(seed);
-        const kind = small ? 0.84 + rnd() * 0.16 : rnd() * 0.84;
-        const fir = kind < 0.45, sapling = kind >= 0.84;
-        const Ht = Math.round((fir ? 92 + rnd() * 22 : sapling ? 48 + rnd() * 12 : 78 + rnd() * 18) * scale);
-        const Rmax = Ht * (fir ? 0.25 : sapling ? 0.33 : 0.33) * (0.94 + rnd() * 0.12);
-        // Clear of the walls either side: their tops stand about this high.
-        const low = Math.round(WALL_CLEAR * scale + Rmax * 0.5);
-
-        const P = 3, W = Math.ceil(Rmax * 2.5) + P * 2, H = Ht + Math.ceil(Rmax * 0.3) + P * 2 + 3;
-        const ox = Math.round(W / 2), oy = P + Ht + 1;       // where the trunk meets the ground
-        const rgb = new Uint8Array(W * H * 3), part = new Uint8Array(W * H);          // 0 nothing, then PARTS
-        const PART = { f: 1, s: 2, t: 3, o: 4 };
-        const set = (x, y, c, k) => {
-            x = Math.round(x); y = Math.round(y);
-            if (x < 0 || y < 0 || x >= W || y >= H) return;
-            const i = y * W + x;
-            rgb[i * 3] = c[0]; rgb[i * 3 + 1] = c[1]; rgb[i * 3 + 2] = c[2]; part[i] = PART[k];
-        };
-
-        // The trunk, a lit cylinder, on up into the crown.
-        const rt = Math.max(1.1, Ht * 0.02);
-        for (let y = oy - Math.round(Ht * 0.7); y <= oy; y++) for (let x = Math.floor(ox - rt); x <= ox + rt; x++) {
-            const nx = (x + 0.5 - ox) / rt;
-            if (Math.abs(nx) <= 1.05) set(x, y, step(TREE_BARK, 0.62 - nx * 0.55), "t");
-        }
-
-        // The crown's heart: deep shade, so a gap between boughs shows the inside of the tree, never through it.
-        for (let y = oy - Math.round(Ht * 0.95); y <= oy - low + 2; y++) {
-            const h = oy - y, rc = Rmax * 0.48 * Math.min(1, (Ht - h) / Math.max(1, Ht - low)) + 0.8;
-            for (let x = Math.floor(ox - rc); x <= ox + rc; x++) set(x, y, TREE_NEEDLES[0], "f");
-        }
-
-        // The tiers, bottom to top, narrowing; each bough with its place in the raised view.
-        const boughs = [];
-        const gap = (fir ? 7.5 : 8.5) * Math.max(0.8, scale);
-        const nT = Math.max(4, Math.round((Ht * 0.96 - low) / gap));
-        const radiusAt = (f) => Rmax * Math.pow(1 - f, fir ? 0.92 : 0.82) + 3 * scale;
-        for (let w = 0; w < nT; w++) {
-            const f = w / nT;
-            const y = low + (Ht * 0.97 - low) * f + (rnd() - 0.5) * 1.2;
-            const R = radiusAt(f) * (0.92 + rnd() * 0.16);
-            const n = Math.max(5, Math.round(5 + R * 0.34));
-            const rot = rnd() * 6.283;
-            const above = radiusAt(Math.min(0.999, (w + 1) / nT));
-            for (let b = 0; b < n; b++) {
-                const phi = rot + b * 6.283 / n + (rnd() - 0.5) * 0.4;
-                // The skirt's front boughs are shorter, so the hem rounds off under the tree rather than ending in spikes.
-                const len = R * (0.86 + rnd() * 0.22) * (1 - Math.max(0, Math.sin(phi)) * 0.42 * Math.max(0, 1 - f * 3));
-                boughs.push({
-                    phi, y, len, f, above,
-                    // Foreshortened, one facing us would hang down as a long spike if it drooped as much.
-                    droop: len * (0.34 + rnd() * 0.14) * (1 - f * 0.35) * (1 - Math.max(0, Math.sin(phi)) * 0.62),
-                    thick: 1.3 + (R / Rmax) * 1.9,
-                    snow: 0.9 + rnd() * 0.5,
-                    tone: (rnd() - 0.5) * 0.14,
-                    d: Math.sin(phi) * len * 0.87 + y * 0.5
-                });
+       Returns a tree's pixels by day and by night, which part of the tree
+       each is (PARTS, for the night's grading), its foot (fx, fy), spread (R),
+       height, and the row below which a wall may hide it (crownY). */
+    const TREE_PICTURES = { big: ["xmas-tree-1", "xmas-tree-2"], small: ["xmas-tree-1-small", "xmas-tree-2-small"] };
+    const MOONLIT = [0.66, 0.84, 1.08];
+    async function treeFrom(name, small) {
+        const p = pixels(await loadImg("/assets/img/" + name + ".png")), n = p.width * p.height;
+        const rgb = new Uint8ClampedArray(n * 3), night = new Uint8ClampedArray(n * 3), part = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+            const [r, g, b, a] = p.data.subarray(i * 4, i * 4 + 4);
+            if (a < 128) continue;
+            part[i] = r > b ? 3 : r + g + b < 240 ? 4 : 2;          // bark, outline, snow
+            for (let c = 0; c < 3; c++) {
+                rgb[i * 3 + c] = p.data[i * 4 + c];
+                night[i * 3 + c] = p.data[i * 4 + c] * (part[i] === 2 ? MOONLIT[c] : 1);
             }
         }
-        boughs.sort((a, b) => a.d - b.d);
-
-        const needles = (p) => {
-            const cosp = Math.cos(p.phi), sinp = Math.sin(p.phi);
-            const steps = Math.max(3, Math.round(p.len * 1.3));
-            for (let s = 0; s <= steps; s++) {
-                const t = s / steps, r = p.len * t;
-                const cx = ox + cosp * r, cy = oy - (p.y - p.droop * t * t) + sinp * r * 0.5;
-                // Lit on the side towards the light and towards us, deep near the trunk.
-                const light = 0.42 - cosp * 0.2 + sinp * 0.12 + (t - 0.5) * 0.34 + p.tone;
-                // Full to the end, then rounded off, so a bough stops in a spray and not a point.
-                const span = (1.2 + (1 - t) * 1.2) * p.thick * 0.72 * (t > 0.86 ? Math.sqrt(Math.max(0.25, 1 - (t - 0.86) / 0.14)) : 1);
-                // Sprays of needles off both sides of the bough, longest mid-way, swept out towards its tip.
-                for (const side of [-1, 1]) {
-                    const lenN = span * (0.75 + rnd() * 0.5);
-                    const sweep = cosp * 0.8;
-                    const tone = light + (side > 0 ? -0.1 : 0.04) + (rnd() - 0.5) * 0.2;
-                    const c = step(TREE_NEEDLES, tone);
-                    for (let q = 0; q <= lenN; q += 0.6) set(cx + sweep * q, cy + side * q * 0.9 + q * 0.3, c, "f");
-                }
-                set(cx, cy, step(TREE_NEEDLES, light - 0.1), "f");
-            }
-        };
-        const shelf = (p) => {
-            const cosp = Math.cos(p.phi), sinp = Math.sin(p.phi);
-            if (p.f < 0.12 && sinp > 0.3 && Math.abs(cosp) < 0.6) return;
-            const steps = Math.max(3, Math.round(p.len * 1.1));
-            // Nearer the trunk the tier above shelters it; the snow lies where the bough reaches into the open.
-            const open0 = Math.max(0.12 + Math.max(0, sinp) * 0.52, (p.above * 0.6) / Math.max(1, p.len));
-            for (let s = 0; s <= steps; s++) {
-                const t = s / steps;
-                if (t < open0) continue;
-                const fade = Math.min(1, (t - open0) * 4) * (t > 0.82 ? Math.sqrt(Math.max(0.3, 1 - (t - 0.82) / 0.18)) : 1);
-                const noise = 0.75 + 0.45 * lattice(s, Math.round(p.phi * 40), seed);
-                const ra = (0.6 + p.thick * 0.5) * p.snow * fade * noise;
-                if (ra < 0.55) continue;
-                const r = p.len * t;
-                const cx = ox + cosp * r, cy = oy - (p.y - p.droop * t * t) + sinp * r * 0.5 - p.thick * 0.55;
-                const rb = ra * 0.72;
-                for (let y = Math.floor(cy - rb - 1); y <= cy + rb + 1; y++) for (let x = Math.floor(cx - ra - 1); x <= cx + ra + 1; x++) {
-                    const nx = (x - cx) / ra, ny = (y - cy) / rb, q = 1 - nx * nx - ny * ny;
-                    if (q <= 0) continue;
-                    set(x, y, step(TREE_SNOW, 0.62 - nx * 0.34 - ny * 0.42 + Math.sqrt(q) * 0.14), "s");
-                }
-            }
-        };
-        for (const p of boughs) { needles(p); shelf(p); }
-
-        /* The crown's top: it narrows on from the last tier into a soft round head
-           with a little snow draped over it, not a spike or a post. */
-        const topY = oy - Ht;
-        const headH = 10 * scale, headW = 4.4 * scale;
-        const edgeL = [], edgeR = [];
-        for (let y = 0; y <= headH; y++) {
-            const k = (y + 1) / (headH + 1);
-            // Round at the very top, then running straight on down into the crown.
-            const half = headW * Math.min(1, 0.42 + Math.sqrt(k) * 0.72) * k + 1 * scale * Math.sqrt(k);
-            const wob = (lattice(y, 3, seed) - 0.5) * 0.9, wob2 = (lattice(y, 7, seed) - 0.5) * 0.9;
-            edgeL[y] = -half + wob; edgeR[y] = half + wob2;
-            for (let x = edgeL[y]; x <= edgeR[y]; x += 0.5) set(ox + x, topY + y, step(TREE_NEEDLES, 0.36 - (x / headW) * 0.26 + (lattice(Math.round(x * 2), y, seed) - 0.5) * 0.24), "f");
-        }
-        const drape = 4.4 * scale;
-        for (let y = 0; y <= drape; y++) {
-            const depth = drape - y;
-            for (let x = Math.floor(edgeL[y]); x <= edgeR[y]; x++) {
-                // The snow's lower edge is uneven, and thinner on the shaded side.
-                const reach = drape * (0.7 + lattice(x, 11, seed) * 0.5) * (x > 0 ? 0.8 : 1);
-                if (y <= reach) set(ox + x, topY + y, step(TREE_SNOW, 0.72 - (x / headW) * 0.32 - (y / drape) * 0.22 + depth * 0), "s");
-            }
-        }
-
-        // Outlined in near-black, as every edge of the maze is.
-        const edge = new Uint8Array(W * H);
-        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-            if (part[y * W + x]) continue;
-            if ((x > 0 && part[y * W + x - 1]) || (x < W - 1 && part[y * W + x + 1]) || (y > 0 && part[(y - 1) * W + x]) || (y < H - 1 && part[(y + 1) * W + x])) edge[y * W + x] = 1;
-        }
-        for (let i = 0; i < W * H; i++) if (edge[i]) { rgb[i * 3] = TREE_OUTLINE[0]; rgb[i * 3 + 1] = TREE_OUTLINE[1]; rgb[i * 3 + 2] = TREE_OUTLINE[2]; part[i] = PART.o; }
-
-        return { w: W, h: H, rgb, part, fx: ox, fy: oy, R: Rmax, height: Ht, crownY: oy - Math.round(WALL_CLEAR * scale), kind: fir ? "fir" : sapling ? "sapling" : "spruce" };
+        return { w: p.width, h: p.height, rgb, night, part, fx: Math.round(p.width / 2), fy: p.height - 1, R: p.width * 0.42,
+            height: p.height, crownY: p.height - 1 - (small ? 6 : 9), kind: small ? "small pine" : "pine" };
     }
 
     let bgTrees = null;
@@ -2212,14 +2073,16 @@
         if (ios) return;
         // The maze's shape from the original tile (every palette's tile is a recolouring of it), its colour from the one on show.
         const shown = (/url\(["']?([^"')]*MazeBG[^"')]*)["']?\)/.exec(getComputedStyle(document.body).backgroundImage) || [])[1];
-        let maze, tint = [6, 20, 40];
+        let maze, pool, tint = [6, 20, 40];
         try {
+            const [big, small] = await Promise.all([Promise.all(TREE_PICTURES.big.map((n) => treeFrom(n, false))), Promise.all(TREE_PICTURES.small.map((n) => treeFrom(n, true)))]);
+            pool = { big, small };
             maze = pixels(await loadImg("/assets/img/MazeBG.png"));
             const t = pixels(await loadImg(shown || "/assets/img/MazeBG.png"));
             let r = 0, g = 0, b = 0;
             for (let i = 0; i < t.data.length; i += 4) { r += t.data[i]; g += t.data[i + 1]; b += t.data[i + 2]; }
             const k = t.data.length / 4; tint = [r / k, g / k, b / k];
-        } catch (e) { if (!maze) return; }          // no maze, no snow: nothing else depends on it
+        } catch (e) { if (!maze) return; }          // no maze or no trees: nothing to draw, and nothing else depends on it
         if (!on || gen !== treesGen) return;
 
         // What each tile pixel is, how much light a floor pixel gets, and how far down its wall meets the floor.
@@ -2359,10 +2222,6 @@
             /* A tree's own pixels: one art pixel a whole number of device pixels, on
                the device's grid, so the browser never resamples it. */
             const art = Math.max(1, Math.round(dpr)), toDev = K_TILE * dpr;
-            const scale = dpr / art;
-            const pool = { big: [], small: [] };
-            for (let i = 0; i < 16; i++) pool.big.push(conifer(hash("tree:" + i), false, scale));
-            for (let i = 0; i < 6; i++) pool.small.push(conifer(hash("sap:" + i), true, scale));
             const trees = [];
             for (let tries = 0; tries < want * 30 && trees.length < want; tries++) {
                 const spot = footing(20 / K_TILE + rnd() * (SW - 40 / K_TILE), 90 / K_TILE + rnd() * (SH - 100 / K_TILE), TREE_ROOM, 12);
@@ -2564,7 +2423,7 @@
                pixels. What stands in front of it in the maze keeps its pixels. */
             const PARTS = [null, "f", "s", "t", "o"];
             const drawTree = (t, st) => {
-                const sp = t.sp, w = sp.w * art, h = sp.h * art;
+                const sp = t.sp, w = sp.w * art, h = sp.h * art, from = day ? sp.rgb : sp.night;
                 const X = Math.round(t.u * toDev) - sp.fx * art, Y = Math.round(t.v * toDev) - sp.fy * art;
                 const img = ctx.createImageData(w, h), d = img.data;
                 for (let y = 0; y < sp.h; y++) for (let x = 0; x < sp.w; x++) {
@@ -2575,9 +2434,9 @@
                     if (y > sp.crownY && u >= 0 && v >= 0 && t.v < ground(u, v) - 0.5) { st.hidden++; continue; }
                     const row = Math.max(0, Math.min(SH - 1, v));
                     const f = day ? 1 : (NIGHT[k] || 0.8) * night[row];
-                    const r = lift((sp.rgb[i * 3] + (hue[0] - sp.rgb[i * 3]) * 0.08) * f);
-                    const g = lift((sp.rgb[i * 3 + 1] + (hue[1] - sp.rgb[i * 3 + 1]) * 0.08) * f);
-                    const b = lift((sp.rgb[i * 3 + 2] + (hue[2] - sp.rgb[i * 3 + 2]) * 0.08) * f);
+                    const r = lift((from[i * 3] + (hue[0] - from[i * 3]) * 0.08) * f);
+                    const g = lift((from[i * 3 + 1] + (hue[1] - from[i * 3 + 1]) * 0.08) * f);
+                    const b = lift((from[i * 3 + 2] + (hue[2] - from[i * 3 + 2]) * 0.08) * f);
                     for (let ay = 0; ay < art; ay++) for (let ax = 0; ax < art; ax++) {
                         const p = ((y * art + ay) * w + x * art + ax) * 4;
                         d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = 255;
@@ -2783,6 +2642,6 @@
         // Where the background trees stood (and which kind each is), and how much of each a nearer wall hid.
         trees: () => (bgTrees ? bgTrees.stats : []),
         // The art, for tools and previews.
-        art: { snowCap, icicles, paneSnow, santaHat, festoon, holly, boxTop, conifer }
+        art: { snowCap, icicles, paneSnow, santaHat, festoon, holly, boxTop }
     };
 })();

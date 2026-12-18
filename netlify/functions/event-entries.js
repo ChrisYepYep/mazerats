@@ -464,7 +464,7 @@ async function currentEvent(db, known) {
        with an opening time set was decided above (open, or not yet), and was
        taken here by its archive dates all the same, before its set time; one
        with only a closing time set kept taking entries past it. */
-    const live = (await events.find(recentFilter(now), shape).limit(RECENT_MAX).toArray()).filter(ev => {
+    const live = (await recentEvents(db, known, now)).filter(ev => {
         if (!ev || !ev.id) return false;
         const own = times[ev.id];
         if (!own) return isLive(ev, now);
@@ -484,7 +484,10 @@ async function currentEvent(db, known) {
         const w = windowOf(pick, times);
         return { id: pick.id, title: pick.title || pick.id, quiet: true, ...(Number.isFinite(w.end) ? { closesAt: new Date(w.end).toISOString() } : {}) };
     }
-    return { id: pick.id, title: pick.title || pick.id };
+    /* Its archive end too (18 Dec 2026, the bug scan): a form left open past
+       it still named the event. Archive dates are public, so not `quiet`. */
+    const span = spanOf(pick);
+    return { id: pick.id, title: pick.title || pick.id, ...(span ? { closesAt: new Date(span.end).toISOString() } : {}) };
 }
 
 /* The events that could be running now, not the whole archive (16 Dec 2026,
@@ -506,6 +509,14 @@ function recentFilter(now) {
     ] };
 }
 
+// Read once for a request that shares `known` (see currentEvent).
+function recentEvents(db, known, now) {
+    const read = () => db.collection("events").find(recentFilter(now), { projection: { _id: 0, id: 1, title: 1, date: 1, endDate: 1 } }).limit(RECENT_MAX).toArray();
+    if (!known) return read();
+    if (!known.recent) known.recent = read();
+    return known.recent;
+}
+
 /* Whether an entry can be made now, under which event, and whether it takes
    an album: { ev, album, closed, message }. Closed by the Warren, or a
    picked event that hasn't started or has ended (see currentEvent), whose
@@ -520,16 +531,26 @@ async function entryState(db) {
         return { ev, album, closed: true, message: ev.quiet ? `Entries for ${ev.title} aren't open yet.` : `Entries for ${ev.title} open at ${utcWhen(Date.parse(ev.opensAt))}.` };
     }
     if (ev && ev.shut === "after") return { ev, album, closed: true, message: `Entries for ${ev.title} have closed.` };
-    return { ev, album, closed: false, message: "", nextAt: await nextOpening(db, known) };
+    return { ev, album, closed: false, message: "", next: await nextOpening(db, known) };
 }
-/* On Automatic, the next set opening time to come (16 Dec 2026), so a form
-   left open asks again then. null when there is none. */
+/* On Automatic, the next opening to come (16 Dec 2026), so a form left open
+   asks again then: { at (ms), quiet }, or null when there is none. The start
+   dates of events to come count too (18 Dec 2026, the bug scan), unless an
+   event has an opening time of its own; those are in the archive for anyone
+   to see, so only a time set in the Warren is `quiet`. */
 async function nextOpening(db, known) {
-    if ((known && known.config ? known.config : await readConfig(db)).mode !== "auto") return null;
-    const times = known && known.times ? known.times : await entryTimes(db);
+    if (known.config.mode !== "auto") return null;
+    const times = known.times;
     const now = Date.now();
-    const next = Object.values(times).map(t => (t.opensAt ? Date.parse(t.opensAt) : NaN)).filter(t => Number.isFinite(t) && t > now).sort((a, b) => a - b)[0];
-    return next ? new Date(next).toISOString() : null;
+    const set = Object.values(times).map(t => ({ at: t.opensAt ? Date.parse(t.opensAt) : NaN, quiet: true }));
+    const dated = (await recentEvents(db, known, now))
+        .filter(ev => ev && ev.id && !(times[ev.id] && times[ev.id].opensAt))
+        .map(ev => ({ w: windowOf(ev, times) }))
+        // One that closes before it starts (its own closing time) never opens.
+        .filter(x => !(Number.isFinite(x.w.end) && x.w.end <= x.w.start))
+        .map(x => ({ at: x.w.start, quiet: false }));
+    return set.concat(dated).filter(x => Number.isFinite(x.at) && x.at > now)
+        .sort((a, b) => a.at - b.at || Number(b.quiet) - Number(a.quiet))[0] || null;
 }
 
 /* Sets (or clears, "") an event's own entry times. */
@@ -649,7 +670,12 @@ function capsFor(db, { player, net, ev, habboName }) {
        and again after it, like the caps above, so two tabs sending at once
        can't make it three. */
     const nameKey = nameFold(habboName);
-    const mineForEvent = ev ? (player ? { eventId: ev.id, "from.id": player.id } : { eventId: ev.id, from: null, net, nameKey }) : null;
+    /* Signed in, what they sent signed out counts too: the same name from the
+       same network (18 Dec 2026, the bug scan). Signing in half way gave two
+       more entries, and nothing tied the four together. */
+    const mineForEvent = ev ? (!player ? { eventId: ev.id, from: null, net, nameKey }
+        : net ? { eventId: ev.id, $or: [{ "from.id": player.id }, { from: null, net, nameKey }] }
+        : { eventId: ev.id, "from.id": player.id }) : null;
     const countForEvent = () => (mineForEvent ? entries.countDocuments(mineForEvent) : Promise.resolve(0));
     const EVENT_FULL = ev ? `You've already sent two entries for ${ev.title}: your entry and its correction. That's as many as there can be.` : "";
     // See NET_EVENT_ENTRIES.
@@ -732,11 +758,45 @@ async function keepsPlace(col, filter, id, limit) {
     }
 }
 
+/* Who "the same sender" is, for clientRef and for the per-sender caps. */
+const senderOf = (player, ip) => (player ? `p:${player.id}` : (ip ? `ip:${ip}` : null));
+// The retry marker: up to 64 URL-safe characters.
+const CLIENT_REF = /^[A-Za-z0-9_-]{1,64}$/;
+// `correction` too (2 Oct 2026): a retried correction was answered as a first entry.
+const earlierEntry = (db, sender, clientRef) => db.collection(COLLECTION).findOne({ sender, clientRef },
+    { projection: { _id: 0, id: 1, status: 1, eventId: 1, eventTitle: 1, correction: 1, image: 1, createdAt: 1 } });
+const entryAnswer = (row, code) => json(code, {
+    id: row.id, status: row.status,
+    event: row.eventId ? { id: row.eventId, title: row.eventTitle || row.eventId } : null,
+    // The console's thanks says whether a correction can still follow.
+    ...(row.eventId ? { correction: row.correction === true } : {}),
+    ...(code === 200 ? { duplicate: true } : {})
+});
+
+/* SENT AGAIN AFTER THE CLOSE (18 Dec 2026, the bug scan): an entry saved just
+   before it, whose answer was lost, was told "Entries have closed". The saved
+   entry's answer when this clientRef has one, or null. */
+async function savedBeforeClose(event, db) {
+    const raw = event.isBase64Encoded ? Buffer.from(event.body || "", "base64").toString("utf8") : event.body || "";
+    if (raw.length > BODY_MAX_CHARS) return null;
+    let body;
+    try { body = JSON.parse(raw || "{}"); } catch (e) { return null; }
+    const clientRef = body && typeof body === "object" ? body.clientRef : null;
+    const sender = senderOf(playerFrom(event), clientIp(event));
+    if (typeof clientRef !== "string" || !CLIENT_REF.test(clientRef) || !sender) return null;
+    const prior = await earlierEntry(db, sender, clientRef);
+    if (!prior) return null;
+    const kept = await pictureIsThere(prior);
+    if (kept || prior.status !== "new") return entryAnswer(prior, 200);
+    // Its picture may still be on its way, or the store can't say: asked again in a minute.
+    if (kept === null || Date.now() - new Date(prior.createdAt).getTime() < UPLOAD_GRACE_MS) return json(503, { error: UNSAVED });
+    return null;
+}
+
 async function handlePost(event, db) {
     if (!sameOrigin(event)) return json(403, { error: "Not from this site" });
-    // Closed: refused before the body (up to 5.75MB) is even read.
     const state = await entryState(db);
-    if (state.closed) return json(403, { error: state.message, closed: true });
+    if (state.closed) return (await savedBeforeClose(event, db)) || json(403, { error: state.message, closed: true });
     if (state.album) return json(409, { error: "This event takes a submission of up to 40 pictures. Choose them and send again.", album: true });
 
     let raw = event.body || "";
@@ -753,11 +813,11 @@ async function handlePost(event, db) {
 
     if (text(body.website).trim()) return decoy();
 
-    // The retry marker: up to 64 URL-safe characters, or absent (see
-    // dead-end-leads.js, where this was worked out first).
+    // The retry marker, or absent (see dead-end-leads.js, where this was
+    // worked out first).
     const hasRef = body.clientRef !== undefined && body.clientRef !== null;
     const clientRef = hasRef ? body.clientRef : null;
-    if (hasRef && (typeof clientRef !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(clientRef))) {
+    if (hasRef && (typeof clientRef !== "string" || !CLIENT_REF.test(clientRef))) {
         return json(400, { error: "Invalid request body" });
     }
 
@@ -795,18 +855,10 @@ async function handlePost(event, db) {
     if (refusal) return refusal;
 
     const entries = db.collection(COLLECTION);
-    // Who "the same sender" is, for clientRef and for the per-sender caps.
-    const sender = player ? `p:${player.id}` : (ip ? `ip:${ip}` : null);
+    const sender = senderOf(player, ip);
     const dedupe = Boolean(clientRef && sender);
-    // `correction` too (2 Oct 2026): a retried correction was answered as a first entry.
-    const earlier = () => entries.findOne({ sender, clientRef }, { projection: { _id: 0, id: 1, status: 1, eventId: 1, eventTitle: 1, correction: 1, image: 1, createdAt: 1 } });
-    const answer = (row, code) => json(code, {
-        id: row.id, status: row.status,
-        event: row.eventId ? { id: row.eventId, title: row.eventTitle || row.eventId } : null,
-        // The console's thanks says whether a correction can still follow.
-        ...(row.eventId ? { correction: row.correction === true } : {}),
-        ...(code === 200 ? { duplicate: true } : {})
-    });
+    const earlier = () => earlierEntry(db, sender, clientRef);
+    const answer = entryAnswer;
     if (dedupe) {
         const prior = await earlier();
         /* A row whose send never got as far as its picture (4 Nov 2026, the
@@ -1221,6 +1273,67 @@ function sameEntrant(a, b) {
     return !!(ia && ib && ia === ib);
 }
 const APPROVED_ST = ["reviewed", "winner"];
+
+/* THE EVENT'S ENTRANTS (18 Dec 2026, the bug scan), from its approved rows,
+   oldest first: [{ name, keys, rows }]. The wheel's slices, what a spin will
+   take for a slice, the entries a win marks and the count of winners all come
+   from here, so they can't disagree. One player whose correction was spelt
+   another way had two slices, and could win twice.
+
+   Rows under one Habbo name, however it is written, are one entrant. Two
+   names are joined only when one Discord account sent both AND no other
+   account has sent either: an account that also typed a name somebody else
+   entered under would otherwise make two people one slice. For the same
+   reason no more than one of the joined names may have signed-out rows. The
+   name shown is the last one joined: the correction's spelling. */
+function entrantGroups(rows) {
+    const byKey = new Map();
+    rows.forEach(x => {
+        const name = oneLine(text(x.habboName));
+        const key = nameFold(name);
+        if (!key) return;
+        if (!byKey.has(key)) byKey.set(key, { name, keys: new Set([key]), rows: [], accounts: new Set(), signedOut: false });
+        const g = byKey.get(key);
+        g.rows.push(x);
+        if (x.from && x.from.id) g.accounts.add(String(x.from.id)); else g.signedOut = true;
+    });
+    const out = [];
+    const ofAccount = new Map();
+    byKey.forEach(g => {
+        const account = g.accounts.size === 1 ? Array.from(g.accounts)[0] : null;
+        const into = account ? ofAccount.get(account) : null;
+        if (into && !(into.signedOut && g.signedOut)) {
+            into.name = g.name;
+            g.keys.forEach(k => into.keys.add(k));
+            into.rows.push(...g.rows);
+            into.signedOut = into.signedOut || g.signedOut;
+            return;
+        }
+        if (account && !into) ofAccount.set(account, g);
+        out.push(g);
+    });
+    return out;
+}
+/* Whether any of a group's rows is one of these rows' entrants, by name or by
+   account (sameEntrant, for a whole wheel at once). Wider than the grouping on
+   purpose: an account that has a place or a win isn't drawn under a second
+   name, even where the two names had to stay apart. */
+function entrantsOf(rows) {
+    const names = new Set(), accounts = new Set();
+    rows.forEach(x => {
+        const key = nameFold(text(x.habboName));
+        if (key) names.add(key);
+        if (x.from && x.from.id) accounts.add(String(x.from.id));
+    });
+    return g => g.rows.some(x => names.has(nameFold(text(x.habboName))) || !!(x.from && x.from.id && accounts.has(String(x.from.id))));
+}
+const hasPlace = x => Number.isInteger(x.place) && x.place > 0;
+function approvedRows(db, eventId) {
+    return db.collection(COLLECTION).find(
+        { eventId, status: { $in: APPROVED_ST } },
+        { projection: { _id: 0, id: 1, habboName: 1, status: 1, place: 1, "from.id": 1 } }
+    ).sort({ createdAt: 1 }).limit(NAMES_MAX).toArray();
+}
 // The event's approved entries with a place.
 function placedRows(db, eventId) {
     return db.collection(COLLECTION).find({ eventId, place: { $gte: 1 }, status: { $in: APPROVED_ST } },
@@ -1230,16 +1343,9 @@ function placedRows(db, eventId) {
    each once. Counted from the entries as they stand, so a winner rejected or
    sent back no longer counts, and the row's own Winner button does. */
 async function wheelWinnerCount(db, eventId) {
-    const [winners, placed] = await Promise.all([
-        db.collection(COLLECTION).find({ eventId, status: "winner" }, { projection: { _id: 0, habboName: 1, "from.id": 1 } }).limit(NAMES_MAX).toArray(),
-        placedRows(db, eventId)
-    ]);
-    const groups = [];
-    winners.forEach(w => {
-        if (placed.some(p => sameEntrant(p, w))) return;
-        if (!groups.some(g => sameEntrant(g, w))) groups.push(w);
-    });
-    return groups.length;
+    const rows = await approvedRows(db, eventId);
+    const isPlaced = entrantsOf(rows.filter(hasPlace));
+    return entrantGroups(rows).filter(g => g.rows.some(x => x.status === "winner") && !isPlaced(g)).length;
 }
 
 /* WHAT AN ENTRANT'S LINK SAYS (16 Dec 2026, the owner's): ENTRY PENDING
@@ -1324,38 +1430,30 @@ async function handleResultsSave(event, db, q) {
     return handleResults(event, db, q);
 }
 
-/* The event's entrants as the wheel lists them: grouped by name, in the
+/* The event's entrants as the wheel lists them (entrantGroups), in the
    order they first entered. Its own function (30 Nov 2026, the bug scan) so
    an article's rebuild of a pre-2 Nov draw (_article-embeds.js) spins the
    same list in the same order as the Warren's preview, which reads it here. */
 async function approvedEntrants(db, eventId, opts) {
-    const rows = await db.collection(COLLECTION).find(
-        { eventId, status: { $in: ["reviewed", "winner"] } },
-        { projection: { _id: 0, id: 1, habboName: 1, status: 1, place: 1, "from.id": 1 } }
-    ).sort({ createdAt: 1 }).limit(NAMES_MAX).toArray();
+    const rows = await approvedRows(db, eventId);
     /* A placed entrant (16 Dec 2026) is off the wheel: every entry under
        their name, as a winner's are. Only for the names read; an article's
        rebuild of an old draw keeps the list as it was. */
     const placedKeys = new Map();
-    const placedRowsHere = rows.filter(x => Number.isInteger(x.place) && x.place > 0);
+    const placedRowsHere = rows.filter(hasPlace);
     placedRowsHere.forEach(x => {
         const key = nameFold(text(x.habboName));
         if (key && !placedKeys.has(key)) placedKeys.set(key, { name: oneLine(text(x.habboName)), place: x.place });
     });
     const skipPlaced = !!(opts && opts.withoutPlaced);
-    const byName = new Map();
-    rows.forEach(x => {
-        // The entrant, by name or by account (a correction under another spelling).
-        if (skipPlaced && placedRowsHere.some(p => sameEntrant(p, x))) return;
-        const name = oneLine(text(x.habboName));
-        const key = nameFold(name);
-        if (!key) return;
-        if (!byName.has(key)) byName.set(key, { name, entryIds: [], won: false });
-        const who = byName.get(key);
-        if (typeof x.id === "string") who.entryIds.push(x.id);
-        if (x.status === "winner") who.won = true;
-    });
-    return { entrants: Array.from(byName.values()), truncated: rows.length >= NAMES_MAX, placed: Array.from(placedKeys.values()) };
+    const isPlaced = entrantsOf(placedRowsHere);
+    const hasWon = entrantsOf(rows.filter(x => x.status === "winner"));
+    const entrants = entrantGroups(rows).filter(g => !(skipPlaced && isPlaced(g))).map(g => ({
+        name: g.name,
+        entryIds: g.rows.filter(x => typeof x.id === "string").map(x => x.id),
+        won: hasWon(g)
+    }));
+    return { entrants, truncated: rows.length >= NAMES_MAX, placed: Array.from(placedKeys.values()) };
 }
 
 /* The prize line (2 Nov 2026, the owner's): what the draw is for, shown on
@@ -1451,29 +1549,37 @@ async function handleSpin(event, db, q) {
         if (!entryIds) return json(400, { error: "Invalid entry ids" });
         slices.push({ name, key, entryIds });
     }
-    // Every entry named must be this event's, approved (or a past winner's), and belong to its slice's name.
+    /* Every entry named must be this event's, approved (or a past winner's),
+       and its slice's entrant's: the name's own, or the same account's under
+       another spelling (entrantGroups, 18 Dec 2026). */
     const allIds = slices.flatMap(s => s.entryIds);
     // No more ids between them than the names read can hand out (ENTRY_IDS_MAX).
     if (allIds.length > NAMES_MAX) return json(400, { error: "Invalid entry ids" });
+    const approved = await approvedRows(db, eventId);
     if (allIds.length) {
-        const rows = await db.collection(COLLECTION).find({ id: { $in: allIds }, eventId },
-            { projection: { _id: 0, id: 1, habboName: 1, status: 1 } }).toArray();
-        const byId = new Map(rows.map(r => [r.id, r]));
+        const groups = entrantGroups(approved);
+        const groupOf = new Map(), idGroup = new Map();
+        groups.forEach(g => {
+            g.keys.forEach(k => groupOf.set(k, g));
+            g.rows.forEach(r => idGroup.set(r.id, g));
+        });
+        const onWheel = new Set();
         for (const s of slices) {
-            for (const eid of s.entryIds) {
-                const r = byId.get(eid);
-                if (!r || (r.status !== "reviewed" && r.status !== "winner") || nameFold(text(r.habboName)) !== s.key) {
-                    return json(409, { error: `${s.name}'s entries have changed since the wheel was filled. Refresh the wheel and spin again.` });
-                }
+            if (!s.entryIds.length) continue;
+            const g = s.group = groupOf.get(s.key);
+            if (!g || !s.entryIds.every(eid => idGroup.get(eid) === g)) {
+                return json(409, { error: `${s.name}'s entries have changed since the wheel was filled. Refresh the wheel and spin again.` });
             }
+            // One entrant, one slice: a wheel filled before their second name was approved.
+            if (onWheel.has(g)) return json(409, { error: `${s.name} is on the wheel twice, under two names. Refresh the wheel and spin again.` });
+            onWheel.add(g);
         }
     }
     /* Placed entrants are not drawn, and the wheel stops at the event's
        number of winners (16 Dec 2026, the owner's). */
-    const placed = await placedRows(db, eventId);
-    const sliceRows = allIds.length ? await db.collection(COLLECTION).find({ id: { $in: allIds }, eventId }, { projection: { _id: 0, id: 1, habboName: 1, "from.id": 1 } }).toArray() : [];
-    const onPlaced = slices.find(s => placed.some(p => nameFold(text(p.habboName)) === s.key ||
-        sliceRows.some(r => s.entryIds.includes(r.id) && sameEntrant(p, r))));
+    const placed = approved.filter(hasPlace);
+    const isPlaced = entrantsOf(placed);
+    const onPlaced = slices.find(s => (s.group && isPlaced(s.group)) || placed.some(p => nameFold(text(p.habboName)) === s.key));
     if (onPlaced) return json(409, { error: `${onPlaced.name} has a top place, so they're not on the wheel. Refresh the wheel and spin again.` });
     const { wheelWinners } = await resultsOf(db, eventId);
     if (wheelWinners > 0 && await wheelWinnerCount(db, eventId) >= wheelWinners) {
@@ -1557,10 +1663,11 @@ async function handleWinner(event, db, q) {
     if (!ids.length) return json(409, { error: "A name typed in by hand has no entries to mark.", draw });
     const entries = db.collection(COLLECTION);
     const key = nameFold(draw.name);
-    // Every approved entry of the winner's for the event: theirs by id, and by their name however it was written.
-    const theirs = (await entries.find({ eventId, status: { $in: ["reviewed", "winner"] } },
-        { projection: { _id: 0, id: 1, habboName: 1, status: 1 } }).limit(NAMES_MAX).toArray())
-        .filter(x => ids.includes(x.id) || nameFold(text(x.habboName)) === key);
+    /* Every approved entry of the winner's for the event: theirs by id, by
+       their name however it was written, and by their account under another
+       spelling (entrantGroups, 18 Dec 2026, the bug scan). */
+    const approved = await approvedRows(db, eventId);
+    const theirs = entrantGroups(approved).filter(g => g.keys.has(key) || g.rows.some(x => ids.includes(x.id))).flatMap(g => g.rows);
     if (!ids.every(eid => theirs.some(x => x.id === eid))) {
         return json(409, { error: "One of the winner's entries is no longer approved. Refresh the wheel.", draw });
     }
@@ -1568,9 +1675,7 @@ async function handleWinner(event, db, q) {
        unsaved in another tab could otherwise save a winner past the event's
        number, or someone given a place since the spin. */
     const already = theirs.some(x => x.status === "winner");
-    const fullRows = await entries.find({ id: { $in: theirs.map(x => x.id) } }, { projection: { _id: 0, id: 1, habboName: 1, "from.id": 1 } }).toArray();
-    const placedNow = await placedRows(db, eventId);
-    if (placedNow.some(p => fullRows.some(r => sameEntrant(p, r)))) {
+    if (entrantsOf(approved.filter(hasPlace))({ rows: theirs })) {
         return json(409, { error: `${draw.name} has a top place now, so they can't be a wheel winner too.`, draw });
     }
     const limit = (await resultsOf(db, eventId)).wheelWinners;
@@ -1620,11 +1725,10 @@ exports.handler = async (event) => {
                    then", never more than ten minutes ahead (16 Dec 2026):
                    the form still opens on the minute, and the time stays
                    unannounced. */
-                const changes = state.ev && state.ev.shut === "before" ? state.ev.opensAt
-                    : state.ev && !state.ev.shut && state.ev.closesAt && !(state.nextAt && state.nextAt < state.ev.closesAt) ? state.ev.closesAt
-                    : state.nextAt || null;
-                const quiet = (state.ev && state.ev.quiet) || (changes && changes === state.nextAt);
-                const changesAt = changes && quiet ? new Date(Math.min(Date.parse(changes), Date.now() + 10 * 60 * 1000)).toISOString() : changes;
+                const own = !state.ev ? null : state.ev.shut === "before" ? state.ev.opensAt : !state.ev.shut ? state.ev.closesAt : null;
+                const change = [own ? { at: Date.parse(own), quiet: !!state.ev.quiet } : null, state.next || null].filter(Boolean)
+                    .sort((a, b) => a.at - b.at || Number(b.quiet) - Number(a.quiet))[0];
+                const changesAt = !change ? null : new Date(change.quiet ? Math.min(change.at, Date.now() + 10 * 60 * 1000) : change.at).toISOString();
                 return json(200, {
                     event: state.ev ? { id: state.ev.id, title: state.ev.title } : null,
                     closed: state.closed,

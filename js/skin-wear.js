@@ -573,6 +573,28 @@
     refresh();
     verify();
 
+    /* THE CHRISTMAS POP-UP (18 Dec 2026, the owner's; js/xmas-popup.js), from
+       21 to 25 December only, on the homepage and the landing page: fetched on
+       the day, so it is nothing to load the rest of the year. Looked at again
+       whenever the skin is (a tab left open overnight, or an admin's
+       "Pretend it's"). It decides for itself whether it has been seen. */
+    let popAsked = false;
+    function christmasPopup() {
+        if (passive || !/^(home|welcome)$/.test((document.body && document.body.dataset.page) || "")) return;
+        const d = today();
+        if (d.getMonth() !== 11 || d.getDate() < 21 || d.getDate() > 25) return;
+        if (window.XmasPopup) { window.XmasPopup.look(); return; }
+        if (popAsked) return;
+        popAsked = true;
+        const link = document.createElement("link");
+        link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=1";
+        // Its window is laid out by its sheet: without it, no pop-up.
+        link.onload = () => { const s = document.createElement("script"); s.src = "/js/xmas-popup.js?v=1"; document.head.appendChild(s); };
+        document.head.appendChild(link);
+    }
+    document.addEventListener("mazerats:skin-changed", christmasPopup);
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", christmasPopup, { once: true }); else christmasPopup();
+
     // The fresh answer: the page's one shared settings request.
     if (typeof Api !== "undefined" && Api.getSiteSettings) {
         Api.getSiteSettings().then((s) => {

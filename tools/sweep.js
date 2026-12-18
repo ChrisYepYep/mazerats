@@ -205,7 +205,7 @@ async function runJob(job) {
         await S("Emulation.setFocusEmulationEnabled", { enabled: true });
         await S("Emulation.setDeviceMetricsOverride", { width: job.w, height: job.h, deviceScaleFactor: 1, mobile: !!job.mobile });
         await S("Emulation.setTouchEmulationEnabled", { enabled: !!job.mobile, maxTouchPoints: job.mobile ? 5 : 1 });
-        let pre = `try{localStorage.setItem('mazerats_landing_state','enter');localStorage.setItem('mazerats_dark',${job.dark ? "'1'" : "'0'"});}catch(e){}`;
+        let pre = `try{localStorage.setItem('mazerats_landing_state','enter');['mazerats_dark','mazerats_light'].forEach(function(k){localStorage.setItem(k,${job.dark ? "'1'" : "'0'"});});}catch(e){}`;
         if (job.date) {
             const off = Date.parse(job.date) - Date.now();
             pre += `;(function(){var O=${off},D=Date;function N(){if(!(this instanceof N))return new D(D.now()+O).toString();var a=[].slice.call(arguments);return a.length?new (Function.prototype.bind.apply(D,[null].concat(a)))():new D(D.now()+O);}N.prototype=D.prototype;N.now=function(){return D.now()+O};N.UTC=D.UTC;N.parse=D.parse;window.Date=N;})();`;

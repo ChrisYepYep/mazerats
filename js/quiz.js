@@ -183,14 +183,36 @@
        site data blocked. A host who has cookies turned off should still get a
        working quiz for as long as the tab is open, just without the coming
        back to it later. */
+    /* What this tab last read or wrote, so that leaving can tell whether
+       there is anything of its own left to save (18 Dec 2026, the bug scan). */
+    var savedText = null;
+
     function save() {
         if (!state) { return; }
+        var text = JSON.stringify(state);
         try {
-            localStorage.setItem(STORE_KEY, JSON.stringify(state));
+            localStorage.setItem(STORE_KEY, text);
+            savedText = text;
         } catch (err) {
             /* Nothing to do about it and nothing worth interrupting the host
                with mid-question. The quiz carries on from memory. */
         }
+    }
+
+    /* The save made as the tab is hidden or closed (18 Dec 2026, the bug
+       scan). It wrote this tab's copy whatever had happened since, so with
+       the quiz open twice, closing the older tab put the newer one's quiz
+       back to where the older one had stopped, or brought back a quiz thrown
+       away there. Now only a change of this tab's own that never got saved is
+       written, and never over a quiz thrown away or replaced elsewhere. */
+    function saveUnsaved() {
+        if (!state || JSON.stringify(state) === savedText) { return; }
+        if (savedText !== null) {
+            var kept = null;
+            try { kept = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (err) { return; }
+            if (!kept || kept.startedAt !== state.startedAt) { return; }
+        }
+        save();
     }
 
     function load() {
@@ -708,6 +730,7 @@
         }
 
         state = blankState();
+        savedText = null;
         state.players = players;
         state.cats = cats;
         state.length = length;
@@ -1300,6 +1323,7 @@
         clearStore();
         stopSound();
         state = null;
+        savedText = null;
         releaseWakeLock();
         closeSheets();
         el.resume.hidden = true;
@@ -1520,16 +1544,16 @@
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
             /* The last chance to write before the tab can be evicted. */
-            save();
+            saveUnsaved();
         } else if (state && state.phase === 'play' && state.keepAwake !== false && !el.play.hidden) {
             requestWakeLock();
         }
     });
 
     /* pagehide fires where unload does not — bfcache, iOS closing the tab —
-       and is the recommended last write. save() is cheap and idempotent, so
-       running it here as well as on every mutation costs nothing. */
-    window.addEventListener('pagehide', save);
+       and is the recommended last write. Every change is saved as it is
+       made, so this is only for one whose save failed. */
+    window.addEventListener('pagehide', saveUnsaved);
 
     /* ================================================================ boot
        ============================================================== */
@@ -1566,8 +1590,13 @@
             el.resume.hidden = false;
 
             el.resumeGo.addEventListener('click', function () {
-                state = saved;
+                /* Read again: another tab may have played on, or thrown it
+                   away, since this card was drawn (18 Dec 2026). */
+                var now = load();
                 el.resume.hidden = true;
+                if (!now) { return; }
+                state = now;
+                savedText = JSON.stringify(state);
                 if (state.phase === 'done') {
                     renderFinal();
                     showScreen('done');

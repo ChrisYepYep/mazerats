@@ -63,7 +63,22 @@
     // (26 Oct 2026, the bug scan: kept within the zones there are, as a whole number; a saved "reached" past the
     // last of them, from an edited or older save, had the title's zone picker reach for a zone that is not there and throw every frame)
     try { const v = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null"); if (v && typeof v === "object") progress = { reached: Math.max(0, Math.min(LEVELS.zones.length - 1, Math.floor(Number(v.reached)) || 0)), rubies: Array.isArray(v.rubies) ? v.rubies : [] }; } catch (e) { /* none yet */ }
-    const saveProgress = () => { try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch (e) { /* private mode */ } };
+    /* WHAT ANOTHER TAB HAS KEPT SINCE (18 Dec 2026, the bug scan): each tab wrote its whole record from memory, so
+       with the game open twice one tab's rubies and times went over the other's. Now the kept record is read again
+       before anything is added to it. null = nothing kept, undefined = it can't be read (private mode). `had` says
+       this tab has seen one, so nothing kept now means it was cleared, and the old record isn't written back. */
+    const readKept = (key) => { try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v && typeof v === "object" && !Array.isArray(v) ? v : null; } catch (e) { return undefined; } };
+    const writeKept = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; /* private mode */ } };
+    const had = { progress: !!readKept(PROGRESS_KEY), best: !!readKept(BEST_KEY) };
+    // Every ruby found in either, and the further of the two zones.
+    function takeProgress() {
+        const kept = readKept(PROGRESS_KEY);
+        if (kept === null && had.progress) progress = { reached: 0, rubies: [] };
+        if (!kept) return;
+        progress.reached = Math.max(progress.reached, Math.min(LEVELS.zones.length - 1, Math.floor(Number(kept.reached)) || 0));
+        if (Array.isArray(kept.rubies)) progress.rubies = [...new Set([...progress.rubies, ...kept.rubies])];
+    }
+    const saveProgress = () => { if (writeKept(PROGRESS_KEY, progress)) had.progress = true; };
 
     /* ================================================================ ART
        Each picture becomes a canvas, and a mirrored one for facing left. */
@@ -3217,7 +3232,14 @@
     if (!best.zoneOnly) {
         for (const k of Object.keys(best)) if (/^z[1-9]\d*$/.test(k)) delete best[k];
         best.zoneOnly = 1;
-        try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch (e) { /* private mode */ }
+        saveBest();
+    }
+    // The quicker of the two for each passage and zone (WHAT ANOTHER TAB HAS KEPT SINCE, by takeProgress).
+    function takeBest() {
+        const kept = readKept(BEST_KEY);
+        if (kept === null && had.best) best = { zoneOnly: 1 };
+        if (!kept || !kept.zoneOnly) return;
+        for (const k of Object.keys(kept)) if (Number(kept[k]) > 0 && (!best[k] || kept[k] < best[k])) best[k] = kept[k];
     }
 
     function newHero(x, y) {
@@ -3354,6 +3376,7 @@
         if (act.hauntSaid === undefined || Math.abs(v - act.hauntSaid) > 0.04 || (v === 0 && act.hauntSaid)) { act.hauntSaid = v; sfx("haunt", v); }
     }
     function startAct() {
+        if (!state.practice) takeProgress();
         if (!state.practice && state.zi > progress.reached) { progress.reached = state.zi; saveProgress(); }
         act = loadAct(state.zi, state.ai);
         hero = newHero(act.start.x, act.start.y);
@@ -3375,6 +3398,7 @@
         if (state.ai + 1 < zone.acts.length) { state.ai++; startAct(); return; }
         state.mode = "zoneclear"; state.t = 0;
         const key = "z" + state.zi;
+        takeBest();
         if (!state.practice && (!best[key] || state.zoneTime < best[key])) { best[key] = state.zoneTime; saveBest(); state.zoneBest = true; } else state.zoneBest = false;
     }
     /* AFTER A ZONE: on into the next, lives and score carried; after the
@@ -3387,7 +3411,7 @@
         if (state.zi !== sz && sz >= 0 && rubiesFound() >= allRubies().length) { state.zi = sz; state.ai = 0; startAct(); return; }
         state.mode = "ending"; state.t = 0; sfx("best");
     }
-    function saveBest() { try { localStorage.setItem(BEST_KEY, JSON.stringify(best)); } catch (e) { /* private mode */ } }
+    function saveBest() { if (writeKept(BEST_KEY, best)) had.best = true; }
     /* THE PAUSE MENU (13 Oct 2026, the owner's: an END GAME option, and a
        RESTART PASSAGE button in place of the words about R). Three
        buttons; up and down (or the mouse) choose, jump or Enter (or a
@@ -3973,6 +3997,7 @@
                 if (state.coins % 100 === 0) { state.lives++; sfx("oneUp"); pop(cx, cy, "1UP"); }
             } else if (t.kind === "gem") {
                 const id = t.obj ? rubyId(act.zi, act.ai, t.obj) : act.zi + "-" + act.ai + "-" + Math.floor((t.x - 2) / TS) + "-" + Math.floor((t.y - 3) / TS);
+                if (!state.practice) takeProgress();
                 if (!state.practice && !progress.rubies.includes(id)) { progress.rubies.push(id); saveProgress(); }
                 act.gems++; state.score += 500; sfx("gem"); pop(cx, cy, "500"); sparkle(cx, cy + 5, "#ffb0bc", 10);
             } else if (t.kind === "life") {
@@ -6487,6 +6512,7 @@
         state.score += timeBonus + coinBonus + allCoins;
         state.zoneTime += state.time;
         const key = "a" + state.zi + "-" + state.ai;
+        takeBest();
         state.tally.best = best[key] || null;
         if (!state.practice && (!best[key] || state.time < best[key])) { best[key] = state.time; saveBest(); state.tally.newBest = true; }
         sfx("actClear");

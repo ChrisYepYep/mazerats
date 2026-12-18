@@ -34,7 +34,7 @@
         ["guides", "Guides", "archive"], ["articles", "Articles", "archive"], ["hallway", "The Hallway", "archive"], ["missing-pieces", "Missing Pieces", "archive"],
         ["guess", "Guess the Maze", "games"], ["odd", "Odd One Out", "games"], ["fallin-furni", "Fallin' Furni", "games"],
         ["pura", "Pura Panic", "games"], ["scout", "Scout's Trail", "games"], ["leaderboards", "Leaderboards", "games"],
-        ["profile", "Your Profile", "loose"], ["alt-codes", "Alt Codes (never on a phone)", "loose"]
+        ["review", "Year in Review (from 21 December)", "loose"], ["profile", "Your Profile", "loose"], ["alt-codes", "Alt Codes (never on a phone)", "loose"]
     ].map(([id, name, home]) => ({ id, name, home }));
     const NAME = Object.fromEntries(ROWS.map(r => [r.id, r.name]));
     /* Rows that are Admins only until a saved layout places them (2 Nov

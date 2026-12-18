@@ -6607,9 +6607,19 @@
        here, showRunEnd draws whatever is held, and a new run clears it. */
     let boardLine = null;
 
-    function boardSays(text, offerSignIn) {
-        boardLine = text ? { text, offerSignIn } : null;
+    // `again`: what a Try again button after the words does (KEPT UNTIL THE BOARD ANSWERS).
+    function boardSays(text, offerSignIn, again) {
+        boardLine = text ? { text, offerSignIn, again } : null;
         renderBoardLine();
+    }
+
+    function tryAgainButton(again) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ff-linkish";
+        btn.textContent = "Try again";
+        btn.addEventListener("click", again);
+        return btn;
     }
 
     function renderBoardLine() {
@@ -6628,6 +6638,7 @@
             el.append(" " + text);
         } else {
             el.textContent = text;
+            if (boardLine.again) el.append(" ", tryAgainButton(boardLine.again));
         }
     }
 
@@ -6644,41 +6655,174 @@
 
     function signInKeepingRun() {
         if (!window.Account) return;
-        if (runToCarry) {
-            try { sessionStorage.setItem(CARRY_KEY, JSON.stringify(runToCarry)); } catch (e) { /* private mode: lost, as it was */ }
-        }
+        if (runToCarry) keepRun(runToCarry);
         window.Account.signIn(hostWindow() ? "/fallinfurni" : undefined);
     }
 
-    async function carryRunOn() {
-        let held = null;
-        try { held = JSON.parse(sessionStorage.getItem(CARRY_KEY) || "null"); } catch (e) { /* unreadable: no run */ }
-        if (!held || !window.Account) return;
-        await window.Account.ready();
-        // Came back without signing in: it waits, for a sign-in later in this tab.
-        if (!window.Account.current && Date.now() - held.at < CARRY_MS) return;
+    /* KEPT UNTIL THE BOARD ANSWERS (18 Dec 2026, the bug scan). One request
+       that failed as a run ended, the score or the log it is checked against,
+       lost the whole run. Now both are kept: sent once more by themselves a
+       few seconds later, then a Try again after the words on the run-end
+       panel (and on the title, if the player has gone back to it). Meanwhile
+       the run waits in this tab as one going through a sign-in does, so a
+       reload sends it. Only an answer that will not change lets it go: on the
+       board, short of your best, refused, already sent.
+
+       Sending twice is harmless: the server spends a run's token once, hands
+       it back when its own write failed, and keeps the first log it is given.
+       A run that is somebody's (`who`, the account signed in as it ended) is
+       sent for nobody else; one played signed out goes to whoever signs in to
+       save it, as the server allows (readRun in ff-scores.js).
+
+       held: { body, points, levelsCleared, ms, at, who, log: { payload, state }, tries }
+       log.state: "out" on its way, "in", "lost" (to be sent again), "refused" */
+    const RETRY_MS = 4000;
+    const SCORE_LIMIT_MS = 20000;    // the server may wait some five seconds for the log itself
+    const whoNow = () => {
+        const p = window.Account && window.Account.current;
+        return p ? String(p.publicId || p.id || "signed-in") : null;
+    };
+
+    function keptRun() {
+        try {
+            const h = JSON.parse(sessionStorage.getItem(CARRY_KEY) || "null");
+            return h && typeof h === "object" && h.body && h.body.run ? h : null;
+        } catch (e) { return null; /* unreadable: no run */ }
+    }
+
+    function keepRun(held) {
+        if (!held.body.run) return;      // no token: the board could never take it
+        const was = keptRun();
+        // Another run of theirs waiting here that scored more: the board keeps only a best, so it stays.
+        if (was && was.body.run !== held.body.run && (was.who || null) === held.who && Number(was.points) > held.points
+            && Date.now() - was.at < CARRY_MS) return;
+        const log = held.log && held.log.payload
+            ? (held.log.state === "in" || held.log.state === "refused" ? { state: held.log.state } : { payload: held.log.payload, state: "lost" }) : null;
+        try {
+            sessionStorage.setItem(CARRY_KEY, JSON.stringify({
+                body: held.body, points: held.points, levelsCleared: held.levelsCleared, ms: held.ms, at: held.at, who: held.who, log
+            }));
+        } catch (e) { /* private mode: this page still has it */ }
+    }
+
+    function dropRun(held) {
+        const was = keptRun();
+        if (!was || was.body.run !== held.body.run) return;
         try { sessionStorage.removeItem(CARRY_KEY); } catch (e) { /* it would only be refused as spent */ }
-        if (!window.Account.current) return;
-        const pts = Number(held.points || 0).toLocaleString("en-GB");
-        let line = "That run couldn't be entered on the leaderboard.";
+    }
+
+    /* One go at it. The log first unless it is in, as the board looks it up;
+       on the first go one still on its way is left to land (the server waits
+       for it). { res, data } once answered for good, or { again: true } with
+       `res` if there was one. */
+    async function tryRun(held) {
+        held.tries = (held.tries || 0) + 1;
+        const log = held.log;
+        if (log && log.payload && (log.state === "lost" || (log.state === "out" && held.tries > 1))) {
+            log.state = await sendRunLog(log.payload);
+            if (log.state === "lost") return { again: true };
+        }
+        const logWasSettled = !log || log.state === "in" || log.state === "refused";
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), SCORE_LIMIT_MS) : 0;
         try {
             const res = await fetch("/.netlify/functions/ff-scores", {
-                method: "POST", credentials: "same-origin",
+                method: "POST",
+                credentials: "same-origin",
+                // keepalive: this goes as the last round ends, and the
+                // player may well close the tab on the panel straight after.
+                keepalive: true,
                 headers: { "Content-Type": "application/json" },
+                ...(ctl ? { signal: ctl.signal } : {}),
+                // No `habbo`: the server stopped storing it (it was never
+                // rendered anywhere, and it was the one field on this request
+                // whose contents came from the page rather than the session).
+                /* `rounds` and `ids` are the per-level breakdown the server
+                   now checks the totals against — see ff-scores.js. */
                 body: JSON.stringify(held.body)
             });
-            const data = await res.json().catch(() => ({}));
-            if (res.status === 400 && data.error) line = `The leaderboard refused that run: ${data.error}.`;
+            const data = await res.json().catch(() => null);
+            // 401 is a session ended elsewhere: its cookie is cleared, so the next go is answered "signed-out".
+            const again = (res.ok && !data) || res.status >= 500 || [401, 408, 429].includes(res.status)
+                || Boolean(data && data.reason === "no-run-log" && !logWasSettled);
+            return { res, data: data || {}, again };
+        } catch (e) {
+            return { again: true };
+        } finally { clearTimeout(timer); }
+    }
+
+    /* Sent, and once more by itself if it has to be (`quiet` false: a press
+       of Try again is one go). `say` is given the answer, once. */
+    async function sendHeld(held, say, quiet) {
+        if (held.busy) return;
+        held.busy = true;
+        let out;
+        try {
+            out = await tryRun(held);
+            if (out.again && quiet) {
+                keepRun(held);
+                await new Promise(r => setTimeout(r, RETRY_MS));
+                out = await tryRun(held);
+            }
+        } finally { held.busy = false; }
+        if (out.again) keepRun(held); else dropRun(held);
+        say(out);
+    }
+
+    // The words for a run still not in, and what its Try again does.
+    const notSavedYet = (out, what) => out.res
+        ? `The leaderboard couldn't save ${what} just now.`
+        : `Couldn't reach the leaderboard. ${what === "this run" ? "This" : "That"} run isn't saved yet.`;
+
+    // The line on the title about a run from before (#ff-title-carried).
+    function titleSays(text, again) {
+        const el = document.getElementById("ff-title-carried");
+        if (!el) return;
+        el.textContent = text;
+        if (text && again) el.append(" ", tryAgainButton(again));
+        el.hidden = !text;
+    }
+
+    function sayOnTitle(held) {
+        return (out) => {
+            const pts = Number(held.points || 0).toLocaleString("en-GB");
+            const data = out.data || {};
+            const again = () => {
+                const p = whoNow();
+                if (held.who && p && p !== held.who) { titleSays("That run was played on another account, so it can't be saved to this one."); return; }
+                titleSays("Sending that run again…");
+                const play = document.getElementById("ff-title-play");
+                if (play) play.focus({ preventScroll: true });
+                sendHeld(held, sayOnTitle(held), false);
+            };
+            if (out.again) { titleSays(notSavedYet(out, "that run"), again); return; }
+            let line = "That run couldn't be entered on the leaderboard.";
+            if (out.res.status === 400 && data.error) line = `The leaderboard refused that run: ${data.error}.`;
             else if (data.hidden === "no-nick" && (data.recorded || data.tournamentRecorded || data.reason === "not-your-best")) line = `${pts} points. Set a nickname to appear on the leaderboard.`;
             else if (data.recorded) line = `Your run is on the board: ${pts} points.`;
             else if (data.reason === "not-your-best" && data.tournamentRecorded) line = `${pts} points: a new best this week.`;
             else if (data.reason === "not-your-best" && data.best) line = `${pts} points. Your best, ${Number(data.best.points || 0).toLocaleString("en-GB")}, still stands.`;
-            if (data.recorded || data.tournamentRecorded) refreshBoard();
-        } catch (e) {
-            line = "Couldn't reach the leaderboard. That run wasn't saved.";
-        }
-        const el = document.getElementById("ff-title-carried");
-        if (el) { el.textContent = line; el.hidden = false; }
+            else if (data.reason === "already-submitted") line = "That run has already been sent to the leaderboard.";
+            // The session had lapsed after all: it waits, for a sign-in later in this tab.
+            else if (data.reason === "signed-out") { keepRun(held); line = "Sign in with Discord to save your last run to the leaderboard."; }
+            titleSays(line);
+            if (data.recorded || data.tournamentRecorded || data.reason === "already-submitted") refreshBoard();
+        };
+    }
+
+    async function carryRunOn() {
+        const held = keptRun();
+        if (!held || !window.Account) return;
+        await window.Account.ready();
+        // Past its token's life: let go, however the last go at it went.
+        if (!(Date.now() - held.at < CARRY_MS)) { dropRun(held); return; }
+        // Came back without signing in: it waits, for a sign-in later in this tab. The same for another account's.
+        const who = whoNow();
+        if (!who || (held.who && held.who !== who)) return;
+        held.who = who;
+        held.tries = 0;
+        // Let go only once the board has answered (KEPT UNTIL THE BOARD ANSWERS): it went before it was sent.
+        await sendHeld(held, sayOnTitle(held), true);
     }
 
     /* ------------------------------------------------------- THE RUN LOG
@@ -6765,7 +6909,7 @@
         const done = o.settled || null;
         const points = done ? done.points : theRun.score();
         const cleared = done ? done.cleared : theRun.cleared();
-        const logged = recordRun(theRun, outcome, levels, points, o.unloading, done);
+        const log = recordRun(theRun, outcome, levels, points, o.unloading, done);
         if (runSubmitted) return;
         runSubmitted = true;
         submitRun(cleared, points, o.endedAt || 0, {
@@ -6777,19 +6921,20 @@
                never saw (see LEVELS AS PLAYED in ff-scores.js). A level from
                before versions has no rev, which is version 0. */
             revs: (theRun.levels || []).map(l => (l && Number.isInteger(l.rev) && l.rev >= 0 ? l.rev : 0)),
-            logged, unloading: !!o.unloading
+            log, unloading: !!o.unloading
         });
     }
 
-    /* Returns a promise that settles when the log has been ANSWERED (or has
-       given up), which submitRun waits on — the board looks the log up. */
+    /* Returns the log as sent, { payload, state, done }: `done` settles when
+       it has been ANSWERED (or has given up), which submitRun waits on — the
+       board looks the log up. Null when there is none. */
     function recordRun(theRun, outcome, levels, points, unloading, settled) {
-        if (!theRun || runRecorded || !runStartedAt) return Promise.resolve();
+        if (!theRun || runRecorded || !runStartedAt) return null;
         runRecorded = true;
         // A run the console has had its hands on is nobody's result — see
         // debugTainted. Not logged either: it would skew the level stats.
         // A level-select run is practice, and the same applies.
-        if (debugTainted || practiceFrom !== null) return Promise.resolve();
+        if (debugTainted || practiceFrom !== null) return null;
 
         /* THE LAST ROUND'S LIFE (29 Nov 2026, the bug scan). A settled run is
            logged as its last round ends (settleRun), before `advance` has
@@ -6842,10 +6987,11 @@
            request goes out as Play is pressed and is not awaited. Waited for
            here unless the page is going away, when nothing can be; a log sent
            without it would be a run the board could never find. */
-        if (!unloading && runTokenNow === null && runToken) {
-            return runToken.then((t) => sendRunLog({ ...payload, run: t || null }));
-        }
-        return sendRunLog(payload);
+        const log = { payload, state: "out", done: null };
+        const send = () => sendRunLog(payload).then((state) => { log.state = state; });
+        log.done = !unloading && runTokenNow === null && runToken
+            ? runToken.then((t) => { payload.run = t || null; return send(); }) : send();
+        return log;
     }
 
     function sendRunLog(payload) {
@@ -6858,18 +7004,30 @@
            token), so this has to be a request whose END can be seen. The
            beacon stays as the fallback for a browser that refuses the fetch
            outright. There is no failure path worth telling the player about:
-           a missing row in a statistics panel is not news to them. */
+           a missing row in a statistics panel is not news to them.
+           How it went is answered, though (18 Dec 2026, the bug scan), since
+           without it the board takes no score: "in" (a duplicate too),
+           "refused" (it never will be), or "lost", which tryRun sends again. */
         const url = "/.netlify/functions/ff-runs";
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), 10000) : 0;
         try {
             return fetch(url, {
                 method: "POST", credentials: "same-origin", keepalive: true,
-                headers: { "Content-Type": "application/json" }, body
-            }).then(() => {}, () => {});
+                headers: { "Content-Type": "application/json" }, body,
+                ...(ctl ? { signal: ctl.signal } : {})
+            }).then(async (res) => {
+                if (res.status >= 500 || res.status === 408 || res.status === 429) return "lost";
+                if (res.status !== 200) return "refused";
+                const d = await res.json().catch(() => null);
+                return !d ? "lost" : d.recorded || d.reason === "duplicate" ? "in" : "refused";
+            }).catch(() => "lost").finally(() => clearTimeout(timer));
         } catch (e) {
+            clearTimeout(timer);
             try {
                 if (navigator.sendBeacon) navigator.sendBeacon(url, new Blob([body], { type: "application/json" }));
             } catch (e2) { /* private mode, a blocked beacon, no network */ }
-            return Promise.resolve();
+            return Promise.resolve("lost");
         }
     }
 
@@ -7077,30 +7235,57 @@
            refuses a score whose log disagrees, so sending the score ahead of
            it would only make the server wait. A log that never answers does
            not hold the score up past LOG_WAIT_MS. */
-        if (!x.unloading && x.logged) {
-            await Promise.race([x.logged, new Promise(r => setTimeout(r, LOG_WAIT_MS))]);
+        if (!x.unloading && x.log) {
+            await Promise.race([x.log.done, new Promise(r => setTimeout(r, LOG_WAIT_MS))]);
         }
         // The tab began closing during the wait, and pagehide sent it.
         if (pending.sent) return;
         pending.sent = true;
         if (unsentScore === pending) unsentScore = null;
-        try {
-            const res = await fetch("/.netlify/functions/ff-scores", {
-                method: "POST",
-                credentials: "same-origin",
-                // keepalive: this now goes as the last round ends, and the
-                // player may well close the tab on the panel straight after.
-                keepalive: true,
-                headers: { "Content-Type": "application/json" },
-                // No `habbo`: the server stopped storing it (it was never
-                // rendered anywhere, and it was the one field on this request
-                // whose contents came from the page rather than the session).
-                /* `rounds` and `ids` are the per-level breakdown the server
-                   now checks the totals against — see ff-scores.js. */
-                body: JSON.stringify({ ...pending.body, run: token })
-            });
-            const data = await res.json().catch(() => ({}));
-            if (runToken !== tokenFor) return;
+        // Kept until the board answers for good, and sent again if it has to be (KEPT UNTIL THE BOARD ANSWERS).
+        const held = {
+            body: { ...pending.body, run: token }, points, levelsCleared, ms,
+            at: Date.now(), who: whoNow(), log: x.log || null, tries: 0
+        };
+        let failed = false;
+        const say = (out) => {
+            const { res } = out, data = out.data || {};
+            // Still this run's, and its panel the one up: otherwise the title says how a failed one went.
+            const panel = document.getElementById("ff-runend");
+            const current = runToken === tokenFor;
+            if (out.again && token) {
+                failed = true;
+                const line = notSavedYet(out, "this run");
+                titleSays(notSavedYet(out, "that run"), () => {
+                    titleSays("Sending that run again…");
+                    const play = document.getElementById("ff-title-play");
+                    if (play) play.focus({ preventScroll: true });
+                    sendAgain();
+                });
+                if (!current) return;
+                status(line, "bad");
+                boardSays(line, false, () => {
+                    boardSays("Sending this run again…", false);
+                    // The button pressed is gone with its line.
+                    const go = document.getElementById("ff-runend-again");
+                    if (go) go.focus({ preventScroll: true });
+                    sendAgain();
+                });
+                return;
+            }
+            // Nothing to send again without a token, and no answer to read below.
+            if (!res) {
+                if (!current) return;
+                const line = "Couldn't reach the leaderboard. This run wasn't saved.";
+                status(line, "bad");
+                boardSays(line, false);
+                return;
+            }
+            if (failed) {
+                if (current && panel && !panel.hidden) titleSays("");
+                else sayOnTitle(held)(out);
+            }
+            if (!current) return;
             /* KEPT, BUT ON NO BOARD (10 Oct 2026; `hidden` in ff-scores.js).
                A player without a nickname has their best stored and shown on
                neither board until they choose one, so "On the board" and "a
@@ -7120,7 +7305,7 @@
             } else if (data.reason === "signed-out") {
                 status("Sign in with Discord to save runs to the leaderboard.", "bad");
                 // Without a token there is nothing the board could take later.
-                runToCarry = token ? { body: { ...pending.body, run: token }, points, at: Date.now() } : null;
+                runToCarry = token ? held : null;
                 boardSays(token
                     ? `to put this run, ${points.toLocaleString("en-GB")} points, on the leaderboard.`
                     : "to put your next run on the leaderboard.", true);
@@ -7156,7 +7341,12 @@
                    error in the status bar. */
                 boardSays("This run couldn't be entered on the leaderboard.", false);
             } else if (data.reason === "already-submitted") {
-                // Only reachable by a duplicate send; the first answer stands.
+                // Only reachable by a duplicate send; the first answer stands,
+                // or never came and the run was in all along (18 Dec 2026).
+                if (held.tries > 1) {
+                    boardSays("This run has already been sent to the leaderboard.", false);
+                    refreshBoard();
+                }
             } else if (res.status === 403 && (data.banned || data.nickRequired)) {
                 /* Banned, or the nickname the admins asked to change (29
                    Sept 2026). The run has ended by now, so the window that
@@ -7181,16 +7371,20 @@
                 status(line, "bad");
                 boardSays(line, false);
             }
-        } catch {
-            /* No answer at all: offline, or the request died on the way. Not a
-               scene - but the panel's board line was left blank, which is
-               exactly what a leaderboard that silently lost your run looks
-               like. One plain sentence instead. */
-            if (runToken !== tokenFor) return;
-            const line = "Couldn't reach the leaderboard. This run wasn't saved.";
-            status(line, "bad");
-            boardSays(line, false);
+        };
+        function sendAgain() {
+            const p = whoNow();
+            if (held.who && p && p !== held.who) {
+                // Left kept, for the account it was played on.
+                const line = "run was played on another account, so it can't be saved to this one.";
+                titleSays("That " + line);
+                if (runToken === tokenFor) boardSays("This " + line, false);
+                return;
+            }
+            sendHeld(held, say, false);
         }
+        // Without a token the board can never take it, so there is nothing to send again.
+        await sendHeld(held, say, Boolean(token));
     }
 
     /* ---- between rounds

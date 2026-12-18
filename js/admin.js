@@ -178,6 +178,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const hallwayBtns = document.querySelectorAll(".hallway-state-btn");
     const hallwayStatus = document.getElementById("hallway-state-status");
     const hallwayXmasBtns = document.querySelectorAll(".hallway-xmas-btn");
+    const oneMoreCard = document.getElementById("one-more-card"), oneMoreBtns = document.querySelectorAll(".one-more-btn");
+    const oneMoreBox = document.getElementById("one-more-hosts"), oneMoreSave = document.getElementById("one-more-save"), oneMoreStatus = document.getElementById("one-more-status");
     // Fallin' Furni's own live/maintenance switch, in the game's rail group.
     const ffToggleEl = document.getElementById("ff-state-toggle");
     const ffToggleBtns = document.querySelectorAll(".ff-state-btn");
@@ -225,6 +227,12 @@ document.addEventListener("DOMContentLoaded", () => {
     let spotGuides = [];        // the guides ticked for the spotlight, for its order (12 Dec 2026)
     let spotArticlesLoaded = false;
     let spotArticlesReadAt = 0;
+    /* Which read of them is the latest, and whether it is still out (18 Dec
+       2026, the bug scan): one that set off before a switch or a save could
+       land after it and draw the old state. See spotWritten. */
+    let spotRead = 0;
+    let spotReadOut = false;
+    let spotSwitchFocus = "";   // the switch pressed, for the keyboard's place (renderSpotSwitches)
 
     /* ---- the Nav and Control tabs.
 
@@ -858,6 +866,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (puraCardEl) puraCardEl.style.display = "none";
         if (ratCardEl) ratCardEl.style.display = "none";
         if (hallwayCardEl) hallwayCardEl.style.display = "none";
+        if (oneMoreCard) oneMoreCard.style.display = "none";
         if (themeToggleEl) themeToggleEl.style.display = "none";
         if (spotOrderEl) spotOrderEl.style.display = "none";
         /* Passwords out of every field, and the run log out of its tables
@@ -942,6 +951,7 @@ document.addEventListener("DOMContentLoaded", () => {
             maintenanceMessageEl.value = maintenanceMessageSaved;
             countMaintenanceMessage();
         }
+        if (oneMoreDirty()) oneMoreBox.value = oneMoreSaved;
         if (window.AdminDeadEnds) window.AdminDeadEnds.reset();
         if (window.AdminGuides) window.AdminGuides.reset();
         if (window.AdminErrors) window.AdminErrors.reset();
@@ -1146,7 +1156,7 @@ document.addEventListener("DOMContentLoaded", () => {
         /* And a half-typed ban, or a player's edit not saved: resetAccountPanels empties those too. */
         const players = window.AdminPlayers && typeof window.AdminPlayers.isDirty === "function" ? window.AdminPlayers : null;
         const settingsDirty = () => !paletteAsked && (spotOrderChanged() || customSpotDirty() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty())
-            || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty());
+            || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty() || oneMoreDirty());
         let loggedOut = false;
         try {
             /* Round again if, once the awaits are back, something is open
@@ -1219,6 +1229,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (puraCardEl) puraCardEl.style.display = "none";
         if (ratCardEl) ratCardEl.style.display = "none";
         if (hallwayCardEl) hallwayCardEl.style.display = "none";
+        if (oneMoreCard) oneMoreCard.style.display = "none";
         if (themeToggleEl) themeToggleEl.style.display = "none";
         if (spotOrderEl) spotOrderEl.style.display = "none";
         spotOrderDraft = null;
@@ -3114,7 +3125,7 @@ document.addEventListener("DOMContentLoaded", () => {
            the bug scan): their Save and Clear were greyed, but the boxes
            took typing, and the date picker opened. */
         // And the Maintenance popup's message (4 Dec 2026, the bug scan).
-        [launchAtInput, ffLaunchAtInput, maintenanceMessageEl].forEach(input => { if (input) input.readOnly = !canWrite(); });
+        [launchAtInput, ffLaunchAtInput, maintenanceMessageEl, oneMoreBox].forEach(input => { if (input) input.readOnly = !canWrite(); });
         // Lifts the blanket greying back off the atlas panel alone. See
         // canWrite above for why the exception lives in a class rather than
         // in the rule.
@@ -3222,6 +3233,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (puraCardEl) puraCardEl.style.display = "flex";
         if (ratCardEl) ratCardEl.style.display = "flex";
         if (hallwayCardEl) hallwayCardEl.style.display = "flex";
+        if (oneMoreCard) oneMoreCard.style.display = "flex";
         if (themeToggleEl) themeToggleEl.style.display = "flex";
         if (spotOrderEl) spotOrderEl.style.display = "flex";
         // "Reading the custom spotlights…" until loadLandingState brings them (29 Nov 2026).
@@ -3337,7 +3349,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const f = document.createElement("iframe");
             f.className = "fc-frame";
             f.title = "Flowcharts editor";
-            f.src = "flowcharts.html?v=2";
+            f.src = "flowcharts.html?v=3";
             box.appendChild(f);
         },
         activity: () => loadActivity(),
@@ -3439,9 +3451,9 @@ document.addEventListener("DOMContentLoaded", () => {
        take it from there. guide-text.js stays a <script>: the maze list and
        the formatting bar use it too. */
     const PANEL_FILES = {
-        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=13"],
+        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=14"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=13", "js/admin-articles.js?v=18", "js/admin-whats-new.js?v=6"],
+        whatsnew: ["js/article-text.js?v=13", "js/admin-articles.js?v=19", "js/admin-whats-new.js?v=6"],
         notifications: ["js/admin-notifications.js?v=2"],
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
         origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=5"],
@@ -5196,6 +5208,23 @@ document.addEventListener("DOMContentLoaded", () => {
                 resetDropzoneText(fileInput);
             }
         });
+    }
+
+    /* Another website's picture, said beside the event's Spotlight picture
+       box as it is typed (18 Dec 2026, the bug scan; SPOT_CUSTOM_PIC_FAULT):
+       it saved, and then never showed. submitForm refuses a new one. One
+       stored before this says so when the form opens, and still saves. */
+    function wireSpotlightPicture(formEl) {
+        const box = formEl.querySelector('.admin-thumb-upload[data-pic="spotlightImage"]');
+        const input = box && box.querySelector('input[name="spotlightImage"]');
+        const status = box && box.querySelector(".admin-thumb-status");
+        if (!input || !status) return;
+        const say = () => {
+            if (spotCustomPicOutside(input.value)) status.textContent = SPOT_CUSTOM_PIC_FAULT;
+            else if (status.textContent === SPOT_CUSTOM_PIC_FAULT) status.textContent = "";
+        };
+        input.addEventListener("input", say);
+        say();
     }
 
     // Entrance/Finish upload — the thumb itself is the upload/replace
@@ -6985,6 +7014,8 @@ document.addEventListener("DOMContentLoaded", () => {
         // And the address's own version, as this form first saw it (THE
         // ADDRESS'S OWN VERSION in rooms.js; scan 18 Nov evening).
         cfg.formEl._baseSlugAt = item.slugAt || "";
+        // And the spotlight's (18 Dec 2026, the bug scan): see takeSwitchIntoForm.
+        cfg.formEl._baseSpotlightAt = item.spotlightAt || "";
         // The stored furni as it was, to tell at save time whether the
         // furni editor changed anything — see submitForm.
         cfg.formEl._furniOriginal = JSON.stringify(item.furni || {});
@@ -7351,6 +7382,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         wireThumbUpload(cfg.formEl, uploadPrefix);
         if (isEvents) wireThumbUpload(cfg.formEl, uploadPrefix, "spotlightImage");
+        if (isEvents) wireSpotlightPicture(cfg.formEl);
         wireFormatting(cfg.formEl);
         if (isEvents) wireDerivedStatus(cfg.formEl);
         // The stored copy travels on the form, not in the field — the field
@@ -7890,6 +7922,14 @@ document.addEventListener("DOMContentLoaded", () => {
             return spotlightFieldsHtml(item || {}, split, what);
         },
         wire(formEl) { wireSpotlightColour(formEl); },
+        /* A guide or article saved or deleted in its own section (18 Dec
+           2026, the bug scan): the Controls' copies are old, so they are read
+           again the next time they show, or now if they are showing. */
+        changed() {
+            spotArticlesReadAt = 0;
+            const controls = document.querySelector('.admin-panel[data-panel="control"]');
+            if (adminToken && (spotReadOut || (controls && !controls.hidden))) readSpotArticles(true);
+        },
         read(formEl) {
             const v = n => {
                 const el = formEl.querySelector(`[name="${n}"]`);
@@ -8054,6 +8094,15 @@ document.addEventListener("DOMContentLoaded", () => {
         const endOf = it => spotOrderTime(it.rec.spotlightUntil);
         const ended = shown.filter(it => { const t = endOf(it); return t !== null && now >= t; }).sort((a, b) => endOf(b) - endOf(a));
         const current = shown.filter(it => !ended.includes(it));
+        /* The keyboard's place (18 Dec 2026, the bug scan): the rows are drawn
+           afresh, so focus goes back to the same row's button once it can
+           take it (it is off while its switch saves), unless it has been
+           moved elsewhere meanwhile. */
+        const held = document.activeElement;
+        const heldRow = held && held.closest ? held.closest("#spot-switch [data-switch]") : null;
+        if (heldRow) spotSwitchFocus = heldRow.dataset.switch;
+        else if (held && held !== document.body && !held.disabled) spotSwitchFocus = "";
+        let focusBtn = null;
         spotSwitchList.innerHTML = "";
         if (!current.length) {
             const li = document.createElement("li");
@@ -8070,9 +8119,10 @@ document.addEventListener("DOMContentLoaded", () => {
         current.concat(ended).forEach(it => {
             const isPast = ended.includes(it);
             const on = it.rec.spotlight === true, name = it.rec.title || it.id;
-            const words = !it.live ? "Not published yet, so not shown" : on || isPast ? spotOrderWhen(it.rec, now) + (isPast && on ? ", still ticked" : "") : "Off: ready to switch on";
+            const words = !it.live ? "Not published yet, so not shown" : on || isPast ? spotOrderWhen({ ...it.rec, thumb: it.pic }, now) + (isPast && on ? ", still ticked" : "") : "Off: ready to switch on";
             const li = document.createElement("li");
             li.className = "spot-custom-row" + (on ? "" : " is-off");
+            li.dataset.switch = it.id;
             li.innerHTML = `
                 <span class="spot-custom-pic">${it.pic ? `<img src="${escapeHtml(imgCdn(it.pic, 160, 90, 65))}" alt="" loading="lazy" decoding="async">` : ""}</span>
                 <span class="spot-custom-text">
@@ -8083,6 +8133,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <button type="button" class="ctl-btn spot-custom-toggle${on ? " active" : ""}" aria-pressed="${on}" aria-label="Show ${escapeHtml(name)} in the spotlight" ${spotSwitchBusy.has(it.id) ? "disabled" : ""}>${on ? "On" : "Off"}</button>
                 </span>`;
             li.querySelector("button").addEventListener("click", () => switchSpot(it.id, !on));
+            if (it.id === spotSwitchFocus) focusBtn = li.querySelector("button");
             if (isPast) pastRows.push([endOf(it), li]); else spotSwitchList.appendChild(li);
         });
         if (spotSwitchHistoryList) endedCustom.forEach(c => {
@@ -8103,6 +8154,27 @@ document.addEventListener("DOMContentLoaded", () => {
             if (rest.some(it => it.id === keep)) spotSwitchPick.value = keep;
             if (spotSwitchOn) spotSwitchOn.disabled = !spotSwitchPick.value;
         }
+        if (focusBtn && !focusBtn.disabled) {
+            spotSwitchFocus = "";
+            focusBtn.focus({ preventScroll: true });
+        }
+    }
+    /* The event's form, open in this tab while it is switched here (18 Dec
+       2026, the bug scan): it takes the new tick and stamp, so its Save
+       neither undoes the switch nor is refused for it, and everything typed
+       in it stays. Only when it opened at the version just before the switch
+       (`before`, from events.js): anybody else's change in between is still
+       refused as theirs. */
+    function takeSwitchIntoForm(id, on, d) {
+        const form = COLLECTIONS.events.formEl;
+        if (!d || typeof d.before !== "string" || !d.spotlightAt || !form.classList.contains("is-open") ||
+            form.dataset.editId !== id || (form._baseSpotlightAt || "") !== d.before) return;
+        form._baseSpotlightAt = d.spotlightAt;
+        const box = form.querySelector('input[name="spotlight"]');
+        if (!box) return;
+        const clean = !isFormDirty("events");
+        box.checked = on;
+        if (clean) form._openSnapshot = formSnapshot(form);
     }
     async function switchSpot(id, on) {
         if (spotSwitchBusy.has(id)) return;
@@ -8113,21 +8185,31 @@ document.addEventListener("DOMContentLoaded", () => {
         renderSpotSwitches();
         try {
             const d = await Api.switchSpotlight(adminToken, id, on);
-            it.rec.spotlight = on;
-            if (d && d.spotlightAt) it.rec.spotlightAt = d.spotlightAt;
-            if (d && Number.isInteger(d.rev)) it.rec.rev = d.rev;
-            saySwitchStatus(`${it.rec.title || id} is ${on ? "on" : "off"}. Visitors see it within a minute.`);
+            // The copy there is now: the lists may have been read again meanwhile.
+            const rec = (spotSwitchItems().find(x => x.id === id) || it).rec;
+            rec.spotlight = on;
+            if (d && d.spotlightAt) rec.spotlightAt = d.spotlightAt;
+            if (d && Number.isInteger(d.rev)) rec.rev = d.rev;
+            /* And the section that edits it (18 Dec 2026, the bug scan): its
+               next save was refused as "Someone else saved this". */
+            if (it.kind === "Event") takeSwitchIntoForm(id, on, d);
+            else {
+                const section = it.kind === "Article" ? window.AdminArticles : window.AdminGuides;
+                if (section && section.spotlightSwitched && d) section.spotlightSwitched(rec.id, on, d.rev);
+            }
+            saySwitchStatus(`${rec.title || id} is ${on ? "on" : "off"}. Visitors see it within a minute.`);
             if (it.kind === "Event") renderList("events"); else renderSpotlightOrder();
         } catch (err) {
-            if (err.status === 401) { lockOut(); return; }
+            if (err.status === 401) { spotSwitchFocus = ""; lockOut(); return; }
             saySwitchStatus(err.message || "Couldn't switch that spotlight.", true);
         } finally {
+            if (it.kind !== "Event") spotWritten();
             spotSwitchBusy.delete(id);
             renderSpotSwitches();
         }
     }
     if (spotSwitchPick) spotSwitchPick.addEventListener("change", () => { if (spotSwitchOn) spotSwitchOn.disabled = !spotSwitchPick.value; });
-    if (spotSwitchOn) spotSwitchOn.addEventListener("click", () => { const id = spotSwitchPick && spotSwitchPick.value; if (id) { spotSwitchPick.value = ""; switchSpot(id, true); } });
+    if (spotSwitchOn) spotSwitchOn.addEventListener("click", () => { const id = spotSwitchPick && spotSwitchPick.value; if (id) { spotSwitchPick.value = ""; spotSwitchFocus = id; spotSwitchOn.disabled = true; switchSpot(id, true); } });
     // A moved order not yet saved, for the log out and leave-page questions.
     function spotOrderChanged() {
         return !!spotOrderDraft && spotOrderDraft.join("\n") !== spotOrderSaved().map(ev => ev.id).join("\n");
@@ -8140,6 +8222,7 @@ document.addEventListener("DOMContentLoaded", () => {
         sayOrderStatus("Saving…");
         try {
             await Api.setSpotlightOrder(adminToken, ids);
+            spotWritten();
             // As stored: each placed event its index, every other one none.
             workingEvents.forEach(ev => {
                 const at = ids.indexOf(ev.id);
@@ -8242,6 +8325,8 @@ document.addEventListener("DOMContentLoaded", () => {
     function readSpotArticles(force) {
         if (!force && spotArticlesLoaded && Date.now() - spotArticlesReadAt < 60 * 1000) return;
         spotArticlesReadAt = Date.now();
+        const mine = ++spotRead;
+        spotReadOut = true;
         /* The full list with the account (4 Dec 2026, the bug scan): the public
            one is held at the edge (s-maxage=60, stale-while-revalidate a day),
            so an article ticked or placed in the last minute, or longer on a
@@ -8254,6 +8339,8 @@ document.addEventListener("DOMContentLoaded", () => {
             Api._write("/.netlify/functions/guides?full=1", "GET", tokenUsed)
         ])
             .then(([list, guideAnswer]) => {
+                if (mine !== spotRead) return;      // a newer read is out (see spotWritten)
+                spotReadOut = false;
                 const guideList = Array.isArray(guideAnswer) ? guideAnswer : guideAnswer && Array.isArray(guideAnswer.records) ? guideAnswer.records : [];
                 spotGuides = guideList.filter(g => g && typeof g.id === "string" && g.id).map(g => Object.assign({}, g));
                 spotArticles = (Array.isArray(list) ? list : []).filter(a => a && typeof a.id === "string" && a.id).map(a => Object.assign({}, a));
@@ -8262,11 +8349,19 @@ document.addEventListener("DOMContentLoaded", () => {
                 renderSpotlightOrder();
             })
             .catch(err => {
-                spotArticlesReadAt = 0; /* the order waits; Save stays off until a read works */
+                if (mine === spotRead) {
+                    spotReadOut = false;
+                    spotArticlesReadAt = 0; /* the order waits; Save stays off until a read works */
+                }
                 if (err && err.status === 401) { lockOutFor(tokenUsed); return; }
+                if (mine !== spotRead) return;
                 // Said (4 Dec 2026, the bug scan): Save sat greyed with no reason given.
                 if (!spotArticlesLoaded) sayOrderStatus("The articles and guides couldn't be read, so the order can't be saved yet. Open the Controls again to try once more.", true);
             });
+    }
+    // After a write here: a read that set off before it is dropped, and asked again.
+    function spotWritten() {
+        if (spotReadOut) readSpotArticles(true);
     }
     // The list as the server answered it; the order and the list redrawn.
     function takeCustomSpots(list) {
@@ -8700,6 +8795,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (editId !== null) payload._baseUpdatedAt = form._baseUpdatedAt || "";
         // Not the list's copy from `...existing`, which a refresh may have moved on.
         if (editId !== null) payload.slugAt = form._baseSlugAt || "";
+        /* The spotlight's the same (18 Dec 2026, the bug scan): a switch in
+           Controls moved the list's copy on, so a form left open put its old
+           tick back over the switch, and the server saw nothing wrong. */
+        if (key === "events" && editId !== null) payload.spotlightAt = form._baseSpotlightAt || "";
 
         if (key === "events") {
             /* An event's start and end are each a date field and a time
@@ -8915,6 +9014,11 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         if (key === "events" && payload.spotlight && !payload.thumb) {
             refuse("The spotlight shows the event's thumbnail, so it needs one — add a thumbnail, or untick the spotlight.");
+            return;
+        }
+        // A new outside address only: one already stored doesn't block an unrelated edit (see wireSpotlightPicture).
+        if (key === "events" && spotCustomPicOutside(payload.spotlightImage) && payload.spotlightImage !== String(existing.spotlightImage || "").trim()) {
+            refuse(SPOT_CUSTOM_PIC_FAULT);
             return;
         }
 
@@ -10422,7 +10526,7 @@ document.addEventListener("DOMContentLoaded", () => {
         settingsTriedAt = Date.now();
         try {
             // One read, every switch: they all live in the same settings document.
-            const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, hallwayXmas, maintenanceNote, maintenanceMessage, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache, spotlights } = await freshSiteSettings();
+            const { landingState, fallinFurniState, fallinFurniBeta, puraPanicState, ratRaceState, hallwayState, hallwayXmas, oneMore, maintenanceNote, maintenanceMessage, theme, palette: livePalette, launchAt, ffLaunchAt, fromCache, spotlights } = await freshSiteSettings();
             /* The custom spotlights (29 Nov 2026; CUSTOM SPOTLIGHTS), from a
                real answer that set off after the last change made here. */
             if (!fromCache && customWrites === spotCustomWrites && !spotCustomBusy && Array.isArray(spotlights)) takeCustomSpots(spotlights);
@@ -10466,6 +10570,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 lightRat(ratRaceState);
                 lightHallway(hallwayState);
                 lightHallwayXmas(hallwayXmas === true);
+                fillOneMore(oneMore);
                 lightMaintenanceNote(maintenanceNote);
                 fillMaintenanceMessage(maintenanceMessage);
             }
@@ -10532,6 +10637,7 @@ document.addEventListener("DOMContentLoaded", () => {
             lightRat(s.ratRaceState);
             lightHallway(s.hallwayState);
             lightHallwayXmas(s.hallwayXmas === true);
+            fillOneMore(s.oneMore);
             if (launchFieldsLoaded) currentFfLaunchAt = s.ffLaunchAt || "";
             sayFfMismatch();
             lightMaintenanceNote(s.maintenanceNote);
@@ -11199,6 +11305,47 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
     });
+
+    /* ---- "One more thing..." (18 Dec 2026, theirs): the new EC hosts after the
+       Christmas show. The switch and the names save on their own; the box is
+       only refilled while it holds nothing unsaved, as the Maintenance popup's is. */
+    let oneMoreSaved = "";
+    function oneMoreDirty() { return !!oneMoreBox && !oneMoreBox.readOnly && oneMoreBox.value.trim() !== oneMoreSaved.trim(); }
+    function fillOneMore(o) {
+        if (!oneMoreBox || !o) return;
+        oneMoreBtns.forEach(b => b.classList.toggle("active", b.dataset.oneMore === (o.on ? "1" : "0")));
+        const next = (Array.isArray(o.hosts) ? o.hosts : []).join("\n");
+        if (!oneMoreDirty()) oneMoreBox.value = next;
+        oneMoreSaved = next;
+    }
+    async function saveOneMore(change, said) {
+        const sent = oneMoreBox.value, all = [...oneMoreBtns, oneMoreSave];
+        all.forEach(b => { b.disabled = true; });
+        oneMoreStatus.style.display = "none";
+        switchSaves++;
+        try {
+            const s = await Api.updateSiteSettings(adminToken, change);
+            switchSaves++;
+            // What was saved is the box as it stood, unless something was typed since.
+            if (change.oneMoreHosts && oneMoreBox.value === sent) oneMoreBox.value = oneMoreSaved;
+            fillOneMore(s && s.oneMore);
+            oneMoreStatus.textContent = said;
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            oneMoreStatus.textContent = err.message || "Couldn't save that.";
+            if (answerless(err)) relightSwitches();
+        } finally {
+            all.forEach(b => { b.disabled = false; });
+        }
+        oneMoreStatus.style.display = "block";
+    }
+    oneMoreBtns.forEach(btn => btn.addEventListener("click", () => {
+        if (btn.classList.contains("active")) return;
+        const on = btn.dataset.oneMore === "1";
+        if (on && oneMoreDirty()) { oneMoreStatus.textContent = "Save the names first, then switch it on."; oneMoreStatus.style.display = "block"; return; }
+        saveOneMore({ oneMoreOn: on }, on ? "On. It plays after the year in review, from 21 December." : "Off. The show ends with the year in review.");
+    }));
+    if (oneMoreSave) oneMoreSave.addEventListener("click", () => saveOneMore({ oneMoreHosts: oneMoreBox.value.split(/\r?\n/).map(n => n.trim()).filter(Boolean) }, "Names saved."));
 
     /* ---- The Christmas Hallway (29 Nov 2026, his): a switch of its own, off by default; the Hallway page passes it in (js/hallway.js) */
     function lightHallwayXmas(on) { hallwayXmasBtns.forEach(b => b.classList.toggle("active", b.dataset.hallwayXmas === (on ? "1" : "0"))); }

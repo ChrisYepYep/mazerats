@@ -724,7 +724,10 @@ let spotlightFocus = false;
 /* Events whose picture would not load (30 Sept 2026). "Only events with a
    thumbnail" meant only a thumbnail that was set: one that 404s, or that
    the image CDN turned away, was a dark empty frame with a caption over it,
-   in its turn like any other. Dropped for this page load instead. */
+   in its turn like any other. Dropped for this page load instead.
+   By the picture since 18 Dec 2026 (the bug scan), not the event: one whose
+   own spotlight picture fails shows its thumbnail, and is dropped only when
+   it has no picture left to try. */
 const spotlightBroken = new Set();
 // Focus the browser draws a ring for: see startSpotlight.
 function spotlightFocusShown(node) {
@@ -739,10 +742,10 @@ const spotlightTime = v => {
 const spotlightPlace = ev => Number.isInteger(ev.spotlightOrder) ? ev.spotlightOrder : Infinity;
 function spotlightThumb(ev) {
     // An event's own spotlight picture first (17 Dec 2026), else its thumbnail.
-    return [ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].find(v => typeof v === "string" && v) || "";
+    return [ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].find(v => typeof v === "string" && v && !spotlightBroken.has(v)) || "";
 }
 function spotlightLive(ev, now) {
-    if (!ev || ev.spotlight !== true || !ev.id || !spotlightThumb(ev) || spotlightBroken.has(ev.id)) return false;
+    if (!ev || ev.spotlight !== true || !ev.id || !spotlightThumb(ev)) return false;
     const from = spotlightTime(ev.spotlightFrom), until = spotlightTime(ev.spotlightUntil);
     return (from === null || from <= now) && (until === null || now < until);
 }
@@ -895,11 +898,12 @@ function spotlightSlide(ev) {
        js/error-report.js counts it rather than filing "A picture failed to
        load" for every visitor who saw the spotlight. */
     img.setAttribute("data-fallback", "drop");
+    const shown = spotlightThumb(ev);
     img.addEventListener("error", () => {
-        spotlightBroken.add(ev.id);
+        spotlightBroken.add(shown);
         showSpotlight();
     }, { once: true });
-    img.src = imgCdn(spotlightThumb(ev), 960, null, 80);
+    img.src = imgCdn(shown, 960, null, 80);
     const cta = document.createElement("span");
     // Over the top of the picture, if the Warren says so (4 Oct 2026).
     cta.className = ev.spotlightCaptionAt === "top" ? "welcome-promo-cta is-top" : "welcome-promo-cta";

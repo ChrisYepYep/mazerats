@@ -1,0 +1,54 @@
+/* "One more thing..." (netlify/functions/settings.js, 18 Dec 2026) against an in-memory database: nothing here
+   reaches the real one. The names stay out of visitors' answers until 21 December.
+   node tools/test-one-more.js */
+"use strict";
+const Module = require("module"), path = require("path"), assert = require("assert");
+process.env.SESSION_SECRET = "test-secret-only";
+let site = null;
+const clone = x => x == null ? x : JSON.parse(JSON.stringify(x));
+const fakes = {
+    "./_db": { getDb: async () => ({ collection: () => ({ findOne: async () => clone(site), updateOne: async (f, u) => { site = { ...(site || { _id: "site" }), ...clone(u.$set) }; return { matchedCount: 1 }; } }) }) },
+    "./_auth": {
+        isAuthorized: e => ["admin", "viewer"].includes(e.headers["x-admin-token"]), hasAccount: async e => ["admin", "viewer"].includes(e.headers["x-admin-token"]),
+        canWrite: async e => e.headers["x-admin-token"] === "admin", refuseWrite: async () => ({ statusCode: 403, headers: {}, body: "{}" }),
+        UNAUTHORIZED: { statusCode: 401, headers: {}, body: "{}" }, AUTH_UNAVAILABLE: { statusCode: 503, headers: {}, body: "{}" }, isAuthUnavailable: () => false
+    },
+    "./_errors": { withErrorReporting: (n, f) => f }
+};
+const load0 = Module._load;
+Module._load = function (req, parent, ...r) { if (fakes[req] && parent && /netlify[\\/]functions/.test(parent.filename)) return fakes[req]; return load0.call(this, req, parent, ...r); };
+const real = Date.now; let day = Date.UTC(2026, 11, 19);
+Date.now = () => day + (real() % 1000);
+const fn = require(path.join(__dirname, "..", "netlify", "functions", "settings.js"));
+const call = async (method, body, token = "admin") => {
+    day += 5000;        // past the few seconds an answer is kept for
+    const r = await fn.handler({ httpMethod: method, headers: { host: "x.test", "x-admin-token": token }, queryStringParameters: {}, body: body && JSON.stringify(body), path: "/" });
+    return { status: r.statusCode, body: JSON.parse(r.body), text: r.body, headers: r.headers };
+};
+const OFF = { on: false, hosts: [] };
+(async () => {
+    assert.deepStrictEqual((await call("GET", null, "")).body.oneMore, OFF, "nothing set is off");
+    assert.strictEqual((await call("PUT", { oneMoreOn: true })).status, 400, "no names, no switching on");
+    assert.strictEqual((await call("PUT", { oneMoreHosts: ["A"] }, "")).status, 401);
+    assert.strictEqual((await call("PUT", { oneMoreHosts: ["A"] }, "viewer")).status, 403);
+    for (const bad of ["A", [1], ["x".repeat(25)], Array.from({ length: 9 }, (x, i) => "n" + i)]) assert.strictEqual((await call("PUT", { oneMoreHosts: bad })).status, 400);
+    assert.strictEqual((await call("PUT", { oneMoreOn: "yes" })).status, 400);
+    let r = await call("PUT", { oneMoreHosts: [" HostOne ", "HostTwo", "", "HostOne", "<b>Three"] });
+    assert.deepStrictEqual(r.body.oneMore, { on: false, hosts: ["HostOne", "HostTwo", "bThree"] });
+    r = await call("PUT", { oneMoreOn: true });
+    assert.strictEqual(r.body.oneMore.on, true);
+    r = await call("GET", null, "");
+    assert.deepStrictEqual(r.body.oneMore, OFF, "kept from visitors on the 19th"); assert.ok(!r.text.includes("HostOne"));
+    r = await call("GET", null, "admin");
+    assert.strictEqual(r.body.oneMore.hosts.length, 3, "the Warren sees them"); assert.match(JSON.stringify(r.headers), /no-store/);
+    assert.strictEqual((await call("PUT", { oneMoreHosts: [] })).status, 400, "not emptied while on");
+    for (const [d, h, seen] of [[20, 9, false], [20, 11, true], [21, 12, true], [25, 20, true], [40, 11, true]]) {
+        day = Date.UTC(2026, 11, d, h);
+        assert.strictEqual((await call("GET", null, "")).body.oneMore.on, seen, `the ${d}th at ${h}`);
+    }
+    day = Date.UTC(2026, 11, 24, 12);
+    await call("PUT", { oneMoreOn: false });
+    r = await call("GET", null, ""); assert.deepStrictEqual(r.body.oneMore, OFF, "off on the day"); assert.ok(!r.text.includes("HostOne"));
+    assert.deepStrictEqual((await call("PUT", { oneMoreHosts: [] })).body.oneMore, OFF);
+    console.log("one more thing: ok");
+})().catch(e => { console.error(e); process.exit(1); });

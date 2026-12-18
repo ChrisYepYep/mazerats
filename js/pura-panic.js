@@ -743,17 +743,33 @@
         return ends - Date.now() < RENEW_AHEAD;
     }
 
+    /* TEN SECONDS, BODY AND ALL (18 Dec 2026, the bug scan), for the save,
+       the level save, the renewal and Continue, as the board has. A phone
+       changing network mid-request left GAME OVER on "Saving…", and Continue
+       on "Picking up…", for good. Throws when it runs out or falls over;
+       `body` is null when what came back couldn't be read. One that ran out
+       may still have landed: the server files a game once, so sending it
+       again is only ever "already sent". */
+    const SAVE_MS = 10000;
+    async function timed(url, opts) {
+        const ctl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), SAVE_MS) : 0;
+        try {
+            const res = await fetch(url, { ...opts, ...(ctl ? { signal: ctl.signal } : {}) });
+            return { res, body: await res.json().catch(() => null) };
+        } finally { clearTimeout(timer); }
+    }
+
     // True once `r` holds a fresh token. Refused for good (finished, a day old): never asked again.
     function renew(r) {
         if (renewing && renewing.r === r) return renewing.p;
         const p = (async () => {
             try {
-                const res = await fetch(API + "?action=renew", {
+                const { res, body: d } = await timed(API + "?action=renew", {
                     method: "POST", credentials: "same-origin",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ run: r.token })
                 });
-                const d = await res.json().catch(() => null);
                 if (res.ok && d && typeof d.token === "string" && d.token) {
                     r.token = d.token; r.got = Date.now(); r.due = false;
                     return true;
@@ -1843,6 +1859,8 @@
         const r = result;
         if (r.state === "hidden" || r.state === "maintenance") return "Pura Panic is under maintenance, so scores aren't being kept.";
         if (r.state === "test") return "A test game from level " + testLevel() + ", so it wasn't saved.";
+        // Kept on this browser, so it can be sent again (KEPT UNTIL IT'S ANSWERED).
+        if (r.state === "offline" && r.again) return `The leaderboard couldn't be reached, so this game isn't saved yet.<br><button type="button" class="console-btn" data-go="again">Try again</button>`;
         if (r.state === "offline") return "The leaderboard couldn't be reached, so this game wasn't saved.";
         if (r.state === "signed-out") return `Sign in with Discord and choose a nickname to save your scores.<br><button type="button" class="console-btn" data-go="signin">Sign in</button>`;
         if (r.state === "no-nick") return `Choose a nickname to save your scores.<br><button type="button" class="console-btn" data-go="nick">Choose a nickname</button>`;
@@ -1877,14 +1895,15 @@
         }
         else if (go === "runsignin" && window.Account) { keepUnsent(); Account.signIn("/purapanic"); }
         else if (go === "runguest") saveAsGuest();
-        else if (go === "rundrop") { keep(UNSENT_KEY, null); result = { state: "unsaved" }; showPanel("over"); }
+        else if (go === "again") tryAgain();
+        else if (go === "rundrop") { dropUnsent(run && run.token); result = { state: "unsaved" }; showPanel("over"); }
         else if (go === "resume") resume();
         else if (go === "quit") { mode = "play"; endEarly(); }
         else if (go === "board") showBoard();
         else if (go === "back") { mode = boardFrom === "over" ? "over" : "idle"; showPanel(boardFrom); }
         else if (go === "retry") { open(); }
         // With a game waiting to be saved, back to the game after (SIGNED OUT SINCE).
-        else if (go === "signin" && window.Account) Account.signIn(pendingSubmit && unsentGame() ? "/purapanic" : undefined);
+        else if (go === "signin" && window.Account) Account.signIn(pendingSubmit && unsentGame(UNSENT_KEY) ? "/purapanic" : undefined);
         else if (go === "nick" && window.Account) Account.editNickname();
         else if (go === "music") toggleMusic();
         else if (go === "continue") continueGame();
@@ -2024,6 +2043,7 @@
         if (k && !k.account) forgetGame();
         guest = null; rat = null; claim = null;
         keep(WHO_KEY, null); keep(RAT_KEY, null); keep(CLAIM_KEY, null);
+        keep(UNSENT_GUEST_KEY, null);
         pendingContinue = false;
         hud();
         showPanel("title");
@@ -2212,7 +2232,7 @@
            board. Who is playing is read when the save goes, not now. */
         const send = () => fresh(r).then(() => {
             const body = JSON.stringify({ run: r.token, ...facts, ...gameFacts(r) });
-            return fetch(API, {
+            return timed(API, {
                 method: "POST",
                 credentials: "same-origin",
                 headers: { "Content-Type": "application/json" },
@@ -2221,7 +2241,7 @@
                 keepalive: body.length < 60000
             });
         });
-        const req = (saving ? saving.catch(() => {}).then(send) : send()).then(res => res.json().catch(() => ({}))).then(d => {
+        const req = (saving ? saving.catch(() => {}).then(send) : send()).then(({ body: d }) => {
             // A Guest Rat numbered by this save (pura-scores.js, GUESTS).
             if (d && d.rat && Number.isInteger(d.rat.n) && d.rat.token && (!rat || rat.n !== d.rat.n)) { rat = { n: d.rat.n, token: d.rat.token }; keep(RAT_KEY, rat); hud(); }
         }).catch(() => { savedScore = 0; });
@@ -2434,12 +2454,13 @@
         k = await claimGame(k);
         let d = null;
         try {
-            const res = await fetch(API + "?action=continue", {
+            const got = await timed(API + "?action=continue", {
                 method: "POST", credentials: "same-origin",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ run: k.token })
             });
-            d = await res.json().catch(() => null);
+            const res = got.res;
+            d = got.body;
             if (res.status === 403 && window.Account && Account.writeRefused(403, d || {}, "play")) { continuing = false; return; }
         } catch (e) { d = null; }
         continuing = false;
@@ -2515,11 +2536,10 @@
         /* This game's, held on to: Play again can start the next while a save
            of this one is still out, and that answer is not the new game's. */
         const game = g, r = run, ms = Math.round(gameMs);
+        // Kept before it goes, so a tab closed on "Saving…" hasn't lost it (KEPT UNTIL IT'S ANSWERED).
+        keepUnsent(r, game, ms, "sending");
         const answer = await submit();
-        // Whose it is to be asked: kept on this browser meanwhile, so nothing is lost (SIGNED OUT SINCE).
-        if (answer.state === "signed-out-run") keepUnsent(r, game, ms);
-        // Waiting for a nickname: kept too, whichever way they go to choose one (WAITING FOR A NICKNAME).
-        else if (answer.state === "no-nick" && game && game.score) keepUnsent(r, game, ms, true);
+        settleUnsent(r, game, ms, answer);
         if (g !== game) return;
         result = answer;
         if (mode === "over" && (fromLeave || result.state === "signed-out-run")) { showPanel("over"); return; }
@@ -2550,9 +2570,23 @@
        replays it like any other, so nothing is doubtful about it: it is kept
        the same way, and sent the moment the nickname is in, or the next time
        the window opens with one. It waits for that account alone: signed out
-       or still unnamed, it is not offered to anybody. */
+       or still unnamed, it is not offered to anybody.
+
+       KEPT UNTIL IT'S ANSWERED (18 Dec 2026, the bug scan). A connection that
+       dropped, or a 5xx, as a game ended lost its score: only a game waiting
+       on one of the two questions above was kept. Now every game with a score
+       is kept before it is sent and put away once the board has answered for
+       good; when it hasn't, GAME OVER has a Try again, and the game goes the
+       next time the window opens if that isn't pressed. A guest's own game is
+       kept apart (UNSENT_GUEST_KEY: js/account.js clears the other at sign
+       out) and simply sent, for the same guest only, with nothing to ask.
+       `out` is when a page last sent it, so a second tab, or this window shut
+       and opened again, doesn't send it too while the answer is awaited. */
     const UNSENT_KEY = "mazerats_pura_unsent";
+    const UNSENT_GUEST_KEY = "mazerats_pura_unsent_guest";
     const UNSENT_FOR = 3 * 60 * 60 * 1000;
+    const OUT_MS = 45 * 1000;    // the longest a sending can take: a level save, a renewal and the save itself
+    let unsentTimer = 0;
     let pendingSubmit = false;   // naming a guest on the way to saving a game as them
     let sendingAgain = false;
 
@@ -2562,19 +2596,74 @@
         return claims && claims.sub ? String(claims.sub) : null;
     }
 
-    function keepUnsent(r, game, ms, forNick) {
-        if (!r || !r.token || !game || !game.log.length) return;
-        keep(UNSENT_KEY, { token: r.token, deck: game.deck || null, stamp: r.stamp || null, log: game.log, ms, at: Date.now(), ...(forNick ? { forNick: true } : {}) });
+    // The same game, whether or not its token has been renewed since.
+    const sameRun = (a, b) => a === b || Boolean(ridOf(a) && ridOf(a) === ridOf(b));
+
+    // `why`: "sending" as it goes out, "nick" while it waits for a nickname, else nothing.
+    function keepUnsent(r, game, ms, why) {
+        if (!r || !r.token || !game || !game.log.length || !game.score) return;
+        const sub = runSub(r.token);
+        // A guest's game with no guest named: nobody it could be sent for later.
+        if (!sub && !guest) return;
+        const key = sub ? UNSENT_KEY : UNSENT_GUEST_KEY;
+        const held = unsentGame(key);
+        const same = held && sameRun(held.token, r.token);
+        if (held && !same) {
+            /* Another game is waiting here already. The board keeps only a
+               player's best, so the better of their two stays; and one of
+               another account's is not put out just for this one's sending. */
+            const theirs = sub ? runSub(held.token) === sub : held.guest === guest.id;
+            if (theirs ? Number(held.score) > game.score : why === "sending") return;
+        }
+        keep(key, {
+            token: r.token, deck: game.deck || null, stamp: r.stamp || null, log: game.log, ms, score: game.score,
+            // From when it was first kept: trying again doesn't keep it for ever.
+            at: same ? held.at : Date.now(),
+            ...(sub ? {} : { guest: guest.id }),
+            ...(why === "sending" ? { out: Date.now() } : {}),
+            ...(why === "nick" ? { forNick: true } : {})
+        });
+    }
+
+    function dropUnsent(token) {
+        if (!token) return;
+        [UNSENT_KEY, UNSENT_GUEST_KEY].forEach(key => {
+            const u = load(key);
+            if (u && sameRun(u.token, token)) keep(key, null);
+        });
+    }
+
+    /* Answered, it is put away; still nobody's, waiting for a nickname, or
+       not answered at all, it is kept. */
+    function settleUnsent(r, game, ms, answer) {
+        const s = answer.state;
+        if (s === "no-nick") keepUnsent(r, game, ms, "nick");
+        else if (s === "signed-out-run" || s === "offline") keepUnsent(r, game, ms);
+        else dropUnsent(r && r.token);
     }
 
     /* Its pieces (DEALT), or the seed of one kept by the page before them:
        the server still takes that game for the rest of its token's three
        hours (_pura-run.js, OLD TOKENS), which is as long as it is kept. */
-    function unsentGame() {
-        const u = load(UNSENT_KEY);
+    function unsentGame(key) {
+        const u = load(key);
         if (!u || typeof u.token !== "string" || !(kindsOf(u.deck) || Number.isInteger(u.seed)) || !Array.isArray(u.log) || !u.log.length) return null;
-        if (!(Date.now() - u.at < UNSENT_FOR)) { keep(UNSENT_KEY, null); return null; }
+        if (!(Date.now() - u.at < UNSENT_FOR)) { keep(key, null); return null; }
         return u;
+    }
+
+    // Whether whoever is here now may be shown a kept game, and have it sent.
+    function unsentIsMine(u) {
+        const sub = runSub(u.token);
+        // A guest's own: that same guest's, signed in since or not (guestRun).
+        if (!sub) return Boolean(guest && u.guest === guest.id);
+        /* Not if it is another account's (27 Oct 2026, the night scan): at a
+           shared computer the next person to sign in was shown the last
+           one's GAME OVER, and the server then refused it as stale. Left
+           kept for its own account, for as long as it is kept. */
+        // The account's public id, or its Discord id on a token from before that.
+        if (me() && sub !== String(me().publicId) && sub !== String(me().id)) return false;
+        return !(u.forNick && !(me() && me().nick));
     }
 
     /* The game kept while it was asked about, back on screen: on opening,
@@ -2583,18 +2672,19 @@
     function sendUnsent() {
         if (!isOpen() || !ready || mode !== "idle" || sendingAgain) return;
         if (!window.Account || !Account.known || (Account.unsure && !me())) return;
-        const u = unsentGame();
-        if (!u) return;
-        /* Not if it is another account's (27 Oct 2026, the night scan): at a
-           shared computer the next person to sign in was shown the last
-           one's GAME OVER, and the server then refused it as stale. Left
-           kept for its own account, for as long as it is kept. */
-        const sub = runSub(u.token);
-        // The account's public id, or its Discord id on a token from before that.
-        if (sub && me() && sub !== String(me().publicId) && sub !== String(me().id)) return;
-        if (u.forNick && !(me() && me().nick)) return;
+        clearTimeout(unsentTimer);
+        const mine = [unsentGame(UNSENT_KEY), unsentGame(UNSENT_GUEST_KEY)].filter(x => x && unsentIsMine(x));
+        const isOut = x => x.out && Date.now() - x.out < OUT_MS;
+        const u = mine.find(x => !isOut(x));
+        if (!u) {
+            // Being sent by a page that may have gone: looked at again once it must have finished, if the splash is still up.
+            if (mine.length) unsentTimer = setTimeout(() => {
+                if (!continuing && panel.querySelector('[data-go="play"]')) sendUnsent();
+            }, OUT_MS + 500 - (Date.now() - mine[0].out));
+            return;
+        }
         const back = replayed(kindsOf(u.deck) || u.seed, u.log);
-        if (!back) { keep(UNSENT_KEY, null); return; }
+        if (!back) { dropUnsent(u.token); return; }
         g = back;
         g.piece = null;
         resetDealer();
@@ -2606,9 +2696,18 @@
         mode = "over";
         hud();
         nx.clearRect(0, 0, nextCv.width, nextCv.height);
-        if (me()) { sendAgain(false); return; }
+        if (me() || !runSub(u.token)) { sendAgain(false); return; }
         result = { state: "signed-out-run" };
         showPanel("over");
+    }
+
+    // GAME OVER's Try again (KEPT UNTIL IT'S ANSWERED).
+    function tryAgain() {
+        if (!run || !run.token || !result) return;
+        // Another account signed in since: not theirs to send, and left kept for the one it is.
+        const sub = runSub(run.token), p = me();
+        if (sub && p && sub !== String(p.publicId) && sub !== String(p.id)) { result = { state: "stale-run" }; showPanel("over"); return; }
+        sendAgain(Boolean(result.asGuest));
     }
 
     // Sent again: to the account now signed in, or (asGuest) as the guest.
@@ -2616,19 +2715,17 @@
         // The leaderboard can be up over GAME OVER when a nickname comes in (WAITING FOR A NICKNAME).
         if (sendingAgain || (mode !== "over" && mode !== "board")) return;
         sendingAgain = true;
-        const game = g;
+        const game = g, from = run, ms = Math.round(gameMs);
         result = null;
         if (mode === "over") showPanel("over");
+        keepUnsent(from, game, ms, "sending");
         let r;
         try { r = await submit({ asGuest }); } finally { sendingAgain = false; }
-        // Answered, it is put away, as a finished game's one sending is; still nobody's, it is kept.
-        /* Not answered at all is kept too (27 Oct 2026, the night scan): the
-           board unreachable on the way back from signing in dropped the game
-           it had been kept for. Sent again the next time the window opens. */
-        if (r.state !== "signed-out-run" && r.state !== "offline" && r.state !== "no-nick") keep(UNSENT_KEY, null);
+        settleUnsent(from, game, ms, r);
         // Play again pressed meanwhile: the answer is the last game's, not this one's.
         if (g !== game) return;
-        result = r;
+        // Tried again, it goes as it went this time: the guest's, if that was the choice.
+        result = r.state === "offline" && asGuest ? { ...r, asGuest: true } : r;
         if (mode === "over") showPanel("over");
     }
 
@@ -2658,21 +2755,22 @@
         try {
             // Left paused past its token's three hours: renewed first (RENEWING).
             await fresh(r);
-            const res = await fetch(API, {
+            const got = await timed(API, {
                 method: "POST",
                 credentials: "same-origin",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ run: r.token, log: game.log, ms, score: game.score, stamp: r.stamp || null, ...gameFacts(r), ...(asGuest ? { asGuest: true } : {}) })
             });
-            const body = await res.json().catch(() => ({}));
+            const res = got.res, body = got.body || {};
             // A Guest Rat's first score brings their number (pura-scores.js, GUESTS).
             if (body.rat && Number.isInteger(body.rat.n) && body.rat.token) { rat = { n: body.rat.n, token: body.rat.token }; keep(RAT_KEY, rat); hud(); }
             if (res.status === 403) {
                 if (window.Account && Account.writeRefused(403, body, "play")) return { state: "blocked" };
                 return { state: "no-nick" };
             }
-            if (res.status === 400) return { state: "refused" };
-            if (!res.ok) return { state: "offline" };
+            // 413 too: a game too long to take never gets shorter.
+            if (res.status === 400 || res.status === 413) return { state: "refused" };
+            if (!res.ok) return { state: "offline", again: true };
             if (body.recorded) return { state: "recorded", place: body.place, best: body.best };
             if (body.reason === "not-your-best") return { state: "kept", place: body.place, best: body.best };
             if (body.reason === "no-score") return { state: "no-score" };
@@ -2688,9 +2786,9 @@
                 keep(WHO_KEY, null);
                 return { state: "name-taken" };
             }
-            return { state: "offline" };
+            return { state: "offline", again: true };
         } catch (e) {
-            return { state: "offline" };
+            return { state: "offline", again: true };
         }
     }
 

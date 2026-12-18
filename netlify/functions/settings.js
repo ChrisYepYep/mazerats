@@ -106,6 +106,19 @@ const ratState = (doc) => (doc && VALID_RAT_STATES.includes(doc.ratRaceState)) ?
 const VALID_HALLWAY_STATES = ["hidden", "coming-soon", "maintenance", "live"];
 const DEFAULT_HALLWAY_STATE = "hidden";
 /* the Christmas Hallway (29 Nov 2026, his): a switch of its own in the Warren, off unless he turns it on; it followed the site's skin before */
+/* "ONE MORE THING..." (18 Dec 2026, the owner's; js/xmas-popup.js): the new EC
+   hosts announced after the Christmas show, on or off in the Warren. Kept in
+   the settings and nowhere in the code, which is public. A visitor is given
+   the names only while it is on and the show has gone live somewhere, on 21
+   December; before that only the Warren is, so it can be switched on early
+   without giving the surprise away. */
+const ONE_MORE_MAX = 8, ONE_MORE_NAME = 24, ONE_MORE_FROM = Date.UTC(2026, 11, 20, 10);
+const oneMoreHosts = (doc) => (doc && Array.isArray(doc.oneMoreHosts) ? doc.oneMoreHosts.filter(n => typeof n === "string" && n) : []);
+function oneMoreOf(doc, admin) {
+    const hosts = oneMoreHosts(doc), on = !!(doc && doc.oneMoreOn === true) && hosts.length > 0;
+    if (admin) return { on, hosts };
+    return on && Date.now() >= ONE_MORE_FROM ? { on, hosts } : { on: false, hosts: [] };
+}
 const hallwayXmasOf = (doc) => !!(doc && doc.hallwayXmas === true);
 const hallwayState = (doc) => (doc && VALID_HALLWAY_STATES.includes(doc.hallwayState)) ? doc.hallwayState : DEFAULT_HALLWAY_STATE;
 
@@ -344,7 +357,8 @@ const MENU_ROWS = {
     // "hallway" (7 Nov 2026): the same, the admin-only row for The Hallway; js/admin-menu.js offers it, so it must pass here.
     archive: ["home", "mazes", "events", "timeline", "furni", "whats-new", "guides", "articles", "hallway", "missing-pieces"],
     games: ["guess", "odd", "fallin-furni", "pura", "scout", "leaderboards"],
-    loose: ["profile", "alt-codes"]
+    // "review" (18 Dec 2026): the Year in Review, which js/home.js shows from 21 December.
+    loose: ["review", "profile", "alt-codes"]
 };
 const MENU_ALL = [].concat(MENU_ROWS.archive, MENU_ROWS.games, MENU_ROWS.loose);
 function cleanMenuLayout(value) {
@@ -519,6 +533,7 @@ function settingsReply(event, doc, admin = false) {
         ratRaceState: ratState(doc),
         hallwayState: hallwayState(doc),
         hallwayXmas: hallwayXmasOf(doc),
+        oneMore: oneMoreOf(doc, admin),
         maintenanceNote: (doc && doc.maintenanceNote) || DEFAULT_MAINTENANCE_NOTE,
         /* To a visitor only while Maintenance is on, when the popup can show (1 Dec 2026, the bug scan: one written
            ahead was public the moment it was saved); to the Warren always, to fill its box. */
@@ -724,6 +739,24 @@ async function write(event, settings, db) {
             if (typeof body.hallwayXmas !== "boolean") return json(400, { error: "hallwayXmas must be true or false" });
             update.hallwayXmas = body.hallwayXmas;
         }
+        // "One more thing..." (see oneMoreOf): its names, and its switch, which needs a name to announce.
+        if (body.oneMoreHosts !== undefined || body.oneMoreOn !== undefined) {
+            if (body.oneMoreOn !== undefined && typeof body.oneMoreOn !== "boolean") return json(400, { error: "oneMoreOn must be true or false" });
+            if (body.oneMoreHosts !== undefined) {
+                if (!Array.isArray(body.oneMoreHosts) || body.oneMoreHosts.some(n => typeof n !== "string")) return json(400, { error: "oneMoreHosts must be a list of names" });
+                const names = [...new Set(body.oneMoreHosts.map(n => n.replace(/[\u0000-\u001f\u007f<>]/g, "").trim()).filter(Boolean))];
+                if (names.length > ONE_MORE_MAX) return json(400, { error: `At most ${ONE_MORE_MAX} names.` });
+                const long = names.find(n => n.length > ONE_MORE_NAME);
+                if (long) return json(400, { error: `"${long.slice(0, 40)}" is too long for a name.` });
+                update.oneMoreHosts = names;
+            }
+            if (body.oneMoreOn !== undefined) update.oneMoreOn = body.oneMoreOn;
+            const was = await settings.findOne({ _id: "site" }, { projection: { oneMoreOn: 1, oneMoreHosts: 1 } });
+            const next = { ...was, ...update };
+            if (next.oneMoreOn === true && !oneMoreHosts(next).length) {
+                return json(400, { error: body.oneMoreOn ? "Add the names first, then switch it on." : "Switch it off before clearing the names." });
+            }
+        }
         if (body.hallwayState !== undefined) {
             if (!VALID_HALLWAY_STATES.includes(body.hallwayState)) {
                 return json(400, { error: "hallwayState must be one of: " + VALID_HALLWAY_STATES.join(", ") });
@@ -919,6 +952,7 @@ async function write(event, settings, db) {
             ratRaceState: ratState(doc),
         hallwayState: hallwayState(doc),
         hallwayXmas: hallwayXmasOf(doc),
+        oneMore: oneMoreOf(doc, true),
             maintenanceNote: (doc && doc.maintenanceNote) || DEFAULT_MAINTENANCE_NOTE,
             // Whatever the switch is on, to the Warren that wrote it.
             maintenanceMessage: maintenanceMessageOf(doc),

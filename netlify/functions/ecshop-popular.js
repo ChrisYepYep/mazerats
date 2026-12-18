@@ -2,12 +2,15 @@
    used a few times, its opening view is the furni people ask for most.
 
    What counts as a use: a list COPIED for the EC form (js/ecshop.js sends it
-   then). Each furni on it gains one list and its quantity. A list is counted
-   once per caller per day (the same list copied twice is one request), and a
-   caller counts at most DAILY_LISTS lists a day, so one person can't push an
-   item up the board. The caller is keyOf from _ratelimit.js: an HMAC of the
-   network and the day, which says nothing about who anybody is; those marks
-   are deleted after two days. Only class names in Origins' current list are
+   then). Each furni on it gains one list and its quantity, ONCE PER CALLER PER
+   DAY (18 Dec 2026, the bug scan: five versions of one list used to count as
+   five, and decided the view everybody opens on), and the total of lists goes
+   up once per caller per day too. So one person can't push an item up the
+   board. A caller can send DAILY_LISTS lists a day. The caller is keyOf from
+   _ratelimit.js: an HMAC of the network and the day, which says nothing about
+   who anybody is; a mark is a hash of that and the furni, so it doesn't say
+   which furni either. Marks are deleted after two days, and are written
+   BEFORE anything is counted, so many sent at once still count once. Only class names in Origins' current list are
    counted.
 
    GET  -> { lists, items: [{ c, lists, qty }] } the top TOP, most lists first
@@ -16,7 +19,7 @@
 const crypto = require("crypto");
 const { getDb, ensureTtlIndex } = require("./_db");
 const { keyOf } = require("./_ratelimit");
-const { load } = require("./_ecshop.js");
+const { loadOrWarm } = require("./_ecshop.js");
 const { SECURITY_HEADERS } = require("./_headers");
 
 const TOP = 60;
@@ -35,11 +38,34 @@ let indexed = null;
 function ensureIndexes(db) {
     if (!indexed) {
         indexed = ensureTtlIndex(db, db.collection("ecshop_marks"), "at", 2 * 24 * 60 * 60)
-            .then(() => db.collection("ecshop_marks").createIndex({ who: 1 }))
             .then(() => db.collection("ecshop_popular").createIndex({ lists: -1 }))
             .catch(e => { indexed = null; throw e; });
     }
     return indexed;
+}
+
+// This caller's lists today, this one included: one atomic step, so many at once can't all see room.
+async function listsToday(marks, who, at) {
+    const bump = () => marks.findOneAndUpdate({ _id: `${who}:n` }, { $inc: { n: 1 }, $setOnInsert: { at } },
+        { upsert: true, returnDocument: "after", includeResultMetadata: false });
+    let doc;
+    // Two firsts at once: the loser's document is there now.
+    try { doc = await bump(); } catch (e) { if (!e || e.code !== 11000) throw e; doc = await bump(); }
+    return (doc && doc.n) || 1;
+}
+
+// Marks each entry for this caller today, and gives back the ones not marked before.
+async function markNew(marks, who, entries, at) {
+    const idOf = c => crypto.createHash("sha256").update(`${who}|${c}`).digest("base64").slice(0, 24);
+    try {
+        await marks.insertMany(entries.map(([c]) => ({ _id: idOf(c), at })), { ordered: false });
+        return entries;
+    } catch (e) {
+        const errs = e && e.writeErrors ? [].concat(e.writeErrors) : [];
+        if (!errs.length || errs.some(x => x.code !== 11000)) throw e;
+        const had = new Set(errs.map(x => x.index));
+        return entries.filter((_, i) => !had.has(i));
+    }
 }
 
 exports.handler = async (event) => {
@@ -61,8 +87,13 @@ exports.handler = async (event) => {
 
     let body;
     try { body = JSON.parse(event.body || "{}"); } catch (e) { return json(400, { error: "Invalid request body" }); }
+    if (!body || typeof body !== "object") return json(400, { error: "Invalid request body" });   // "null" parses
     const raw = Array.isArray(body.items) ? body.items.slice(0, MAX_LINES) : [];
-    const catalogue = await load();
+    let catalogue;
+    try { catalogue = await loadOrWarm(); } catch (e) {
+        console.warn("ecshop-popular: the stored list couldn't be read -", e.message);
+        return json(503, { error: "Couldn't count that list just now." });
+    }
     if (!catalogue) return json(200, { counted: false });
     const known = new Set(catalogue.items.map(i => i.c));
     const lines = new Map();
@@ -77,20 +108,15 @@ exports.handler = async (event) => {
     if (!who) return json(200, { counted: false });
     await ensureIndexes(db);
     const marks = db.collection("ecshop_marks");
-    const sorted = [...lines].sort((a, b) => a[0].localeCompare(b[0]));
-    const listHash = crypto.createHash("sha256").update(JSON.stringify(sorted)).digest("base64").slice(0, 16);
-    if (await marks.countDocuments({ who }) >= DAILY_LISTS) return json(200, { counted: false });
-    try {
-        await marks.insertOne({ _id: `${who}:${listHash}`, who, at: new Date() });
-    } catch (e) {
-        if (e && e.code === 11000) return json(200, { counted: false });   // this list, already counted today
-        throw e;
-    }
     const now = new Date();
-    await popular.bulkWrite([
-        ...sorted.map(([c, q]) => ({ updateOne: { filter: { _id: c }, update: { $inc: { lists: 1, qty: q }, $set: { last: now } }, upsert: true } })),
-        { updateOne: { filter: { _id: TOTAL_ID }, update: { $inc: { lists: 1 }, $set: { last: now } }, upsert: true } }
-    ], { ordered: false });
+    if (await listsToday(marks, who, now) > DAILY_LISTS) return json(200, { counted: false });
+    // TOTAL_ID is marked like a furni: the caller's first list of the day.
+    const entries = [[TOTAL_ID, 0], ...[...lines].sort((a, b) => a[0].localeCompare(b[0]))];
+    const fresh = await markNew(marks, who, entries, now);
+    if (!fresh.length) return json(200, { counted: false });
+    await popular.bulkWrite(fresh.map(([c, q]) => ({
+        updateOne: { filter: { _id: c }, update: { $inc: c === TOTAL_ID ? { lists: 1 } : { lists: 1, qty: q }, $set: { last: now } }, upsert: true }
+    })), { ordered: false });
     return json(200, { counted: true });
 };
 

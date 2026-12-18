@@ -160,6 +160,7 @@ const PRIVACY_SECTIONS = [
             "Some events take a submission of up to 40 pictures instead. That gets a link, and anyone who has the link can see the pictures and your Habbo name. We remove details like where a photo was taken. The pictures are deleted 60 days after the event, or sooner if you ask us.",
             "When a prize draw winner is announced in an article, the wheel shown there has the Habbo names of everyone whose entry was approved, so anyone can watch it spin. It stays in the article after the event.",
             "All three keep the IP address they were sent from, only to deal with spam and abuse. It's removed after 30 days. Event entries also keep a scrambled code for two days, to count how many have been sent.",
+            "When you copy a list on the EC Shop page, its furni and amounts are added to that page's totals of what people ask for. No name or IP address is kept with them. We keep scrambled codes for two days, so each furni is counted once a day for each network.",
             "Messages and submissions are kept until an admin deletes them. Ask and we'll delete yours. If a submission of yours is accepted, your name may go on the Contributors list."
         ]
     },
@@ -195,11 +196,11 @@ const PRIVACY_SECTIONS = [
     {
         heading: "What's stored in your browser.",
         points: [
-            "Your colour scheme and style, a copy of the site's colours, whether the site was last seen open, seasonal decoration settings, and how far your clock is from ours (so the daily games agree on the day).",
+            "Your colour scheme and style, a copy of the site's colours, whether the site was last seen open, seasonal decoration settings, the last day you were shown the Christmas pop-up, and how far your clock is from ours (so the daily games agree on the day).",
             "Mazes you've completed or saved (only on your device unless you sign in), and which notifications you've seen.",
             "Daily game progress, marked with a scrambled stand-in for your account, never your Discord ID.",
-            "Fallin' Furni: your room, your avatar, any Habbo name you typed and that Habbo's look, your window and sound settings, and a finished round waiting to be saved while you sign in (until that's done or you close the tab).",
-            "Pura Panic: your lights and music settings, your proved Habbo or Guest Rat and its token, a game you left part-way (for up to a day, or until you sign out) and a finished game waiting to be saved after you were signed out (for up to three hours).",
+            "Fallin' Furni: your room, your avatar, any Habbo name you typed and that Habbo's look, your window and sound settings, and a finished round waiting to be saved, while you sign in or if the leaderboard couldn't be reached (until that's done or you close the tab).",
+            "Pura Panic: your lights and music settings, your proved Habbo or Guest Rat and its token, a game you left part-way (for up to a day, or until you sign out) and a finished game waiting to be saved, if you were signed out or the leaderboard couldn't be reached (for up to three hours).",
             "The Halloween bat game's best score, which never leaves your device.",
             "The Hallway: your Visitor number and its token; as a Visitor, what you've found, your Lost Property record and your hunts; the Habbo name you typed and its look; anything you're carrying to the Lost Property desk; your sound, camera and time-of-day settings; and a Lost Property search you're in the middle of (for this tab only).",
             "The Vice City style's cash, radio and phone messages, the Atlas's secrets you've found, the prize wheel's sound settings, and a count of error reports sent.",

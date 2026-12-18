@@ -943,7 +943,21 @@
         guessing = true;
         const sheet = roundSheet(index);
         if (sheet) sheet.el.classList.add("is-busy");
-        const reply = await Daily.move("guess", forDay, index, { guess: name }, { url: BOARDS_URL });
+        let reply = await Daily.move("guess", forDay, index, { guess: name }, { url: BOARDS_URL });
+        /* RESET WITH THE FIRST ROOM OPEN (18 Dec 2026, the bug scan). An
+           administrator's reset deletes the day's clock, and this page still
+           thought its start was on file, so it never sent another and every
+           guess came back "no-start" until the window was opened again. The
+           ticket is claimed, the start forgotten (move sends it again) and
+           the guess sent once more; only ever once, so it cannot loop. A day
+           with guesses in it goes on to the 409 below, which reads it again. */
+        if (reply.status === 409 && reply.body && reply.body.reason === "no-start" && index === 0 && !anyGuesses()) {
+            try { await Daily.claimReset("guess"); } catch (e) { /* the next open claims it */ }
+            if (state && state.day === forDay) {
+                Daily.forgetStarts("guess");
+                reply = await Daily.move("guess", forDay, index, { guess: name }, { url: BOARDS_URL });
+            }
+        }
         guessing = false;
         if (sheet) sheet.el.classList.remove("is-busy");
         if (!state || state.day !== forDay || state.round !== index) return;
@@ -2710,6 +2724,7 @@
     }
 
     function close() {
+        const wasOpen = el.overlay.classList.contains("open");
         el.overlay.classList.remove("open");
         // Not while another window is still up under this one (30 Nov 2026
         // scan, the owner's fix-all; as js/leaderboards.js).
@@ -2733,6 +2748,10 @@
         // A pasted /guess link should not leave the address bar claiming the
         // game is open once it has been closed.
         if (atOwnAddress()) history.replaceState({}, "", "/home");
+        // The window shut, the day saved as each guess was made: said for whoever waits on it (18 Dec 2026).
+        if (wasOpen) try {
+            document.dispatchEvent(new CustomEvent("mazerats:daily-closed", { detail: { game: "guess" } }));
+        } catch (e) { /* an old browser: nobody is told */ }
     }
 
     // ---------- wiring ----------

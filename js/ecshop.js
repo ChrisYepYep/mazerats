@@ -13,7 +13,7 @@
     const DATA = "/.netlify/functions/ecshop-data";
     const POPULAR = "/.netlify/functions/ecshop-popular";
     const SENT_KEY = "mazerats_ecshop_sent";
-    // The opening view becomes Popular once this many lists have been copied, with at least MIN_POPULAR furni on them.
+    // The opening view becomes Popular once this many lists have been copied (one a person a day counts), with at least MIN_POPULAR furni on them.
     const POPULAR_AFTER = 5;
     const RECENT_MS = 7 * 24 * 60 * 60 * 1000;   // Recently Added: the last 7 days
     const MIN_POPULAR = 3;
@@ -44,6 +44,7 @@
     const state = {
         data: null, byClass: new Map(), byLower: new Map(),
         filter: "all", filterChosen: false, shown: PAGE, results: [],
+        sort: "",              // the sort picked from the menu, "" until one is
         popular: null,         // Map class -> { lists, qty, rank } once there are enough lists
         cart: loadCart()       // [{ c, q }] in the order added
     };
@@ -79,6 +80,42 @@
     function saveCart() {
         try { localStorage.setItem(CART_KEY, JSON.stringify(state.cart)); } catch (e) { /* private mode: the list lives as long as the tab */ }
     }
+    /* Redraws and the keyboard (18 Dec 2026, the bug scan). put() rewrites a
+       box's HTML and, if the control in use was inside, gives the focus to its
+       new copy. whenFree() holds a redraw nobody asked for (an update, another
+       tab) while a quantity box is in use, and does it once the box is left;
+       the short wait lets the press that left the box land first. */
+    const focusKey = a => {
+        const row = a.closest("[data-c]");
+        let sel = a.tagName.toLowerCase() + (a.classList.length ? "." + CSS.escape(a.classList[0]) : "");
+        for (const k of a.getAttributeNames()) if (k.startsWith("data-")) sel += `[${k}="${CSS.escape(a.getAttribute(k))}"]`;
+        return (row && row !== a ? `[data-c="${CSS.escape(row.dataset.c)}"] ` : "") + sel;
+    };
+    function put(el, html) {
+        const a = document.activeElement;
+        const key = a && a !== el && el.contains(a) ? focusKey(a) : "";
+        el.innerHTML = html;
+        const again = key && el.querySelector(key);
+        if (again) again.focus({ preventScroll: true });
+    }
+    const held = new Map();
+    const inQtyBox = () => !!document.activeElement && document.activeElement.classList.contains("ec-qty-in");
+    function whenFree(key, draw) {
+        if (inQtyBox()) held.set(key, draw);
+        else draw();
+    }
+    document.addEventListener("focusout", () => {
+        if (held.size) setTimeout(() => {
+            if (inQtyBox()) return;
+            const draws = [...held.values()];
+            held.clear();
+            draws.forEach(draw => draw());
+        }, 400);
+    });
+
+    // The browser's own words for a dropped connection or a cut-off answer ("Failed to fetch") are nobody's.
+    const sayError = e => (e instanceof TypeError || e instanceof SyntaxError) ? "Couldn't load the furni list." : e.message;
+
     let toastTimer = 0;
     function toast(msg) {
         els.toast.textContent = msg;
@@ -213,31 +250,36 @@
             await loader.step(0.94, `Laying out ${data.items.length.toLocaleString()} furni…`);
             useData(data);
             loader.done();
+            /* The plain address is kept at the edge, up to an hour behind after
+               a quiet spell or a pull, so ask at once for anything newer (18
+               Dec 2026, the bug scan). Nothing newer is an empty answer. */
+            poll(true);
         } catch (e) {
-            els.status.textContent = e.message + " Retrying in a minute…";
+            els.status.textContent = sayError(e) + " Retrying in a minute…";
             els.status.classList.add("is-error");
-            loader.failed(e.message);
+            loader.failed(sayError(e));
             setTimeout(() => { $("ec-loading").classList.remove("is-failed"); firstLoad(); }, 60000);
         }
     }
 
     // The auto-update: quietly ask whether Origins' list has a newer copy.
     let polling = false, lastPoll = 0;
-    async function poll() {
-        if (polling || !state.data || document.hidden || Date.now() - lastPoll < 60000) return;
+    async function poll(first) {
+        if (polling || held.has("data") || !state.data || document.hidden || Date.now() - lastPoll < 60000) return;
         polling = true;
         lastPoll = Date.now();
         try {
-            const before = state.data;
-            const next = await fetchData(before.checkedAt);
-            if (next) {
+            const next = await fetchData(state.data.checkedAt);
+            // A pull may have landed meanwhile: never swap in an older list.
+            if (next && !held.has("data") && next.checkedAt > state.data.checkedAt) whenFree("data", () => {
+                const before = state.data;
                 const had = new Set(before.items.map(i => i.c));
                 const added = next.items.filter(i => !had.has(i.c)).length;
                 useData(next);
-                if (next.builtAt !== before.builtAt) {
+                if (first !== true && next.builtAt !== before.builtAt) {
                     toast(added ? `Origins' list updated: ${added} new furni.` : "Origins' list updated.");
                 }
-            }
+            });
         } catch (e) { /* try again next time */ }
         polling = false;
     }
@@ -265,10 +307,16 @@
         const t = addedAt(it);
         return it._ad ? fmtDate(new Date(t).toISOString().slice(0, 10)) : fmtWhen(t);
     };
-    const dayOf = it => new Date(addedAt(it)).toISOString().slice(0, 10);
+    /* The viewer's own day for a furni with a time, as the time beside it is
+       theirs; a date from FurniIndex is that date everywhere (18 Dec 2026). */
+    const dayOf = it => {
+        if (it._day) return it._day;
+        const d = new Date(addedAt(it)), two = n => String(n).padStart(2, "0");
+        return (it._day = it._ad ? d.toISOString().slice(0, 10) : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`);
+    };
     function renderAdded() {
         const sum = $("ec-added-sum"), body = $("ec-added-body");
-        const added = state.data.items.filter(it => addedAt(it)).sort((a, b) => addedAt(b) - addedAt(a) || nameOf(a).localeCompare(nameOf(b)));
+        const added = state.data.items.filter(it => addedAt(it)).sort((a, b) => dayOf(b).localeCompare(dayOf(a)) || addedAt(b) - addedAt(a) || nameOf(a).localeCompare(nameOf(b)));
         $("ec-added-wrap").hidden = false;
         if (!added.length) {
             sum.innerHTML = '<span class="ec-added-title">New furni added:</span> <span class="ec-added-count">none recorded yet</span>';
@@ -287,7 +335,7 @@
             if (!days.length || days[days.length - 1].k !== k) days.push({ k, items: [] });
             days[days.length - 1].items.push(it);
         }
-        body.innerHTML = days.map(day =>
+        put(body, days.map(day =>
             `<h3 class="ec-added-day">${esc(fmtDate(day.k))} <span>${day.items.length.toLocaleString()} furni</span></h3>` +
             `<ul class="ec-added-grid">` + day.items.map(it => {
                 const q = qtyOf(it.c);
@@ -299,7 +347,7 @@
                     <button type="button" class="ec-btn ec-btn-sm ec-added-add" data-add1="${esc(it.c)}" aria-label="Add one ${esc(nameOf(it))}">+1</button>
                 </li>`;
             }).join("") + `</ul>`
-        ).join("");
+        ).join(""));
     }
 
     function renderChanges() {
@@ -312,20 +360,20 @@
         };
         const part = (label, list) => list && list.length
             ? `<div><span class="ec-label">${label} (${list.length})</span> ${list.slice(0, 40).map(link).join(", ")}${list.length > 40 ? ` and ${list.length - 40} more` : ""}</div>` : "";
-        els.changesBody.innerHTML = ch.map(x => `<div class="ec-change"><h3>${esc(fmtWhen(x.at))}</h3>` +
+        put(els.changesBody, ch.map(x => `<div class="ec-change"><h3>${esc(fmtWhen(x.at))}</h3>` +
             part("Added", x.added) + part("Now on FurniIndex", x.released) + part("Renamed", x.renamed) +
             (x.removed && x.removed.length ? `<div><span class="ec-label">Gone (${x.removed.length})</span> ${x.removed.slice(0, 40).map(esc).join(", ")}</div>` : "") +
-            `</div>`).join("");
+            `</div>`).join(""));
     }
 
     function renderChips() {
         const items = state.data.items;
         const counts = { popular: state.popular ? state.popular.size : 0, all: items.length, r: 0, new: 0, u: 0, t: 0 };
         items.forEach(it => { counts[it.s]++; if (isNew(it)) counts.new++; });
-        els.chips.innerHTML = Object.entries(STATUS).map(([k, s]) =>
+        put(els.chips, Object.entries(STATUS).map(([k, s]) =>
             (k === "popular" && !counts[k]) ? "" :
             `<button type="button" class="ec-chip ec-chip-${k}${state.filter === k ? " is-on" : ""}" data-filter="${k}" aria-pressed="${state.filter === k}"${s.title ? ` title="${esc(s.title)}"` : ""}>${esc(s.label)} <span>${counts[k].toLocaleString()}</span></button>`
-        ).join("");
+        ).join(""));
     }
 
     /* ---------- the catalogue ---------- */
@@ -335,12 +383,28 @@
         return words.every(w => hay.includes(w));
     }
 
+    /* Popular and Recently Added open in an order of their own, which the menu
+       names; a sort picked from it is used there too (18 Dec 2026, the bug
+       scan: the menu used to do nothing in those two). */
+    const OWN_ORDER = { popular: "Most popular first", new: "Newest first" };
+    function syncSort(f) {
+        let own = els.sort.querySelector('option[value=""]');
+        if (!OWN_ORDER[f]) {
+            if (own) { own.remove(); els.sort.value = state.sort || "az"; }
+            return;
+        }
+        if (!own) { own = new Option("", ""); els.sort.prepend(own); }
+        own.textContent = OWN_ORDER[f];
+        els.sort.value = state.sort;
+    }
+
     function applyFilters(resetPage = true) {
         if (!state.data) return;
         const words = els.q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
         const kind = els.kind.value;
         // Popular is where the page opens; a search looks through everything.
         const f = (state.filter === "popular" && (words.length || !state.popular)) ? "all" : state.filter;
+        syncSort(f);
         let out = state.data.items.filter(it =>
             (f === "all" || (f === "popular" ? state.popular.has(it.c) : f === "new" ? isNew(it) : it.s === f)) &&
             (!kind || it.k === kind) && matches(it, words));
@@ -352,8 +416,9 @@
             if (!x || !y) return (!x - !y) || byName(a, b);
             return dir * x.localeCompare(y) || byName(a, b);
         };
-        if (f === "popular") out.sort((a, b) => state.popular.get(a.c).rank - state.popular.get(b.c).rank);
-        else if (f === "new") out.sort((a, b) => addedAt(b) - addedAt(a) || byName(a, b));
+        const own = els.sort.value === "";
+        if (own && f === "popular") out.sort((a, b) => state.popular.get(a.c).rank - state.popular.get(b.c).rank);
+        else if (own && f === "new") out.sort((a, b) => addedAt(b) - addedAt(a) || byName(a, b));
         else switch (els.sort.value) {
             case "za": out.sort((a, b) => byName(b, a)); break;
             case "date-desc": out.sort(byDate(-1)); break;
@@ -387,7 +452,7 @@
         if (it.s === "r") badges.push('<span class="ec-badge ec-badge-r">Released</span>');
         if (it.s === "u") badges.push(`<span class="ec-badge ec-badge-u" title="${esc(STATUS.u.title)}">Not on FurniIndex</span>`);
         if (it.s === "t") badges.push(`<span class="ec-badge ec-badge-t" title="${esc(STATUS.t.title)}">Test / placeholder</span>`);
-        if (isNew(it)) badges.push(`<span class="ec-badge ec-badge-new" title="Added ${esc(fmtDate(new Date(addedAt(it)).toISOString()))}">New</span>`);
+        if (isNew(it)) badges.push(`<span class="ec-badge ec-badge-new" title="Added ${esc(fmtDate(dayOf(it)))}">New</span>`);
         if (it.fo) badges.push('<span class="ec-badge ec-badge-u" title="Seen in the game by FurniIndex, but Habbo Origins\' own data gives it no name. The class name is FurniIndex\'s.">Unnamed by Habbo</span>');
         const facts = [];
         facts.push(it.k === "w" ? "Wall" : "Floor");
@@ -425,7 +490,7 @@
         const total = state.results.length;
         const vis = state.results.slice(0, state.shown);
         const none = (state.filter === "new" && !els.q.value.trim()) ? "Nothing added to Habbo Origins in the last 7 days." : "No furni match that.";
-        els.list.innerHTML = vis.length ? vis.map(rowHtml).join("") : `<li class="ec-empty">${none}</li>`;
+        put(els.list, vis.length ? vis.map(rowHtml).join("") : `<li class="ec-empty">${none}</li>`);
         els.count.textContent = total ? `Showing ${vis.length.toLocaleString()} of ${total.toLocaleString()}` : "";
         els.more.hidden = vis.length >= total;
         els.more.textContent = `Show more (${Math.min(PAGE, total - vis.length)})`;
@@ -451,7 +516,7 @@
         else if (i >= 0) state.cart[i].q = q;
         else state.cart.push({ c, q });
         saveCart();
-        renderCart();
+        updateCartRow(c, q);
         const tile = $("ec-added-body").querySelector(`.ec-added-tile[data-c="${CSS.escape(c)}"]`);
         if (tile) tile.classList.toggle("in-cart", q > 0);
         // Update the catalogue row in place, so typing in it keeps focus.
@@ -463,7 +528,28 @@
         }
     }
 
+    /* One furni's line changed in place (18 Dec 2026, the bug scan): redrawing
+       the whole list as a box was left took away the button being pressed. */
+    function updateCartRow(c, q) {
+        const li = els.cartList.querySelector(`.ec-cart-row[data-c="${CSS.escape(c)}"]`);
+        if (q <= 0) {
+            if (li) {
+                const next = li.nextElementSibling || li.previousElementSibling;
+                const had = li.contains(document.activeElement);
+                li.remove();
+                if (had) (next ? next.querySelector(".ec-remove") : els.pasteOpen).focus({ preventScroll: true });
+            }
+        } else if (li) li.querySelector(".ec-cart-qty").value = q;
+        else els.cartList.insertAdjacentHTML("beforeend", cartRowHtml({ c, q }));
+        renderCartTotals();
+    }
+
     function renderCart() {
+        put(els.cartList, state.cart.map(cartRowHtml).join(""));
+        renderCartTotals();
+    }
+
+    function renderCartTotals() {
         const rows = state.cart;
         const total = rows.reduce((s, r) => s + r.q, 0);
         const missing = state.data ? rows.filter(r => !state.byClass.has(r.c)) : [];
@@ -471,11 +557,16 @@
             ? `${rows.length.toLocaleString()} furni, ${total.toLocaleString()} in all` +
               (missing.length ? ` <span class="ec-warn">· ${missing.length} not in Origins' list any more</span>` : "")
             : "Nothing added yet.";
-        els.cartList.innerHTML = rows.map(r => {
-            const it = state.byClass.get(r.c);
-            const gone = state.data && !it;
-            return `<li class="ec-cart-row${gone ? " is-gone" : ""}" data-c="${esc(r.c)}">
-                <div class="ec-cart-pic${it && it.p ? " ec-zoom" : ""}"${it && it.p ? ` data-zoom="${esc(it.c)}" title="Enlarge"` : ""}>${it ? pic(it, "ec-img-sm") : '<span class="ec-img-sm ec-nopic">!</span>'}</div>
+        els.csv.value = rows.map(r => `${r.c},${r.q}`).join("\n");
+    }
+
+    function cartRowHtml(r) {
+        const it = state.byClass.get(r.c);
+        const gone = state.data && !it;
+        return `<li class="ec-cart-row${gone ? " is-gone" : ""}" data-c="${esc(r.c)}">
+                ${it && it.p
+                    ? `<button type="button" class="ec-cart-pic ec-zoom" data-zoom="${esc(it.c)}" aria-label="Enlarge the picture of ${esc(nameOf(it))}" title="Enlarge">${pic(it, "ec-img-sm")}</button>`
+                    : `<div class="ec-cart-pic">${it ? pic(it, "ec-img-sm") : '<span class="ec-img-sm ec-nopic">!</span>'}</div>`}
                 <div class="ec-cart-info">
                     <div class="ec-cart-name">${esc(it ? nameOf(it) : r.c)}</div>
                     <div class="ec-cart-class">${esc(r.c)}${gone ? ' — <span class="ec-warn">Origins no longer names this</span>' : ""}</div>
@@ -483,20 +574,21 @@
                 <input type="number" class="ec-qty-in ec-cart-qty" min="0" max="${MAX_QTY}" value="${r.q}" aria-label="Quantity of ${esc(it ? nameOf(it) : r.c)}">
                 <button type="button" class="ec-remove" aria-label="Remove ${esc(it ? nameOf(it) : r.c)}">×</button>
             </li>`;
-        }).join("");
-        els.csv.value = rows.map(r => `${r.c},${r.q}`).join("\n");
     }
 
     /* ---------- pasting a list back in ---------- */
+    /* Also read (18 Dec 2026, the bug scan): quoted CSV, a comma at the end, and
+       thousands written 1,000. A line with a quantity of 0 is reported. */
     function parsePasted(text) {
-        const found = [], unknown = [], fixed = [];
+        const found = [], unknown = [], fixed = [], skipped = [];
         for (const raw of String(text).split(/\r?\n/)) {
-            const line = raw.trim();
+            const line = raw.replace(/["\u201c\u201d]/g, "").replace(/[\s,;]+$/, "").trim();
             if (!line || /^name_id\s*,/i.test(line) || /^classname\s*,/i.test(line)) continue;
-            const m = line.match(/^(.+?)\s*[,;\t]\s*(\d+)\s*$/) || line.match(/^(\S+)\s+(\d+)$/);
+            const m = line.match(/^([^\s,;]+)\s+(\d{1,3}(?:,\d{3})+)$/) ||
+                line.match(/^(.+?)\s*[,;\t]\s*(\d{1,3}(?:,\d{3})+|\d+)$/) || line.match(/^(\S+)\s+(\d+)$/);
             const cls = (m ? m[1] : line).trim();
-            const q = m ? clampQty(m[2]) : 1;
-            if (!q) continue;
+            const q = m ? clampQty(m[2].replace(/,/g, "")) : 1;
+            if (!q) { skipped.push(line); continue; }
             let it = state.byClass.get(cls);
             if (!it) {
                 it = state.byLower.get(cls.toLowerCase());
@@ -505,13 +597,18 @@
             if (it) found.push({ c: it.c, q });
             else unknown.push(cls);
         }
-        return { found, unknown, fixed };
+        return { found, unknown, fixed, skipped };
     }
 
     function doPaste(replace) {
         if (!state.data) return;
-        const { found, unknown, fixed } = parsePasted(els.pasteText.value);
-        if (replace) state.cart = [];
+        const { found, unknown, fixed, skipped } = parsePasted(els.pasteText.value);
+        // Nothing usable pasted must not empty the list (18 Dec 2026, the bug scan).
+        const keep = replace && !found.length;
+        if (replace && !keep) {
+            if (state.cart.length && !confirm("Replace your whole list with the pasted one?")) return;
+            state.cart = [];
+        }
         for (const f of found) {
             const row = state.cart.find(x => x.c === f.c);
             if (row) row.q = clampQty(row.q + f.q);
@@ -520,11 +617,12 @@
         saveCart();
         renderCart();
         renderList();
-        const parts = [`${found.length} line${found.length === 1 ? "" : "s"} added.`];
+        const parts = [keep ? "Nothing there could be added, so your list hasn't changed." : `${found.length} line${found.length === 1 ? "" : "s"} added.`];
         if (fixed.length) parts.push(`Spelling corrected: ${fixed.map(esc).join(", ")}.`);
         if (unknown.length) parts.push(`<span class="ec-warn">Not in Origins' list, so left out: ${unknown.map(esc).join(", ")}</span>`);
+        if (skipped.length) parts.push(`<span class="ec-warn">No quantity, so left out: ${skipped.map(esc).join(", ")}</span>`);
         els.pasteReport.innerHTML = parts.join(" ");
-        if (!unknown.length) els.pasteText.value = "";
+        if (!unknown.length && !skipped.length) els.pasteText.value = "";
     }
 
     /* ---------- PULL DATA (admins only) ----------
@@ -567,7 +665,7 @@
             if (!r.ok) throw new Error(res.error || "The pull didn't work.");
             justFound.clear();
             (res.added || []).forEach(c => justFound.add(c));
-            useData(res.data);
+            whenFree("data", () => useData(res.data));
             const n = justFound.size;
             const extra = [];
             if (res.released && res.released.length) extra.push(`${res.released.length} now on FurniIndex`);
@@ -582,7 +680,7 @@
                 pullSay(`No new furni found. Checked ${esc(fmtWhen(res.data.checkedAt))}${also}.`, "none");
             }
         } catch (e) {
-            pullSay(esc(e.message), "error");
+            pullSay(esc(sayError(e)), "error");
         }
         pullBtn.classList.remove("is-busy");
         pullBtn.querySelector(".ec-pull-label").textContent = "Pull data";
@@ -602,7 +700,7 @@
             state.popular = usable ? new Map(p.items.map((x, i) => [x.c, { lists: x.lists, qty: x.qty, rank: i }])) : null;
             if (usable && !state.filterChosen) state.filter = "popular";
             if (!usable && state.filter === "popular") state.filter = "all";
-            if (state.data) { renderChips(); applyFilters(false); }
+            if (state.data) whenFree("popular", () => { renderChips(); applyFilters(false); });
         } catch (e) { /* no popular view this time */ }
     }
 
@@ -628,7 +726,8 @@
         els.q.focus();
     });
     els.q.addEventListener("keydown", e => { if (e.key === "Escape" && els.q.value) { e.preventDefault(); qClear.click(); } });
-    [els.kind, els.sort].forEach(el => el.addEventListener("change", () => applyFilters()));
+    els.kind.addEventListener("change", () => applyFilters());
+    els.sort.addEventListener("change", () => { state.sort = els.sort.value; applyFilters(); });
     els.chips.addEventListener("click", e => {
         const b = e.target.closest("[data-filter]");
         if (!b) return;
@@ -688,11 +787,11 @@
         const states = new Set(list.map(x => x.s)).size;
         const shadow = viewer.shadow.checked && viewer.size !== "icon";
 
-        viewer.sizes.innerHTML = sizes.map(z =>
-            `<button type="button" class="ec-chip${z === viewer.size ? " is-on" : ""}" data-size="${z}" aria-pressed="${z === viewer.size}">${SIZE_NAMES[z]}</button>`).join("");
+        put(viewer.sizes, sizes.map(z =>
+            `<button type="button" class="ec-chip${z === viewer.size ? " is-on" : ""}" data-size="${z}" aria-pressed="${z === viewer.size}">${SIZE_NAMES[z]}</button>`).join(""));
         const zoom = ZOOMS[viewer.zoom];
-        viewer.zooms.innerHTML = ZOOMS.map((z, i) =>
-            `<button type="button" class="ec-chip${i === viewer.zoom ? " is-on" : ""}" data-zoomto="${i}" aria-pressed="${i === viewer.zoom}">${z}×</button>`).join("");
+        put(viewer.zooms, ZOOMS.map((z, i) =>
+            `<button type="button" class="ec-chip${i === viewer.zoom ? " is-on" : ""}" data-zoomto="${i}" aria-pressed="${i === viewer.zoom}">${z}×</button>`).join(""));
         viewer.shadow.disabled = viewer.size === "icon";
 
         const src = cur ? picUrl(it.c, viewer.size, cur.r, cur.s, shadow) : it.p;
@@ -708,12 +807,12 @@
             ? `${list.length} pictures at this size${states > 1 ? ` · ${states} states` : ""}`
             : "";
         viewer.thumbs.hidden = list.length < 2;
-        viewer.thumbs.innerHTML = list.length < 2 ? "" : list.map((x, i) =>
+        put(viewer.thumbs, list.length < 2 ? "" : list.map((x, i) =>
             `<li><button type="button" class="ec-v-thumb${i === viewer.pick ? " is-on" : ""}" data-pick="${i}" aria-pressed="${i === viewer.pick}"
                 title="${esc((ROT_NAMES[x.r] || "r" + x.r) + (states > 1 ? ", state " + x.s : ""))}">
                 <img src="${esc(picUrl(it.c, viewer.size === "icon" ? "large" : viewer.size, x.r, x.s, shadow))}" alt="" loading="lazy" decoding="async">
                 ${states > 1 ? `<span>${x.s}</span>` : ""}
-            </button></li>`).join("");
+            </button></li>`).join(""));
     }
 
     // Whole pixels only, so the art stays crisp at every zoom.
@@ -747,7 +846,10 @@
         viewer.wait.hidden = true;
         viewer.img.removeAttribute("src");
         renderViewer();
-        if (!viewer.el.open) viewer.el.showModal();
+        if (!viewer.el.open) {
+            viewer.el.appendChild(els.toast);      // the rest of the page is behind the backdrop, and silent
+            viewer.el.showModal();
+        }
         if (!viewer.v) {
             viewer.wait.hidden = false;
             viewer.wait.textContent = "Finding every picture…";
@@ -778,15 +880,19 @@
     });
     viewer.shadow.addEventListener("change", renderViewer);
     $("ec-v-close").addEventListener("click", () => viewer.el.close());
-    viewer.el.addEventListener("keydown", e => {
+    // On the page, not the dialog: Safari gives a clicked button no focus, so the keys would miss it (18 Dec 2026).
+    document.addEventListener("keydown", e => {
+        if (!viewer.el.open) return;
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         const n = viewsFor(viewer.size).length;
         if (n < 2) return;
         e.preventDefault();
         viewer.pick = (viewer.pick + (e.key === "ArrowRight" ? 1 : n - 1)) % n;
+        const onThumb = viewer.thumbs.contains(document.activeElement);
         renderViewer();
+        if (onThumb) viewer.thumbs.querySelector(".is-on").focus();
     });
-    viewer.el.addEventListener("close", () => { viewer.it = null; });
+    viewer.el.addEventListener("close", () => { viewer.it = null; document.body.appendChild(els.toast); });
     // Any furni picture on the page opens the viewer, ahead of its row's own click.
     document.addEventListener("click", e => {
         const z = e.target.closest && e.target.closest("[data-zoom]");
@@ -810,6 +916,11 @@
     els.list.addEventListener("input", e => {
         if (!e.target.classList.contains("ec-qty-in")) return;
         setQty(e.target.closest(".ec-row").dataset.c, e.target.value, e.target);
+    });
+
+    // Leaving the box shows what the list took: 250000 is 100000, 1.5 is 1.
+    els.list.addEventListener("change", e => {
+        if (e.target.classList.contains("ec-qty-in")) e.target.value = qtyOf(e.target.closest(".ec-row").dataset.c);
     });
 
     els.cartList.addEventListener("click", e => {
@@ -866,17 +977,13 @@
     });
     els.pasteCancel.addEventListener("click", () => { els.paste.hidden = true; els.pasteReport.textContent = ""; });
     els.pasteAdd.addEventListener("click", () => doPaste(false));
-    els.pasteReplace.addEventListener("click", () => {
-        if (state.cart.length && !confirm("Replace your whole list with the pasted one?")) return;
-        doPaste(true);
-    });
+    els.pasteReplace.addEventListener("click", () => doPaste(true));
 
     // Another tab changed the list: follow it.
     addEventListener("storage", e => {
         if (e.key !== CART_KEY) return;
         state.cart = loadCart();
-        renderCart();
-        renderList();
+        whenFree("cart", () => { renderCart(); renderList(); });
     });
 
     // The auto-update.

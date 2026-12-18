@@ -20,7 +20,8 @@
    Size and category come from Origins' furnidata (origins.habbo.com/gamedata),
    pictures and dates from the site's FurniIndex catalogue (furni-catalogue.js).
    Both are extras: if either fails the list is still built, with the last
-   copy's extras carried over. The texts are not optional.
+   copy's extras carried over. The hourly run and PULL DATA also bring that
+   catalogue up to date (furniIndexCatalogue). The texts are not optional.
 
    Refreshed every hour (ecshop-refresh.js) and by ecshop-data.js when the
    stored copy is over two hours old, so a missed schedule mends itself on
@@ -42,6 +43,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const NEW_FOR_MS = 7 * DAY_MS;         // how long a furni counts as recently added
 const FURNIDATA_EVERY_MS = 6 * 60 * 60 * 1000;
 const KEEP_CHANGES = 40;               // change log entries kept
+const SHRINK_KEY = "shrink.json";      // a much shorter list, waiting to be believed: see shrinkStands
+const SHRINK_TO = 0.8;                 // under this share of the stored list is "much shorter"
+const CATALOGUE_WAIT_MS = 7500;        // the FurniIndex catalogue's refresh has 7s of its own
+const CATALOGUE_OLD_MS = 2 * DAY_MS;   // older than this, its daily refresh is failing
 
 async function fetchWith(url, ms, as = "text") {
     const ctrl = new AbortController();
@@ -133,9 +138,34 @@ function viewsOf(fi) {
     return v;
 }
 
-/* One full build. prev is the stored copy (or null). Throws only when the
-   texts can't be had and there is nothing stored to fall back on. */
-async function build(prev, { timeoutMs = 8000, fresh = false } = {}) {
+/* The site's FurniIndex catalogue (18 Dec 2026, the bug scan). It only
+   refreshes itself for a caller that waits, and nothing did so on a
+   schedule, so new releases never got here by themselves.
+     "due"  the hourly run: wait for a refresh when the copy is a day old
+     "now"  a pull: refresh it whatever its age
+     else   a visitor's load: the copy in hand, at once
+   A refresh that fails or takes too long gives the copy in hand. */
+async function furniIndexCatalogue(how) {
+    const { getCatalogue } = require("./furni-catalogue.js");
+    if (how !== "due" && how !== "now") return getCatalogue({ wait: false });
+    let t;
+    try {
+        return await Promise.race([
+            getCatalogue({ force: how === "now" }),
+            new Promise((_, no) => { t = setTimeout(() => no(new Error("took too long")), CATALOGUE_WAIT_MS); })
+        ]);
+    } catch (e) {
+        console.warn("ecshop: the FurniIndex catalogue wasn't refreshed -", e.message);
+        return { ...(await getCatalogue({ wait: false })), kept: true };
+    } finally {
+        clearTimeout(t);
+    }
+}
+
+/* One full build. prev is the stored copy (or null). Throws when the texts
+   can't be had or can't be trusted; mayShrink(n) says whether a much shorter
+   list is to be believed. */
+async function build(prev, { timeoutMs = 8000, fresh = false, catalogue = "", mayShrink = null } = {}) {
     const now = Date.now();
     const [texts, fd, fiIndex, fiCat] = await Promise.allSettled([
         fetchWith(TEXTS, timeoutMs),
@@ -143,14 +173,32 @@ async function build(prev, { timeoutMs = 8000, fresh = false } = {}) {
             ? Promise.reject(new Error("not due"))
             : fetchWith(FURNIDATA, timeoutMs, "json"),
         fetchWith(FI_INDEX, timeoutMs, "json"),
-        require("./furni-catalogue.js").getCatalogue({ wait: false })
+        furniIndexCatalogue(catalogue)
     ]);
     if (texts.status !== "fulfilled") throw new Error("Origins texts: " + (texts.reason && texts.reason.message));
     const named = parseTexts(texts.value);
     if (named.size < 500) throw new Error(`Origins texts named only ${named.size} furni; not trusting it`);
 
+    /* An answer cut short would drop the rest of the furni and log them all as
+       new an hour later (18 Dec 2026, the bug scan). fo: not from the texts. */
+    const had = ((prev && prev.items) || []).filter(i => !i.fo).length;
+    if (named.size < had * SHRINK_TO && !(mayShrink && await mayShrink(named.size))) {
+        const e = new Error(`Origins texts named only ${named.size} furni where there were ${had}; not trusting it yet`);
+        e.shrunk = { n: named.size, had };
+        throw e;
+    }
+
     const prevByClass = new Map(((prev && prev.items) || []).map(i => [i.c, i]));
-    const dims = fd.status === "fulfilled" ? parseFurnidata(fd.value) : null;
+    // A furnidata with few furni in it, or without most of the sizes already known, is a failed read: the old sizes stay.
+    let dims = fd.status === "fulfilled" ? parseFurnidata(fd.value) : null;
+    if (dims) {
+        const sized = ((prev && prev.items) || []).filter(i => i.x);
+        const kept = sized.filter(i => dims.has(i.c)).length;
+        if (dims.size < 500 || kept < sized.length * SHRINK_TO) {
+            console.warn(`ecshop: furnidata named ${dims.size} furni and ${kept} of ${sized.length} sizes held; keeping the old ones`);
+            dims = null;
+        }
+    }
     const dimsLower = dims ? new Map([...dims].map(([c, v]) => [lower(c), v])) : null;
 
     /* Origins' furnidata names (see parseFurnidata): fill a texts entry with no
@@ -254,11 +302,11 @@ async function build(prev, { timeoutMs = 8000, fresh = false } = {}) {
         builtAt: changed ? now : prev.builtAt,
         trackingSince,
         newForMs: NEW_FOR_MS,
-        furnidataAt: fd.status === "fulfilled" ? now : ((prev && prev.furnidataAt) || 0),
+        furnidataAt: dims ? now : ((prev && prev.furnidataAt) || 0),
         sources: {
             texts: "ok",
-            furnidata: fd.status === "fulfilled" || (fd.reason && fd.reason.message === "not due") ? "ok" : "kept",
-            furniindex: fiCat.status === "fulfilled" ? "ok" : "kept"
+            furnidata: dims || (fd.reason && fd.reason.message === "not due") ? "ok" : "kept",
+            furniindex: fiCat.status === "fulfilled" && !fiCat.value.kept && now - (fiCat.value.fetchedAt || 0) < CATALOGUE_OLD_MS ? "ok" : "kept"
         },
         firstSeen,
         originsNamed,
@@ -271,19 +319,51 @@ function openStore() {
     try { return blobStore(STORE); } catch (e) { return null; }
 }
 
-async function load() {
-    const store = openStore();
+/* The stored copy, or null when there isn't one. A read that FAILS throws
+   (18 Dec 2026, the bug scan): it used to look like "there is none", and a
+   list built from nothing was then saved over the good one, history and all.
+   Strong first, so a load straight after a pull sees the pull. */
+let warm = null;       // the last good copy this container read or saved
+async function loadFrom(store) {
     if (!store) return null;
-    const s = await store.get(KEY, { type: "json" }).catch(() => null);
-    return s && s.v === 1 && Array.isArray(s.items) ? s : null;
+    let s;
+    try { s = await store.get(KEY, { type: "json", consistency: "strong" }); }
+    catch (e) { s = await store.get(KEY, { type: "json" }); }
+    if (!(s && s.v === 1 && Array.isArray(s.items))) return null;
+    return (warm = s);
+}
+const load = () => loadFrom(openStore());
+
+// For readers only, never before a save: the last copy in memory stands in for a failed read.
+async function loadOrWarm() {
+    try { return await load(); } catch (e) {
+        if (!warm) throw e;
+        console.warn("ecshop: the stored list couldn't be read, serving the last one -", e.message);
+        return warm;
+    }
+}
+
+/* A much shorter list is believed once the same answer (within 2%) has stood
+   for a day with no full one in between, so a real clear-out at Habbo still
+   gets through by itself. */
+async function shrinkStands(store, prev, n) {
+    if (!store) return false;
+    const now = Date.now();
+    const s = await store.get(SHRINK_KEY, { type: "json" }).catch(() => null);
+    if (s && s.at > prev.checkedAt && Math.abs(s.n - n) <= s.n * 0.02) return now - s.at >= DAY_MS;
+    await store.setJSON(SHRINK_KEY, { n, at: now }).catch(() => {});
+    return false;
 }
 
 async function refresh(opts) {
-    const prev = await load();
-    const next = await build(prev, opts);
     const store = openStore();
-    if (store) await store.setJSON(KEY, next);
+    const prev = await loadFrom(store);
+    const next = await build(prev, { ...opts, mayShrink: n => shrinkStands(store, prev, n) });
+    if (store) {
+        await store.setJSON(KEY, next);
+        warm = next;
+    }
     return next;
 }
 
-module.exports = { build, load, refresh, parseTexts, isPlaceholder, DAY_MS };
+module.exports = { build, load, loadOrWarm, refresh, parseTexts, isPlaceholder, DAY_MS };

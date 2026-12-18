@@ -49,7 +49,12 @@ const NEW_EVENT_FIELDS = [
 // The landing page's custom spotlights join the order (29 Nov 2026): see THE SPOTLIGHT'S ORDER.
 const GUIDE_PREFIX = "guide:";       // a guide's place in the spotlight order (12 Dec 2026)
 const ARTICLE_PREFIX = "article:";   // an article's place in the spotlight order (4 Dec 2026)
-const { ORDER_PREFIX: SPOT_PREFIX, MAX_CUSTOM_SPOTLIGHTS, storedList: storedSpotlights, orderSpotlights } = require("./_custom-spotlights");
+const { ORDER_PREFIX: SPOT_PREFIX, MAX_CUSTOM_SPOTLIGHTS, storedList: storedSpotlights, orderSpotlights, sitePicture } = require("./_custom-spotlights");
+/* An event's spotlight picture is the site's own too (18 Dec 2026, the bug
+   scan), refused in a custom spotlight's words (_custom-spotlights.js). One
+   stored before this may be sent back unchanged, so the event still saves. */
+const OUTSIDE_PICTURE = "The picture has to be uploaded: a picture from another website can't be shown on the landing page. Save it to your computer, then drop it on the box below the address, or click the box to choose it.";
+const outsidePicture = (sent, was) => typeof sent === "string" && !!sent && sent !== was && !sitePicture(sent);
 
 /* THE EVENT'S OWN START AND END (26 Oct 2026, the bug scan), held to what
    the spotlight's are: an instant with its zone, or "". They were stored as
@@ -303,9 +308,13 @@ async function handle(event) {
         const kind = id.startsWith(ARTICLE_PREFIX) ? "article" : id.startsWith(GUIDE_PREFIX) ? "guide" : "event";
         if (kind === "event") {
             const spotlightAt = new Date().toISOString();
-            const res = await events.updateOne({ id }, { $set: { spotlight: on, spotlightAt } });
-            if (!res.matchedCount) return json(404, { error: "That event has been deleted. Reload the Warren.", conflict: true });
-            return json(200, { id, spotlight: on, spotlightAt });
+            /* `before`: the stamp it had (18 Dec 2026, the bug scan), so the
+               Warren knows a form open on that version missed nothing else. */
+            const was = await events.findOneAndUpdate({ id }, { $set: { spotlight: on, spotlightAt } },
+                { returnDocument: "before", projection: { _id: 0, id: 1, spotlightAt: 1 } });
+            const old = was && Object.prototype.hasOwnProperty.call(was, "value") ? was.value : was;
+            if (!old) return json(404, { error: "That event has been deleted. Reload the Warren.", conflict: true });
+            return json(200, { id, spotlight: on, spotlightAt, before: stamp(old.spotlightAt) });
         }
         const col = db.collection(kind === "article" ? "articles" : "guides");
         const own = id.slice((kind === "article" ? ARTICLE_PREFIX : GUIDE_PREFIX).length);
@@ -411,6 +420,7 @@ async function handle(event) {
         const dateProblem = checkDates(body);
         if (dateProblem) return json(400, { error: dateProblem });
         if (event.httpMethod === "POST" && endsBeforeStart(body.date, body.endDate)) return json(400, { error: END_BEFORE_START });
+        if (event.httpMethod === "POST" && outsidePicture(body.spotlightImage, "")) return json(400, { error: OUTSIDE_PICTURE });
         /* The stored article is set as innerHTML in every visitor's event
            modal, so it is sanitised HERE, on the way in, and not only where
            article.js fetched it — see cleanArticle for why that was not
@@ -530,6 +540,8 @@ async function handle(event) {
         if (base !== null && previous && stamp(previous.updatedAt) !== base) {
             return json(409, { error: CONFLICT, conflict: true });
         }
+
+        if (outsidePicture(update.spotlightImage, previous.spotlightImage)) return json(400, { error: OUTSIDE_PICTURE });
 
         /* The spotlight's end after its start as it will be STORED (30 Sept
            2026): checkSpotlight can only compare the two when a body sends

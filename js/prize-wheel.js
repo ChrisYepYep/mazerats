@@ -497,6 +497,14 @@
         return { name: String(x.name || "").trim(), entryIds: Array.isArray(x.entryIds) ? x.entryIds.slice() : [], on: true, won: x.won === true, weight: 1, key: ++keySeq };
     }
 
+    /* Whether a draw was this entrant's: by name, or by an entry of theirs. A
+       correction approved since can have changed the name they are listed
+       under (entrantGroups in event-entries.js, 18 Dec 2026). */
+    function isTheirs(who, d) {
+        return who.name.toLowerCase() === String(d.name || "").toLowerCase() ||
+            (Array.isArray(d.entryIds) && who.entryIds.some(id => d.entryIds.includes(id)));
+    }
+
     // On the wheel: ticked, and not a past winner while those are left out.
     function eligible(who) {
         return who.on && !(skipWinners && who.won);
@@ -795,8 +803,7 @@
         const d = kept || Object.assign({ logged: true, want: "drawn", reason: "", error: "" }, row);
         if (!Array.isArray(d.entryIds)) d.entryIds = [];
         d.eventId = opts.eventId;
-        const key = String(d.name || "").toLowerCase();
-        all.forEach(x => { if (x.name.toLowerCase() === key) x.on = false; });
+        all.forEach(x => { if (isTheirs(x, d)) x.on = false; });
         voidDraw(d, "absent");
         refreshWheel();
         paintLog();
@@ -1013,7 +1020,7 @@
             mergeRow(await opts.markWinner(d));
             forgetDraw(d.id);
             // A winner now: off the next wheel while past winners are left out.
-            if (at === openNo) all.forEach(x => { if (x.name.toLowerCase() === d.name.toLowerCase()) x.won = true; });
+            if (at === openNo) all.forEach(x => { if (isTheirs(x, d)) x.won = true; });
         } catch (err) {
             d.error = failText(err);
             keepDraw(d);

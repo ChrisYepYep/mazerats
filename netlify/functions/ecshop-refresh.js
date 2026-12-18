@@ -9,7 +9,7 @@ const { refresh } = require("./_ecshop.js");
 
 exports.handler = async () => {
     try {
-        const s = await refresh({ timeoutMs: 20000 });
+        const s = await refresh({ timeoutMs: 20000, catalogue: "due" });
         const last = s.changes[0] && s.changes[0].at === s.checkedAt ? s.changes[0] : null;
         console.log("ecshop-refresh:", s.items.length, "furni;", JSON.stringify(s.sources),
             last ? `added ${last.added.length}, removed ${last.removed.length}, renamed ${last.renamed.length}, released ${last.released.length}` : "no changes");

@@ -931,24 +931,47 @@ document.addEventListener("DOMContentLoaded", () => {
        for Vermin's Vault open at 19:05 UTC on 3 October." */
     let ENTRY_CLOSED = "Entries are closed just now.";
     let entryClosed = false;
+    /* PART SENT WHEN IT CLOSED (18 Dec 2026, the bug scan). A submission cut
+       off by a bad connection could not be finished once its event closed:
+       Send was disabled, or on Automatic the pictures were dropped, though
+       the server still takes the rest (event-albums.js). While one is held
+       the form is kept as it was with only Send and Cancel working, until it
+       is sent, cleared or refused for good. entryMoved: closed isn't the
+       word, but entries go to another event now, or are one picture.
+       entryUnsure: a single picture whose answer never came, which may have
+       been kept: Send again finds out (the same clientRef). */
+    let entryMoved = false;
+    let entryUnsure = false;
+    let entryEventId = null;        // the event the form was last painted for
+    function entryHeld() {
+        if (entryAlbum) return !!(window.EntryAlbum && typeof EntryAlbum.held === "function" && EntryAlbum.held(entryUsername.value.trim()));
+        return entryUnsure && !!entryRef;
+    }
     function setEntryClosed(closed, message) {
         const was = entryClosed;
         const wasSaying = ENTRY_CLOSED;
         entryClosed = Boolean(closed);
         if (entryClosed && typeof message === "string" && message.trim()) ENTRY_CLOSED = message.trim();
         if (!entryFormReady) return;
-        entryUsername.disabled = entryClosed;
-        entryImage.disabled = entryClosed;
-        if (window.EntryAlbum) EntryAlbum.lock(entryClosed);
-        entrySend.disabled = entryClosed || entrySending;
+        paintEntryLock();
         paintEntryDrop();
+        if (liveText.get(entryStatus) === wasSaying && (entryClosed || was)) entrySay("");
+    }
+    function paintEntryLock() {
+        const held = entryHeld();
+        const locked = entryClosed || (entryMoved && held);
+        entryUsername.disabled = locked;
+        entryImage.disabled = locked;
+        if (window.EntryAlbum) EntryAlbum.lock(locked);
+        entrySend.disabled = entrySending || (entryClosed && !held);
         /* Said at the top of the page (16 Dec 2026), not in the status line
            under Send. One that was said there before is taken away. */
         if (entryClosedEl) {
-            entryClosedEl.hidden = !entryClosed;
-            entryClosedEl.textContent = entryClosed ? ENTRY_CLOSED : "";
+            entryClosedEl.hidden = !locked;
+            entryClosedEl.textContent = !locked ? "" : !held ? ENTRY_CLOSED
+                : entryAlbum ? "Entries have closed, but yours was already on its way. Press Send again to finish."
+                : "Entries have closed. Yours may have arrived in time: press Send again to find out.";
         }
-        if (liveText.get(entryStatus) === wasSaying && (entryClosed || was)) entrySay("");
     }
 
     /* The single picture's drop box: what was chosen, with a little copy
@@ -1027,12 +1050,18 @@ document.addEventListener("DOMContentLoaded", () => {
         if (mine !== entryAsk) return;
         const ev = answer && answer.event;
         const title = ev && typeof ev.title === "string" ? ev.title.trim() : "";
-        if (entryEventEl) {
+        const evId = ev && typeof ev.id === "string" ? ev.id : null;
+        /* A part-sent submission still goes to the event it was started for:
+           the form stays that event's until it is done with (see entryMoved). */
+        const held = entryAlbum && entryHeld();
+        if (answer) entryMoved = held && (!(answer.album > 0) || evId !== entryEventId);
+        if (answer && !entryMoved) entryEventId = evId;
+        if (entryEventEl && !entryMoved) {
             entryEventEl.hidden = !title;
             entryEventEl.textContent = title ? `Entering: ${title}` : "";
         }
         // Not under a send: its pictures are the ones the form had.
-        if (answer && !entrySending) setEntryAlbum(answer.album);
+        if (answer && !entrySending && !entryMoved) setEntryAlbum(answer.album);
         // Couldn't ask: the ordinary form, as ever, and the server says if not.
         else if (!answer && entrySingle && !entryAlbum) entrySingle.hidden = false;
         if (answer) setEntryClosed(answer.closed, answer.message);
@@ -1139,6 +1168,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (window.EntryAlbum) EntryAlbum.clear();
         entryHp.value = "";
         entryRef = null;
+        entryUnsure = false;
         entrySay("");
         paintEntryDrop();
     }
@@ -1150,7 +1180,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let entryEditedWhileSending = false;
     function entryEdited() {
         if (entrySending) entryEditedWhileSending = true;
-        else entryRef = null;
+        else { entryRef = null; entryUnsure = false; }
     }
 
     if (entryFormReady) {
@@ -1179,7 +1209,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         entrySend.addEventListener("click", async () => {
             if (entrySending) return;
-            if (entryClosed) return;
+            if (entryClosed && !entryHeld()) { paintEntryLock(); return; }
             const habboName = entryUsername.value.trim();
             if (!habboName) {
                 entrySay("What's your Habbo name?", true);
@@ -1249,6 +1279,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 // Changed on its way: the retry is a new entry (entryEdited).
                 if (entryEditedWhileSending) entryRef = null;
                 const status = e && e.status;
+                // No answer, or a server's bad moment: it may have been kept.
+                entryUnsure = !album && !!entryRef && (!status || status >= 500);
                 const closedNow = status === 403 && e.data && e.data.closed === true;
                 // The Warren has changed what the event takes: the form follows.
                 if (status === 409 && e.data && typeof e.data.album === "boolean") setTimeout(paintEntryEvent, 0);
@@ -1272,7 +1304,9 @@ document.addEventListener("DOMContentLoaded", () => {
             } finally {
                 entrySending = false;
                 entryEditedWhileSending = false;
-                entrySend.disabled = entryClosed;
+                paintEntryLock();
+                // Sent, or refused for good, and the form has moved on: its turn now.
+                if (entryMoved && !entryHeld() && entryShowing) paintEntryEvent();
             }
         });
     }

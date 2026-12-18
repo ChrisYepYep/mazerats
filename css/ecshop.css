@@ -69,7 +69,7 @@
 }
 .ec-page input[type="search"] { width: 100%; padding: 8px 11px; font-size: 0.9rem; }
 .ec-page input::placeholder,
-.ec-page textarea::placeholder { color: #6b5638; }
+.ec-page textarea::placeholder { color: #54422a; opacity: 1; }   /* 5.1:1 on the dark layer's parchment (18 Dec 2026, the bug scan) */
 .ec-page select { padding: 5px 8px; font-size: 0.82rem; cursor: var(--cursor-pointer); }
 .ec-selects { display: flex; flex-wrap: wrap; gap: 10px; }
 .ec-selects label { flex: 1 1 150px; }
@@ -88,7 +88,7 @@
 .ec-chip span { color: var(--parchment-dim); font-weight: 400; margin-left: 3px; }
 .ec-chip:hover { border-color: var(--amber); }
 .ec-chip.is-on { background: var(--amber); color: #1d140c; }
-.ec-chip.is-on span { color: #2b1d12; }
+.ec-chip.is-on span { color: #1d140c; }
 
 .ec-count { font-size: 0.75rem; color: var(--parchment-dim); margin: 10px 2px 6px; }
 
@@ -323,7 +323,7 @@
 .ec-loading .ec-loading-bar { width: min(320px, 80%); height: 14px; }
 .ec-loading-pct {
     font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
-    font-size: 0.75rem;
+    font-size: 1.125rem;   /* Volter is a 9px font: multiples of 9 only (18 Dec 2026, the bug scan) */
     color: var(--parchment);
     font-variant-numeric: tabular-nums;
 }
@@ -461,8 +461,9 @@
 /* ---------- the picture viewer (17 Dec 2026) ---------- */
 .ec-zoom { cursor: zoom-in; }
 button.ec-pic { padding: 0; font: inherit; color: inherit; }
+button.ec-cart-pic { padding: 0; font: inherit; color: inherit; background: none; }
 button.ec-pic:hover, .ec-cart-pic.ec-zoom:hover, .ec-added-pic.ec-zoom:hover { border-color: var(--amber); }
-button.ec-pic:focus-visible { outline: 2px solid var(--amber-bright); outline-offset: 2px; }
+button.ec-pic:focus-visible, button.ec-cart-pic:focus-visible { outline: 2px solid var(--amber-bright); outline-offset: 2px; }
 .ec-cart-pic.ec-zoom, .ec-added-pic.ec-zoom { border: 1px solid transparent; border-radius: 4px; }
 
 .ec-viewer {
@@ -549,3 +550,17 @@ button.ec-pic:focus-visible { outline: 2px solid var(--amber-bright); outline-of
     background: var(--chrome-row); border: 1px solid var(--chrome-border); border-radius: 5px; color: var(--parchment-dim);
 }
 @media (prefers-reduced-motion: reduce) { .ec-viewer[open] { animation: none; } }
+
+/* TOUCH SCREENS (18 Dec 2026, the bug scan): an iPhone zooms the page into any
+   field under 16px and leaves it there. The quantity boxes widen so six digits
+   still fit, and the two menus stack sooner so their words do. */
+@media (pointer: coarse) {
+    .ec-page input[type="search"],
+    .ec-page input[type="number"],
+    .ec-page select,
+    .ec-page .ec-cart textarea { font-size: 16px; }
+    .ec-qty-in { width: 78px; }
+    .ec-cart-qty { width: 72px; }
+    .ec-cart-row { grid-template-columns: 34px minmax(0, 1fr) 72px 24px; }
+    .ec-selects label { flex-basis: 210px; }
+}

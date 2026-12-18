@@ -52,6 +52,7 @@
     let pendingPush = null;     // an address waiting for that Back to land
     let basePath = "/home";     // where closing returns the address to
     let triggerEl = null;
+    let triggerKey = "";        // its data-focus-key, to find it by if the archive is redrawn under the window
     let retriedFor = null;      // a missing guide id already re-asked for, uncached
     let listPlace = null;       // { scroll, card }: where the list was when a card was opened
     let listBackPending = false; // "‹ All guides" has stepped Back and it has not landed
@@ -565,6 +566,7 @@
             if (window.Track && typeof Track.event === "function") Track.event("guide-open", id ? String(id) : "list");
             listPlace = null;
             triggerEl = document.activeElement;
+            triggerKey = (triggerEl && triggerEl.dataset && triggerEl.dataset.focusKey) || "";
             if (!o.fromAddress) {
                 if (pendingBack) {
                     /* Closed and reopened before our history.back() has
@@ -658,8 +660,12 @@
         }
         ownsEntry = false;
         if (!deferred && typeof o.then === "function") o.then();
-        const back = triggerEl;
+        let back = triggerEl;
         triggerEl = null;
+        // The card it was opened from, drawn again meanwhile (18 Dec 2026, the bug scan): the same card in the new drawing.
+        if (back && !document.body.contains(back) && triggerKey) {
+            back = [...document.querySelectorAll("[data-focus-key]")].find(x => x.dataset.focusKey === triggerKey) || null;
+        }
         if (o.keepFocus || !back || !document.body.contains(back)) return;
         const landing = back.closest && back.closest("#side-menu") ? document.getElementById("side-spine") : back;
         if (landing && typeof landing.focus === "function") landing.focus({ preventScroll: true });
@@ -700,6 +706,11 @@
             // Forward onto a guides address, or Back from one guide to the
             // list inside the window.
             if (!isOpen()) open(idFromAddress(), { fromAddress: true, owned: isOurEntry() });
+            /* Back from an article opened over the guide (18 Dec 2026, the bug
+               scan): the guide is still drawn under it, so it is left as it
+               was, its place and any open Reveal picture too, as
+               js/articles.js leaves an article under a maze. */
+            else if (drawnGuide && sameGuide(byId(idFromAddress()), drawnGuide)) return;
             else show(idFromAddress(), { focus: true, toList: true });
         } else if (isOpen()) {
             close({ fromHistory: true });

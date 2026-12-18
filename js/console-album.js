@@ -32,6 +32,8 @@
     let pictures = [];              // [{ file, small: Promise<{ blob, url }>, tile }]
     let draft = null;               // { name, id, secret, sent: Set }
     let sending = false, closed = false;
+    // The server's two hours for a draft (event-albums.js DRAFT_MS), a little short.
+    const DRAFT_MS = 115 * 60 * 1000;
     let changed = () => {};
 
     const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -116,6 +118,10 @@
         const full = pictures.length >= max;
         addBtn.textContent = full ? "That's all you can send" : pictures.length ? "Drop more or click" : "Drop pictures or click";
         input.disabled = closed || sending || full;
+        /* Closed with a part-sent submission held (18 Dec 2026, the bug scan):
+           any change would end it, and a new one couldn't be started. */
+        const keep = closed && !!draft;
+        grid.querySelectorAll(".ca-remove").forEach(x => { x.disabled = keep; });
         grid.hidden = !pictures.length;
     }
 
@@ -183,9 +189,10 @@
                 try {
                     return await sendOnce(habboName, website, read, say);
                 } catch (e) {
+                    // Refused for good: there is nothing left to finish.
+                    if (final(e)) draft = null;
                     // The draft has been swept away (a send left for hours): from the start, once.
                     if (!(e && e.data && e.data.restart) || round > 1) throw e;
-                    draft = null;
                 }
             }
         } finally {
@@ -195,11 +202,23 @@
         }
     }
 
+    /* Whether pressing Send again could never finish this draft (18 Dec 2026,
+       the bug scan). Not so for a lost connection, a server's bad moment, a
+       "try later", a session that ended, a nickname to change first, or
+       pictures still missing. */
+    function final(e) {
+        const data = (e && e.data) || {};
+        if (!e || !e.status || e.status >= 500 || e.status === 401 || e.status === 408) return false;
+        if (e.status === 429) return data.eventFull === true;
+        return !data.nickRequired && !Array.isArray(data.missing);
+    }
+
     async function sendOnce(habboName, website, read, say) {
         const all = pictures.slice();
         if (!draft || draft.name !== habboName) {
+            draft = null;
             const made = await post({ op: "start", habboName, count: all.length, website });
-            draft = { name: habboName, id: made.id, secret: made.secret, sent: new Set() };
+            draft = { name: habboName, id: made.id, secret: made.secret, sent: new Set(), at: Date.now() };
         }
         const mine = draft;
         const tell = () => say(`Sending picture ${Math.min(all.length, mine.sent.size + 1)} of ${all.length}…`);
@@ -346,6 +365,10 @@
             return bad < 0 ? "" : `Picture ${bad + 1} (${pictures[bad].file.name}) couldn't be read. Remove it and send again.`;
         },
         clear, send, linkBox, paintMine,
+        /* Whether Send again would carry on with a submission already started
+           under this name (18 Dec 2026, the bug scan): the server takes the
+           rest of it even once the event has closed. */
+        held(name) { return !!draft && draft.name === name && Date.now() - draft.at < DRAFT_MS; },
         // How many are picked (the Sign in warning, js/console.js).
         count() { return pictures.length; },
         /* A single-picture entry's little copy (16 Dec 2026, the bug scan),

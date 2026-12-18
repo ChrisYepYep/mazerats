@@ -215,6 +215,8 @@ document.addEventListener("DOMContentLoaded", () => {
        leaves it; the tab already showing, pressed again, the window's
        title and the menu's Home row come back to it. */
     let showOpening = true;
+    // Brings an open side menu's figures up to date (18 Dec 2026, the bug scan); wireSideMenu sets it.
+    let refreshSideMenu = () => {};
     /* THE THREE VIEWS' OWN ADDRESSES (2 Nov 2026, the owner's): /news (What's
        New), /timeline and /furni open the archive on that view, and opening
        one by a click puts its address in the bar (see syncViewAddress).
@@ -3006,7 +3008,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // nobody asked for must, so a reader part-way down keeps their place.
     // The opening view too (18 Dec 2026): a pinned guide that landed after the
     // cards were drawn was left off Recently added.
-    if (window.Guides) Guides.onLoad(() => { if (showWhatsNew || showOpening) renderInPlace(); });
+    if (window.Guides) Guides.onLoad(() => { if (showWhatsNew || showOpening) renderInPlace(); refreshSideMenu(); });
 
     /* ARTICLES (2 Nov 2026, the owner's), in the log as entries of their own
        kind with their own label, "Article": each published article once, on
@@ -3045,7 +3047,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     // The articles arrive on their own request too: the log, the opening
     // view (its search) and the side menu's count redraw in place.
-    if (window.Articles) Articles.onLoad(() => { if (showWhatsNew || showOpening || showArticles) renderInPlace(); });
+    if (window.Articles) {
+        Articles.onLoad(() => { if (showWhatsNew || showOpening || showArticles) renderInPlace(); refreshSideMenu(); });
+        // Couldn't be read: the Articles list says so, with Try again (18 Dec 2026, the bug scan).
+        if (Articles.onFail) Articles.onFail(() => { if (showArticles) renderInPlace(); });
+    }
 
     // The Guides row's second line in the side menu.
     // The menu row's line (12 Dec 2026, the owner's pick): guides cover events too now.
@@ -3073,7 +3079,11 @@ document.addEventListener("DOMContentLoaded", () => {
             overrides: new Map((Array.isArray(data.overrides) ? data.overrides : [])
                 .filter(o => o && typeof o.target === "string").map(o => [o.target, o]))
         };
-        if (showWhatsNew) renderInPlace();
+        /* The opening view too (18 Dec 2026, the bug scan), as the guides above:
+           Recently added is built from this log, so a record hidden or
+           re-dated here stayed on its cards when this answer came last. */
+        if (showWhatsNew || showOpening) renderInPlace();
+        refreshSideMenu();
     }
 
     function loadWhatsNewHand() {
@@ -3544,15 +3554,20 @@ document.addEventListener("DOMContentLoaded", () => {
        it. So the reader's day is noted at each draw and checked once a
        minute while the log is showing; when it has turned over, the log is
        drawn again in place (keeping focus and scroll, as any unasked-for
-       render must). A minute late at midnight is fine; a day late is not. */
-    let whatsNewDrawnDay = null;
+       render must). A minute late at midnight is fine; a day late is not.
+       The opening view the same since 18 Dec 2026 (the bug scan): its cards
+       kept "Added today" on yesterday's. Its daily games' lines are looked at
+       each time as well, since the games keep their own clock (Daily.now). */
+    let dayDrawn = null;
     setInterval(() => {
-        if (!showWhatsNew || !whatsNewDrawnDay) return;
-        if (localDayKey(new Date().toISOString()) !== whatsNewDrawnDay) renderInPlace();
+        refreshSideMenu();
+        if (!(showWhatsNew || showOpening) || !dayDrawn) return;
+        if (localDayKey(new Date().toISOString()) !== dayDrawn) renderInPlace();
+        else refreshOpeningGames();
     }, 60000);
 
     function renderWhatsNew() {
-        whatsNewDrawnDay = localDayKey(new Date().toISOString());
+        dayDrawn = localDayKey(new Date().toISOString());
         const items = whatsNewItems().filter(matchesQuery);
         currentItems = items;
 
@@ -3690,6 +3705,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // The spotlight slides as the tab's own code builds them (wireSpotlight sets this).
     let spotlightSlide = null;
+    // And the picture a slide shows: one that failed to load gives way to the next (18 Dec 2026).
+    let spotlightPic = null;
     // The two featured picks, kept between renders until Refresh deals again.
     let openingPicks = [];
 
@@ -3844,7 +3861,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         function update(list) {
             if (!spotlightSlide) return;
-            const next = JSON.stringify(list.map(ev => [ev.id, ev.spotlightImage || ev.thumb || ev.thumbnail || ev.image || "", ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAtHome || "", ev.spotlightCaptionAt || "", ev.title || "", ev.slug || "", ev._link || ""]));
+            const next = JSON.stringify(list.map(ev => [ev.id, spotlightPic(ev), ev.spotlightCaption || "", ev.spotlightColour || "", ev.spotlightCaptionAtHome || "", ev.spotlightCaptionAt || "", ev.title || "", ev.slug || "", ev._link || ""]));
             el.hidden = !list.length;
             // Which records it holds decides what is drawn under it (see renderOpening's `now` and `added`).
             const ids = JSON.stringify(list.map(ev => ev.id));
@@ -3877,12 +3894,19 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             // A custom slide's caption is the banner's words: not over the picture as well.
             list.forEach((ev, i) => { const cta = ev._link && frame.children[i].querySelector(".welcome-promo-cta"); if (cta) cta.remove(); });
+            // What the keyboard was on goes with the old slides: the banner's button, or the slide (18 Dec 2026, the bug scan).
+            const held = el.contains(document.activeElement) ? document.activeElement : null;
             el.replaceChildren(frame, bar);
             shown = list;
             buildBar();
             placeCaptions();
             const keep = list.findIndex(ev => ev.id === wasId);
             show(keep >= 0 ? keep : 0);
+            if (held) {
+                const to = held === barGo ? barGo : el.querySelector(".welcome-promo-slide.is-shown");
+                if (to) to.focus({ preventScroll: true });
+                if (!el.contains(document.activeElement)) focused = false;
+            }
             schedule();
             if (moved) openingSpotChanged();
         }
@@ -4014,7 +4038,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function openingHead(title, more, go) {
         return `<div class="opening-head"><h3 class="opening-head-title">${escapeHtml(title)}</h3><span class="opening-head-rule" aria-hidden="true"></span>`
-            + (more ? `<button type="button" class="opening-more" data-go="${escapeHtml(go)}" data-track="opening" data-track-label="${escapeHtml(go)}">${escapeHtml(more)}<span class="opening-more-arrow" aria-hidden="true"></span></button>` : "")
+            + (more ? `<button type="button" class="opening-more" data-go="${escapeHtml(go)}" data-focus-key="${escapeHtml("opening-head:" + go)}" data-track="opening" data-track-label="${escapeHtml(go)}">${escapeHtml(more)}<span class="opening-more-arrow" aria-hidden="true"></span></button>` : "")
             + `</div>`;
     }
 
@@ -4221,20 +4245,74 @@ document.addEventListener("DOMContentLoaded", () => {
         currentItems = [];
         const loaded = window.Articles && Articles.loaded();
         const items = articleRowItems();
+        /* Try again was pressed and took the keyboard's place with it: given
+           to what the answer brings (18 Dec 2026, the bug scan), unless the
+           visitor has gone somewhere else meanwhile. */
+        const asked = articlesAskedAgain && (!document.activeElement || document.activeElement === document.body);
         if (!items.length) {
             grid.innerHTML = "";
+            if (window.Articles && !loaded && Articles.failed()) {
+                // A failed read said "Loading…" for ever. The Guides list's words and button.
+                emptyEl.textContent = "The articles couldn't be loaded just now. ";
+                const again = document.createElement("button");
+                again.type = "button";
+                again.className = "guides-textbtn";
+                again.dataset.focusKey = "articles:retry";
+                again.textContent = "Try again";
+                again.addEventListener("click", () => {
+                    articlesAskedAgain = true;
+                    Articles.load();
+                    renderInPlace();
+                });
+                emptyEl.appendChild(again);
+                emptyEl.style.display = "block";
+                if (asked) again.focus({ preventScroll: true });
+                articlesAskedAgain = false;
+                return;
+            }
             emptyEl.textContent = !window.Articles ? "The articles couldn't be loaded. Try refreshing the page."
                 : loaded ? "There are no articles yet. Check back soon." : "Loading the articles…";
             emptyEl.style.display = "block";
             return;
         }
+        articlesAskedAgain = false;
         emptyEl.style.display = "none";
         grid.innerHTML = items.map(n => articleRowHtml(n, "articles-list")).join("");
         wireArticleRows(grid);
         wireThumbFadeIn(grid);
+        const first = asked ? grid.querySelector("[data-article-hit]") : null;
+        if (first) first.focus({ preventScroll: true });
     }
+    let articlesAskedAgain = false;
+
+    /* TODAY'S GAMES on the opening view, as the menu words them: each daily's
+       second line, by game. On their own (18 Dec 2026, the bug scan) so they
+       can be written again without drawing the view again: a tile went on
+       saying "Not played today" after the game under it had been played. */
+    function openingGameLines() {
+        const status = name => { try { return typeof window[name] === "function" ? window[name]() : null; } catch (e) { return null; } };
+        const line = (s, idle, game) => !s ? idle : s.finished ? `Done today: ${dailyDonePoints(s, game)}` : s.started ? `${s.done} of ${s.total} done` : "Not played today";
+        return {
+            guess: line(status("GuessStatus"), "Today's five rooms", "guess"),
+            odd: line(status("OddOneOutStatus"), "Spot the room that doesn't belong", "odd")
+        };
+    }
+    function refreshOpeningGames() {
+        const rows = showOpening ? grid.querySelectorAll("[data-game-line]") : [];
+        if (!rows.length) return;
+        const lines = openingGameLines();
+        rows.forEach(el => {
+            const said = lines[el.dataset.gameLine];
+            if (said && el.textContent !== said) el.textContent = said;
+        });
+    }
+    // The game's file here at last, a day finished, or its window shut (js/daily-loader.js, js/guess.js, js/oddoneout.js).
+    ["mazerats:daily-loaded", "mazerats:daily-done", "mazerats:daily-closed"].forEach(name =>
+        document.addEventListener(name, () => { refreshOpeningGames(); refreshSideMenu(); }));
 
     function renderOpening() {
+        // The day its words are for: see dayDrawn.
+        dayDrawn = localDayKey(new Date().toISOString());
         // Its own picks; nothing from a list left behind is reachable from here.
         currentItems = [];
         emptyEl.style.display = "none";
@@ -4301,10 +4379,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // The Featured panel's own rows (renderFeaturedList), its difficulty colours with them (css).
         const picks = rowsHtml(openingPicks, false);
 
-        // TODAY'S GAMES, as the menu words them.
-        const g = typeof window.GuessStatus === "function" ? (() => { try { return window.GuessStatus(); } catch (e) { return null; } })() : null;
-        const o = typeof window.OddOneOutStatus === "function" ? (() => { try { return window.OddOneOutStatus(); } catch (e) { return null; } })() : null;
-        const gameLine = (s, idle, game) => !s ? idle : s.finished ? `Done today: ${dailyDonePoints(s, game)}` : s.started ? `${s.done} of ${s.total} done` : "Not played today";
+        const gameLines = openingGameLines();
         const guessArt = openingRoomPicture(OPENING_GUESS_ROOM);
         const oddArt = OPENING_ODD_ROOMS.map(openingRoomPicture).filter(Boolean);
         // Read in a try: it is declared further down this file, by the side menu.
@@ -4331,6 +4406,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const thumbOf = (n, w, h) => n.isGuide
             ? (typeof GuideText !== "undefined" && GuideText.thumbSrc ? GuideText.thumbSrc(n.thumb, GUIDE_CARD_PX) : n.thumb)
             : imgCdn(n.thumb, w, h, 75);
+        // The strip is the same element every time, but is out of the page for
+        // a moment, which drops the keyboard's place in it (18 Dec 2026, the bug scan).
+        const spotHeld = openingSpot.el.contains(document.activeElement) ? document.activeElement : null;
         grid.innerHTML = `
             <div class="opening" id="opening">
                 <div class="opening-spot-slot"></div>
@@ -4378,16 +4456,16 @@ document.addEventListener("DOMContentLoaded", () => {
                             <span class="opening-game-art is-guess"${guessArt ? ` style="background-image:url('${escapeHtml(imgCdn(guessArt, 240, 140, 70))}')"` : ""} aria-hidden="true"><span>?</span></span>
                             <span class="opening-game-what">
                                 <span class="opening-name">Guess the Maze <span class="side-menu-tag opening-daily">Daily</span></span>
-                                <span class="opening-sub">${escapeHtml(gameLine(g, "Today's five rooms", "guess"))}</span>
-                                <button type="button" class="view-switch-btn opening-play" data-game="guess" data-track="opening" data-track-label="guess" aria-label="Play Guess the Maze">Play</button>
+                                <span class="opening-sub" data-game-line="guess">${escapeHtml(gameLines.guess)}</span>
+                                <button type="button" class="view-switch-btn opening-play" data-game="guess" data-focus-key="opening-game:guess" data-track="opening" data-track-label="guess" aria-label="Play Guess the Maze">Play</button>
                             </span>
                         </div>
                         <div class="opening-game">
                             <span class="opening-game-art is-odd" aria-hidden="true">${oddArt.map(p => `<i style="background-image:url('${escapeHtml(imgCdn(p, 120, 120, 75))}')"></i>`).join("")}</span>
                             <span class="opening-game-what">
                                 <span class="opening-name">Odd One Out <span class="side-menu-tag opening-daily">Daily</span></span>
-                                <span class="opening-sub">${escapeHtml(gameLine(o, "Spot the room that doesn't belong", "odd"))}</span>
-                                <button type="button" class="view-switch-btn opening-play" data-game="odd" data-track="opening" data-track-label="odd" aria-label="Play Odd One Out">Play</button>
+                                <span class="opening-sub" data-game-line="odd">${escapeHtml(gameLines.odd)}</span>
+                                <button type="button" class="view-switch-btn opening-play" data-game="odd" data-focus-key="opening-game:odd" data-track="opening" data-track-label="odd" aria-label="Play Odd One Out">Play</button>
                             </span>
                         </div>
                         <!-- The two that are not dailies, tiles of their own (30 Oct 2026, the
@@ -4397,7 +4475,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             <span class="opening-game-what">
                                 <span class="opening-name">Fallin' Furni</span>
                                 <span class="opening-sub">${ff === "coming-soon" ? "Coming soon" : ff === "maintenance" ? "Maintenance" : "Sit on every seat, in order"}</span>
-                                <button type="button" class="view-switch-btn opening-play" data-game="ff" data-track="opening" data-track-label="ff" aria-label="${ff === "coming-soon" ? "Take a look at" : "Play"} Fallin' Furni">${ff === "coming-soon" ? "Take a look" : "Play"}</button>
+                                <button type="button" class="view-switch-btn opening-play" data-game="ff" data-focus-key="opening-game:ff" data-track="opening" data-track-label="ff" aria-label="${ff === "coming-soon" ? "Take a look at" : "Play"} Fallin' Furni">${ff === "coming-soon" ? "Take a look" : "Play"}</button>
                             </span>
                         </div>
                         <div class="opening-game">
@@ -4405,7 +4483,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             <span class="opening-game-what">
                                 <span class="opening-name">Pura Panic</span>
                                 <span class="opening-sub">${pura === "live" ? "Pure nostalgia, pure panic" : "Maintenance"}</span>
-                                <button type="button" class="view-switch-btn opening-play" data-game="pura" data-track="opening" data-track-label="pura" aria-label="Play Pura Panic">Play</button>
+                                <button type="button" class="view-switch-btn opening-play" data-game="pura" data-focus-key="opening-game:pura" data-track="opening" data-track-label="pura" aria-label="Play Pura Panic">Play</button>
                             </span>
                         </div>
                     </div>
@@ -4419,16 +4497,16 @@ document.addEventListener("DOMContentLoaded", () => {
                     ${openingHead("Explore the archive")}
                     ${archiveDown ? "" : `<p class="opening-stats"><b>${mazeCount}</b> ${mazeCount === 1 ? "maze" : "mazes"} <span class="row-date-dot" aria-hidden="true">•</span> <b>${EVENTS.length}</b> ${EVENTS.length === 1 ? "event" : "events"} <span class="row-date-dot" aria-hidden="true">•</span> <b>${builders}</b> ${builders === 1 ? "builder" : "builders"}${firstYear ? ` <span class="row-date-dot" aria-hidden="true">•</span> since ${escapeHtml(firstYear)}` : ""}</p>`}
                     <div class="opening-explore">
-                        <button type="button" data-go="open" data-track="opening" data-track-label="open"><span class="opening-x-n">${archiveDown ? "" : count("open")}</span>Open mazes</button>
-                        <button type="button" data-go="archived" data-track="opening" data-track-label="archived"><span class="opening-x-n">${archiveDown ? "" : count("archived")}</span>Archived</button>
-                        <button type="button" data-go="collab" data-track="opening" data-track-label="collab"><span class="opening-x-n">${archiveDown ? "" : count("collab")}</span>Collabs</button>
-                        <button type="button" data-go="events" data-track="opening" data-track-label="events"><span class="opening-x-n">${archiveDown ? "" : EVENTS.length}</span>Events</button>
-                        <button type="button" data-go="timeline" data-track="opening" data-track-label="timeline"><span class="opening-x-ico is-timeline" aria-hidden="true">${OPENING_ICON.calendar}</span>Timeline</button>
-                        <button type="button" data-go="furni" data-track="opening" data-track-label="furni"><span class="opening-x-ico is-furni" aria-hidden="true">${OPENING_ICON.chair}</span>Furni</button>
+                        <button type="button" data-go="open" data-focus-key="opening-go:open" data-track="opening" data-track-label="open"><span class="opening-x-n">${archiveDown ? "" : count("open")}</span>Open mazes</button>
+                        <button type="button" data-go="archived" data-focus-key="opening-go:archived" data-track="opening" data-track-label="archived"><span class="opening-x-n">${archiveDown ? "" : count("archived")}</span>Archived</button>
+                        <button type="button" data-go="collab" data-focus-key="opening-go:collab" data-track="opening" data-track-label="collab"><span class="opening-x-n">${archiveDown ? "" : count("collab")}</span>Collabs</button>
+                        <button type="button" data-go="events" data-focus-key="opening-go:events" data-track="opening" data-track-label="events"><span class="opening-x-n">${archiveDown ? "" : EVENTS.length}</span>Events</button>
+                        <button type="button" data-go="timeline" data-focus-key="opening-go:timeline" data-track="opening" data-track-label="timeline"><span class="opening-x-ico is-timeline" aria-hidden="true">${OPENING_ICON.calendar}</span>Timeline</button>
+                        <button type="button" data-go="furni" data-focus-key="opening-go:furni" data-track="opening" data-track-label="furni"><span class="opening-x-ico is-furni" aria-hidden="true">${OPENING_ICON.chair}</span>Furni</button>
                     </div>
                 </section>
                 ${missing ? `
-                <button type="button" class="opening-nudge" data-go="missing" data-track="opening" data-track-label="missing">
+                <button type="button" class="opening-nudge" data-go="missing" data-focus-key="opening-go:missing" data-track="opening" data-track-label="missing">
                     <span class="opening-nudge-mark" aria-hidden="true">!</span>
                     <span><b>${missing} ${missing === 1 ? "record needs" : "records need"} your help.</b> Know a missing entrance, date or picture? <u>Missing Pieces</u></span>
                 </button>` : ""}
@@ -4437,6 +4515,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // The spotlight strip, the same element every time.
         const slot = grid.querySelector(".opening-spot-slot");
         if (slot) slot.replaceWith(openingSpot.el);
+        if (spotHeld && spotHeld.isConnected) spotHeld.focus({ preventScroll: true });
 
         grid.querySelectorAll(".opening-now-row").forEach(b => b.addEventListener("click", () => openModal(nowItems[Number(b.dataset.now)])));
         openingNowRaw = now;
@@ -4787,7 +4866,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // Still focused on something that survived the render: leave it be.
         if (!keep || (document.activeElement !== document.body && keep.container.contains(document.activeElement))) return;
         const again = Array.from(keep.container.querySelectorAll("[data-focus-key]"))
-            .find(el => el.dataset.focusKey === keep.key && el.classList.contains(keep.cls));
+            .find(el => el.dataset.focusKey === keep.key && (!keep.cls || el.classList.contains(keep.cls)));
         if (again) again.focus({ preventScroll: true });
     }
 
@@ -11884,6 +11963,8 @@ document.addEventListener("DOMContentLoaded", () => {
        Focus inside it is lost with the markup, so it goes back to the
        window itself rather than falling to <body> behind the overlay. */
     function refreshProgressIfOpen() {
+        // An open side menu gives the same figures (18 Dec 2026, the bug scan).
+        refreshSideMenu();
         const overlay = document.getElementById("progress-overlay");
         if (!overlay || !overlay.classList.contains("open")) return;
         const body = document.getElementById("progress-body");
@@ -12337,7 +12418,7 @@ document.addEventListener("DOMContentLoaded", () => {
             puraLoading = loadPuraScript("js/pura-engine.js?v=15")
                 // The soundtrack is a nicety: a failed load plays on in silence.
                 .then(() => loadPuraScript("js/pura-music.js?v=6").catch(() => {}))
-                .then(() => loadPuraScript("js/pura-panic.js?v=57"))
+                .then(() => loadPuraScript("js/pura-panic.js?v=58"))
                 // A failed load forgets itself, so the next press asks again.
                 .catch(err => { puraLoading = null; throw err; });
         }
@@ -12447,6 +12528,44 @@ document.addEventListener("DOMContentLoaded", () => {
             });
     };
     if (/^\/habbopets\/?$/.test(location.pathname)) window.openHabboPets({ fromAddress: true });
+
+    /* THE YEAR IN REVIEW (18 Dec 2026, the owner's): the light show from the
+       Christmas pop-up (js/xmas-popup.js), by its menu row and at /review2026,
+       The row is there from 21 December on, and before that for a checked admin
+       only; the address works for anybody who has it from the start (the
+       owner's, to share it with people first). The row starts it at once, so the music
+       is begun here, inside the press itself: Safari would not let it play once
+       the script had been fetched. The address opens its window, whose button
+       is the press. */
+    const REVIEW_FROM = new Date(2026, 11, 21);
+    const reviewLive = () => (window.SkinWear && SkinWear.today ? SkinWear.today() : new Date()) >= REVIEW_FROM;
+    let reviewLoading = null;
+    function loadYearReview() {
+        if (window.XmasPopup) return Promise.resolve();
+        if (!reviewLoading) {
+            reviewLoading = new Promise((resolve, reject) => {
+                const link = document.createElement("link");
+                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=1";
+                link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
+                document.head.appendChild(link);
+            }).then(() => loadPuraScript("/js/xmas-popup.js?v=1")).catch(err => { reviewLoading = null; throw err; });
+        }
+        return reviewLoading;
+    }
+    const reviewNotLoaded = e => { console.warn("The Year in Review could not be loaded", e); tellNotLoaded("Year in Review", "the Year in Review"); };
+    window.openYearReview = function () {
+        const song = new Audio("/assets/sounds/year-in-review.m4a");
+        song.volume = 0;
+        const Air = window.AudioContext || window.webkitAudioContext;
+        let air = null;      // for the fireworks' own sounds, begun here for the same reason
+        try { air = Air ? new Air() : null; } catch (e) { /* none to be had */ }
+        const p = song.play();
+        if (p) p.then(() => { if (!song.wanted) song.pause(); }, () => {});
+        loadYearReview().then(() => window.XmasPopup.review({ song, air, link: true })).catch(e => { song.pause(); if (air) air.close(); reviewNotLoaded(e); });
+    };
+    if (/^\/review2026\/?$/.test(location.pathname)) {
+        loadYearReview().then(() => window.XmasPopup.arrive()).catch(reviewNotLoaded);
+    }
     document.addEventListener("click", e => {
         const a = e.target.closest && e.target.closest('.site-footer a[href="/habbopets"]');
         // A new tab or window, if that is what was asked for.
@@ -12467,7 +12586,7 @@ document.addEventListener("DOMContentLoaded", () => {
             // the other zones' art and drawing (js/rat-race-zones.js) with them (13 Oct 2026).
             ratLoading = loadPuraScript("js/rat-race-music.js?v=30").catch(() => {})
                 .then(() => Promise.all(["js/rat-race-art.js?v=18", "js/rat-race-font.js?v=3", "js/rat-race-levels.js?v=20", "js/rat-race-zones.js?v=24"].map(loadPuraScript)))
-                .then(() => loadPuraScript("js/rat-race.js?v=100"))
+                .then(() => loadPuraScript("js/rat-race.js?v=101"))
                 .catch(err => { ratLoading = null; throw err; });
         }
         ratLoading.then(() => { if (window.RatRace) window.RatRace.open(); })
@@ -12524,6 +12643,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     if (ok) sessionStorage.setItem(ADMIN_VERIFIED_KEY, JSON.stringify({ tail, at: Date.now() }));
                     else sessionStorage.removeItem(ADMIN_VERIFIED_KEY);
                 } catch (e) { /* private mode: asked again next time */ }
+                // Once this has settled: the rows only an admin has, in a menu already open (18 Dec 2026).
+                setTimeout(() => refreshSideMenu(), 0);
                 return ok;
             // A blip: the flag as it stands (good for its 48 hours), asked again next time.
             }, () => { adminCheck = null; return adminFlagAge() < ADMIN_SESSION_MS; });
@@ -12595,6 +12716,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (path === "/glyphs" && window.Glyphs) { Glyphs.open(); return true; }
         // A link to one pet (/habbopets#cat/...) is left to an ordinary visit.
         if (path === "/habbopets" && !u.hash) { window.openHabboPets(); return true; }
+        if (path === "/review2026") { window.openYearReview(); return true; }
         if (path === "/guess" && typeof window.openGuessGame === "function") { window.openGuessGame(); return true; }
         if (path === "/odd" && typeof window.openOddOneOut === "function") { window.openOddOneOut(); return true; }
         if (path === "/pura" || path === "/purapanic") { window.openPuraPanic(); return true; }
@@ -12627,6 +12749,8 @@ document.addEventListener("DOMContentLoaded", () => {
         Account.onChange(me => {
             if (me) onAccountAnswer(me);
             else if (!Account.unsure) onAccountAnswer(null);
+            // Whose day the daily games' lines tell (18 Dec 2026, the bug scan).
+            refreshOpeningGames();
             // The window's header names who is signed in (or offers the
             // sign-in), so a change of answer redraws it even when no tick
             // moved — see refreshProgressIfOpen.
@@ -12687,6 +12811,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (modalItem && modalOverlay.classList.contains("open")) renderModalDeadEnd(modalItem);
                 // The opening view's Missing Pieces line, which waited on these (30 Oct 2026).
                 if (showOpening && !query.trim()) renderInPlace();
+                refreshSideMenu();
                 deadEndsListeners.forEach(fn => { try { fn(); } catch (e) { /* a listener's own problem */ } });
             })
             .catch(() => { deadEndsReq = null; })
@@ -12998,6 +13123,7 @@ document.addEventListener("DOMContentLoaded", () => {
                    landed, Pura Panic said "Maintenance" until some other
                    render came along. */
                 if (dataLoaded && showOpening && !query.trim()) renderInPlace();
+                refreshSideMenu();
             })
             .catch(() => { /* fail open, as the game's own gate does */ });
     }
@@ -13041,7 +13167,7 @@ document.addEventListener("DOMContentLoaded", () => {
         "What's New": "whats-new", "Guides": "guides", "Missing Pieces": "missing-pieces",
         "Guess the Maze": "guess", "Odd One Out": "odd", "Fallin' Furni": "fallin-furni", "Pura Panic": "pura",
         "Scout's Trail": "scout", "Leaderboards": "leaderboards", "Your Profile": "profile", "Alt Codes": "alt-codes",
-        "Articles": "articles", "The Hallway": "hallway"
+        "Articles": "articles", "The Hallway": "hallway", "Year in Review": "review"
     };
     const MENU_FOLD_NAMES = { archive: "Archive", games: "Games" };
     /* ROWS FOR ADMINS UNTIL THE WARREN SAYS OTHERWISE (2 Nov 2026, the
@@ -13385,6 +13511,14 @@ document.addEventListener("DOMContentLoaded", () => {
             // The end of the GAMES fold: what follows sits on its own, at
             // the foot of the menu.
             { endGroup: true },
+            // The year's light show (18 Dec 2026, the owner's), from 21 December; before then an admin's to look at.
+            ...(reviewLive() || adminVerifiedNow() ? [{
+                name: "Year in Review",
+                state: reviewLive() ? "Our 2026, in lights" : "From 21 December (admins only)",
+                badge: "",
+                on: false,
+                run: () => window.openYearReview()
+            }] : []),
             /* Your Profile, on its own between the GAMES fold and Alt Codes
                (4 Oct 2026, the owner's): it is about the player across the
                whole site — mazes, games and badges — not one more archive
@@ -13462,6 +13596,50 @@ document.addEventListener("DOMContentLoaded", () => {
             ["archive", "games"].forEach(g => localStorage.removeItem("mazerats_menu_" + g + "_open"));
         } catch (e) { /* private mode */ }
 
+        // What a row says: its name, tag, badge and second line.
+        const rowInner = e => `
+                    <span class="side-menu-name">
+                        <span>${escapeHtml(e.name || "")}${e.tag ? `<span class="side-menu-tag">${escapeHtml(e.tag)}</span>` : ""}</span>
+                        ${e.badge ? `<span class="side-menu-badge">${escapeHtml(e.badge)}</span>` : ""}
+                    </span>
+                    ${e.state ? `<span class="side-menu-state">${escapeHtml(e.state)}</span>` : ""}
+                `;
+        // Which rows there are, in which order, and which is lit: all but what they say.
+        const shapeOf = entries => JSON.stringify(entries.map(e => [e.group || e.heading || (e.endGroup ? "/" : ""), e.track || e.name || "", e.branch || "", !!e.sub, !!e.on]));
+        let drawnShape = "", drawnRows = [];
+
+        /* FIGURES THAT LAND WHILE IT IS OPEN (18 Dec 2026, the bug scan). The
+           menu was drawn on opening only, so one opened in the first second or
+           two kept "Help finish the archive" and a short What's New count. The
+           rows whose words have changed are written again where they stand, so
+           focus, the folds and the scroll are untouched, and nothing at all is
+           written when nothing has. Only a row come or gone (an admin's), or
+           another lit, draws the list again, and then the keyboard goes back
+           to the same row. */
+        refreshSideMenu = () => {
+            if (!isOpen()) return;
+            const entries = sideMenuEntries();
+            if (shapeOf(entries) === drawnShape) {
+                entries.forEach((e, i) => {
+                    const inner = rowInner(e);
+                    if (inner === drawnRows[i]) return;
+                    drawnRows[i] = inner;
+                    const btn = menu.querySelector(`.side-menu-item[data-i="${i}"]`);
+                    if (btn) btn.innerHTML = inner;
+                });
+                return;
+            }
+            const held = menu.contains(document.activeElement) ? document.activeElement : null;
+            const nameOf = btn => btn.dataset.group ? "group:" + btn.dataset.group
+                : btn.dataset.branch ? "branch:" + btn.dataset.branch : "row:" + (btn.dataset.name || "");
+            const key = held ? nameOf(held) : "", top = menu.scrollTop;
+            render();
+            menu.scrollTop = top;
+            if (!held) return;
+            const again = [...menu.querySelectorAll("button")].find(b => nameOf(b) === key) || menu.querySelector(".side-menu-group, .side-menu-item");
+            if (again) again.focus({ preventScroll: true });
+        };
+
         function render() {
             /* A heading is not a row: it carries no state, no badge and no
                click, and rendering it as a disabled button would put it in
@@ -13488,14 +13666,10 @@ document.addEventListener("DOMContentLoaded", () => {
             if (window.DailyGames) window.DailyGames.preloadAll();
 
             const entries = sideMenuEntries();
+            drawnShape = shapeOf(entries);
+            drawnRows = entries.map(rowInner);
             const row = (e, i) => `
-                <button type="button" class="side-menu-item${e.sub ? " side-menu-sub" : ""}${e.on ? " is-on" : ""}" data-i="${i}">
-                    <span class="side-menu-name">
-                        <span>${escapeHtml(e.name)}${e.tag ? `<span class="side-menu-tag">${escapeHtml(e.tag)}</span>` : ""}</span>
-                        ${e.badge ? `<span class="side-menu-badge">${escapeHtml(e.badge)}</span>` : ""}
-                    </span>
-                    ${e.state ? `<span class="side-menu-state">${escapeHtml(e.state)}</span>` : ""}
-                </button>`;
+                <button type="button" class="side-menu-item${e.sub ? " side-menu-sub" : ""}${e.on ? " is-on" : ""}" data-i="${i}" data-name="${escapeHtml(e.track || e.name)}">${drawnRows[i]}</button>`;
             /* A row with sections (Mazes, Events: 30 Oct 2026). The row itself
                goes to its tab; the arrow beside it folds the sections open
                under it, as ARCHIVE and GAMES fold, shut on every page load.
@@ -13711,6 +13885,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const RAISED = /\^([^^]*)\^/g;
         const homeAt = ev => ev.spotlightCaptionAtHome || ev.spotlightCaptionAt;
         const reduced = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+        // Pictures that would not load (18 Dec 2026, the bug scan: the picture, not the
+        // event, so a failed spotlight picture gives way to the thumbnail).
         const broken = new Set();
         let events = null;
         let key = "";
@@ -13725,10 +13901,11 @@ document.addEventListener("DOMContentLoaded", () => {
             return isNaN(t) ? null : t;
         };
         // An event's own spotlight picture first (17 Dec 2026), else its thumbnail.
-        const thumb = ev => [ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].find(v => typeof v === "string" && v) || "";
+        const thumb = ev => [ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].find(v => typeof v === "string" && v && !broken.has(v)) || "";
+        spotlightPic = thumb;
         const place = ev => Number.isInteger(ev.spotlightOrder) ? ev.spotlightOrder : Infinity;
         const live = (ev, now) => {
-            if (!ev || ev.spotlight !== true || !ev.id || !thumb(ev) || broken.has(ev.id)) return false;
+            if (!ev || ev.spotlight !== true || !ev.id || !thumb(ev)) return false;
             const from = time(ev.spotlightFrom), until = time(ev.spotlightUntil);
             return (from === null || from <= now) && (until === null || now < until);
         };
@@ -13888,13 +14065,14 @@ document.addEventListener("DOMContentLoaded", () => {
             // Handled below, as on the landing page's copy (welcome.js): a
             // failure counted, not filed as an error (5 Oct 2026, the bug scan).
             img.setAttribute("data-fallback", "drop");
+            const shownPic = thumb(ev);
             img.addEventListener("error", () => {
-                broken.add(ev.id);
+                broken.add(shownPic);
                 draw();
             }, { once: true });
             // The first sets the page's paint, so it isn't left until last.
             if (firstSlide) { firstSlide = false; img.setAttribute("fetchpriority", "high"); }
-            img.src = imgCdn(thumb(ev), 640, null, 80);
+            img.src = imgCdn(shownPic, 640, null, 80);
             const cta = document.createElement("span");
             // Over the top of the picture, if the Warren says so (4 Oct 2026):
             // the homepage's own position since 28 Oct, else the landing page's.
@@ -14319,6 +14497,8 @@ document.addEventListener("DOMContentLoaded", () => {
        frame, a toggle as the Timeline's row is. */
     function toggleArticles() {
         showArticles = !showArticles;
+        // Asked for again if the last read failed, as opening Guides does (18 Dec 2026, the bug scan).
+        if (showArticles && window.Articles && !Articles.loaded() && Articles.failed()) Articles.load();
         if (showArticles) { showFeatured = false; showWhatsNew = false; showTimeline = false; showFurni = false; furniFilter = null; }
         searchInput.value = "";
         query = "";

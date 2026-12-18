@@ -96,6 +96,7 @@ let storeDown = false;
 const store = {
     async set(k, v, o) { if (storeDown) throw new Error("store down"); blobs.set(k, { data: Buffer.from(v), metadata: (o && o.metadata) || {} }); },
     async getWithMetadata(k) { if (storeDown) throw new Error("store down"); return blobs.get(k) || null; },
+    async getMetadata(k) { if (storeDown) throw new Error("store down"); return blobs.has(k) ? { metadata: blobs.get(k).metadata } : null; },
     async delete(k) { if (storeDown) throw new Error("store down"); blobs.delete(k); }
 };
 const isAdmin = e => e.headers["x-admin-token"] === "admin";
@@ -346,7 +347,68 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
     const opened = tenAt.filter(x => x.status === 201).length;
     assert.ok(opened >= 1 && opened <= 4, "opened " + opened);
     assert.strictEqual(rows.event_album_drafts.filter(x => x.habboName === "Burst").length, opened, "the refused ones taken back");
+    // ---- a new start takes the place of their oldest unfinished one (18 Dec 2026)
+    const drafts = () => rows.event_album_drafts;
+    const older = (id, min) => { const x = drafts().find(q => q.id === id); x.createdAt = new Date(Date.now() - min * 60000); if (x.touchedAt) x.touchedAt = new Date(Date.now() - min * 60000); };
+    const pic = (x, n, w) => call(A, "POST", {}, { op: "picture", id: x.id, secret: x.secret, n, dataUrl: url(jpeg(1)) }, w);
+    rows.players.push({ id: "99" }, { id: "101" }, { id: "102" });
+    const me = { player: "99", ip: "203.0.113.90" };
+    const four = [];
+    for (let i = 0; i < 4; i++) { const s = (await start({ habboName: "Stuck", count: 2 }, me)).body; await pic(s, 1, me); older(s.id, 9 - i); four.push(s); }
+    const q2 = quotaAll();
+    const fifth = await start({ habboName: "Stuck", count: 1 }, me);
+    assert.strictEqual(fifth.status, 201, JSON.stringify(fifth.body));
+    assert.strictEqual(has(four[0].id), 0, "its pictures go"); assert.strictEqual(has(four[1].id), 1);
+    assert.strictEqual(quotaAll(), q2, "the day's bytes stay counted, as after a sweep");
+    r = await pic(four[0], 2, me);
+    assert.strictEqual(r.status, 410); assert.strictEqual(r.body.restart, true);
+    assert.strictEqual((await finish(four[0])).status, 410);
+    await pic(fifth.body, 1, me);
+    assert.strictEqual((await call(A, "POST", {}, { op: "finish", id: fifth.body.id, secret: fifth.body.secret }, me)).status, 201);
+    // one being finished this moment isn't taken
+    older(four[1].id, 60); drafts().find(x => x.id === four[1].id).finishing = new Date();
+    await start({ habboName: "Stuck", count: 1 }, me);
+    assert.strictEqual((await start({ habboName: "Stuck", count: 1 }, me)).status, 201);
+    assert.ok(!drafts().find(x => x.id === four[1].id).dropped); assert.ok(drafts().find(x => x.id === four[2].id).dropped);
+    // signed out, on one address: somebody else's only once it has gone quiet
+    const w = { ip: "203.0.113.91" };
+    const shared = [];
+    for (const n of ["Sa", "Sb", "Sc", "Sd"]) { const s = (await start({ habboName: n, count: 2 }, w)).body; await pic(s, 1, w); older(s.id, 8); shared.push(s); }
+    r = await start({ habboName: "Se", count: 1 }, w);
+    assert.strictEqual(r.status, 429, "all four still sending"); assert.ok(/Sign in/.test(r.body.error));
+    assert.ok(shared.every(s => has(s.id) === 1));
+    assert.strictEqual((await start({ habboName: "SC", count: 1 }, w)).status, 201, "their own, by name");
+    assert.ok(drafts().find(x => x.id === shared[2].id).dropped); assert.strictEqual(has(shared[0].id), 1);
+    older(shared[0].id, 11);
+    assert.strictEqual((await start({ habboName: "Se", count: 1 }, w)).status, 201, "one gone quiet");
+    assert.ok(drafts().find(x => x.id === shared[0].id).dropped);
+    // the sweep clears the replaced ones' rows, and a picture that landed late
+    blobs.set(`entries/albums/${shared[0].id}/02`, { data: Buffer.from("late"), metadata: {} });
+    await sweep(db, store, Date.now() + 3 * H);
+    assert.strictEqual(has(shared[0].id), 0); assert.strictEqual(drafts().length, 0);
     await call(E, "PUT", { action: "album", event: "ev1" }, { album: false }, { admin: true });
+
+    // ---- saved before the close, sent again after it (18 Dec 2026)
+    const lost = { habboName: "Lost", dataUrl: url(png(), "image/png"), clientRef: "lost-answer-1" };
+    const lw = { ip: "203.0.113.95" };
+    assert.strictEqual((await call(E, "POST", {}, lost, lw)).status, 201);
+    await call(E, "PUT", { action: "open" }, { mode: "closed" }, { admin: true });
+    r = await call(E, "POST", {}, lost, lw);
+    assert.strictEqual(r.status, 200); assert.strictEqual(r.body.duplicate, true); assert.strictEqual(r.body.event.id, "ev1");
+    assert.strictEqual((await call(E, "POST", {}, { ...lost, clientRef: "another-1" }, lw)).status, 403);
+    assert.strictEqual((await call(E, "POST", {}, lost, { ip: "203.0.113.96" })).status, 403, "only its own sender");
+    assert.strictEqual((await call(E, "POST", {}, undefined, lw)).status, 403);
+    assert.strictEqual(rows.event_entries.filter(x => x.habboName === "Lost").length, 1);
+    await call(E, "PUT", { action: "open" }, { mode: "auto" }, { admin: true });
+
+    // ---- two an event, signing in half way (18 Dec 2026)
+    const half = who => call(E, "POST", {}, { habboName: "Halfway", dataUrl: url(png(), "image/png") }, who);
+    const hw = { ip: "203.0.113.97" }, hp = { ip: "203.0.113.97", player: "101" };
+    assert.strictEqual((await half(hw)).status, 201);
+    r = await half(hp); assert.strictEqual(r.status, 201); assert.strictEqual(r.body.correction, true, "tied to the first");
+    r = await half(hp); assert.strictEqual(r.status, 429); assert.strictEqual(r.body.eventFull, true);
+    assert.strictEqual((await half({ ip: "203.0.113.98", player: "102" })).status, 201, "another network's is their own");
+    assert.deepStrictEqual(rows.event_entries.filter(x => x.habboName === "Halfway" && x.ip === hw.ip).map(x => !!x.correction), [false, true]);
 
     console.log("event albums: all passed");
 })().catch(e => { console.error(e); process.exit(1); });

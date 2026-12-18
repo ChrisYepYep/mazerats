@@ -65,6 +65,7 @@
     let loading = null;
     let asking = 0;
     const listeners = [];
+    const failListeners = [];
 
     let view = { id: null };    // null: the list
     let ownsEntry = false;
@@ -72,6 +73,8 @@
     let pendingPush = null;
     let basePath = "/home";
     let triggerEl = null;
+    let triggerKey = "";        // its data-focus-key, to find it by if the archive is redrawn under the window
+    let leftForGuide = null;    // the place in an article left for a guide it links to
     let retriedFor = null;
     let listPlace = null;       // { scroll, card }: the list as it was left for an article
     let pics = [];              // the reader's pictures: [{ image, caption }]
@@ -112,7 +115,13 @@
                 loaded = true;
                 listeners.forEach(fn => { try { fn(); } catch (e) { /* one listener is not the others' problem */ } });
             })
-            .catch(() => { if (seq === loadSeq) { failed = true; loading = null; } })
+            .catch(() => {
+                if (seq !== loadSeq) return;
+                failed = true;
+                loading = null;
+                // Its own listeners (18 Dec 2026, the bug scan): onLoad's take a call to mean the list is in.
+                failListeners.forEach(fn => { try { fn(); } catch (e) { /* as above */ } });
+            })
             .then(() => { asking--; redraw(); });
         return loading;
     }
@@ -558,7 +567,9 @@
         if (!isOpen()) {
             if (window.Track && typeof Track.event === "function") Track.event("article-open", id ? String(id) : "list");
             listPlace = null;
+            leftForGuide = null;
             triggerEl = document.activeElement;
+            triggerKey = (triggerEl && triggerEl.dataset && triggerEl.dataset.focusKey) || "";
             if (!o.fromAddress) {
                 if (pendingBack) {
                     pendingPush = addressFor(id);
@@ -589,7 +600,8 @@
         const o = opts || {};
         if (!isOpen()) return;
         overlay.classList.remove("open");
-        document.body.classList.remove("modal-open");
+        // Not while a guide is still open under it (18 Dec 2026, the bug scan).
+        if (!document.querySelector(".modal-overlay.open")) document.body.classList.remove("modal-open");
         restoreMeta();
         listPlace = null;
         // Anything an embed is playing stops with the window (a video, a wheel's spin).
@@ -626,8 +638,12 @@
         }
         ownsEntry = false;
         if (!deferred && typeof o.then === "function") o.then();
-        const back = triggerEl;
+        let back = triggerEl;
         triggerEl = null;
+        // The card it was opened from, drawn again meanwhile (18 Dec 2026, the bug scan): the same card in the new drawing.
+        if (back && !document.body.contains(back) && triggerKey) {
+            back = [...document.querySelectorAll("[data-focus-key]")].find(x => x.dataset.focusKey === triggerKey) || null;
+        }
         if (o.keepFocus || !back || !document.body.contains(back)) return;
         const landing = back.closest && back.closest("#side-menu") ? document.getElementById("side-spine") : back;
         if (landing && typeof landing.focus === "function") landing.focus({ preventScroll: true });
@@ -654,7 +670,21 @@
             return;
         }
         if (onArticlesPath()) {
-            if (!isOpen()) open(idFromAddress(), { fromAddress: true, owned: isOurEntry() });
+            if (!isOpen()) {
+                const left = leftForGuide;
+                open(idFromAddress(), { fromAddress: true, owned: isOurEntry() });
+                /* Back from a guide opened out of this article (18 Dec 2026,
+                   the bug scan): drawn afresh, so it came back at the top.
+                   Its place, the link pressed and its own opener again. */
+                if (left && byKey(left.id) && byKey(left.id) === drawn) {
+                    descBox.scrollTop = left.text;
+                    reader.scrollTop = left.page;
+                    triggerEl = left.opener;
+                    triggerKey = left.openerKey;
+                    const link = [...textEl.querySelectorAll("[data-guide-guide]")].find(x => x.dataset.guideGuide === left.guide);
+                    if (link) link.focus({ preventScroll: true });
+                }
+            }
             // Back from a room window opened over the article (openRecord): it is still drawn, so left as it was.
             else if (view.id && drawn && !reader.hidden && byKey(idFromAddress()) === drawn) return;
             else show(idFromAddress(), { focus: true, toList: true });
@@ -712,7 +742,10 @@
                Back in flight landed after the guide's push and took the
                guide away with it. This entry stays under the guide, so
                closing the guide comes back to the article. */
+            // Where the reader was, for coming back (18 Dec 2026, the bug scan; see popstate).
+            const left = { id: view.id, text: descBox.scrollTop, page: reader.scrollTop, guide: id, opener: triggerEl, openerKey: triggerKey };
             close({ fromHistory: true, keepFocus: true });
+            leftForGuide = left;
             window.Guides.open(id);
             return;
         }
@@ -831,6 +864,12 @@
         forMaze: id => articles.filter(a => a.mazeId && a.mazeId === id),
         thumbOf,
         onLoad(fn) { if (typeof fn === "function") listeners.push(fn); },
+        /* For the Articles list in the frame (18 Dec 2026, the bug scan),
+           which said "Loading the articles…" for ever after a failed read:
+           whether the last ask failed, a call when one does, and asking again. */
+        failed: () => failed,
+        onFail(fn) { if (typeof fn === "function") failListeners.push(fn); },
+        load: () => { load(); },
         /* Redraws an open reader once the events have arrived (its event
            button). The article already drawn gets only its event's parts
            (drawEventParts, 3 Nov 2026, the bug scan); a full draw only

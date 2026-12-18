@@ -63,7 +63,7 @@
          before css/warren.css (2 Nov 2026, see loadFiles there). -->
     <!-- The Warren's workshop dress (25 Oct 2026). data-recolour-skip: it is
          not the site's colours, so the Recolour editor does not catalogue it. -->
-    <link rel="stylesheet" href="css/warren.css?v=34" data-recolour-skip>
+    <link rel="stylesheet" href="css/warren.css?v=35" data-recolour-skip>
     <link rel="stylesheet" href="css/prize-wheel.css?v=5" data-recolour-skip>
     <link rel="stylesheet" href="css/admin-speed.css?v=1" data-recolour-skip>
     <!-- No Umami here. The admin page is not traffic worth counting, and the
@@ -78,12 +78,16 @@
          and last in the head so they follow every other. Set here, before the
          first paint, and again whenever the palette changes under the page.
          And when the switch is pressed in another open tab (31 Oct 2026, the
-         bug scan): the storage event, so every tab follows without a reload. -->
+         bug scan): the storage event, so every tab follows without a reload.
+         The two are remembered apart (18 Dec 2026, the owner's): mazerats_light
+         for Frost, mazerats_dark for every other palette, so Light mode at
+         Christmas isn't dark mode after it. Until Christmas 2026 ends, a "1"
+         left from when they shared one setting is taken as Light mode's. -->
     <!-- data-recolour-skip (scan 18 Nov evening): the dark and light layers
          are not the site's own colours, so Recolour does not list them. -->
     <link id="dark-css" rel="stylesheet" blocking="render" data-recolour-skip>
     <link id="light-css" rel="stylesheet" blocking="render" data-recolour-skip>
-    <script>(function(){var d=document.documentElement,dk=document.getElementById("dark-css"),lt=document.getElementById("light-css"),want=false;function sheet(l,h){if(!l.getAttribute("href"))l.href=h;}function apply(){var light=want&&d.getAttribute("data-theme")==="frost",dark=want&&!light;if(dark){sheet(dk,"/css/theme-dark.css");if(!d.hasAttribute("data-dark"))d.setAttribute("data-dark","");}else if(d.hasAttribute("data-dark"))d.removeAttribute("data-dark");if(light){sheet(lt,"/css/theme-frostlight.css");if(!d.hasAttribute("data-light"))d.setAttribute("data-light","");}else if(d.hasAttribute("data-light"))d.removeAttribute("data-light");}window.__mrDarkOn=function(){return want;};window.__mrDarkIsLight=function(){return d.getAttribute("data-theme")==="frost";};window.__mrSetDark=function(v){want=!!v;apply();try{localStorage.setItem("mazerats_dark",want?"1":"0");}catch(e){}};try{want=localStorage.getItem("mazerats_dark")==="1";}catch(e){}apply();try{new MutationObserver(apply).observe(d,{attributes:true,attributeFilter:["data-theme"]});}catch(e){}addEventListener("storage",function(e){if(e.key==="mazerats_dark"||e.key===null){want=e.newValue==="1";apply();}});})();</script>
+    <script>(function(){var d=document.documentElement,dk=document.getElementById("dark-css"),lt=document.getElementById("light-css"),wants={mazerats_dark:false,mazerats_light:false};function frosty(){return d.getAttribute("data-theme")==="frost";}function key(){return frosty()?"mazerats_light":"mazerats_dark";}function sheet(l,h){if(!l.getAttribute("href"))l.href=h;}function apply(){var want=wants[key()],light=want&&frosty(),dark=want&&!light;if(dark){sheet(dk,"/css/theme-dark.css");if(!d.hasAttribute("data-dark"))d.setAttribute("data-dark","");}else if(d.hasAttribute("data-dark"))d.removeAttribute("data-dark");if(light){sheet(lt,"/css/theme-frostlight.css");if(!d.hasAttribute("data-light"))d.setAttribute("data-light","");}else if(d.hasAttribute("data-light"))d.removeAttribute("data-light");}window.__mrDarkOn=function(){return wants[key()];};window.__mrDarkIsLight=frosty;window.__mrSetDark=function(v){var k=key();wants[k]=!!v;apply();try{localStorage.setItem(k,v?"1":"0");}catch(e){}};try{if(frosty()&&Date.now()<1798779600000&&localStorage.getItem("mazerats_light")===null&&localStorage.getItem("mazerats_dark")==="1"){localStorage.setItem("mazerats_light","1");localStorage.setItem("mazerats_dark","0");}for(var k in wants)wants[k]=localStorage.getItem(k)==="1";}catch(e){}apply();try{new MutationObserver(apply).observe(d,{attributes:true,attributeFilter:["data-theme"]});}catch(e){}addEventListener("storage",function(e){if(e.key===null)wants.mazerats_dark=wants.mazerats_light=false;else if(e.key==="mazerats_dark"||e.key==="mazerats_light")wants[e.key]=e.newValue==="1";else return;apply();});})();</script>
 </head>
 <body data-page="admin" class="wr-on">
 
@@ -472,6 +476,26 @@
                                     <a class="ctl-btn" href="/assets/hallway/app/edit.html" target="_blank" rel="noopener">Edit</a>
                                 </div>
                                 <p class="ctl-status" id="hallway-state-status" style="display:none;"></p>
+                            </div>
+                            <!-- "One more thing..." (18 Dec 2026): the new EC hosts announced after the Christmas
+                                 show. See oneMoreOf in netlify/functions/settings.js: visitors are sent the names
+                                 only from 21 December, so it can be switched on ahead. -->
+                            <div class="ctl-card" id="one-more-card" style="display:none;"
+                                 title="Announces the new EC hosts after the year in review. Nobody outside the Warren is sent the names before 21 December.">
+                                <div class="ctl-name"><span class="ctl-label">One more thing...</span></div>
+                                <div class="ctl-seg" role="group" aria-label="One more thing">
+                                    <button type="button" class="btn-enter-mini one-more-btn" data-one-more="0">Off</button>
+                                    <button type="button" class="btn-enter-mini one-more-btn" data-one-more="1">On</button>
+                                </div>
+                                <details class="ctl-more">
+                                    <summary class="ctl-btn">Names</summary>
+                                    <label class="ctl-label ctl-sublabel" for="one-more-hosts">New EC hosts <span class="ctl-hint">(one to a line, in the order they appear, up to 8)</span></label>
+                                    <textarea id="one-more-hosts" class="ctl-input ctl-textarea" rows="5" maxlength="240" spellcheck="false"></textarea>
+                                    <div class="ctl-row">
+                                        <button type="button" class="ctl-btn" id="one-more-save">Save names</button>
+                                    </div>
+                                </details>
+                                <p class="ctl-status" id="one-more-status" style="display:none;"></p>
                             </div>
 
 
@@ -1881,7 +1905,7 @@
          their section is first opened (2 Nov 2026, WIZARD_FILES and
          RECOLOUR_FILES there): most visits open neither. -->
     <script src="js/admin-address.js?v=3"></script>
-    <script src="js/admin.js?v=51"></script>
+    <script src="js/admin.js?v=52"></script>
     <script src="js/dead-ends.js?v=4"></script>
     <script src="js/admin-dead-ends.js?v=4"></script>
     <!-- The Guides panel's text format (the maze list and the formatting bar
@@ -1893,19 +1917,19 @@
     <script src="js/admin-errors.js?v=2"></script>
     <script src="js/admin-players.js?v=4"></script>
     <script src="js/wheel-draw.js?v=2"></script><!-- the wheel's drawing, spin and sound, shared with an article's replay (js/article-wheel.js) -->
-    <script src="js/prize-wheel.js?v=7"></script><!-- the Prize Wheel, opened from Event Entries -->
-    <script src="js/admin-entries.js?v=16"></script>
+    <script src="js/prize-wheel.js?v=8"></script><!-- the Prize Wheel, opened from Event Entries -->
+    <script src="js/admin-entries.js?v=17"></script>
     <script src="js/admin-pura-flags.js?v=3"></script><!-- Pura Panic's "Scores to look at" (netlify/functions/pura-flags.js) -->
     <script src="js/password-field.js?v=3"></script>
     <script src="js/glyph-palette.js?v=3"></script>
     <script src="js/custom-scrollbar.js?v=4"></script>
     <script src="js/letter-jump.js?v=3"></script>
     <script src="js/admin-skin.js?v=9"></script><!-- SKINS: the seasonal skins card's script (see SKINS:start) -->
-    <script src="js/admin-menu.js?v=5"></script><!-- the homepage menu card (#menu-layout-card) -->
+    <script src="js/admin-menu.js?v=6"></script><!-- the homepage menu card (#menu-layout-card) -->
     <script src="js/admin-recent.js?v=5"></script><!-- Recently added's pins and hidden (#recent-added-card) -->
     <script src="js/admin-ctl-folds.js?v=2"></script><!-- the Controls' large cards, folded (css/warren.css) -->
     <script src="js/admin-speed.js?v=3"></script><!-- the Speed card (#speed-card) -->
     <!-- The workshop shell's top-bar title and status line (css/warren.css). -->
-    <script src="js/warren-shell.js?v=3"></script>
+    <script src="js/warren-shell.js?v=4"></script>
 </body>
 </html>

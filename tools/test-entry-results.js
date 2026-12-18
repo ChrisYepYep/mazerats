@@ -264,6 +264,39 @@ const row = id => store.event_entries.find(x => x.id === id);
     assert.strictEqual(r.status, 404);
     console.log("bug scan fixes: ok");
 
+    /* one entrant, one slice, whatever the correction's spelling (18 Dec 2026) */
+    store.events.push({ id: "ev4", title: "Slices" });
+    const put4 = (id, habboName, account, status = "reviewed") => store.event_entries.push({ id, eventId: "ev4", habboName, status, from: account ? { id: account } : null, createdAt: new Date(t += 1000).toISOString() });
+    put4("g1", "Bob_1", null); put4("g2", "Bob_1", "u1"); put4("g3", "Bob-1", "u1");   // a chain: g1 by name, g3 by account
+    put4("g4", "Zed", "u2"); put4("g5", "Amy", "u3"); put4("g6", "Zed", "u3");         // u3 also typed Zed's name: Zed and Amy stay two people
+    put4("g7", "Kim", null); put4("g8", "Lee", null); put4("g9", "Kim", "u4"); put4("g10", "Lee", "u4");   // two signed-out people, and an account that typed both names
+    await call("PUT", { action: "results", event: "ev4" }, { wheelWinners: 5 });
+    const wheel4 = async () => (await call("GET", { names: "1", event: "ev4" })).body.entrants;
+    let w4 = await wheel4();
+    assert.deepStrictEqual(w4.map(e => [e.name, e.entryIds]), [["Bob-1", ["g1", "g2", "g3"]], ["Zed", ["g4", "g6"]], ["Amy", ["g5"]], ["Kim", ["g7", "g9"]], ["Lee", ["g8", "g10"]]]);
+    const spin4 = (id, slices) => call("PUT", { action: "spin", id }, { eventId: "ev4", slices });
+    assert.strictEqual((await spin4("spin-four-0001", [{ name: "Zed", entryIds: ["g4", "g3"] }])).status, 409, "an entry that isn't theirs");
+    assert.strictEqual((await spin4("spin-four-0002", [{ name: "Amy", entryIds: ["g6"] }])).status, 409, "the same account, but Zed's slice");
+    assert.strictEqual((await spin4("spin-four-0003", [{ name: "Nobody", entryIds: ["g4"] }])).status, 409);
+    r = await spin4("spin-four-0004", [{ name: "Bob_1", entryIds: ["g1", "g2"] }, { name: "Bob-1", entryIds: ["g3"] }]);
+    assert.strictEqual(r.status, 409, "two slices for one entrant"); assert.ok(/twice/.test(r.body.error), r.body.error);
+    assert.strictEqual((await spin4("spin-four-0005", w4.map(e => ({ name: e.name, entryIds: e.entryIds })))).status, 201, "the wheel as it was read");
+    // a wheel filled before the correction was approved, under the first spelling
+    r = await spin4("spin-four-0006", [{ name: "Bob_1", entryIds: ["g1"] }]);
+    assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    r = await call("PUT", { action: "winner", draw: "spin-four-0006" }, { eventId: "ev4" });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.marked, 3);
+    assert.deepStrictEqual(["g1", "g2", "g3", "g4"].map(id => row(id).status), ["winner", "winner", "winner", "reviewed"], "every entry of theirs, nobody else's");
+    w4 = await wheel4();
+    assert.deepStrictEqual(w4.filter(e => e.won).map(e => e.name), ["Bob-1"], "won once, off the next wheel");
+    assert.strictEqual((await call("GET", { action: "results", event: "ev4" })).body.wheelSaved, 1);
+    // placed under one spelling: the whole entrant is off, and can't be spun
+    await call("PUT", { id: "g7" }, { place: 1 });
+    w4 = await wheel4();
+    assert.deepStrictEqual(w4.map(e => e.name), ["Bob-1", "Zed", "Amy", "Lee"], "Kim is placed; Lee is somebody else");
+    assert.strictEqual((await spin4("spin-four-0007", [{ name: "Kim", entryIds: ["g9"] }])).status, 409);
+    console.log("one slice an entrant: ok");
+
     /* a rejection's comment (16 Dec 2026) */
     r = await call("PUT", { id: "d6" }, { reason: "  Wrong room,\n sorry " });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
@@ -338,6 +371,27 @@ const row = id => store.event_entries.find(x => x.id === id);
     o = await openNow();
     assert.strictEqual(o.event && o.event.id, "arch", "open by its dates until its own closing time");
     assert.ok(o.changesAt && Date.parse(o.changesAt) <= Date.now() + 10 * 60e3 + 1000, "the closing time stays unsaid");
+    await call("PUT", { action: "times", event: "arch" }, { opensAt: "", closesAt: "" });
+    /* By its archive dates alone, an open form is told when to ask again (18 Dec 2026). */
+    store.event_entries_config = [{ _id: "open", mode: "auto" }];
+    const arch = store.events.find(e => e.id === "arch");
+    o = await openNow();
+    assert.strictEqual(o.changesAt, arch.endDate, "its archive end, in the open");
+    arch.date = new Date(Date.now() + 3600e3).toISOString();
+    o = await openNow();
+    assert.strictEqual(o.event, null); assert.strictEqual(o.changesAt, arch.date, "its archive start");
+    // a Warren-set opening sooner than it: still only "within ten minutes"
+    await call("PUT", { action: "times", event: "duck" }, { opensAt: new Date(Date.now() + 1800e3).toISOString() });
+    o = await openNow();
+    assert.ok(Date.parse(o.changesAt) <= Date.now() + 600e3 + 1000 && Date.parse(o.changesAt) > Date.now() + 590e3, "the set time stays unsaid");
+    // ...and one later than it doesn't hide the public one
+    await call("PUT", { action: "times", event: "duck" }, { opensAt: later });
+    assert.strictEqual((await openNow()).changesAt, arch.date);
+    await call("PUT", { action: "times", event: "duck" }, { opensAt: "", closesAt: "" });
+    // its own opening time hides its archive start
+    await call("PUT", { action: "times", event: "arch" }, { opensAt: later });
+    o = await openNow();
+    assert.notStrictEqual(o.changesAt, arch.date); assert.ok(Date.parse(o.changesAt) <= Date.now() + 600e3 + 1000);
     await call("PUT", { action: "times", event: "arch" }, { opensAt: "", closesAt: "" });
     store.events = store.events.filter(e => e.id !== "arch");
     store.event_entries_config = [];

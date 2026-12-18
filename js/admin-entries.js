@@ -67,7 +67,8 @@
        the list while one event is picked; resultsFor is which. */
     let results = null;
     let resultsFor = "";
-    let resultsDirty = false;       // the results form has unsaved typing: the minute's refresh waits
+    let resultsDirty = false;       // the results form has unsaved typing: a redraw leaves the form alone
+    let resultsDrawn = "";          // the event that form is drawn for
     let kindPick = "";              // the event that line is showing, once one is picked
     /* Layout B (16 Dec 2026, the owner's pick of the mock-ups): a list on the
        left, the picked entry on the right, and three tabs. */
@@ -76,6 +77,8 @@
     let selIndex = 0;               // where it was, for picking the next when it leaves
     let selEdge = "";               // "first" or "last": what to pick once a page turned by J/K loads
     let picN = 1;                   // which of its pictures the preview shows
+    let drawnId = "";               // the entry the preview last drew
+    let pickedGone = "";            // what became of the picked entry, when a refresh found it judged or deleted
     let sort = "new";               // "new" newest first, "old" oldest first
     let statusBeforeFind = "";      // the tab to go back to when a search is cleared
     let settleTimer = null;
@@ -263,8 +266,14 @@
             if (want && res) { results = res; resultsFor = want; }
             else if (want && resultsFor === want && results) flash("The results couldn't be read just now, so these may be out of date. Press Refresh.", true);
             else { results = null; resultsFor = ""; if (want) flash("The results couldn't be read just now. Press Refresh.", true); }
-            if (!(opts && opts.auto) || !want) resultsDirty = false;
-            entries = Array.isArray(data && data.entries) ? data.entries : [];
+            // Refresh asks for what is stored; any other read keeps unsaved typing (18 Dec 2026).
+            if (opts && opts.fresh) resultsDirty = false;
+            let list = Array.isArray(data && data.entries) ? data.entries : [];
+            if (opts && opts.auto) {
+                list = await keepPicked(list, () => gen === loadGen && mine === sessionNo);
+                if (gen !== loadGen || mine !== sessionNo) return;
+            } else pickedGone = "";
+            entries = list;
             total = Number(data && data.total) || 0;
             pageSize = Number(data && data.pageSize) || pageSize;
             counts = (data && data.counts) || {};
@@ -298,6 +307,43 @@
             p.textContent = `Couldn't load the entries: ${(err && err.message) || "something went wrong"}`;
             listEl.appendChild(p);
         }
+    }
+
+    /* THE PICKED ENTRY, OVER A REFRESH NOBODY ASKED FOR (18 Dec 2026, the bug
+       scan). While entries pour in, the one being looked at can be pushed off
+       the page, and the refresh put another in its place: a key pressed then
+       judged somebody else. It is asked after by name and kept in the list;
+       one judged or deleted elsewhere leaves nothing picked, and the preview
+       says so. `list` is the new page; answers it, with the entry kept. */
+    async function keepPicked(list, current) {
+        const has = id => list.some(e => e.id === id);
+        const was = entries.find(e => e.id === selectedId);
+        if (!was || has(was.id)) return list;
+        let now = was;              // unknown: as it was
+        try {
+            const data = await Api.getEventEntries(token(), { status: "all", event: eventFilter, find: was.habboName || "" });
+            if (!current()) return list;
+            const found = Array.isArray(data && data.entries) ? data.entries : [];
+            const row = found.find(e => e.id === was.id);
+            if (row) now = row;
+            else if (was.habboName && (Number(data && data.total) || 0) <= found.length) now = null;
+        } catch (err) {
+            if (err && err.status === 401) throw err;
+        }
+        // Another was picked while that was asked: that one stays, as it was.
+        const picked = entries.find(e => e.id === selectedId);
+        if (picked && picked.id !== was.id) return has(picked.id) ? list : place(list, picked);
+        const st = now ? now.status || "new" : "";
+        if (now && (status === "all" || st === status)) return place(list, now);
+        selectedId = "";
+        pickedGone = now ? `${was.habboName || "That entry"} is ${(STATUS_WORD[st] || "New").toLowerCase()} now, so it has left this list.` : `${was.habboName || "That entry"} has been deleted.`;
+        return list;
+    }
+    // Where it belongs: ahead of this page, or after it.
+    function place(list, entry) {
+        const at = e => Date.parse(e.createdAt) || 0;
+        const before = list.length && (sort === "old" ? at(entry) < at(list[0]) : at(entry) > at(list[0]));
+        return before ? [entry].concat(list) : list.concat(entry);
     }
 
     // ------------------------------------------------------------ render
@@ -790,16 +836,24 @@
         /* The one picked stays picked; one that has left the list (approved
            out of New, say) hands over to the entry now in its place. */
         if (selEdge) { selectedId = (selEdge === "last" ? entries[entries.length - 1] : entries[0]).id; selEdge = ""; }
-        if (!entries.some(e => e.id === selectedId)) selectedId = entries[Math.min(selIndex, entries.length - 1)].id;
-        selIndex = entries.findIndex(e => e.id === selectedId);
-        listEl.setAttribute("aria-activedescendant", `ee-item-${selectedId}`);
+        // Nothing picked, after a refresh found the last one gone (keepPicked).
+        const none = !!pickedGone && !selectedId;
+        if (!none) {
+            pickedGone = "";
+            if (!entries.some(e => e.id === selectedId)) selectedId = entries[Math.min(selIndex, entries.length - 1)].id;
+            selIndex = entries.findIndex(e => e.id === selectedId);
+            listEl.setAttribute("aria-activedescendant", `ee-item-${selectedId}`);
+        } else listEl.removeAttribute("aria-activedescendant");
         entries.forEach(entry => listEl.appendChild(item(entry)));
+        // Tab still reaches the list.
+        if (none) listEl.firstElementChild.tabIndex = 0;
         renderPreview();
     }
 
     function select(id, opts) {
         if (!entries.some(e => e.id === id)) return;
         const changed = id !== selectedId;
+        pickedGone = "";
         selectedId = id;
         selIndex = entries.findIndex(e => e.id === id);
         listEl.setAttribute("aria-activedescendant", `ee-item-${id}`);
@@ -814,13 +868,14 @@
             el.scrollIntoView({ block: "nearest" });
             if (opts && opts.focus) el.focus({ preventScroll: true });
         }
-        if (changed) { picN = 1; renderPreview(); }
+        if (changed) renderPreview();
     }
 
     /* The next or the one before, turning the page at either end. */
     function step(by) {
         if (!entries.length) return;
         const i = entries.findIndex(e => e.id === selectedId);
+        if (i < 0) { select(entries[Math.min(selIndex, entries.length - 1)].id, { focus: true }); return; }
         const to = i + by;
         if (to >= 0 && to < entries.length) { select(entries[to].id, { focus: true }); return; }
         if (to >= entries.length && (page + 1) * pageSize < total) { page++; selEdge = "first"; load().then(focusPicked); return; }
@@ -835,12 +890,16 @@
 
     function renderPreview() {
         if (!previewEl) return;
+        /* Another entry opens at its first picture, however it came to be the
+           one picked (18 Dec 2026, the bug scan): approving at picture 7
+           opened the next entrant at theirs, their first six missed. */
+        if (selectedId !== drawnId) { picN = 1; drawnId = selectedId; }
         previewEl.innerHTML = "";
         const entry = entries.find(e => e.id === selectedId);
         if (!entry) {
             const p = document.createElement("p");
             p.className = "admin-empty ee-preview-empty";
-            p.textContent = entries.length ? "Pick an entry on the left." : "Nothing to look at here.";
+            p.textContent = (pickedGone ? pickedGone + " " : "") + (entries.length ? "Pick an entry on the left." : "Nothing to look at here.");
             previewEl.appendChild(p);
             return;
         }
@@ -1218,7 +1277,8 @@
             return;
         }
         const from = page * pageSize + 1;
-        const to = page * pageSize + entries.length;
+        // An entry kept on show by a refresh (keepPicked) isn't counted.
+        const to = page * pageSize + Math.min(entries.length, pageSize);
         pagerEl.innerHTML = `
             <span class="admin-hint">${from}–${to} of ${total}</span>
             <button type="button" class="ctl-btn" data-page="prev" aria-label="Previous page"${page > 0 ? "" : " disabled"}>‹ Prev</button>
@@ -1317,6 +1377,8 @@
         if (!resultsEl) return;
         resultsEl.hidden = false;
         if (!results || !resultsFor || resultsFor !== eventFilter) {
+            resultsDirty = false;
+            resultsDrawn = "";
             resultsEl.innerHTML = `<p class="admin-empty">${eventFilter && loadedAt ? "This event's results couldn't be read. Press Refresh." : "Pick an event at the top to see its places and its prize wheel."}</p>`;
             return;
         }
@@ -1333,7 +1395,7 @@
         const wheel = r.wheelWinners
             ? `<strong>${r.wheelSaved} of ${r.wheelWinners}</strong> wheel winners saved${r.wheelSaved >= r.wheelWinners ? ". All picked: the wheel draws no more." : "."}`
             : `<strong>${r.wheelSaved}</strong> wheel winner${r.wheelSaved === 1 ? "" : "s"} saved. No limit set.`;
-        resultsEl.innerHTML = `
+        const html = `
             <div class="ee-results-head">
                 <h4 class="ee-card-title">Places for ${escapeHtml(eventFilter === "none" ? "No event" : eventTitle(eventFilter))}</h4>
                 <span class="admin-hint">Give an approved entry its place in Review: the box beside Note, or keys 1–9. Placed entrants are left off the prize wheel.</span>
@@ -1349,6 +1411,20 @@
                 <label class="ee-results-label"><span class="ctl-label">Wheel winner's link says</span><input type="text" class="ctl-input" name="wheelLabel" maxlength="30" value="${escapeHtml(r.wheelLabel)}" placeholder="WINNER"${off}></label>
                 ${write ? '<button type="submit" class="ctl-btn">Save</button>' : ""}
             </form>`;
+        /* Unsaved typing stays, in the very boxes it is in (18 Dec 2026, the
+           bug scan): approving an entry put the stored numbers back over it.
+           The places and the wheel's count above it are still redrawn. */
+        const typed = resultsDirty && resultsDrawn === eventFilter ? resultsEl.querySelector("[data-results-form]") : null;
+        if (typed) {
+            const next = document.createElement("div");
+            next.innerHTML = html;
+            Array.from(resultsEl.children).forEach(el => { if (el !== typed) el.remove(); });
+            Array.from(next.children).forEach(el => { if (!el.matches("[data-results-form]")) resultsEl.insertBefore(el, typed); });
+        } else {
+            resultsEl.innerHTML = html;
+            resultsDirty = false;
+            resultsDrawn = eventFilter;
+        }
         // Set here, not in the markup: the CSP has no inline styles.
         const bar = resultsEl.querySelector(".ee-wheel-bar");
         if (bar) bar.firstElementChild.style.width = `${bar.dataset.share}%`;
@@ -1451,7 +1527,7 @@
         await load();
     }
 
-    if (refreshBtn) refreshBtn.addEventListener("click", () => { events = []; load(); });
+    if (refreshBtn) refreshBtn.addEventListener("click", () => { events = []; load({ fresh: true }); });
 
     /* Every username the filters show — all pages, not just this one — as a
        plain .txt, one to a line, and on the clipboard too: made for pasting
@@ -1719,7 +1795,6 @@
                    which shut a dropdown you had open. Refresh still reads. */
                 const hand = document.activeElement;
                 if (hand && panel.contains(hand) && hand.matches("select, input, textarea")) return;
-                if (resultsDirty) return;
                 load({ auto: true });
             }, REFRESH_MS);
         }
@@ -1788,6 +1863,8 @@
         selIndex = 0;
         selEdge = "";
         picN = 1;
+        drawnId = "";
+        pickedGone = "";
         sort = "new";
         if (sortEl) sortEl.value = "new";
         statusBeforeFind = "";
@@ -1803,6 +1880,7 @@
         results = null;
         resultsFor = "";
         resultsDirty = false;
+        resultsDrawn = "";
         if (resultsEl) resultsEl.innerHTML = "";
         config = { mode: "auto", eventId: null };
         open = null;

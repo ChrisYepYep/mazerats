@@ -25,6 +25,25 @@ const LS = "warrenFlowcharts";
 const URL_ = "/.netlify/functions/flowcharts";
 const host = (() => { try { return window.parent !== window && typeof window.parent.AdminToken === "function" ? window.parent : null; } catch (e) { return null; } })();
 const token = () => { try { return host.AdminToken() || ""; } catch (e) { return ""; } };
+/* A view-only account looks and changes nothing (18 Dec 2026, the bug scan):
+   its changes were refused and then held the map open, so it couldn't switch
+   to another. Who that is, the Warren says, as it does for its own panels
+   (canWrite in js/admin-recent.js); the server's 403 is the real guard. */
+let viewOnly = false;
+function canEdit() {
+  let r = "";
+  try { r = typeof host.AdminRole === "function" ? String(host.AdminRole() || "") : ""; } catch (e) {}
+  if (r) return r === "owner" || r === "admin";
+  try { return !host.document.body.classList.contains("is-viewer"); } catch (e) { return true; }
+}
+function roleSeen() {
+  const was = viewOnly; viewOnly = !!host && !canEdit();
+  if (was === viewOnly) return;
+  document.body.classList.toggle("view-only", viewOnly);
+  document.querySelectorAll("[data-add],#newMap,#arrange").forEach(b => { b.disabled = viewOnly; });
+  btns(); panel();
+  if (map && !dirty && !saving) setSaved("Saved");
+}
 // As js/api.js _write does it: the token in x-admin-token, the error's words from the answer.
 async function call(method, q, body, tok) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), method === "GET" ? 15000 : 20000);
@@ -46,12 +65,14 @@ let saving = null;      // the save on its way (a promise), else null
 let sendingBody = null; // what that save carries, for pagehide
 let authWait = "";      // the token a save was refused with (signed out)
 let authTimer = 0;
+let refused = null;     // { status, message } of a save the store won't take however often it is sent
+let lost = [];          // the saves since the last good one whose answer never came (they may have been kept)
 
 // The list keeps titles and revs only; a map's blocks are read when it is opened.
 const meta = m => ({ id: m.id, title: m.title || "Untitled map", rev: m.rev || null, updatedAt: m.updatedAt || "", updatedBy: m.updatedBy || "" });
-function setSaved(t) { $("saved").textContent = t; }
+function setSaved(t) { $("saved").textContent = viewOnly && t === "Saved" ? "View only" : t; }
 function save() {
-  if (!map) return;
+  if (!map || viewOnly) return;
   dirty = true; setSaved("Saving…");
   clearTimeout(saveT);
   saveT = setTimeout(flush, 600);
@@ -67,17 +88,45 @@ async function flush() {
 }
 // Waits for whatever save is on its way (and any that follows it).
 async function saved() { while (saving) await saving; }
+/* What a map says, as the store keeps it (shape in netlify/functions/flowcharts.js),
+   to tell whether the stored one is the one that was sent. */
+function contentOf(m) {
+  const s = v => String(v ?? "").replace(/\r\n?/g, "\n"), ids = new Set(m.nodes.map(n => n.id));
+  return JSON.stringify([s(m.title).trim() || "Untitled map",
+    m.nodes.map(n => [n.id, n.type, n.x, n.y, s(n.name), s(n.rooms), s(n.teleIn), s(n.teleOut), !!n.checked, s(n.notes), (n.color || "").toLowerCase()]),
+    m.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => [e.id, e.from, e.to, s(e.label), e.via || []])]);
+}
+/* A 409 after a save whose answer was lost (18 Dec 2026, the bug scan): that
+   save may be the very one in the way, and the map was reloaded over the edits
+   made since. Only when the stored map is exactly one that was sent, one rev on
+   from what it was sent over, is it ours. True: carry on from its rev. False:
+   someone else's. Throws when it couldn't be read. */
+async function wasOurs(id) {
+  const mine = lost.filter(l => l.id === id);
+  if (!mine.length) return false;
+  let m;
+  try { m = await fetchMap(id); } catch (e) { if (e.status === 404) return false; throw e; }
+  if (id !== mapId || !Array.isArray(m.nodes) || !Array.isArray(m.edges)) return false;
+  const now = contentOf(m);
+  if (!mine.some(l => m.rev === l.rev + 1 && l.text === now)) return false;
+  maps[id] = meta(m); lastRev = m.rev; lost = [];
+  return true;
+}
 async function sendSave() {
-  const id = mapId, body = bodyOf(id), tok = token();
-  dirty = false; sendingBody = body;
+  const id = mapId, body = bodyOf(id), tok = token(), text = contentOf(body);
+  dirty = false; sendingBody = body; refused = null;
   try {
     const got = await call("PUT", "", body, tok);
-    authWait = "";
+    authWait = ""; lost = [];
     maps[id] = meta(got);
     if (id === mapId) lastRev = got.rev;
     if (!dirty) setSaved("Saved");
   } catch (e) {
     if (e.status === 409) {
+      let ours;
+      try { ours = await wasOurs(id); } catch (er) { retryLater(); return; }
+      if (ours) return sendSave();
+      lost = [];
       setSaved("Changed somewhere else, so reloaded");
       saving = null; sendingBody = null;   // pull's own open mustn't wait on this save
       await pull(true);
@@ -91,12 +140,22 @@ async function sendSave() {
       try { if (host && typeof host.AdminLockOut === "function" && token() === tok) host.AdminLockOut(); } catch (er) {}
       watchAuth();
     } else if (e.status === 403) {
-      dirty = true; setSaved(e.message || "This account can't change maps");
+      dirty = true; refused = { status: 403, message: e.message || "This account can't change maps" }; setSaved(refused.message);
+    } else if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) {
+      /* Too many blocks or arrows, say: the store's own words, and no retry
+         until the next change (18 Dec 2026, the bug scan). It used to say
+         "Not saved, retrying…" for ever. */
+      dirty = true; refused = { status: e.status, message: "Not saved. " + e.message }; setSaved(refused.message);
     } else {
-      dirty = true; setSaved("Not saved, retrying…");
-      clearTimeout(saveT); saveT = setTimeout(flush, 3000);
+      if (e.status !== 429) lost.push({ id, rev: body._baseRev || 0, text });
+      if (lost.length > 20) lost.shift();
+      retryLater();
     }
   }
+}
+function retryLater() {
+  dirty = true; setSaved("Not saved, retrying…");
+  clearTimeout(saveT); saveT = setTimeout(flush, 3000);
 }
 function watchAuth() {
   if (authTimer) return;
@@ -123,7 +182,7 @@ function stashPut(body) {
 addEventListener("pagehide", () => {
   if (!map || !host) return;
   const body = dirty ? bodyOf(mapId) : sendingBody;
-  if (!body) return;
+  if (!body || (refused && refused.status === 403)) return;
   stashPut(body);
   try {
     const text = JSON.stringify(body);
@@ -132,6 +191,7 @@ addEventListener("pagehide", () => {
 });
 // At the next opening: edits kept as a page went, sent if the map is still as they found it.
 async function sendStashed() {
+  if (viewOnly) return;
   let all;
   try { all = JSON.parse(localStorage.getItem(STASH) || "null"); } catch (e) { all = null; }
   if (!all || typeof all !== "object") return;
@@ -150,9 +210,9 @@ async function sendStashed() {
 function snap() { return JSON.stringify({ nodes: map.nodes, edges: map.edges }); }
 function remember() { undo.push(snap()); if (undo.length > 200) undo.shift(); redo = []; btns(); }
 function restore(s) { const o = JSON.parse(s); map.nodes = o.nodes; map.edges = o.edges; sel.clear(); selEdge = null; render(); save(); }
-function doUndo() { if (!undo.length) return; redo.push(snap()); restore(undo.pop()); btns(); }
-function doRedo() { if (!redo.length) return; undo.push(snap()); restore(redo.pop()); btns(); }
-function btns() { $("undo").disabled = !undo.length; $("redo").disabled = !redo.length; }
+function doUndo() { if (viewOnly || !undo.length) return; redo.push(snap()); restore(undo.pop()); btns(); }
+function doRedo() { if (viewOnly || !redo.length) return; undo.push(snap()); restore(redo.pop()); btns(); }
+function btns() { $("undo").disabled = viewOnly || !undo.length; $("redo").disabled = viewOnly || !redo.length; }
 
 // ---- graph facts
 const nodeById = id => map.nodes.find(n => n.id === id);
@@ -259,6 +319,13 @@ function route(a, b) {
    through, which its route always passes (a point a block now covers is left
    out until the block moves off it). */
 const RG = 10, RM = 14, BEND = 90, OVER = 400, CROSS = 25, NEAR = 6, OPP = 450, MAX_VIA = 12;
+/* A line of its own (18 Dec 2026, the bug scan): an arrow could branch off one
+   line and run straight into another, and so lie wholly on the two, or lose
+   its last free stretch to arrows laid after it. Each now keeps OWN px that
+   nobody shares: less costs SHORT a px, none at all HIDDEN, and a line already
+   laid lends only what it can spare. A price and not a ban, so two blocks with
+   no other way between them still get their arrow. */
+const OWN = 60, SHORT = 5, HIDDEN = 3000, STUB = 20;
 /* Big maps (16 Dec 2026, the bug scan): every keystroke and every frame of a
    drag routed every arrow from scratch, with fresh grids each time; a map of
    300 blocks and 600 arrows took about 150ms a keystroke and 200ms a frame.
@@ -276,6 +343,44 @@ const viaKey = e => (e.via && e.via.length ? e.via.join(";") : "");
 const sigOf = (a, b, e) => `${a.x},${a.y},${a.h}|${b.x},${b.y},${b.h}|${viaKey(e)}`;
 // Whether a point is inside a block or its margin, where no arrow can go.
 const coveredBy = (bx, x, y) => { for (const b of bx.values()) if (x > b.x - RM && x < b.x + b.w + RM && y > b.y - RM && y < b.y + b.h + RM) return true; return false; };
+/* The lines the arrows may run on, RG apart. A map over MAX_CELLS of them (some
+   6,000 x 6,000px) used to get no routes at all, only loose curves (18 Dec
+   2026, the bug scan); it now gets fewer lines: every block's middles and
+   margins, every dragged point and every corner of the arrows kept as they
+   are, with the rest near px apart by the blocks and far px apart elsewhere.
+   xs, ys: each line's place; xi, yi: the line at each RG step, or -1. */
+const MAX_CELLS = 400000, SPARSE = [[20, 20], [20, 80], [20, 320], [40, 320], [40, 1280], [80, 5120], [0, 20480]];
+function gridLines(edges, bx, base, ox, oy, fc, fr) {
+  if (!(fc > 0 && fr > 0) || fc > 250000 || fr > 250000) return null;
+  const pack = (on, o) => { const at = [], ix = new Int32Array(on.length).fill(-1); on.forEach((v, k) => { if (v) { ix[k] = at.length; at.push(o + k * RG); } }); return [at, ix]; };
+  const done = (X, Y) => { const [xs, xi] = pack(X, ox), [ys, yi] = pack(Y, oy); return { xs, ys, xi, yi }; };
+  if (fc * fr <= MAX_CELLS) return done(new Uint8Array(fc).fill(1), new Uint8Array(fr).fill(1));
+  const every = (on, o, gap, a, b) => { for (let k = Math.max(0, Math.ceil((Math.ceil(a / gap) * gap - o) / RG)); k < on.length && o + k * RG <= b; k += gap / RG) on[k] = 1; };
+  const some = on => { let n = 0; for (const v of on) n += v; return n; };
+  for (const kept of base && base.size ? [true, false] : [false]) for (const margins of [true, false]) {
+    const X0 = new Uint8Array(fc), Y0 = new Uint8Array(fr);
+    const x = v => { X0[Math.round((v - ox) / RG)] = 1; }, y = v => { Y0[Math.round((v - oy) / RG)] = 1; };
+    X0[0] = X0[fc - 1] = Y0[0] = Y0[fr - 1] = 1;
+    bx.forEach(b => {
+      x(b.x + b.w / 2); y(b.y + b.h / 2);
+      if (margins) { X0[Math.floor((b.x - RM - ox) / RG)] = X0[Math.ceil((b.x + b.w + RM - ox) / RG)] = 1; Y0[Math.floor((b.y - RM - oy) / RG)] = Y0[Math.ceil((b.y + b.h + RM - oy) / RG)] = 1; }
+    });
+    for (const e of edges) {
+      for (const v of e.via || []) { x(v[0]); y(v[1]); }
+      const old = kept && base.get(e.id);
+      if (old) for (let k = 1; k < old.P.length - 1; k++) { x(old.P[k].x); y(old.P[k].y); }
+    }
+    if (some(X0) * some(Y0) > MAX_CELLS) continue;
+    // A quarter of the most first: those arrows are long, and each is searched for over the whole map.
+    for (const most of [MAX_CELLS / 4, MAX_CELLS]) for (const [near, far] of SPARSE) {
+      const X = X0.slice(), Y = Y0.slice();
+      every(X, ox, far, ox, Infinity); every(Y, oy, far, oy, Infinity);
+      if (near) bx.forEach(b => { every(X, ox, near, b.x - 60, b.x + b.w + 60); every(Y, oy, near, b.y - 60, b.y + b.h + 60); });
+      if (some(X) * some(Y) <= most) return done(X, Y);
+    }
+  }
+  return null;
+}
 /* edges: the live arrows; bx: block id -> box. base: the routes to keep where
    they still fit (null routes everything); budget: ms, after which the rest
    keep their old line or a plain curve (a drag's frame). Returns
@@ -286,39 +391,51 @@ function routeAll(edges, bx, base, budget) {
   bx.forEach(b => { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); });
   for (const e of edges) for (const [x, y] of e.via || []) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const ox = Math.floor((x0 - 120) / RG) * RG, oy = Math.floor((y0 - 120) / RG) * RG;
-  const C = Math.ceil((x1 + 120 - ox) / RG) + 1, R = Math.ceil((y1 + 120 - oy) / RG) + 1, N = C * R;
-  if (!(N > 0) || N > 400000) return null;
+  const lines = gridLines(edges, bx, base, ox, oy, Math.ceil((x1 + 120 - ox) / RG) + 1, Math.ceil((y1 + 120 - oy) / RG) + 1);
+  if (!lines) return null;
+  const { xs, ys, xi, yi } = lines, C = xs.length, R = ys.length, N = C * R;
+  // The last line at or before an RG step, and the first at or past it.
+  const lineTo = (ix, k) => { while (k >= 0 && ix[k] < 0) k--; return k < 0 ? -1 : ix[k]; };
+  const lineFrom = (ix, k) => { while (k < ix.length && ix[k] < 0) k++; return k < ix.length ? ix[k] : Infinity; };
   if (RT.cap < N) {
     RT.cap = N; RT.blocked = new Uint8Array(N); RT.useH = new Uint8Array(N); RT.useV = new Uint8Array(N);
-    RT.segF = new Int32Array(N * 2); RT.segT = new Int32Array(N * 2);
+    RT.segF = new Int32Array(N * 2); RT.segT = new Int32Array(N * 2); RT.segN = new Uint16Array(N * 2);
     RT.g = new Float64Array(N * 4); RT.from = new Int32Array(N * 4); RT.seen = new Uint32Array(N * 4); RT.stamp = 0;
-  } else { RT.blocked.fill(0); RT.useH.fill(0); RT.useV.fill(0); RT.segF.fill(0); RT.segT.fill(0); }
-  // segF and segT: for each step between two grid points, the one block its arrows come from or go to (-1: several).
-  const { blocked, useH, useV, segF, segT, g, from, seen } = RT;
+  } else { RT.blocked.fill(0); RT.useH.fill(0); RT.useV.fill(0); RT.segF.fill(0); RT.segT.fill(0); RT.segN.fill(0); }
+  // segF and segT: for each step between two grid points, the one block its arrows come from or go to (-1: several); segN: how many there are.
+  const { blocked, useH, useV, segF, segT, segN, g, from, seen } = RT;
   bx.forEach(b => {
-    const i0 = Math.max(0, Math.floor((b.x - RM - ox) / RG) + 1), i1 = Math.min(C - 1, Math.ceil((b.x + b.w + RM - ox) / RG) - 1);
-    const j0 = Math.max(0, Math.floor((b.y - RM - oy) / RG) + 1), j1 = Math.min(R - 1, Math.ceil((b.y + b.h + RM - oy) / RG) - 1);
+    const i0 = lineFrom(xi, Math.max(0, Math.floor((b.x - RM - ox) / RG) + 1)), i1 = lineTo(xi, Math.min(xi.length - 1, Math.ceil((b.x + b.w + RM - ox) / RG) - 1));
+    const j0 = lineFrom(yi, Math.max(0, Math.floor((b.y - RM - oy) / RG) + 1)), j1 = lineTo(yi, Math.min(yi.length - 1, Math.ceil((b.y + b.h + RM - oy) / RG) - 1));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) blocked[j * C + i] = 1;
   });
   const num = new Map(); let nn = 0; bx.forEach((b, id) => num.set(id, ++nn));
   const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];   // 0 right, 1 down, 2 left, 3 up
   const STEP = [1, C, -1, -C];
   const dirOf = (p, q) => (q === p + 1 ? 0 : q === p + C ? 1 : q === p - 1 ? 2 : 3);
+  const gap = (p, q) => Math.abs(xs[q % C] - xs[p % C]) + Math.abs(ys[(q / C) | 0] - ys[(p / C) | 0]);   // px between two grid points
   const segOf = (p, q) => Math.min(p, q) * 2 + (Math.abs(q - p) === 1 ? 0 : 1);
   const portUse = new Map();                     // "block|edge" -> "out", "in" or "both"
   const outOf = new Map(), into = new Map();     // block id -> the routes already laid from / to it
   // The middle of each of a block's four edges: the grid point just outside its margin, and the edge itself.
   function ports(id, b, way) {
-    const il = Math.floor((b.x - RM - ox) / RG), ir = Math.ceil((b.x + b.w + RM - ox) / RG);
-    const jt = Math.floor((b.y - RM - oy) / RG), jb = Math.ceil((b.y + b.h + RM - oy) / RG);
-    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, ic = Math.round((cx - ox) / RG), jc = Math.round((cy - oy) / RG);
+    const il = lineTo(xi, Math.floor((b.x - RM - ox) / RG)), ir = lineFrom(xi, Math.ceil((b.x + b.w + RM - ox) / RG));
+    const jt = lineTo(yi, Math.floor((b.y - RM - oy) / RG)), jb = lineFrom(yi, Math.ceil((b.y + b.h + RM - oy) / RG));
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2, ic = xi[Math.round((cx - ox) / RG)], jc = yi[Math.round((cy - oy) / RG)];
     return [{ i: ir, j: jc, d: 0, sx: b.x + b.w, sy: cy }, { i: ic, j: jb, d: 1, sx: cx, sy: b.y + b.h }, { i: il, j: jc, d: 2, sx: b.x, sy: cy }, { i: ic, j: jt, d: 3, sx: cx, sy: b.y }]
       .filter(p => p.i >= 0 && p.j >= 0 && p.i < C && p.j < R && !blocked[p.j * C + p.i])
-      .map(p => { const u = portUse.get(id + "|" + p.d), cell = p.j * C + p.i; return { ...p, cell, cost: (u && u !== way ? OPP : 0) + (!u && (useH[cell] || useV[cell]) ? CROSS : 0) }; });
+      .map(p => { const u = portUse.get(id + "|" + p.d), cell = p.j * C + p.i; return { ...p, cell, free: u ? 0 : STUB, cost: (u && u !== way ? OPP : 0) + (!u && (useH[cell] || useV[cell]) ? CROSS : 0) }; });
   }
+  // The longest stretch a laid route has to itself: from cell lo to cell hi.
+  function alone(Q) {
+    const c = Q.cells, at = Q.at; let lo = 0, hi = 0, a = 0;
+    for (let k = 1; k < c.length; k++) { if (segN[segOf(c[k - 1], c[k])] > 1) a = k; else if (at[k] - at[a] > at[hi] - at[lo]) { lo = a; hi = k; } }
+    return { lo, hi };
+  }
+  const price = own => (own >= OWN ? 0 : own > 0 ? (OWN - own) * SHORT : HIDDEN);
   let stamp = RT.stamp;
   /* One stretch: from the seeds ({ s: grid point * 4 + direction, cost, cells
-     so far, start, own }) to the block's ports and its arrows' lines, or to
+     so far, start, own, free: px it has to itself so far }) to the block's ports and its arrows' lines, or to
      one grid point (`stop`), where the best way in from each side is returned
      so the next stretch can turn as little as possible. */
   function stretch(seeds, goal, stop) {
@@ -330,16 +447,18 @@ function routeAll(edges, bx, base, budget) {
     let popF = 0, popS = 0;
     const pop = () => { popF = hf[0]; popS = hs[0]; hn--; if (hn) { const f = hf[hn], s = hs[hn]; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k, mf = f; if (l < hn && hf[l] < mf) { m = l; mf = hf[l]; } if (r < hn && hf[r] < mf) m = r; if (m === k) break; hf[k] = hf[m]; hs[k] = hs[m]; k = m; } hf[k] = f; hs[k] = s; } };
     let tx0, tx1, ty0, ty1;
-    if (goal) { const b = goal.b; tx0 = (b.x - RM - ox) / RG; tx1 = (b.x + b.w + RM - ox) / RG; ty0 = (b.y - RM - oy) / RG; ty1 = (b.y + b.h + RM - oy) / RG; }
-    else { tx0 = tx1 = stop % C; ty0 = ty1 = (stop / C) | 0; }
-    const hh = p => { const i = p % C, j = (p / C) | 0; return (Math.max(0, tx0 - i, i - tx1) + Math.max(0, ty0 - j, j - ty1)) * RG; };
+    if (goal) { const b = goal.b; tx0 = b.x - RM; tx1 = b.x + b.w + RM; ty0 = b.y - RM; ty1 = b.y + b.h + RM; }
+    else { tx0 = tx1 = xs[stop % C]; ty0 = ty1 = ys[(stop / C) | 0]; }
+    const hh = p => { const x = xs[p % C], y = ys[(p / C) | 0]; return Math.max(0, tx0 - x, x - tx1) + Math.max(0, ty0 - y, y - ty1); };
     const set = (s, v, f) => { if (seen[s] !== stamp || v < g[s]) { seen[s] = stamp; g[s] = v; from[s] = f; push(v + hh((s / 4) | 0), s); return true; } return false; };
     const root = new Map();
     for (const q of seeds) if (set(q.s, q.cost, -1)) root.set(q.s, q);
+    // The px of its own an arrow has had by the time it gets to s, up to OWN.
+    const ownTo = (s, l) => { let r = s; while (l < OWN && from[r] >= 0) { const p = (r / 4) | 0, u = (from[r] / 4) | 0; if (!segN[segOf(u, p)]) l += gap(u, p); r = from[r]; } return l >= OWN ? OWN : Math.min(OWN, l + root.get(r).free); };
     const goals = goal ? goal.ports : new Map(), joins = goal ? goal.joins : new Map();
     const found = [];
-    let best = null, bestCost = Infinity, n = 0;
-    while (hn && n++ < 400000) {
+    let best = null, bestCost = Infinity;
+    while (hn) {
       pop(); const f = popF, s = popS;
       if (f >= bestCost) break;
       if (found.length && f > found[0].cost + 3 * BEND) break;
@@ -347,8 +466,8 @@ function routeAll(edges, bx, base, budget) {
       const p = (s / 4) | 0, d = s & 3;
       if (!goal && p === stop) { if (!found.some(x => x.s === s)) { found.push({ s, cost: g[s] }); if (found.length === 4) break; } continue; }
       const t = goals.get(p);
-      if (t && d !== t.d) { const c = g[s] + t.cost + (d === (t.d + 2) % 4 ? 0 : BEND); if (c < bestCost) { bestCost = c; best = { s, end: t }; } }
-      if (from[s] === -1) { const jn = joins.get(p); if (jn) for (const o of jn) if (d !== (o.d + 2) % 4) { const c = g[s] + o.rem + (d === o.d ? 0 : BEND); if (c < bestCost) { bestCost = c; best = { s, join: o }; } } }
+      if (t && d !== t.d) { let c = g[s] + t.cost + (d === (t.d + 2) % 4 ? 0 : BEND); if (c < bestCost && (c += price(ownTo(s, t.free))) < bestCost) { bestCost = c; best = { s, end: t }; } }
+      if (from[s] === -1) { const jn = joins.get(p); if (jn) for (const o of jn) if (d !== (o.d + 2) % 4) { let c = g[s] + o.rem + (d === o.d ? 0 : BEND); if (c < bestCost && (c += price(ownTo(s, 0))) < bestCost) { bestCost = c; best = { s, join: o }; } } }
       const i = p % C, j = (p / C) | 0;
       for (let nd = 0; nd < 4; nd++) {
         if (nd === (d + 2) % 4) continue;
@@ -356,12 +475,13 @@ function routeAll(edges, bx, base, budget) {
         if (ni < 0 || nj < 0 || ni >= C || nj >= R) continue;
         const q = p + STEP[nd];
         if (blocked[q]) continue;
-        const step = g[s] + RG + (nd !== d ? BEND : 0);
+        const far = nd === 0 ? xs[ni] - xs[i] : nd === 2 ? xs[i] - xs[ni] : nd === 1 ? ys[nj] - ys[j] : ys[j] - ys[nj];
+        const step = g[s] + far + (nd !== d ? BEND : 0);
         // Running into a line that already goes to the same block: the rest of the way is that line's.
         const jn = joins.get(q);
-        if (jn && !segF[segOf(p, q)]) for (const o of jn) if (nd !== (o.d + 2) % 4) { const c = step + o.rem + (nd === o.d ? 0 : BEND); if (c < bestCost) { bestCost = c; best = { s, q, join: o }; } }
+        if (jn && !segF[segOf(p, q)]) for (const o of jn) if (nd !== (o.d + 2) % 4) { let c = step + o.rem + (nd === o.d ? 0 : BEND); if (c < bestCost && (c += price(ownTo(s, far))) < bestCost) { bestCost = c; best = { s, q, join: o }; } }
         const horiz = nd % 2 === 0, same = horiz ? useH[q] : useV[q], other = horiz ? useV[q] : useH[q];
-        let c = step + (same ? OVER : 0) + (other ? CROSS : 0);
+        let c = step + (same ? OVER * Math.min(4, far / RG) : 0) + (other ? CROSS : 0);
         // keep a little air between neighbouring lines
         const side1 = horiz ? q - C : q - 1, side2 = horiz ? q + C : q + 1;
         if ((horiz ? useH[side1] || useH[side2] : useV[side1] || useV[side2])) c += NEAR;
@@ -369,7 +489,7 @@ function routeAll(edges, bx, base, budget) {
       }
     }
     const trace = s => { const back = []; let r = s; for (; from[r] >= 0; r = from[r]) back.push((r / 4) | 0); const q = root.get(r); return { cells: q.cells.concat(back.reverse()), start: q.start, own: q.own }; };
-    if (!goal) return found.map(x => ({ s: x.s, cost: x.cost, ...trace(x.s) }));
+    if (!goal) return found.map(x => ({ s: x.s, cost: x.cost, free: ownTo(x.s, 0), ...trace(x.s) }));
     if (!best) return null;
     const r = trace(best.s);
     if (best.q != null) r.cells.push(best.q);
@@ -381,16 +501,17 @@ function routeAll(edges, bx, base, budget) {
   function search(e, a, b) {
     const A = num.get(e.from), B = num.get(e.to);
     // Out: from the four edges, or branching off a line that already leaves this block.
-    let seeds = ports(e.from, a, "out").map(p => ({ s: p.cell * 4 + p.d, cost: p.cost, cells: [p.cell], start: p, own: 0 }));
+    let seeds = ports(e.from, a, "out").map(p => ({ s: p.cell * 4 + p.d, cost: p.cost, cells: [p.cell], start: p, own: 0, free: p.free }));
     for (const Q of outOf.get(e.from) || []) {
+      const { lo, hi } = alone(Q);
       for (let k = 1; k < Q.cells.length - 1; k++) {
-        if (segF[segOf(Q.cells[k - 1], Q.cells[k])] !== A) break;
-        seeds.push({ s: Q.cells[k] * 4 + dirOf(Q.cells[k - 1], Q.cells[k]), cost: k * RG, cells: Q.cells.slice(0, k + 1), start: Q.start, own: k });
+        if (segF[segOf(Q.cells[k - 1], Q.cells[k])] !== A || (k > lo && Q.at[hi] - Q.at[k] < OWN)) break;
+        seeds.push({ s: Q.cells[k] * 4 + dirOf(Q.cells[k - 1], Q.cells[k]), cost: Q.at[k], cells: Q.cells.slice(0, k + 1), start: Q.start, own: k, free: 0 });
       }
     }
     if (!seeds.length) return null;
     for (const [x, y] of e.via || []) {
-      const i = Math.round((x - ox) / RG), j = Math.round((y - oy) / RG), cell = j * C + i;
+      const i = xi[Math.round((x - ox) / RG)], j = yi[Math.round((y - oy) / RG)], cell = j * C + i;
       if (blocked[cell]) continue;
       const on = stretch(seeds, null, cell);
       if (on.length) seeds = on;
@@ -398,10 +519,10 @@ function routeAll(edges, bx, base, budget) {
     // In: to the four edges, or into a line that already arrives at this block.
     const gp = ports(e.to, b, "in"), goals = new Map(gp.map(p => [p.cell, p])), joins = new Map();
     for (const Q of into.get(e.to) || []) {
-      const m = Q.cells.length - 1;
+      const m = Q.cells.length - 1, { lo, hi } = alone(Q);
       for (let k = m; k >= 1; k--) {
-        if (k < m && segT[segOf(Q.cells[k], Q.cells[k + 1])] !== B) break;
-        const o = { Q, k, rem: (m - k) * RG, d: k === m ? (Q.end.d + 2) % 4 : dirOf(Q.cells[k], Q.cells[k + 1]) };
+        if (k < m && (segT[segOf(Q.cells[k], Q.cells[k + 1])] !== B || (k < hi && Q.at[k] - Q.at[lo] < OWN))) break;
+        const o = { Q, k, rem: Q.at[m] - Q.at[k], d: k === m ? (Q.end.d + 2) % 4 : dirOf(Q.cells[k], Q.cells[k + 1]) };
         const l = joins.get(Q.cells[k]); if (l) { if (!l.some(v => v.d === o.d)) l.push(o); } else joins.set(Q.cells[k], [o]);
       }
     }
@@ -410,9 +531,11 @@ function routeAll(edges, bx, base, budget) {
   // Puts a route on the grids, for the ones after it to keep off, join or branch from.
   function lay(e, Q) {
     const c = Q.cells, A = num.get(e.from), B = num.get(e.to);
+    Q.at = [0];   // px along it to each of its grid points
     for (let k = 1; k < c.length; k++) {
+      Q.at.push(Q.at[k - 1] + gap(c[k - 1], c[k]));
       const h = Math.abs(c[k] - c[k - 1]) === 1, u = h ? useH : useV, s = segOf(c[k - 1], c[k]);
-      u[c[k - 1]] = u[c[k]] = 1;
+      u[c[k - 1]] = u[c[k]] = 1; segN[s]++;
       segF[s] = segF[s] && segF[s] !== A ? -1 : A; segT[s] = segT[s] && segT[s] !== B ? -1 : B;
     }
     (Q.start.d % 2 ? useV : useH)[c[0]] = 1; (Q.end.d % 2 ? useV : useH)[c[c.length - 1]] = 1;
@@ -420,7 +543,7 @@ function routeAll(edges, bx, base, budget) {
     const add = (m, id) => { const l = m.get(id); if (l) l.push(Q); else m.set(id, [Q]); };
     add(outOf, e.from); add(into, e.to);
   }
-  const out = new Map(), cache = new Map(), todo = [];
+  const out = new Map(), cache = new Map(), todo = [], laid = new Map();
   // Routes kept from base: same ends, every grid point still on the grid and clear of every block.
   for (const e of edges) {
     const a = bx.get(e.from), b = bx.get(e.to), sig = sigOf(a, b, e), old = base && base.get(e.id);
@@ -428,12 +551,15 @@ function routeAll(edges, bx, base, budget) {
     if (old && old.sig === sig) {
       cells = [];
       for (let k = 0; k < old.cells.length; k += 2) {
-        const i = (old.cells[k] - ox) / RG, j = (old.cells[k + 1] - oy) / RG;
-        if (i < 0 || j < 0 || i >= C || j >= R || blocked[j * C + i]) { cells = null; break; }
+        const u = (old.cells[k] - ox) / RG, v = (old.cells[k + 1] - oy) / RG;
+        if (u < 0 || v < 0 || u >= xi.length || v >= yi.length) { cells = null; break; }
+        const i = xi[u], j = yi[v];
+        if (i < 0 || j < 0) continue;   // between two lines of a big map's grid
+        if (blocked[j * C + i]) { cells = null; break; }
         cells.push(j * C + i);
       }
     }
-    if (cells) { lay(e, { cells, start: old.start, end: old.end }); out.set(e.id, old.P); cache.set(e.id, old); }
+    if (cells) { const Q = { cells, start: old.start, end: old.end }; lay(e, Q); laid.set(e, Q); out.set(e.id, old.P); cache.set(e.id, old); }
     else todo.push({ e, a, b, sig, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y), old: old && old.sig === sig ? old : null });
   }
   // Those dragged into place first, then the shortest; in a drag's frame, the moved ones before any they now cross.
@@ -442,11 +568,29 @@ function routeAll(edges, bx, base, budget) {
   for (const { e, a, b, sig, old } of todo) {
     if (budget != null && performance.now() - t0 > budget) { if (old) out.set(e.id, old.P); continue; }
     const r = search(e, a, b);
-    if (!r) continue;
-    lay(e, r);
-    const xy = p => ({ x: ox + (p % C) * RG, y: oy + ((p / C) | 0) * RG });
+    if (r) { lay(e, r); keep(e, sig, r); }
+  }
+  /* The few still left with nothing of their own, on a crowded map: each is
+     taken off and routed once more, now that the others are down. */
+  if (budget == null) for (const [e, Q] of [...laid]) {
+    const c = Q.cells, { lo, hi } = alone(Q);
+    if (hi > lo || c.length < 4) continue;
+    for (let k = 1; k < c.length; k++) segN[segOf(c[k - 1], c[k])]--;
+    for (const l of [outOf.get(e.from), into.get(e.to)]) l.splice(l.indexOf(Q), 1);
+    const a = bx.get(e.from), b = bx.get(e.to), r = search(e, a, b);
+    lay(e, r || Q);
+    if (r) keep(e, sigOf(a, b, e), r);
+  }
+  return { P: out, cache };
+  function keep(e, sig, r) {
+    laid.set(e, r);
+    const xy = p => ({ x: xs[p % C], y: ys[(p / C) | 0] });
     const cells = [];
-    for (const p of r.cells) cells.push(ox + (p % C) * RG, oy + ((p / C) | 0) * RG);
+    for (const p of r.cells) {
+      const q = xy(p);   // every RG px along the line, however far apart the grid's lines are
+      for (let n = cells.length, x = cells[n - 2], y = cells[n - 1]; n && Math.abs(q.x - x) + Math.abs(q.y - y) > RG;) cells.push(x += Math.sign(q.x - x) * RG, y += Math.sign(q.y - y) * RG);
+      cells.push(q.x, q.y);
+    }
     const end = { x: r.end.sx, y: r.end.sy };
     if (r.end.d === 0) end.x += 3; else if (r.end.d === 2) end.x -= 3; else if (r.end.d === 1) end.y += 3; else end.y -= 3;
     const first = { x: r.start.sx, y: r.start.sy };
@@ -459,7 +603,6 @@ function routeAll(edges, bx, base, budget) {
     out.set(e.id, P);
     cache.set(e.id, { sig, cells, start: r.start, end: r.end, P });
   }
-  return { P: out, cache };
 }
 // A line's corners only: the points along a straight run left out.
 function corners(raw) {
@@ -589,6 +732,10 @@ function field(label, key, n, kind) {
 }
 function panel() {
   if (panelSkip) return;
+  drawPanel();
+  if (viewOnly) side.querySelectorAll("input,textarea,button:not([data-go],[data-edge],#copyMap)").forEach(el => { el.disabled = true; });
+}
+function drawPanel() {
   linkSets();
   if (!map) { side.innerHTML = `<h2>No map open</h2><p>Make a map with <b>New map</b>.</p>`; return; }
   const one = sel.size === 1 ? nodeById([...sel][0]) : null;
@@ -788,7 +935,7 @@ document.addEventListener("focusin", e => { if (!$("dlg").hidden && !$("dlg").co
 function toWorld(cx, cy) { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
 const snapv = v => Math.round(v / GRID) * GRID;
 function addNode(type, at) {
-  if (!map) return null;
+  if (!map || viewOnly) return null;
   remember();
   let p = at;
   if (!p) { const r = stage.getBoundingClientRect(); p = toWorld(r.left + r.width / 2, r.top + r.height / 2); p.x -= W / 2; p.y -= 40;
@@ -801,14 +948,14 @@ function addNode(type, at) {
   return n;
 }
 function delSel() {
-  if (!sel.size) return;
+  if (!sel.size || viewOnly) return;
   remember();
   map.nodes = map.nodes.filter(n => !sel.has(n.id));
   map.edges = map.edges.filter(e => !sel.has(e.from) && !sel.has(e.to));
   sel.clear(); render(); save();
 }
 function dupSel() {
-  if (!sel.size) return;
+  if (!sel.size || viewOnly) return;
   remember();
   const ids = new Map();
   const ns = map.nodes.filter(n => sel.has(n.id)).map(n => { const c = { ...n, id: uid("n"), x: n.x + 40, y: n.y + 40 }; ids.set(n.id, c.id); return c; });
@@ -827,7 +974,19 @@ function focusNode(id) {
   view.x = r.width / 2 - (n.x + W / 2) * view.z; view.y = r.height / 2 - (n.y + 50) * view.z;
   applyView(); sel = new Set([id]); selEdge = null; render();
 }
+/* Nothing can be measured while the section is hidden (18 Dec 2026, the bug
+   scan): a map that arrived then was fitted to no width, and its arrows went
+   through blocks of no height. Both are done again once it can be seen. */
+let fitMissed = false;
+function measureAgain() {
+  if (!map || !stage.clientWidth) return;
+  if ([...els.values()].some(el => !el._tall)) renderKeepPanel();
+  if (fitMissed) fit();
+}
+addEventListener("resize", measureAgain);
 function fit() {
+  fitMissed = !stage.clientWidth;
+  if (fitMissed) return;
   if (!map || !map.nodes.length) { view = { x: 60, y: 40, z: 1 }; applyView(); return; }
   const r = stage.getBoundingClientRect();
   const bs = map.nodes.map(n => box(n.id, n));
@@ -844,7 +1003,7 @@ function zoomAt(f, cx, cy) {
   applyView();
 }
 function arrange() {
-  if (!map || !map.nodes.length) return;
+  if (!map || !map.nodes.length || viewOnly) return;
   remember();
   const flow = map.nodes.filter(n => n.type !== "note" && map.edges.some(e => e.from === n.id || e.to === n.id));
   const loneNodes = map.nodes.filter(n => !flow.includes(n));
@@ -887,30 +1046,46 @@ const viasWithin = ids => map.edges.filter(e => e.via && ids.has(e.from) && ids.
 
 // ---- pointer handling
 let drag = null;
+/* Only the pointer that began a drag moves or ends it (18 Dec 2026, the bug
+   scan): a second finger took the drag over, and what it had moved wasn't
+   saved. A drag whose pointer is no longer held missed its end: finished here. */
 stage.addEventListener("pointerdown", e => {
   if (!map || e.button > 0) return;
+  if (e.target.closest("#zoom")) return;   // its buttons: holding the pointer here sent their clicks to the stage
+  if (drag) {
+    let held = false;
+    try { held = drag.pid !== e.pointerId && stage.hasPointerCapture(drag.pid); } catch (er) {}
+    if (held || !e.isPrimary) return;
+    dropDrag();
+  }
+  dragStart(e);
+  if (drag) drag.pid = e.pointerId;
+});
+function dragStart(e) {
   const h = e.target.closest("[data-h]"), nodeEl = e.target.closest(".node"), edgeG = e.target.closest("g[data-e]");
   try { stage.setPointerCapture(e.pointerId); } catch (er) {}
-  if (h && nodeEl) { drag = { kind: "link", from: nodeEl.dataset.id }; return; }
+  if (h && nodeEl && !viewOnly) { drag = { kind: "link", from: nodeEl.dataset.id }; return; }
   if (nodeEl) {
     const id = nodeEl.dataset.id;
     if (e.shiftKey) { sel.has(id) ? sel.delete(id) : sel.add(id); selEdge = null; render(); drag = null; return; }
     if (!sel.has(id)) { sel = new Set([id]); selEdge = null; render(); }
+    if (viewOnly) return;
     const start = toWorld(e.clientX, e.clientY);
     drag = { kind: "move", start, orig: map.nodes.filter(n => sel.has(n.id)).map(n => [n, n.x, n.y]), moved: false, vias: viasWithin(sel), check: e.target.closest("[data-check]") ? id : null };
     return;
   }
   if (edgeG) {
     const id = edgeG.dataset.e; sel.clear(); selEdge = id; render();
+    if (viewOnly) return;
     drag = { kind: "bend", id, start: toWorld(e.clientX, e.clientY), moved: false };
     return;
   }
   if (e.shiftKey) { drag = { kind: "lasso", sx: e.clientX, sy: e.clientY }; return; }
   drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
   stage.classList.add("panning");
-});
+}
 stage.addEventListener("pointermove", e => {
-  if (!drag) return;
+  if (!drag || e.pointerId !== drag.pid) return;
   if (drag.kind === "pan") {
     const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
@@ -929,6 +1104,8 @@ stage.addEventListener("pointermove", e => {
     if (!drag.moved) {
       if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < 5 / view.z) return;
       const ed = map.edges.find(x => x.id === drag.id); if (!ed) { drag = null; return; }
+      // A loose curve has no route to bend, and points put on it were saved but never shown (18 Dec 2026, the bug scan).
+      if (!routedNow || !routedNow.get(ed.id)) { drag = null; setSaved(routedNow ? "That arrow has no clear way round the blocks, so it can't be bent" : "The blocks are too far apart for arrows to be bent"); return; }
       Object.assign(drag, bendStart(ed, drag.start), { snap: snap() });
       if (drag.before.length + drag.after.length >= MAX_VIA) { drag = null; setSaved("That arrow has as many bends as it can hold"); return; }
       drag.moved = true; stage.classList.add("bending");
@@ -946,7 +1123,7 @@ stage.addEventListener("pointermove", e => {
   }
 });
 stage.addEventListener("pointerup", e => {
-  if (!drag) return;
+  if (!drag || e.pointerId !== drag.pid) return;
   const d = drag; drag = null;
   stage.classList.remove("panning", "bending");
   if (d.kind === "pan" && !d.moved) { if (sel.size || selEdge) { sel.clear(); selEdge = null; render(); } }
@@ -957,7 +1134,8 @@ stage.addEventListener("pointerup", e => {
     $("temp").setAttribute("d", "");
     const under = document.elementFromPoint(e.clientX, e.clientY), target = under && under.closest(".node");
     if (target && target.dataset.id !== d.from) { remember(); link(d.from, target.dataset.id); render(); save(); }
-    else if (!target) {
+    // On the canvas only: let go over the side panel or the toolbar, it added a block out of sight (18 Dec 2026).
+    else if (!target && under && stage.contains(under) && !under.closest("#zoom")) {
       const p = toWorld(e.clientX, e.clientY);
       const src = nodeById(d.from);
       const n = addNode("chain", { x: p.x - W / 2, y: p.y - 20 });
@@ -972,9 +1150,11 @@ stage.addEventListener("pointerup", e => {
     }
   }
 });
-stage.addEventListener("pointercancel", () => { const d = drag; drag = null; if (d && (d.bent || (d.kind === "move" && d.moved))) { if (d.bent) { undo.push(d.snap); redo = []; btns(); } render(); save(); } stage.classList.remove("panning", "bending"); $("temp").setAttribute("d", ""); $("lasso").style.display = "none"; });
+stage.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.pid) dropDrag(); });
+// Ends a drag where it stands: a move or a bend is kept, anything else is let go.
+function dropDrag() { const d = drag; drag = null; if (d && (d.bent || (d.kind === "move" && d.moved))) { if (d.bent) { undo.push(d.snap); redo = []; btns(); } render(); save(); } stage.classList.remove("panning", "bending"); $("temp").setAttribute("d", ""); $("lasso").style.display = "none"; }
 stage.addEventListener("dblclick", e => {
-  if (!map) return;
+  if (!map || viewOnly) return;
   // What is under the pointer, not e.target: the stage holds the pointer from the press, so the event is the stage's.
   const under = document.elementFromPoint(e.clientX, e.clientY) || e.target;
   if (!stage.contains(under) || under.closest("#zoom") || under.closest("[data-check]")) return;
@@ -1007,17 +1187,18 @@ addEventListener("keydown", e => {
     }
     return;
   }
+  if (e.key === "Escape" && drag && drag.kind === "link") { e.preventDefault(); dropDrag(); return; }
   const typing = e.target.matches("input,textarea,select");
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
   if (mod && e.key.toLowerCase() === "y" && !typing) { e.preventDefault(); doRedo(); return; }
   if (typing) { if (e.key === "Escape") e.target.blur(); return; }
   if (!map) return;
-  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); if (sel.size) delSel(); else if (selEdge) { remember(); map.edges = map.edges.filter(x => x.id !== selEdge); selEdge = null; render(); save(); } }
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); if (sel.size) delSel(); else if (selEdge && !viewOnly) { remember(); map.edges = map.edges.filter(x => x.id !== selEdge); selEdge = null; render(); save(); } }
   else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); dupSel(); }
   else if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); sel = new Set(map.nodes.map(n => n.id)); render(); }
   else if (e.key === "Escape") { sel.clear(); selEdge = null; render(); }
-  else if (e.key.startsWith("Arrow") && sel.size) {
+  else if (e.key.startsWith("Arrow") && sel.size && !viewOnly) {
     e.preventDefault(); remember();
     const s = e.shiftKey ? GRID * 5 : GRID, d = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
     map.nodes.forEach(n => { if (sel.has(n.id)) { n.x += d[0]; n.y += d[1]; } });
@@ -1057,15 +1238,15 @@ async function leave() {
   clearTimeout(saveT);
   if (dirty || saving) { setSaved("Saving…"); await flush(); }
   await saved();
-  return !dirty;
+  return !dirty || !!(refused && refused.status === 403);   // an account that may not save isn't kept here by what it can't save
 }
 async function switchMap(fn) {
   if (switching) return;
   switching = true; $("mapSel").disabled = true; $("newMap").disabled = true;
   try {
-    if (!(await leave())) { setSaved(authWait ? "Sign in again first: this map isn't saved yet" : "This map isn't saved yet, so it stays open"); return; }
+    if (!(await leave())) { setSaved(authWait ? "Sign in again first: this map isn't saved yet" : refused ? refused.message : "This map isn't saved yet, so it stays open"); return; }
     await fn();
-  } finally { switching = false; $("newMap").disabled = false; fillMaps(); }
+  } finally { switching = false; $("newMap").disabled = viewOnly; fillMaps(); }
 }
 
 function fillMaps() {
@@ -1093,15 +1274,15 @@ async function openMap(id) {
   open(id, m); setSaved("Saved");
   return true;
 }
-function open(id, m) {
+function open(id, m, keepView) {
   if (!m) return;
   mapId = id;
   map = { title: m.title || "Untitled map", nodes: (m.nodes || []).map(clean).filter(Boolean), edges: (m.edges || []).filter(e => e && e.from && e.to).map(e => ({ id: String(e.id || uid("e")), from: String(e.from), to: String(e.to), label: String(e.label || ""), ...viaOf(e) })) };
   lastRev = m.rev || null;
-  dirty = false; clearTimeout(saveT);
+  dirty = false; clearTimeout(saveT); refused = null; lost = [];
   sel.clear(); selEdge = null; undo = []; redo = []; btns();
   try { localStorage.setItem(LS + ".open", id); } catch (e) {}
-  resetRoutes(); render(); requestAnimationFrame(fit); fillMaps();
+  resetRoutes(); render(); if (!keepView) requestAnimationFrame(fit); fillMaps();
 }
 async function deleteMap() {
   if (switching || !mapId) return;
@@ -1120,7 +1301,7 @@ async function deleteMap() {
     render();
     const next = Object.keys(maps)[0];
     if (!next || !(await openMap(next))) { render(); showNone(); }
-  } finally { switching = false; $("newMap").disabled = false; fillMaps(); }
+  } finally { switching = false; $("newMap").disabled = viewOnly; fillMaps(); }
 }
 function showNone() {
   if (map) return;
@@ -1178,7 +1359,7 @@ async function pull(force) {
         try { full = await fetchMap(id); } catch (e) { return; }
         if (id !== mapId || !(force || idle())) return;
         maps[id] = meta(full);
-        const keep = { ...view }; open(id, full); view = keep; applyView();
+        open(id, full, true);   // not fitted: the view stays where it was (18 Dec 2026, the bug scan)
       }
     } else if (!mine && force && id) {
       delete maps[id]; map = null; mapId = null; dirty = false; render();
@@ -1197,7 +1378,7 @@ async function pull(force) {
 const section = (() => { try { return window.frameElement ? window.frameElement.closest(".admin-panel") : null; } catch (e) { return null; } })();
 const shown = () => !document.hidden && !(section && section.closest("[hidden]"));
 function onShownChange() {
-  if (shown()) pull(false);
+  if (shown()) { requestAnimationFrame(measureAgain); pull(false); }
   else if (dirty) flush();
 }
 applyView(); btns(); render();
@@ -1207,6 +1388,8 @@ setSaved("");
     $("empty").innerHTML = `<div><b>Open this from the Warren</b>Flowcharts lives in the Warren's Flowcharts section, which signs it in.</div>`;
     return;
   }
+  roleSeen();
+  try { new (host.MutationObserver || MutationObserver)(roleSeen).observe(host.document.body, { attributes: true, attributeFilter: ["class"] }); } catch (e) {}
   try { await took(await fetchList()); if (map) setSaved("Saved"); setTimeout(() => { if (map) fit(); }, 300); }
   catch (e) { lockOutOn(e); $("empty").innerHTML = `<div><b>Couldn't load your maps</b>${esc(e.message || "")}</div>`; return; }
   setInterval(() => { if (shown()) pull(false); }, 30000);

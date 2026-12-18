@@ -119,6 +119,8 @@
                 off = !off;
                 try { if (off) localStorage.setItem(RAIL, "1"); else localStorage.removeItem(RAIL); } catch (e) { /* this visit only */ }
                 drawRail();
+                // What is sized to the page (the Hallway log's map, the Origins News preview) only listens for this (18 Dec 2026, the bug scan).
+                window.dispatchEvent(new Event("resize"));
             });
             if (content) new MutationObserver(drawRail).observe(content, { attributes: true, attributeFilter: ["style"] });
             drawRail();

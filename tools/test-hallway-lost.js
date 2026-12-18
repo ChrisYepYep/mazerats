@@ -167,6 +167,16 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     /* (29 Nov launch scan, his approvals) */
     { const prog = id => store.hallway_progress.find(x => x.playerId === id), seenOf = id => store.hallway_lost_seen.find(x => x.playerId === id);
       players.h1 = { nick: "Hinty" }; players.g1 = { nick: "Guesty" }; players.g2 = { nick: "Other" };
+      /* (18 Dec 2026, the bug scan) signed in with no nickname: every hand-in goes on the account's record, the board row stays the Visitor's, and a
+         nickname chosen later counts nothing twice. Signed out, no account's record is touched */
+      { players.n1 = { nick: "" }; me = { id: "n1" }; net = "netN"; let v, pts = 0;
+        for (let i = 0; i < 3; i++) { r = await call("POST", { act: "start", v }); v = r.body.v || v; clock += 30e3; const o = r.body, open = store.hallway_lost_open.find(x => x.playerId === "visitor:" + readV(v)); clock = Math.max(clock, open.t0 + 60e3);
+            r = await call("POST", { act: "found", k: o.k, at: { level: o.spot.level, x: o.spot.x, y: o.spot.y }, v }); assert.equal(r.status, 200); pts += r.body.points; }
+        assert.equal(prog("n1").lost.streak, 3, "all three on the account"); assert.equal(prog("n1").lost.points, pts); assert.ok(prog("n1").lost.best > 0);
+        assert.equal(prog("visitor:" + readV(v)), undefined); assert.ok(!store.hallway_lost.some(x => x.playerId === "n1"), "the board row is the Visitor's"); assert.equal(store.hallway_lost.find(x => x.playerId === "visitor:" + readV(v)).finds, 3);
+        players.n1.nick = "Named"; r = await call("POST", { act: "start", v }); assert.equal(r.body.name, "Named"); assert.equal(prog("n1").lost.streak, 3, "a nickname adds nothing"); assert.equal(prog("n1").lost.points, pts); assert.equal(seenOf("n1").ks.length, 3, "what was found comes along");
+        r = await findIt(r.body, { v }); assert.equal(r.status, 200); assert.equal(prog("n1").lost.streak, 4, "then one more, once");
+        const before = store.hallway_progress.length; me = null; net = "netO"; r = await call("POST", { act: "start" }); clock += 70e3; r = await findIt(r.body, { v: r.body.v }); assert.equal(r.status, 200); assert.equal(store.hallway_progress.length, before, "signed out: nobody's record"); }
       /* a clue asked for after leaving, or after the clock ran out, isn't counted; taken up again, it is */
       me = { id: "h1" }; r = await call("POST", { act: "start" }); const hs = r.body; await call("POST", { act: "cancel" });
       r = await call("POST", { act: "hint" }); assert.equal(r.status, 409, "no clue counted on a search left"); assert.equal(store.hallway_lost_open.find(x => x.playerId === "h1").hints, 0);

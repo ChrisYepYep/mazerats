@@ -49,6 +49,17 @@ const DRAFT_MS = 2 * 60 * 60 * 1000;
 // Albums one sender, and one network, may have on the way at once.
 const DRAFTS_MINE = 4;
 const DRAFTS_NET = 12;
+/* Past those, a new one takes the place of an old one (18 Dec 2026, the bug
+   scan; makeRoom). Signed out, somebody else's on the same address only once
+   nothing has been heard of it for this long: a picture has five minutes to
+   arrive (js/api.js uploadTimeout) and the console tries it again. */
+const QUIET_MS = 10 * 60 * 1000;
+// Their own need only not be this moment's: several started at once keep to the limit.
+const OWN_QUIET_MS = 5 * 1000;
+// Longer than a function may run: a finish begun this long ago isn't running.
+const FINISH_MS = 60 * 1000;
+// Replaced drafts one sender may leave for the sweep, within DRAFT_MS.
+const DROPPED_MAX = 40;
 /* Forty pictures at the 4MB limit is 160MB, and an entrant has two goes at an
    event. The site's own ceiling is what a whole launch night could send:
    40GB since 16 Dec 2026 (the stress test), as 500 entrants of forty
@@ -76,6 +87,46 @@ function ensureIndexes(db) {
 
 // ------------------------------------------------------------------ sending
 
+/* ROOM FOR ONE MORE (18 Dec 2026, the bug scan): four sends that failed and
+   were begun again locked an entrant out for up to two hours. The sender's
+   own draft heard from longest ago is replaced; signed out, "own" is the same
+   Habbo name on the address, and then any signed-out one gone quiet. True
+   once fewer than `limit` of the `rows` are open. */
+async function makeRoom(db, rows, limit, owns, quiet) {
+    const heard = d => new Date(d.touchedAt || d.createdAt).getTime();
+    const oldest = rows.slice().sort((a, b) => heard(a) - heard(b));
+    const silent = (d, ms) => Date.now() - heard(d) > ms;
+    const mayGo = oldest.filter(d => owns(d) && silent(d, OWN_QUIET_MS)).concat(oldest.filter(d => !owns(d) && quiet(d) && silent(d, QUIET_MS)));
+    let over = rows.length - limit + 1;
+    for (const d of mayGo) {
+        if (over <= 0) break;
+        if (await drop(db, d)) over--;
+    }
+    return over <= 0;
+}
+
+/* One unfinished draft given up: marked first, so nothing more is taken for
+   it and it can't be finished (finish claims the same way), then its pictures
+   deleted. The row stays for the hourly sweep, which deletes them again: a
+   picture being stored at this moment would outlive it. The day's bytes it
+   used stay counted, as they do for a draft the sweep takes, so starting over
+   is no way round the ceilings. */
+async function drop(db, d) {
+    const drafts = db.collection(A.DRAFTS);
+    // Made an entry, and only the draft's own `done` was missed.
+    if (await db.collection(E.COLLECTION).findOne({ id: d.id }, { projection: { _id: 0, id: 1 } })) {
+        await drafts.updateOne({ id: d.id }, { $set: { done: true } });
+        return true;
+    }
+    const res = await drafts.updateOne({
+        id: d.id, done: { $exists: false }, dropped: { $exists: false },
+        $or: [{ finishing: { $exists: false } }, { finishing: { $lt: new Date(Date.now() - FINISH_MS) } }]
+    }, { $set: { dropped: true } });
+    if (!res.matchedCount) return false;
+    try { await A.deletePictures(imagesStore(), d.id, d.count); } catch (e) { console.error("event-albums: a replaced draft's pictures wait for the sweep", e && e.message); }
+    return true;
+}
+
 async function start(event, db, body) {
     const state = await E.entryState(db);
     if (state.closed) return json(403, { error: state.message, closed: true });
@@ -99,16 +150,34 @@ async function start(event, db, body) {
     if (over) return over;
     const drafts = db.collection(A.DRAFTS);
     const since = { $gte: new Date(Date.now() - DRAFT_MS) };
-    const open = { createdAt: since, done: { $exists: false } };
+    const open = { createdAt: since, done: { $exists: false }, dropped: { $exists: false } };
     const mine = player ? { ...open, "from.id": player.id } : net ? { ...open, net, from: null } : null;
     const BUSY = "You have submissions that were started and not finished. Wait a while, then try again.";
-    if (mine && await drafts.countDocuments(mine) >= DRAFTS_MINE) return json(429, { error: BUSY });
-    if (net && await drafts.countDocuments({ ...open, net }) >= DRAFTS_NET) return json(429, { error: BUSY });
+    // Signed out, the ones in the way may be somebody else's on the same address.
+    const FULL = player ? BUSY : "Lots of submissions are being sent from your network just now. Sign in to send yours, or try again in ten minutes.";
+    const owns = player ? d => !!(d.from && d.from.id === player.id) : d => !d.from && d.nameKey === caps.nameKey;
+    const quiet = d => !player && !d.from;
+    const openNow = async filter => drafts.find(filter, { projection: { _id: 0, id: 1, count: 1, "from.id": 1, nameKey: 1, createdAt: 1, touchedAt: 1 } }).limit(100).toArray();
+    if (mine) {
+        const rows = await openNow(mine);
+        if (rows.length >= DRAFTS_MINE) {
+            if (await drafts.countDocuments({ ...mine, dropped: true }) >= DROPPED_MAX) return json(429, { error: BUSY });
+            if (!await makeRoom(db, rows, DRAFTS_MINE, owns, quiet)) return json(429, { error: FULL });
+        }
+    }
+    if (net) {
+        const rows = await openNow({ ...open, net });
+        if (rows.length >= DRAFTS_NET) {
+            if (await drafts.countDocuments({ ...open, net, dropped: true }) >= DROPPED_MAX) return json(429, { error: BUSY });
+            if (!await makeRoom(db, rows, DRAFTS_NET, owns, quiet)) return json(429, { error: player ? "Lots of submissions are being sent from your network just now. Try again in ten minutes." : FULL });
+        }
+    }
 
     const draft = {
         id: crypto.randomUUID(),
         secret: crypto.randomBytes(24).toString("hex"),
         habboName: named.name,
+        nameKey: caps.nameKey,
         ev: state.ev ? { id: state.ev.id, title: state.ev.title } : null,
         count,
         pictures: {},
@@ -124,7 +193,7 @@ async function start(event, db, body) {
         (!net || await E.keepsPlace(drafts, { ...open, net }, draft.id, DRAFTS_NET));
     if (!kept) {
         await drafts.deleteOne({ id: draft.id });
-        return json(429, { error: BUSY });
+        return json(429, { error: FULL });
     }
     return json(201, { id: draft.id, secret: draft.secret });
 }
@@ -133,6 +202,8 @@ async function draftOf(db, body) {
     if (typeof body.id !== "string" || !ID.test(body.id)) return null;
     const draft = await db.collection(A.DRAFTS).findOne({ id: body.id });
     if (!draft || !same(draft.secret, body.secret)) return null;
+    // Its place went to a newer one (makeRoom): the send starts again.
+    if (draft.dropped) return null;
     /* Not one the hourly sweep may be deleting (16 Dec 2026, the bug scan):
        it takes drafts past DRAFT_MS, and one still taking pictures, or being
        finished, as it ran lost them after the entry had its link. A minute
@@ -189,7 +260,7 @@ async function picture(event, db, body) {
         return json(503, { error: UNSAVED });
     }
     await db.collection(A.DRAFTS).updateOne({ id: draft.id }, {
-        $set: { [`pictures.${n}`]: { type: kind.mime, bytes: clean.length, small: Boolean(littleKind) } }
+        $set: { [`pictures.${n}`]: { type: kind.mime, bytes: clean.length, small: Boolean(littleKind) }, touchedAt: new Date() }
     });
     return json(200, { n });
 }
@@ -222,6 +293,10 @@ async function finish(event, db, body) {
     // Banned, or signed out, since it started.
     const refusal = await writeRefusal(db, event, draft.from ? draft.from.id : null, { game: true });
     if (refusal) return refusal;
+
+    // Claimed, so that it can't be replaced while it becomes an entry (drop).
+    const claim = await drafts.updateOne({ id: draft.id, dropped: { $exists: false } }, { $set: { finishing: new Date() } });
+    if (!claim.matchedCount) return json(410, { error: LOST, restart: true });
 
     const caps = E.capsFor(db, { player: draft.from, net: draft.net, ev: draft.ev, habboName: draft.habboName });
     const entry = {

@@ -93,7 +93,7 @@ function slugFromPath(event) {
     }
     // A window's own address (1 Oct 2026): see FIXED_PAGES below.
     // /articles: the Articles list (2 Nov 2026).
-    const page = /^\/(guess|odd|guides|profiles?|purapanic|scout|glyphs|fallinfurni|timeline|furni|news|articles|hallway|habbopets)\/?$/.exec(pathname);      // hallway: 29 Nov 2026
+    const page = /^\/(guess|odd|guides|profiles?|purapanic|scout|glyphs|fallinfurni|timeline|furni|news|articles|hallway|habbopets|review2026)\/?$/.exec(pathname);      // hallway: 29 Nov 2026
     // /profiles is /profile by another name (4 Oct 2026).
     if (page) return { page: page[1] === "profiles" ? "profile" : page[1] };
     const m = /^\/(maze|event|guides|article)\/([^/]+)\/?$/.exec(pathname);
@@ -583,6 +583,13 @@ const FIXED_PAGES = {
         description: "See every dog, cat and croc in Habbo Origins: pick a breed and a colour, turn it round, change its pose, then save the picture or share the link.",
         image: "og-habbopets.png",
         alt: "HABBO PETS, Every breed. Every colour., in gold letters beside a pixel-art dog, cat and croc standing on floor tiles, on a dark brown maze pattern"
+    },
+    // The Year in Review (18 Dec 2026), a light show on the homepage (js/xmas-popup.js).
+    review2026: {
+        title: "Our 2026 in Review",
+        description: "A year of Habbo Origins mazes and events, written across the night sky in lights. Sound on!",
+        image: "og-review2026.png",
+        alt: "The words Our Year in Review made of points of light in a starry night sky, with searchlights shining up from below"
     },
     /* Fallin' Furni (25 Oct 2026), a window on the homepage now: the card
        its own page always had, its words and its picture. Those words

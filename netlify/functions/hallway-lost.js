@@ -419,6 +419,12 @@ async function handler(event) {
     const NT = require("./_not-tracked");
     const quiet = await NT.isNotTracked(db, event, who.id);
     const log = quiet ? QUIET_LOG : LOG;
+    /* WHOSE RECORD A HAND-IN GOES ON (18 Dec 2026, the bug scan): the signed-in account's, nickname or not. With no nickname they play as a
+       Visitor, and only a nicknamed player's record was added to, so their points, best, count and coins stopped at the first hand-in (the
+       page's own totals are taken once: hallway-progress.js). The board row, the search and the found list stay the Visitor's. A nickname
+       chosen later brings over only which things were found (foldVisitor), never totals, so nothing counts twice. A banned account or an
+       ended session was refused above (writeRefusal), as for anybody signed in. */
+    const acct = player ? String(player.id) : null;
     const id = who.id, opens = db.collection(COLLECTION + "_open"), col = db.collection(COLLECTION), seenCol = db.collection(COLLECTION + "_seen");
     /* The search a hand-in took off the open list, until its board row is written (1 Dec scan): see the catch at the end. */
     let taken = null, boardDone = false;
@@ -502,10 +508,10 @@ async function handler(event) {
         /* how many ducks are still out, now this one's in: at 0 the page has hustle thank them, and coins come next (29 Nov 2026) */
         const seenNow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1 } }), left = ducksLeft(new Set((seenNow && seenNow.ks) || [k]));
         const secs = Math.round((now - o.t0) / 1000), points = pointsFor(secs, o.hints);
-        if (!points) { if (who.player) await recordAdd(db, id, k, 0); await log.logEnd(db, id, o.t0, "late", secs, 0, now); return json(200, { points: 0, secs, late: true, week: wk.week, ducksLeft: left }); }
+        if (!points) { if (acct) await recordAdd(db, acct, k, 0); await log.logEnd(db, id, o.t0, "late", secs, 0, now); return json(200, { points: 0, secs, late: true, week: wk.week, ducksLeft: left }); }
         const today = new Date(now).toISOString().slice(0, 10), was = await col.findOne({ playerId: id, week: wk.week }, { projection: { _id: 0, day: 1, dayFinds: 1 } });
         const dayFinds = was && was.day === today ? (was.dayFinds || 0) : 0;
-        if (dayFinds >= DAY_CAP) { if (who.player) await recordAdd(db, id, k, 0); await log.logEnd(db, id, o.t0, "capped", secs, 0, now); return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left }); }
+        if (dayFinds >= DAY_CAP) { if (acct) await recordAdd(db, acct, k, 0); await log.logEnd(db, id, o.t0, "capped", secs, 0, now); return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left }); }
         await col.updateOne({ playerId: id, week: wk.week }, {
             $inc: { points, finds: 1 }, $max: { best: points },
             $set: { name: who.name, day: today, dayFinds: dayFinds + 1, at: new Date(now).toISOString() }
@@ -514,7 +520,7 @@ async function handler(event) {
         /* after the board, not before (4 Dec 2026, the bug scan): a board write that failed put the search back for the page to try
            again (the catch below), and the record had already been added to, so the retry added the same find to it a second time.
            recordAdd never throws (it logs its own failure), so nothing after the board can put the search back now */
-        if (who.player) await recordAdd(db, id, k, points);
+        if (acct) await recordAdd(db, acct, k, points);
         await log.logEnd(db, id, o.t0, "handed", secs, points, now);
         return json(200, { points, secs, hints: o.hints, week: wk.week, ducksLeft: left });
     } catch (e) {
