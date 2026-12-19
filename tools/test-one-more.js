@@ -25,7 +25,7 @@ const call = async (method, body, token = "admin") => {
     const r = await fn.handler({ httpMethod: method, headers: { host: "x.test", "x-admin-token": token }, queryStringParameters: {}, body: body && JSON.stringify(body), path: "/" });
     return { status: r.statusCode, body: JSON.parse(r.body), text: r.body, headers: r.headers };
 };
-const OFF = { on: false, hosts: [] };
+const OFF = { on: false, hosts: [], colours: [] }, OWN = ["#ffcc5c", "#6bff94", "#ff80c7"];
 (async () => {
     assert.deepStrictEqual((await call("GET", null, "")).body.oneMore, OFF, "nothing set is off");
     assert.strictEqual((await call("PUT", { oneMoreOn: true })).status, 400, "no names, no switching on");
@@ -34,13 +34,21 @@ const OFF = { on: false, hosts: [] };
     for (const bad of ["A", [1], ["x".repeat(25)], Array.from({ length: 9 }, (x, i) => "n" + i)]) assert.strictEqual((await call("PUT", { oneMoreHosts: bad })).status, 400);
     assert.strictEqual((await call("PUT", { oneMoreOn: "yes" })).status, 400);
     let r = await call("PUT", { oneMoreHosts: [" HostOne ", "HostTwo", "", "HostOne", "<b>Three"] });
-    assert.deepStrictEqual(r.body.oneMore, { on: false, hosts: ["HostOne", "HostTwo", "bThree"] });
+    assert.deepStrictEqual(r.body.oneMore, { on: false, hosts: ["HostOne", "HostTwo", "bThree"], colours: OWN });
+    delete site.oneMoreColours;          // names saved before there were colours
     r = await call("PUT", { oneMoreOn: true });
     assert.strictEqual(r.body.oneMore.on, true);
     r = await call("GET", null, "");
-    assert.deepStrictEqual(r.body.oneMore, { on: true, hosts: ["HostOne", "HostTwo", "bThree"] }, "on is on for a visitor on the 19th");
+    assert.deepStrictEqual(r.body.oneMore, { on: true, hosts: ["HostOne", "HostTwo", "bThree"], colours: OWN }, "on is on for a visitor on the 19th");
     r = await call("GET", null, "admin");
     assert.strictEqual(r.body.oneMore.hosts.length, 3, "the Warren sees them"); assert.match(JSON.stringify(r.headers), /no-store/);
+    // Their colours: one to a name, kept with it, and by a Warren that does not know of them.
+    for (const bad of ["#ffffff", ["#ffffff"], ["#ffffff", "red"], ["#ffffff", 1]]) assert.strictEqual((await call("PUT", { oneMoreHosts: ["A", "B"], oneMoreColours: bad })).status, 400);
+    assert.strictEqual((await call("PUT", { oneMoreColours: ["#ffffff"] })).status, 400, "not without the names");
+    r = await call("PUT", { oneMoreHosts: ["HostTwo", "", "HostOne", "HostTwo"], oneMoreColours: ["#AA0011", "#000000", "#00bb22", "#123456"] });
+    assert.deepStrictEqual(r.body.oneMore, { on: true, hosts: ["HostTwo", "HostOne"], colours: ["#aa0011", "#00bb22"] });
+    r = await call("PUT", { oneMoreHosts: ["HostOne", "HostNew", "HostTwo"] });
+    assert.deepStrictEqual(r.body.oneMore.colours, ["#00bb22", "#6bff94", "#aa0011"], "each keeps its own");
     assert.strictEqual((await call("PUT", { oneMoreHosts: [] })).status, 400, "not emptied while on");
     for (const on of [true, false]) {
         await call("PUT", { oneMoreOn: on });

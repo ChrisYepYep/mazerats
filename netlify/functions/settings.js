@@ -15,6 +15,8 @@ const { cachedJson, GATE_CDN_CACHE } = require("./_cache");
 const { maintenanceKickAt } = require("./_maintenance");
 // The landing page's custom spotlights (29 Nov 2026): see _custom-spotlights.js.
 const { publicSpotlights, showingSpotlights, saveSpotlight, deleteSpotlight } = require("./_custom-spotlights");
+// The Christmas pop-ups' and the Year in Review's words, dates and options (19 Dec 2026), as the pages read them.
+const Festive = require("../../js/festive.js");
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -113,10 +115,12 @@ const DEFAULT_HALLWAY_STATE = "hidden";
    owner's: it "should always play if its switched on"). */
 const ONE_MORE_MAX = 8, ONE_MORE_NAME = 24;
 const oneMoreHosts = (doc) => (doc && Array.isArray(doc.oneMoreHosts) ? doc.oneMoreHosts.filter(n => typeof n === "string" && n) : []);
+// The colour each is written in (19 Dec 2026), kept beside them in the same order; one never given has its place's own (js/festive.js).
+const oneMoreColours = (doc) => oneMoreHosts(doc).map((n, i) => Festive.hostColour(doc.oneMoreColours && doc.oneMoreColours[i], i));
 function oneMoreOf(doc, admin) {
-    const hosts = oneMoreHosts(doc), on = !!(doc && doc.oneMoreOn === true) && hosts.length > 0;
-    if (admin) return { on, hosts };
-    return on ? { on, hosts } : { on: false, hosts: [] };
+    const hosts = oneMoreHosts(doc), colours = oneMoreColours(doc), on = !!(doc && doc.oneMoreOn === true) && hosts.length > 0;
+    if (admin) return { on, hosts, colours };
+    return on ? { on, hosts, colours } : { on: false, hosts: [], colours: [] };
 }
 const hallwayXmasOf = (doc) => !!(doc && doc.hallwayXmas === true);
 const hallwayState = (doc) => (doc && VALID_HALLWAY_STATES.includes(doc.hallwayState)) ? doc.hallwayState : DEFAULT_HALLWAY_STATE;
@@ -493,6 +497,12 @@ const recentConflict = doc => json(409, {
     recentAdded: recentOf(doc),
     recentAddedAt: recentStampOf(doc)
 });
+/* The Christmas pop-ups and the Year in Review (19 Dec 2026, the owner's; js/festive.js): only what differs from the
+   words written there, or null. festiveDays are the days one opens by itself, so a page knows whether to fetch it. */
+const festiveOf = doc => (doc && doc.festive && typeof doc.festive === "object" ? Festive.changes(Festive.merge(doc.festive)) : null);
+const festiveStampOf = doc => (doc && typeof doc.festiveAt === "string") ? doc.festiveAt : "";
+const festiveReply = doc => ({ festive: festiveOf(doc), festiveAt: festiveStampOf(doc), festiveDays: Festive.days(Festive.merge(doc && doc.festive)) });
+const festiveConflict = doc => json(409, { error: "Someone else has changed these since this page read them.", conflict: true, ...festiveReply(doc) });
 // And the skins' dates, the same way (see skinScheduleBase in write).
 const skinStampOf = doc => (doc && typeof doc.skinScheduleAt === "string") ? doc.skinScheduleAt : "";
 const skinConflict = doc => json(409, {
@@ -559,6 +569,7 @@ function settingsReply(event, doc, admin = false) {
         // Recently added's pins and hidden (12 Dec 2026), and when last saved.
         recentAdded: recentOf(doc),
         recentAddedAt: recentStampOf(doc),
+        ...festiveReply(doc),
         /* The landing page's custom spotlights (29 Nov 2026; _custom-spotlights.js): to a visitor only the ones showing now
            (30 Nov 2026, the bug scan), to the Warren every one, on or off (asked with its token, see allSpotlightsFor). */
         spotlights: admin ? publicSpotlights(doc) : showingSpotlights(doc)
@@ -683,6 +694,25 @@ async function write(event, settings, db) {
             }
             return json(200, { recentAdded: set.recentAdded, recentAddedAt: set.recentAddedAt });
         }
+        /* THE CHRISTMAS POP-UPS AND THE YEAR IN REVIEW saved (19 Dec 2026): the same way, on its own and over the copy it was read with. */
+        if (Object.prototype.hasOwnProperty.call(body, "festive")) {
+            if (Object.keys(body).some(k => k !== "festive" && k !== "festiveBase")) return json(400, { error: "Send these on their own." });
+            const cleaned = Festive.clean(body.festive);
+            if (typeof cleaned === "string") return json(400, { error: cleaned });
+            const base = body.festiveBase;
+            if (typeof base !== "string" || base.length > 40) return json(400, { error: "festiveBase must be the festiveAt it was read with" });
+            const set = { festive: Festive.changes(cleaned), festiveAt: new Date().toISOString() };
+            const was = await settings.findOne({ _id: "site" }, { projection: { festive: 1, festiveAt: 1 } });
+            if (festiveStampOf(was) !== base) return festiveConflict(was);
+            if (was) {
+                // Only over the copy it was checked against; null matches one never saved.
+                const done = await settings.updateOne({ _id: "site", festiveAt: base || null }, { $set: set });
+                if (done && done.matchedCount === 0) return festiveConflict(await settings.findOne({ _id: "site" }, { projection: { festive: 1, festiveAt: 1 } }));
+            } else {
+                await settings.updateOne({ _id: "site" }, { $set: set }, { upsert: true });
+            }
+            return json(200, festiveReply(set));
+        }
         const spotSave = Object.prototype.hasOwnProperty.call(body, "spotlightSave");
         const spotDelete = Object.prototype.hasOwnProperty.call(body, "spotlightDelete");
         if (spotSave || spotDelete) {
@@ -739,18 +769,24 @@ async function write(event, settings, db) {
             update.hallwayXmas = body.hallwayXmas;
         }
         // "One more thing..." (see oneMoreOf): its names, and its switch, which needs a name to announce.
-        if (body.oneMoreHosts !== undefined || body.oneMoreOn !== undefined) {
+        if (body.oneMoreHosts !== undefined || body.oneMoreColours !== undefined || body.oneMoreOn !== undefined) {
+            const was = await settings.findOne({ _id: "site" }, { projection: { oneMoreOn: 1, oneMoreHosts: 1, oneMoreColours: 1 } });
+            if (body.oneMoreColours !== undefined && body.oneMoreHosts === undefined) return json(400, { error: "The colours are saved with their names." });
             if (body.oneMoreOn !== undefined && typeof body.oneMoreOn !== "boolean") return json(400, { error: "oneMoreOn must be true or false" });
             if (body.oneMoreHosts !== undefined) {
                 if (!Array.isArray(body.oneMoreHosts) || body.oneMoreHosts.some(n => typeof n !== "string")) return json(400, { error: "oneMoreHosts must be a list of names" });
-                const names = [...new Set(body.oneMoreHosts.map(n => n.replace(/[\u0000-\u001f\u007f<>]/g, "").trim()).filter(Boolean))];
+                const given = body.oneMoreColours;
+                if (given !== undefined && (!Array.isArray(given) || given.length !== body.oneMoreHosts.length || !given.every(Festive.isColour))) return json(400, { error: "oneMoreColours must be a #rrggbb colour for each name" });
+                const tidy = body.oneMoreHosts.map(n => n.replace(/[\u0000-\u001f\u007f<>]/g, "").trim()), names = [...new Set(tidy.filter(Boolean))];
                 if (names.length > ONE_MORE_MAX) return json(400, { error: `At most ${ONE_MORE_MAX} names.` });
                 const long = names.find(n => n.length > ONE_MORE_NAME);
                 if (long) return json(400, { error: `"${long.slice(0, 40)}" is too long for a name.` });
                 update.oneMoreHosts = names;
+                // Sent without colours (a Warren open since before there were any): each name keeps the one it had.
+                const had = oneMoreHosts(was), hues = oneMoreColours(was);
+                update.oneMoreColours = names.map((n, i) => Festive.hostColour(given ? given[tidy.indexOf(n)] : hues[had.indexOf(n)], i));
             }
             if (body.oneMoreOn !== undefined) update.oneMoreOn = body.oneMoreOn;
-            const was = await settings.findOne({ _id: "site" }, { projection: { oneMoreOn: 1, oneMoreHosts: 1 } });
             const next = { ...was, ...update };
             if (next.oneMoreOn === true && !oneMoreHosts(next).length) {
                 return json(400, { error: body.oneMoreOn ? "Add the names first, then switch it on." : "Switch it off before clearing the names." });
@@ -976,6 +1012,7 @@ async function write(event, settings, db) {
             menuLayoutAt: menuStampOf(doc),
             recentAdded: recentOf(doc),
             recentAddedAt: recentStampOf(doc),
+            ...festiveReply(doc),
             spotlights: publicSpotlights(doc)
         });
     }

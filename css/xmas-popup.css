@@ -1,5 +1,4 @@
-/* The Christmas pop-up (18 Dec 2026; js/xmas-popup.js, 24 and 25 December
-   only). The site's own window with its body in night blue whatever palette
+/* The Christmas pop-up (18 Dec 2026; js/xmas-popup.js). The site's own window with its body in night blue whatever palette
    the page wears, so the words read the same on all of them. */
 .modal-overlay.xp-overlay { z-index: 320; background: rgba(3, 7, 16, 0.78); overflow-y: auto; }
 .modal.xp-window { width: 100%; max-width: 460px; outline: none; }
@@ -10,25 +9,13 @@
 .xp-words { padding: 20px 22px 0; text-align: center; }
 .xp-words p { margin: 0 auto; text-shadow: none; }
 .xp-words .xp-head { font: 900 30px/1.08 Montserrat, sans-serif; color: #f4f8ff; margin-bottom: 10px; }
-.xp-words .xp-text { font: 16px/1.5 Roboto, sans-serif; color: #cfdcec; max-width: 370px; text-wrap: pretty; }
+.xp-words .xp-text { font: 16px/1.5 Roboto, sans-serif; color: #cfdcec; max-width: 384px; white-space: pre-line; text-wrap: pretty; }
 .xp-words .xp-sign { font: 700 29px/1 Caveat, cursive; color: #ffd36a; margin: 14px 0 16px; }
 .xp-foot { padding: 0 22px 22px; text-align: center; }
-/* Not the buttons' pixel face: its capital C reads as a G, and this one says "mince". */
-.xp-foot .btn-enter-mini.xp-go { font: 800 14px/1.25 Montserrat, sans-serif; letter-spacing: 0.02em; text-transform: none; display: inline-block; width: auto; min-width: 220px; padding-left: 26px; padding-right: 26px; }
-@media (max-width: 480px) {
-    .xp-words { padding: 16px 14px 0; }
-    .xp-words .xp-head { font-size: 25px; }
-    .xp-foot { padding: 0 14px 18px; }
-}
-
-/* The fireworks: over everything, and presses go through to the page. */
-.xp-fireworks { position: fixed; inset: 0; z-index: 330; pointer-events: none; background: rgba(3, 7, 16, 0.72); animation: xp-night 0.35s ease-out; transition: opacity 0.65s; }
-.xp-fireworks canvas { display: block; width: 100%; height: 100%; }
-.xp-fireworks.is-going { opacity: 0; }
-@keyframes xp-night { from { opacity: 0; } }
-/* A shade brighter than the site's buttons, the same on every palette (the owner's, 18 Dec 2026). */
-.xp-foot .btn-enter-mini.xp-go { background: #2f5f9e; border: 1px solid #5f93d6; border-radius: 6px; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 0 #0a1526; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45); }
-.xp-foot .btn-enter-mini.xp-go:hover, .xp-foot .btn-enter-mini.xp-go:focus-visible { background: #3a72ba; }
+/* The site's small button (.view-switch-btn, as Timeline and Surprise me), half as big
+   again and in whichever palette the page wears (19 Dec 2026, the owner's). */
+.xp-foot .view-switch-btn.xp-go { justify-content: center; min-width: 168px; min-height: 34px; padding: 7px 16px; font-size: 0.84375rem; }
+.xp-foot .view-switch-btn.xp-go:focus-visible { outline: 2px solid #ffd36a; outline-offset: 2px; }
 
 /* The year in review, over the fireworks (18 Dec 2026). */
 .xp-fireworks.is-review { pointer-events: auto; background: none; }

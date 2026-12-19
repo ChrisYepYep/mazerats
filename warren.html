@@ -63,7 +63,7 @@
          before css/warren.css (2 Nov 2026, see loadFiles there). -->
     <!-- The Warren's workshop dress (25 Oct 2026). data-recolour-skip: it is
          not the site's colours, so the Recolour editor does not catalogue it. -->
-    <link rel="stylesheet" href="css/warren.css?v=35" data-recolour-skip>
+    <link rel="stylesheet" href="css/warren.css?v=37" data-recolour-skip>
     <link rel="stylesheet" href="css/prize-wheel.css?v=5" data-recolour-skip>
     <link rel="stylesheet" href="css/admin-speed.css?v=1" data-recolour-skip>
     <!-- No Umami here. The admin page is not traffic worth counting, and the
@@ -477,28 +477,6 @@
                                 </div>
                                 <p class="ctl-status" id="hallway-state-status" style="display:none;"></p>
                             </div>
-                            <!-- "One more thing..." (18 Dec 2026): the new EC hosts announced after the Christmas
-                                 show. See oneMoreOf in netlify/functions/settings.js: visitors are sent the names
-                                 only while it is On. -->
-                            <div class="ctl-card" id="one-more-card" style="display:none;"
-                                 title="Announces the new EC hosts after the year in review. On, anyone who watches the show sees it. Off, nobody does.">
-                                <div class="ctl-name"><span class="ctl-label">One more thing...</span></div>
-                                <div class="ctl-seg" role="group" aria-label="One more thing">
-                                    <button type="button" class="btn-enter-mini one-more-btn" data-one-more="0">Off</button>
-                                    <button type="button" class="btn-enter-mini one-more-btn" data-one-more="1">On</button>
-                                </div>
-                                <details class="ctl-more">
-                                    <summary class="ctl-btn">Names</summary>
-                                    <label class="ctl-label ctl-sublabel" for="one-more-hosts">New EC hosts <span class="ctl-hint">(one to a line, in the order they appear, up to 8)</span></label>
-                                    <textarea id="one-more-hosts" class="ctl-input ctl-textarea" rows="5" maxlength="240" spellcheck="false"></textarea>
-                                    <div class="ctl-row">
-                                        <button type="button" class="ctl-btn" id="one-more-save">Save names</button>
-                                    </div>
-                                </details>
-                                <p class="ctl-status" id="one-more-status" style="display:none;"></p>
-                            </div>
-
-
                             <!-- RETIRED (30 Oct 2026, the owner's: "that will never be needed
                                  again"). The site has launched; the card stays in the page so
                                  js/admin.js still finds every field it reads, and .ctl-retired
@@ -544,6 +522,78 @@
                                 <p class="ctl-status" id="launch-at-status" style="display:none;"></p>
                             </div>
 
+                        </div>
+                        </div>
+
+                        <!-- CHRISTMAS AND YEAR IN REVIEW (19 Dec 2026, the owner's): the pop-ups' words, dates
+                             and options, the show's, and "One more thing...". Built by js/admin-festive.js over
+                             js/festive.js; stored as festive (netlify/functions/settings.js). -->
+                        <div class="ctl-section">
+                        <h3 class="ctl-section-title">Christmas and Year in Review</h3>
+                        <div class="ctl-board">
+                            <div class="ctl-card ctl-card-wide" id="festive-card"
+                                 title="The messages that open by themselves over Christmas, and how every pop-up shows.">
+                                <span class="ctl-label">Christmas messages</span>
+                                <p class="admin-hint" id="festive-now">Reading the settings…</p>
+                                <div class="fe-body" id="festive-body"></div>
+                                <div class="ctl-row">
+                                    <button type="button" class="ctl-btn btn-solid" id="festive-save" disabled>Save messages</button>
+                                    <button type="button" class="ctl-btn" id="festive-discard" disabled>Discard</button>
+                                </div>
+                                <p class="ctl-status" id="festive-status" role="status" style="display:none;"></p>
+                            </div>
+                            <div class="ctl-card ctl-card-wide" id="review-card"
+                                 title="The Year in Review: who is offered it, its own pop-up, and what is in the show.">
+                                <span class="ctl-label">Year in Review</span>
+                                <p class="admin-hint" id="review-now">Reading the settings…</p>
+                                <div class="fe-form">
+                                    <div class="fe-row">
+                                        <span class="fe-name" id="review-row-name">Menu row</span>
+                                        <div class="fe-field">
+                                            <div class="ctl-seg" id="review-row-seg" role="group" aria-labelledby="review-row-name">
+                                                <button type="button" class="btn-enter-mini" data-seen="shown" disabled>Shown</button>
+                                                <button type="button" class="btn-enter-mini" data-seen="admins" disabled>Admins only</button>
+                                                <button type="button" class="btn-enter-mini" data-seen="hidden" disabled>Hidden</button>
+                                            </div>
+                                            <p class="admin-hint fe-hint">Saves at once. Shown puts Year in Review in everyone's menu and lets the Christmas messages' button play it.</p>
+                                        </div>
+                                    </div>
+                                    <div class="fe-row">
+                                        <span class="fe-name">Link</span>
+                                        <div class="fe-field">
+                                            <a class="ctl-btn" href="/review2026" target="_blank" rel="noopener">Open /review2026</a>
+                                            <p class="admin-hint fe-hint">Works for anyone who has it, whatever is set here.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="fe-body" id="review-body"></div>
+                                <div class="ctl-row">
+                                    <button type="button" class="ctl-btn btn-solid" id="review-save" disabled>Save Year in Review</button>
+                                    <button type="button" class="ctl-btn" id="review-discard" disabled>Discard</button>
+                                </div>
+                                <p class="ctl-status" id="review-status" role="status" style="display:none;"></p>
+                            </div>
+                            <!-- "One more thing..." (18 Dec 2026): the new EC hosts announced after the Christmas
+                                 show. See oneMoreOf in netlify/functions/settings.js: visitors are sent the names
+                                 only while it is On. -->
+                            <div class="ctl-card" id="one-more-card" style="display:none;"
+                                 title="Announces the new EC hosts after the year in review. On, anyone who watches the show sees it. Off, nobody does.">
+                                <div class="ctl-name"><span class="ctl-label">One more thing...</span></div>
+                                <div class="ctl-seg" role="group" aria-label="One more thing">
+                                    <button type="button" class="btn-enter-mini one-more-btn" data-one-more="0">Off</button>
+                                    <button type="button" class="btn-enter-mini one-more-btn" data-one-more="1">On</button>
+                                </div>
+                                <details class="ctl-more">
+                                    <summary class="ctl-btn">Names and colours</summary>
+                                    <span class="ctl-label ctl-sublabel" id="one-more-label">New EC hosts <span class="ctl-hint">(in the order they appear, up to 8; a very dark colour is brightened in the show)</span></span>
+                                    <div id="one-more-hosts" role="group" aria-labelledby="one-more-label"></div>
+                                    <div class="ctl-row">
+                                        <button type="button" class="ctl-btn" id="one-more-add">Add a name</button>
+                                        <button type="button" class="ctl-btn" id="one-more-save">Save names</button>
+                                    </div>
+                                </details>
+                                <p class="ctl-status" id="one-more-status" style="display:none;"></p>
+                            </div>
                         </div>
                         </div>
 
@@ -1905,7 +1955,7 @@
          their section is first opened (2 Nov 2026, WIZARD_FILES and
          RECOLOUR_FILES there): most visits open neither. -->
     <script src="js/admin-address.js?v=3"></script>
-    <script src="js/admin.js?v=53"></script>
+    <script src="js/admin.js?v=55"></script>
     <script src="js/dead-ends.js?v=4"></script>
     <script src="js/admin-dead-ends.js?v=4"></script>
     <!-- The Guides panel's text format (the maze list and the formatting bar
@@ -1925,9 +1975,11 @@
     <script src="js/custom-scrollbar.js?v=4"></script>
     <script src="js/letter-jump.js?v=3"></script>
     <script src="js/admin-skin.js?v=9"></script><!-- SKINS: the seasonal skins card's script (see SKINS:start) -->
-    <script src="js/admin-menu.js?v=7"></script><!-- the homepage menu card (#menu-layout-card) -->
+    <script src="js/admin-menu.js?v=8"></script><!-- the homepage menu card (#menu-layout-card) -->
     <script src="js/admin-recent.js?v=5"></script><!-- Recently added's pins and hidden (#recent-added-card) -->
-    <script src="js/admin-ctl-folds.js?v=2"></script><!-- the Controls' large cards, folded (css/warren.css) -->
+    <script src="js/festive.js?v=3"></script>
+    <script src="js/admin-festive.js?v=3"></script><!-- Christmas messages and the Year in Review (#festive-card, #review-card) -->
+    <script src="js/admin-ctl-folds.js?v=3"></script><!-- the Controls' large cards, folded (css/warren.css) -->
     <script src="js/admin-speed.js?v=3"></script><!-- the Speed card (#speed-card) -->
     <!-- The workshop shell's top-bar title and status line (css/warren.css). -->
     <script src="js/warren-shell.js?v=4"></script>

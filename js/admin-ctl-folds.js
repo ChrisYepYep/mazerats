@@ -31,6 +31,8 @@
             return `${names.length} slide${names.length === 1 ? "" : "s"} · ${names.join(", ")}`;
         },
         "recent-added-card": () => text("ra-summary"),
+        "festive-card": () => text("festive-now"),
+        "review-card": () => text("review-now"),
         "menu-layout-card": () => {
             const t = text("menu-layout-now");
             return /as it was built/.test(t) ? "As built" : /as saved/.test(t) ? "Your own layout" : t;

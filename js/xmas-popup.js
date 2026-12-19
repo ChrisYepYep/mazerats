@@ -6,10 +6,11 @@
    close and lots of fireworks fill the window"; then "Fireworks both days",
    and the show made into the year in review, below).
 
-   Loaded by js/skin-wear.js from 21 to 25 December only (21 December the
-   owner's go-live), so it costs nothing the rest of the year. Once in the
-   run-up (21 to 23), once on Christmas Eve and once on Christmas Day in each
-   browser, by the visitor's own calendar; on the homepage and the landing page only, and never over
+   Loaded by js/skin-wear.js only on the days a message is on, so it costs
+   nothing the rest of the year. THE WORDS, DATES AND OPTIONS are in
+   js/festive.js, and the Warren's Controls change them (19 Dec 2026). Each
+   message once in each browser unless set otherwise, by the visitor's own
+   calendar; on the homepage and the landing page only, and never over
    anything else that is open (a window, a game, the Hallway): it waits for
    that to be shut.
 
@@ -35,55 +36,45 @@
     "use strict";
     if (window.XmasPopup) return;
 
-    const SEEN_KEY = "mazerats_xmas_popup";         // "2026-12-25": the last day it was shown
+    const SEEN_KEY = "mazerats_xmas_popup";         // { day: "2026/1/" }: each message as last shown (stamp in js/festive.js)
+    const DRAFT_KEY = "mazerats_festive_draft";     // the Warren's unsaved words, for its Preview buttons (js/admin-festive.js)
     const PICTURE = "/assets/img/xmas-popup.png?v=1";
-    const WORDS = {
-        soon: {
-            head: "Christmas is nearly here!",
-            text: "The fire's lit, the stockings are up and the mince pies are just out of the oven. Pull up a cushion and stay a while. Happy holidays from all of us at Mazerats.net.",
-            button: "Pass the mince pies",
-            fireworks: true
-        },
-        // The show's own address, /review2026.
-        review: {
-            title: "Year in Review",
-            head: "Our 2026 in lights",
-            text: "Turn your sound up, dim the lights and get comfy. Here's our year of mazes and events, written across the night sky.",
-            button: "Start the show",
-            fireworks: true, link: true
-        },
-        eve: {
-            head: "It's Christmas Eve!",
-            text: "The fire's lit, the stockings are up and there's a bit of cheese out for Santa. Pull up a cushion and stay a while. Happy holidays from all of us at Mazerats.net.",
-            button: "Pass the mince pies",
-            fireworks: true
-        },
-        day: {
-            head: "Merry Christmas!",
-            text: "The fire's lit, the kettle's on and there's wrapping paper everywhere. We hope your day is full of good food, daft jokes and your favourite people. Happy holidays from all of us at Mazerats.net.",
-            button: "Pass the mince pies",
-            fireworks: true
-        }
-    };
+    const Festive = window.Festive;
+    let conf = Festive.merge(null);
+    /* The Warren's Preview: this page shows its draft, opens the message asked
+       for and remembers nothing. js/skin-wear.js took the asking out of the
+       address; without a draft in this browser there is nothing to show. */
+    let drafting = "";
+    try {
+        const asked = window.__festivePreview, d = asked && JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+        if (d && Festive.KINDS.includes(asked) && Date.now() - d.at < 864e5) { drafting = asked; conf = Festive.merge(d.festive); }
+    } catch (e) { /* none */ }
+    const take = (s) => { if (s && !s.fromCache && !drafting) conf = Festive.merge(s.festive); };
+    let askedAt = Date.now();
+    const ready = typeof Api !== "undefined" && Api.getSiteSettings ? Promise.race([Api.getSiteSettings().then(take, () => {}), new Promise((ok) => setTimeout(ok, 6000))]) : Promise.resolve();
     const reduceMq = matchMedia("(prefers-reduced-motion: reduce)");
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
     // ---------- when ----------
     const today = () => (window.SkinWear && SkinWear.today ? SkinWear.today() : new Date());
     const previewing = () => !!(window.SkinWear && SkinWear.source && SkinWear.source() === "preview");
-    const which = (d) => (d.getMonth() !== 11 ? null : d.getDate() === 24 ? "eve" : d.getDate() === 25 ? "day" : d.getDate() > 20 && d.getDate() < 24 ? "soon" : null);
-    const stamp = (d) => d.getFullYear() + "-12-" + (which(d) === "soon" ? 21 : d.getDate());
+    const which = (d) => Festive.which(conf, d);
+    const stamp = (d) => which(d) + " " + Festive.stamp(conf, which(d), d);
     let shownHere = "";                             // for a browser that keeps nothing, and for a preview
+    const record = () => { try { const r = JSON.parse(localStorage.getItem(SEEN_KEY)); return r && typeof r === "object" ? r : {}; } catch (e) { return {}; } };
     const seen = (d) => {
+        if (!which(d)) return true;
         if (shownHere === stamp(d)) return true;
-        if (previewing()) return false;
-        try { return localStorage.getItem(SEEN_KEY) === stamp(d); } catch (e) { return false; }
+        if (previewing() || conf.again === "always") return false;
+        return record()[which(d)] === Festive.stamp(conf, which(d), d);
     };
     const remember = (d) => {
+        if (drafting) return;
         shownHere = stamp(d);
-        if (!previewing()) try { localStorage.setItem(SEEN_KEY, stamp(d)); } catch (e) { /* private mode: once a page */ }
+        if (!previewing()) try { localStorage.setItem(SEEN_KEY, JSON.stringify(Object.assign(record(), { [which(d)]: Festive.stamp(conf, which(d), d) }))); } catch (e) { /* private mode: once a page */ }
     };
     const OURS = /^\/(home\/?|home\.html|index\.html)?$/;
+    const onPage = () => conf.pages === "both" || (conf.pages === "home") === /^\/home/.test(location.pathname);
     const isUp = (n) => !n.hidden && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden";
     // Nothing else open, and the page itself up.
     function clear() {
@@ -149,20 +140,21 @@
 
     function open(kind) {
         if (ui) return;
-        const W = WORDS[kind] || WORDS.day;
+        const W = conf.messages[kind] || conf.messages.day, review = kind === "review", shows = review ? "review" : W.does;
         const overlay = el("div", "modal-overlay open xp-overlay"), win = el("div", "modal xp-window");
         win.setAttribute("role", "dialog"); win.setAttribute("aria-modal", "true");
         win.setAttribute("aria-labelledby", "xp-title"); win.setAttribute("aria-describedby", "xp-words"); win.tabIndex = -1;
-        const bar = el("div", "chrome-titlebar"), title = el("h2", null, W.title || "Happy Holidays"); title.id = "xp-title";
+        const bar = el("div", "chrome-titlebar"), title = el("h2", null, W.title); title.id = "xp-title";
         const close = el("button", "chrome-close"); close.type = "button"; close.setAttribute("aria-label", "Close");
         const x = el("img"); x.src = "/assets/img/modal_topclose_x.png"; x.alt = ""; close.appendChild(x);
         bar.append(title, close);
         const frame = el("div", "chrome-frame xp-frame"), scene = el("div", "xp-scene"), pic = el("img", "xp-pic");
-        pic.src = PICTURE; pic.alt = ""; pic.width = 430; pic.height = 248; pic.draggable = false;
+        pic.src = W.picture || PICTURE; pic.alt = ""; pic.width = 430; pic.height = 248; pic.draggable = false;
         scene.appendChild(pic);
         const words = el("div", "xp-words"); words.id = "xp-words";
-        words.append(el("p", "xp-head", W.head), el("p", "xp-text", W.text), el("p", "xp-sign", "The Maze Rats Team"));
-        const go = el("button", "btn-enter-mini xp-go", W.button); go.type = "button";
+        words.append(el("p", "xp-head", W.head), el("p", "xp-text", W.text));
+        if (W.sign) words.append(el("p", "xp-sign", W.sign));
+        const go = el("button", "view-switch-btn xp-go", W.button); go.type = "button";
         const foot = el("div", "xp-foot"); foot.appendChild(go);
         frame.append(scene, words, foot);
         win.append(bar, frame); overlay.appendChild(win);
@@ -172,15 +164,15 @@
         document.body.appendChild(overlay);
         document.body.classList.add("modal-open");
         close.addEventListener("click", () => shut());
-        go.addEventListener("click", () => { shut(true); if (W.fireworks) celebrate({ link: W.link }); });
+        go.addEventListener("click", () => { shut(shows === "review"); if (shows === "review") celebrate({ link: review || !!drafting }); else if (shows === "fireworks") fireworks(); });
         // A press that began outside the window and ended there, so dragging out of it does not shut it.
         let pressed = false;
         overlay.addEventListener("pointerdown", (e) => { pressed = e.target === overlay; });
         overlay.addEventListener("click", (e) => { if (pressed && e.target === overlay) shut(); });
         document.addEventListener("keydown", onKey, true);
-        hangLights();
+        if (conf.lights) hangLights();
         // The year in review's pages and first pictures, so the button has them ready.
-        if (W.fireworks) getReview().then((R) => { if (R) fetchPics(R, 0, 3); });
+        if (shows === "review") getReview().then((R) => { if (R) fetchPics(R, 0, 3); });
         win.focus({ preventScroll: true });
     }
 
@@ -246,7 +238,7 @@
             { when: "August", line: "One for your ears, and one for your furni knowledge.", cards: [["event", "liminal-labyrinth-an-audio-experience", { title: "liminal-labyrinth", lamps: [3, 4], over: "An Audio Experience", pics: ["maze liminal-labyrinth g33"], part: [0.02, 0, 0.8, 0.84] }], ["event", "the-lost-index", { pics: ["g12"], part: [0.065, 0, 0.755, 0.85] }]] },
             { when: "August", line: "Spidercides' 100th EC event, and a trip back to the Testing Facility.", cards: [["event", "the-lost-relic", { pics: ["finish"] }], ["event", "testing-facility-sep-a", { pics: ["g0"] }]] },
             { when: "October", line: "Mazerats.net opened, with a party and a vault full of vermin.", cards: [["event", "mazerats-net-launch", { beside: ["MAZE RATS", "LAUNCH"], pics: ["/assets/img/rat_sit.png"], part: [0, 0, 1, 1] }], ["maze", "vermins-vault", { title: "vermins-vault", lamps: [6, 5, 7, 5], pics: ["g7"], part: [0.02, 0, 0.8, 0.83] }]] },
-            { when: "Halloween", line: "Secrets to uncover, and a mask to escape.", cards: [["event", "the-secrets-of-glukko", { pics: ["g16"], part: [0.02, 0, 0.98, 0.97], lamps: [1, 6] }], ["event", "quackface-escape-the-mask", { short: "Quackface", pics: ["/assets/img/review-quackface.png"], part: [0, 0, 1, 1], lamps: [3, 0, 3, 6] }]] },
+            { when: "Halloween", line: "Secrets to uncover, and a mask to escape.", cards: [["event", "the-secrets-of-glukko", { pics: ["g16"], part: [0.02, 0, 0.98, 0.97], lamps: [1, 6] }], ["event", "quackface-escape-the-mask", { short: "Quackface", pics: ["/assets/img/review-quackface.png"], part: [0, 0, 1, 1], lamps: [3, 0, 3, 6], bars: 4 }]] },
             { when: "December", line: "Two more new mazes, just in time for Christmas.", cards: [["maze", "theme-maze", { pics: ["g6"] }], ["maze", "spheal-mansion-maze", { pics: ["entrance"], part: [0.0185, 0, 0.9815, 1] }]] },      // its left edge has the screenshot's own arrows on it
             { when: "December", line: "Then Frostmere rose, and brought plenty of snow with it.", cards: [["event", "the-rise-of-frostmere", { title: "frostmere", lamps: [4, 5], pics: ["g9"] }]] }
         ]
@@ -296,7 +288,7 @@
                         const [k, i, w] = p.split(" "), other = w && get(k, i);
                         return w ? (other ? pictureOf(other, w) : "") : pictureOf(r, p);
                     }).filter(Boolean).map((src) => ({ src, part: o.part }));
-                    return { kind, name: o.as || plain(r.title || r.name), by: plain(r.host || r.creator), pics, over: o.over, beside: o.beside, short: o.short, lamps: o.lamps, bars: o.bars || 3, title: o.title && `/assets/img/review-${o.title}.png` };
+                    return { id: kind + " " + id, kind, name: o.as || plain(r.title || r.name), by: plain(r.host || r.creator), pics, over: o.over, beside: o.beside, short: o.short, lamps: o.lamps, bars: o.bars || 3, title: o.title && `/assets/img/review-${o.title}.png` };
                 }).filter(Boolean)
             })).filter((s) => s.cards.length);
             return scenes.length < 4 ? null : { scenes, mazes: find.maze.filter((r) => of(r.added) && !REVIEW.not.includes(r.id)).length, events: find.event.filter((r) => of(r.date) && !REVIEW.not.includes(r.id)).length };
@@ -308,12 +300,17 @@
     const fetchPic = (src) => { if (src && !fetched.has(src)) { const i = new Image(); i.src = src; fetched.set(src, i); } };
     const fetchPics = (R, from, n) => R.scenes.slice(from, from + n).forEach((s) => s.cards.forEach((c) => { fetchPic(c.title); c.pics.forEach((p) => fetchPic(p.src)); }));
     const RAT = "/assets/img/review-santa-rat.png", EC = "/assets/img/review-ec.png";
+    // "#rrggbb" as a drone's light, 0 to 1 each. A dark one is brightened: against the night it would not be seen.
+    function lightOf(hex) {
+        const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), top = Math.max(...c);
+        return top >= 0.6 ? c : top < 0.02 ? [0.6, 0.6, 0.6] : c.map((v) => v * 0.6 / top);
+    }
     /* The new EC hosts to announce after it all, or null: switched on, and
        named, in the Warren (oneMoreOf in netlify/functions/settings.js). That
        switch alone decides it, whatever the date. */
     function moreOf(s) {
         const o = s && s.oneMore;
-        return o && o.on === true && Array.isArray(o.hosts) && o.hosts.length ? o.hosts.slice(0, 8).map(String) : null;
+        return o && o.on === true && Array.isArray(o.hosts) && o.hosts.length ? { hosts: o.hosts.slice(0, 8).map(String), colours: o.hosts.slice(0, 8).map((h, i) => lightOf(Festive.hostColour(o.colours && o.colours[i], i))) } : null;
     }
     // Is the menu row Shown? As js/home.js reads the layout: placed nowhere, it is the admins' (ADMINS_FIRST there).
     function rowShown(s) {
@@ -341,14 +338,16 @@
        burst out of a rocket. Drawn with WebGL, which moves them all at once;
        where there is none, makeLights gives null and the review shows its
        pictures on cards instead. */
-    const MOVES = { rise: { dur: 2.3, lag: 1.1, burst: 0 }, across: { dur: 1.3, lag: 0.45, burst: 0 }, quick: { dur: 0.85, lag: 0.3, burst: 0 }, snap: { dur: 0.26, lag: 0.06, burst: 0 }, burst: { dur: 0.9, lag: 0.45, burst: 1 }, stars: { dur: 4.2, lag: 1.6, burst: 0 } };
+    const MOVES = { rise: { dur: 2.3, lag: 1.1, burst: 0 }, across: { dur: 1.3, lag: 0.45, burst: 0 }, quick: { dur: 0.85, lag: 0.3, burst: 0 }, snap: { dur: 0.26, lag: 0.06, burst: 0 }, burst: { dur: 0.9, lag: 0.45, burst: 1 }, stars: { dur: 4.2, lag: 1.6, burst: 0 }, starsSoon: { dur: 2.5, lag: 0.8, burst: 0 }, gather: { dur: 2, lag: 0.8, burst: 0 }, join: { dur: 1.4, lag: 0.5, burst: 0 } };
     function makeLights(host) {
         const cv = el("canvas", "xp-lightshow"); cv.setAttribute("aria-hidden", "true");
         const gl = cv.getContext("webgl", { alpha: true, antialias: false, premultipliedAlpha: true });
         if (!gl) return null;
-        const V = `attribute vec3 a, b; attribute vec4 ca, cb; attribute vec2 s;
-uniform float t, now, burst, dur, lag, fall, pulse, dpr; uniform vec2 res; varying vec4 c;
+        const V = `attribute vec3 a, b; attribute vec4 ca, cb, m; attribute vec2 s;
+uniform float now, fall, pulse, dpr; uniform vec2 res; varying vec4 c;
 void main() {
+  // Each drone's own flight (m): when it set out, how long it takes, how late it may leave, and whether it is out of a rocket.
+  float t = now - m.x, dur = m.y, lag = m.z, burst = m.w;
   float k = clamp((t - s.x * lag) / dur, 0.0, 1.0);
   float e = burst > 0.5 ? 1.0 - pow(1.0 - k, 4.0) : k * k * (3.0 - 2.0 * k), way = sin(k * 3.14159), own = min(0.8, b.z / dpr * 0.11);
   vec2 d = b.xy - a.xy, p = a.xy + d * e, q = b.xy / dpr;
@@ -377,17 +376,17 @@ void main() {
         host.appendChild(cv);
 
         const small = Math.min(innerWidth, innerHeight) < 600, PIC = small ? 9000 : 15000, N = small ? 14000 : 23000;
-        const A = new Float32Array(N * 3), B = new Float32Array(N * 3), CA = new Float32Array(N * 4), CB = new Float32Array(N * 4), S = new Float32Array(N * 2);
+        const A = new Float32Array(N * 3), B = new Float32Array(N * 3), CA = new Float32Array(N * 4), CB = new Float32Array(N * 4), M = new Float32Array(N * 4).fill(1), S = new Float32Array(N * 2);
         for (let i = 0; i < S.length; i++) S[i] = Math.random();
         const buf = {};
-        for (const [name, data, size] of [["a", A, 3], ["b", B, 3], ["ca", CA, 4], ["cb", CB, 4], ["s", S, 2]]) {
+        for (const [name, data, size] of [["a", A, 3], ["b", B, 3], ["ca", CA, 4], ["cb", CB, 4], ["m", M, 4], ["s", S, 2]]) {
             const at = gl.getAttribLocation(prog, name); buf[name] = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, buf[name]); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
             gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0);
         }
         const send = (name, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf[name]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); };
-        const u = {}; for (const n of ["t", "now", "burst", "dur", "lag", "fall", "pulse", "dpr", "res"]) u[n] = gl.getUniformLocation(prog, n);
-        let dpr = 1, now = 0, formed = -9, move = MOVES.across, fell = -1;
+        const u = {}; for (const n of ["now", "fall", "pulse", "dpr", "res"]) u[n] = gl.getUniformLocation(prog, n);
+        let dpr = 1, now = 0, fell = -1;
         const size = () => { dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr); gl.viewport(0, 0, cv.width, cv.height); };
         size();
 
@@ -456,42 +455,49 @@ void main() {
             q.font = font(100);
             return { w: wide, h, dots, px: best.px, measure: (t) => q.measureText(t).width * best.px / 100 };
         }
-        // Where each drone is now becomes where it sets out from.
-        function settle() {
-            const t = now - formed;
-            for (let i = 0; i < N; i++) {
-                const k = Math.max(0, Math.min(1, (t - S[i * 2] * move.lag) / move.dur)), e = move.burst ? 1 - Math.pow(1 - k, 4) : k * k * (3 - 2 * k);
-                for (let j = 0; j < 3; j++) A[i * 3 + j] += (B[i * 3 + j] - A[i * 3 + j]) * e;
-                for (let j = 0; j < 4; j++) CA[i * 4 + j] += (CB[i * 4 + j] - CA[i * 4 + j]) * e;
-            }
+        // Where a drone is now becomes where it sets out from.
+        function settle(i) {
+            const [set, dur, lag, burst] = M.subarray(i * 4, i * 4 + 4), k = Math.max(0, Math.min(1, (now - set - S[i * 2] * lag) / dur)), e = burst ? 1 - Math.pow(1 - k, 4) : k * k * (3 - 2 * k);
+            for (let j = 0; j < 3; j++) A[i * 3 + j] += (B[i * 3 + j] - A[i * 3 + j]) * e;
+            for (let j = 0; j < 4; j++) CA[i * 4 + j] += (CB[i * 4 + j] - CA[i * 4 + j]) * e;
         }
         /* Send the drones to their places (list, in page pixels): "burst" out of
            `from`, "rise" from the ground, or "across" or "quick" from where they
            are. "stars" is across, slowly, the ones with no place going out on
            the way. "now" is for a window that has changed size. With keep the list is in
            an order of its own that only ever grows, and the ones already in
-           place stay there. */
+           place, or on their way to it, are left to it: sent again, they stopped
+           dead in the air and set off a second time (19 Dec 2026). "gather" and
+           "join" are out of the night sky: the stars come down into it, with
+           more of them lighting up on the way. */
         function form(list, how, from, keep) {
             const gone = fell >= 0 || !CB.some((v, i) => i % 4 === 3 && v);
             if (gone && (how === "across" || how === "quick")) how = "rise";
-            settle();
+            const sky = how === "gather" || how === "join", go = MOVES[how] || MOVES.across;
             if (list.length > N) list = list.slice(0, N);
             // Dealt out at random, so a picture comes together everywhere at once.
             if (!keep) for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
             for (let i = 0; i < N; i++) {
                 const p = list[i], a = i * 3, c = i * 4;
+                if (keep && !gone && how !== "now" && how !== "burst") {
+                    if (p && CB[c + 3] && B[a] === Math.fround(p[0] * dpr) && B[a + 1] === Math.fround(p[1] * dpr)) continue;
+                    if (!p && sky) continue;          // a star not needed yet
+                }
+                settle(i);
+                M[c] = now; M[c + 1] = go.dur; M[c + 2] = go.lag; M[c + 3] = go.burst;
                 if (p) {
                     B[a] = p[0] * dpr; B[a + 1] = p[1] * dpr; B[a + 2] = p[2] * dpr; CB[c] = p[3]; CB[c + 1] = p[4]; CB[c + 2] = p[5]; CB[c + 3] = 1;
                     // One that was dark sets out from where another one is, not from nowhere.
-                    if (how !== "burst" && CA[c + 3] < 0.05 && i) { const o = Math.floor(Math.random() * i); A[a] = A[o * 3]; A[a + 1] = A[o * 3 + 1]; A[a + 2] = B[a + 2]; }
+                    if (sky) { if (CA[c + 3] < 0.05) { A[a] = B[a] + (Math.random() - 0.5) * cv.width * 0.9; A[a + 1] = B[a + 1] - (0.1 + 0.5 * Math.random()) * cv.height; A[a + 2] = B[a + 2] * 0.6; CA[c] = CB[c]; CA[c + 1] = CB[c + 1]; CA[c + 2] = CB[c + 2]; } }
+                    else if (how !== "burst" && CA[c + 3] < 0.05 && i) { const o = Math.floor(Math.random() * i); A[a] = A[o * 3]; A[a + 1] = A[o * 3 + 1]; A[a + 2] = B[a + 2]; }
                 } else { B[a] = A[a]; B[a + 1] = A[a + 1] + 60 * dpr; B[a + 2] = A[a + 2]; CB[c] = CA[c]; CB[c + 1] = CA[c + 1]; CB[c + 2] = CA[c + 2]; CB[c + 3] = 0; }
                 if (how === "burst") { A[a] = from.x * dpr; A[a + 1] = from.y * dpr; A[a + 2] = B[a + 2]; CA[c] = 1; CA[c + 1] = 0.85; CA[c + 2] = 0.5; CA[c + 3] = p ? 1 : 0; }
-                if (how === "stars" && !p) { B[a] = Math.random() * cv.width; B[a + 1] = Math.random() * cv.height; }
+                if (how.startsWith("stars") && !p) { B[a] = Math.random() * cv.width; B[a + 1] = Math.random() * cv.height; }
                 if (how === "rise") { A[a] = B[a] * 0.7 + cv.width * 0.3 * S[i * 2 + 1]; A[a + 1] = cv.height + (20 + 120 * S[i * 2]) * dpr; A[a + 2] = B[a + 2]; CA[c] = 0.7; CA[c + 1] = 0.85; CA[c + 2] = 1; CA[c + 3] = p ? 1 : 0; }
             }
             if (how === "now") { A.set(B); CA.set(CB); }
-            send("a", A); send("b", B); send("ca", CA); send("cb", CB);
-            formed = now; move = MOVES[how] || MOVES.across; fell = -1;
+            send("a", A); send("b", B); send("ca", CA); send("cb", CB); send("m", M);
+            fell = -1;
         }
         return {
             fromPicture, fromWords, form, size, room: N,
@@ -499,7 +505,7 @@ void main() {
             draw(dt, pulse) {
                 now += dt;
                 gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-                gl.uniform1f(u.t, now - formed); gl.uniform1f(u.now, now); gl.uniform1f(u.burst, move.burst); gl.uniform1f(u.dur, move.dur); gl.uniform1f(u.lag, move.lag);
+                gl.uniform1f(u.now, now);
                 gl.uniform1f(u.fall, fell < 0 ? 0 : now - fell);
                 gl.uniform1f(u.pulse, pulse); gl.uniform1f(u.dpr, dpr); gl.uniform2f(u.res, cv.width, cv.height);
                 gl.drawArrays(gl.POINTS, 0, N);
@@ -586,25 +592,54 @@ void main() {
                 play(booms[Math.floor(Math.random() * 4)], side * 0.6, g, 0.85 + Math.random() * 0.3);
             },
             level: (v, over) => { const g = out.gain, now = air.currentTime; g.cancelScheduledValues(now); g.setTargetAtTime(v, now, over || 0.03); },
-            hold: (on) => { const p = on ? air.resume() : air.suspend(); if (p && p.catch) p.catch(() => {}); },
             close: () => { const p = air.state !== "closed" && air.close(); if (p && p.catch) p.catch(() => {}); }
+        };
+    }
+    /* THE VOICES (19 Dec 2026, the owner's): a clip said over a part of the
+       show. Liminal Labyrinth's own narrator, and the trailer of Quackface:
+       Escape the Mask from 1:11. Each file is two layers, the voice clean and a
+       huge hall of it underneath, so the words are still heard; the soundtrack
+       keeps its own volume under them. Played through the fireworks' own sound,
+       which the press on the button has already allowed. */
+    const VOICES = {
+        "event liminal-labyrinth-an-audio-experience": { src: "/assets/sounds/review-liminal.m4a?v=2", at: 0.8 },
+        "event quackface-escape-the-mask": { src: "/assets/sounds/review-quackface.m4a?v=2", at: 0.5 }
+    };
+    function makeVoices(air, R) {
+        const out = air.createGain(), clips = {}; let on = null;
+        out.gain.value = 0; out.connect(air.destination);
+        for (const s of R.scenes) for (const c of s.cards) if (VOICES[c.id]) fetch(VOICES[c.id].src).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+            .then((b) => new Promise((ok, no) => air.decodeAudioData(b, ok, no))).then((b) => { clips[c.id] = b; }).catch(() => { /* the show without it */ });
+        return {
+            // True if it was there to play.
+            say(id) {
+                if (!clips[id] || air.state !== "running") return false;
+                this.hush();
+                const s = air.createBufferSource(), g = air.createGain(); s.buffer = clips[id]; s.connect(g); g.connect(out); s.start(); on = { s, g };
+                return true;
+            },
+            hush() { if (!on) return; on.g.gain.setTargetAtTime(0, air.currentTime, 0.15); try { on.s.stop(air.currentTime + 1); } catch (e) { /* over already */ } on = null; },
+            level: (v, over) => { out.gain.cancelScheduledValues(air.currentTime); out.gain.setTargetAtTime(v * 1.15, air.currentTime, over || 0.03); }
         };
     }
     function celebrate({ song: begun, air = newAir(), link } = {}) {
         if (show) { if (begun) begun.pause(); if (air) air.close(); return; }
         if (air && air.state !== "running") air.resume().catch(() => {});
         // Seen by its link: the pop-up that offers it does not follow it.
-        if (link && which(today())) remember(today());
+        if (link && !drafting && which(today())) remember(today());
         // Started and stopped inside the press itself, or some browsers would not let it play a moment later.
         const song = begun || (typeof Audio !== "undefined" ? new Audio(MUSIC.src) : null);
         if (song && !begun) { song.volume = 0; const p = song.play(); if (p) p.then(() => { if (!song.wanted) song.pause(); }, () => {}); }
         let gone = false;
         const instead = () => { leaveAddress(); if (air) air.close(); fireworks(); };
         const late = setTimeout(() => { gone = true; instead(); }, link ? 9000 : 5000);     // a slow archive does not hold the button up
-        Promise.all([getReview(), switches()]).then(([R, s]) => {
+        Promise.all([getReview(), switches()]).then(([all, s]) => {
             if (gone) return;
             clearTimeout(late);
-            if (R && (link || previewing() || rowShown(s))) review(R, song, moreOf(s), air); else instead();
+            take(s);
+            // Less the parts the Warren leaves out.
+            const R = all && Object.assign({}, all, { scenes: all.scenes.map((x) => Object.assign({}, x, { cards: x.cards.filter((c) => !conf.show.hide.includes(c.id)) })).filter((x) => x.cards.length) });
+            if (R && R.scenes.length && (link || previewing() || rowShown(s))) review(R, song, moreOf(s), air); else instead();
         });
     }
 
@@ -632,12 +667,12 @@ void main() {
         const words = (text, line, start, how, more) => Object.assign({ kind: "words", text, line, start, how }, more);
         return [
             words("Maze Rats", "presents", 0, "rise", { intro: 1 }),
-            words("Our Year in Review", "Grab a mince pie and get comfy", 7.5, "across", { intro: 2 }),
+            words(conf.show.opening, conf.show.openingLine, 7.5, "across", { intro: 2 }),
             words(String(REVIEW.year), "What a year to be lost in a maze", MUSIC.drop - CLIMB, "burst"),
             ...cards,
-            words(`${R.events} Events`, `and ${R.mazes} New Mazes`, MUSIC.finale - CLIMB, "burst", { volleys: 1, rows: [[`${R.events} Events`, GOLD, 0.24], [`${R.mazes} New Mazes`, MINT, 0.24]] }),
-            words("See You in " + (REVIEW.year + 1), "More mazes to come", MUSIC.finale + bar * 3 - CLIMB, "burst", { volleys: 3, rows: [["See You in", PALE, 0.13], [String(REVIEW.year + 1), GOLD, 0.4]] }),
-            words("Happy Holidays", "from the Maze Rats Team", MUSIC.outro, "across", { outro: true, rows: [["Happy Holidays", GOLD, 0.15], ["from the Maze Rats Team", PALE, 0.065]] }),
+            ...(conf.show.counts ? [words(`${R.events} Events`, `and ${R.mazes} New Mazes`, MUSIC.finale - CLIMB, "burst", { volleys: 1, rows: [[`${R.events} Events`, GOLD, 0.24], [`${R.mazes} New Mazes`, MINT, 0.24]] })] : []),
+            words("See You in " + (REVIEW.year + 1), "More mazes to come", MUSIC.finale + (conf.show.counts ? bar * 3 : 0) - CLIMB, "burst", { volleys: 3, rows: [["See You in", PALE, 0.13], [String(REVIEW.year + 1), GOLD, 0.4]] }),
+            words(conf.show.farewell, conf.show.farewellLine, MUSIC.outro, "across", { outro: true, rows: [[conf.show.farewell, GOLD, 0.15], ...(conf.show.farewellLine ? [[conf.show.farewellLine, PALE, 0.065]] : [])] }),
             /* "ONE MORE THING..." (the owner's): the music starts again, the
                icon bursts on the drop, gets smaller and goes to the left, the
                names come up beside it one at a time, a toast to the new year, and
@@ -645,7 +680,7 @@ void main() {
             ...(more ? [
                 { kind: "more", step: "title", start: MUSIC.more },
                 { kind: "more", step: "icon", start: MUSIC.more + 13.02 - CLIMB },
-                { kind: "more", step: "hosts", start: MUSIC.more + 16.02, hosts: more },
+                { kind: "more", step: "hosts", start: MUSIC.more + 16.02, hosts: more.hosts, colours: more.colours },
                 { kind: "more", step: "toast", start: MUSIC.more + 34.02 - CLIMB },
                 { kind: "more", step: "habbo", start: MUSIC.more + HITS[0] - 0.2 }
             ] : [])
@@ -668,14 +703,15 @@ void main() {
         const shutIt = button(CROSS, "Close the year in review", () => finish());
         /* The speaker mutes, and its slider comes out beside it. An iPhone lets
            no page set its volume, only mute, so there it has no slider. */
-        let loud = MUSIC.volume;
-        const bangs = song && air ? makeBangs(air) : null;
+        const start = conf.show.volume / 100;
+        let loud = start;
+        const bangs = song && air && conf.show.booms ? makeBangs(air) : null, voices = song && air && conf.show.voices ? makeVoices(air, R) : null;
         const ON = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v4h-1zM12 4h1v8h-1z"), OFF = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v1h-1zM11 7h1v1h-1zM12 8h1v1h-1zM13 9h1v1h-1zM14 10h1v1h-1zM14 6h1v1h-1zM13 7h1v1h-1zM11 9h1v1h-1zM10 10h1v1h-1z");
-        const vol = el("div", "xp-vol"), bar = el("input", "xp-vol-bar"), speaker = button(ON, "Mute", () => { song.muted = !song.muted; if (!song.muted && !loud) loud = MUSIC.volume; level(); });
+        const vol = el("div", "xp-vol"), bar = el("input", "xp-vol-bar"), speaker = button(ON, "Mute", () => { song.muted = !song.muted; if (!song.muted && !loud) loud = start; level(); });
         bar.type = "range"; bar.min = 0; bar.max = 100; bar.step = 5; bar.setAttribute("aria-label", "Volume");
         function level() {
             const v = song.muted ? 0 : loud;
-            if (!done) { song.volume = loud; if (bangs) bangs.level(v); }
+            if (!done) { song.volume = loud; if (bangs) bangs.level(v); if (voices) voices.level(v); }
             bar.value = Math.round(v * 100); bar.style.setProperty("--v", bar.value + "%");
             speaker.innerHTML = v ? ON : OFF; speaker.setAttribute("aria-label", v ? "Mute" : "Turn the sound on");
         }
@@ -690,13 +726,14 @@ void main() {
         let at = -1, pos = 0, nudged = 0, tab = -1, held = false, done = false, scene = null, redraw = null, starry = false, cues = [];
         const F = fireworks({ stage, still, tick, gone: closed, held: () => held, clock: () => pos,
             bang: (side, size) => { const b = Math.floor(Math.max(0, pos - 0.27) * MUSIC.bpm / 60); if (bangs && playing()) bangs.bang(side, size, BEATS.reduce((n, s) => n + (+s[b] || 0), 0) / 27); }, size: () => { if (sky) { sky.size(); if (redraw) redraw(); } } });
+        if (!conf.show.beams) F.beams = () => {};
         const bringBack = clearStage();
         const playing = () => song && !song.paused && !song.error && !song.seeking && song.readyState > 2;
         // The music follows the show: on, unless it is paused, over or out of sight.
         function sing() {
             if (!song) return;
             song.wanted = !held && !done && !document.hidden;
-            if (bangs && !done) bangs.hold(song.wanted);
+            if (air && !done) { const p = song.wanted ? air.resume() : air.suspend(); if (p && p.catch) p.catch(() => {}); }
             if (song.wanted) { song.volume = loud; const p = song.play(); if (p) p.catch(() => {}); } else song.pause();
         }
         // Something to do a while into this stop, in the show's own time, so that it waits while the show is paused.
@@ -766,10 +803,10 @@ void main() {
             ], gap);
         }
         // The end of it: the drones leave the rat and spread out over the sky, and stay there as stars.
-        function toStars() {
+        function toStars(soon) {
             starry = true; redraw = null;
             const n = innerWidth < 600 ? 420 : 900;
-            sky.form(Array.from({ length: n }, () => { const b = 0.45 + 0.55 * Math.random(); return [Math.random() * innerWidth, Math.random() * innerHeight * 0.96, 1.1 + Math.random() * 1.5, b * 0.92, b * 0.96, b]; }), "stars");
+            sky.form(Array.from({ length: n }, () => { const b = 0.45 + 0.55 * Math.random(); return [Math.random() * innerWidth, Math.random() * innerHeight * 0.96, 1.1 + Math.random() * 1.5, b * 0.92, b * 0.96, b]; }), soon ? "starsSoon" : "stars");
         }
         // "One more thing...": each step of it, as the drones have it so far.
         function moreInLights(step, stop, so) {
@@ -799,7 +836,7 @@ void main() {
                 // The icon to the left, and to its right "New EC Hosts!", then each name in its place (the owner's: one at a time), all one size.
                 const all = Math.min(W * 0.92, 1060), side = there ? Math.min(all * (narrow ? 0.27 : 0.3), H * 0.5) : 0, sp = there ? all * (narrow ? 0.05 : 0.07) : 0, room = all - side - sp;
                 const row = H * 0.24, size = Math.min(...["New EC", "Hosts!", ...stop.hosts].map((h) => words(h, room, row, PALE, row * 0.85).px));
-                const say = so ? [words(stop.hosts[so - 1], room, row, [GOLD, MINT, [1, 0.5, 0.78], ICE][(so - 1) % 4], size)] : ["New EC", "Hosts!"].map((t) => words(t, room, row, ICE, size));
+                const say = so ? [words(stop.hosts[so - 1], room, row, stop.colours[so - 1], size)] : ["New EC", "Hosts!"].map((t) => words(t, room, row, ICE, size));
                 const widest = Math.max(...["New EC", "Hosts!", ...stop.hosts].map((t) => say[0].measure(t))), x0 = (W - side - sp - widest) / 2, x = x0 + side + sp;
                 if (there) { const p = sky.fromPicture(icon, side, side * 1.2, [0, 0, 1, 1], 5000, 0.85); for (const d of p.dots) out.push([d[0] + x0 + side / 2, d[1] + (H - p.h) / 2, d[2], d[3], d[4], d[5]]); }
                 say.forEach((p, i) => put(out, p, x, H / 2 + (i - say.length / 2) * p.h));
@@ -813,6 +850,8 @@ void main() {
             } else return stack([sky.fromWords("Here's to Another", wide, H * 0.2, PALE, H * 0.12, 1), sky.fromWords("Exciting Year!", wide, H * 0.34, GOLD, H * 0.25, narrow ? 2 : 1)], H * 0.05);
             return out;
         }
+        // The searchlights swing straight up from wherever they are, violet and blue, and then hardly move (the owner's).
+        const hush = () => { F.upright(true); F.lamps([6, 5]); F.beams(0.55, 6); };
         function oneMore(stop) {
             const mine = scene, step = stop.step, T = MUSIC.more - stop.start; let so = 0;
             const make = () => moreInLights(step, stop, so), put = (how) => { if (sky && scene === mine && !done) sky.form(make(), how, null, true); };
@@ -822,19 +861,20 @@ void main() {
             const icon = fetched.get(EC);
             if (sky && icon && !icon.complete && (step === "icon" || step === "hosts")) icon.addEventListener("load", () => { if (pos > stop.start + CLIMB) put("quick"); }, { once: true });
             let names = null;
+            const named = (h, i, c) => { const p = el("p", c, h); p.style.color = "rgb(" + stop.colours[i].map((v) => Math.round(v * 255)) + ")"; return p; };
             if (!sky) {
                 scene.classList.add("is-words", "is-in");
                 const pic = () => { const i = el("img", "xp-ec"); i.src = EC; i.alt = ""; return i; };
                 if (step === "icon") scene.append(pic());
-                else if (step === "hosts") { const r = el("div", "xp-hosts"), l = el("div"); names = l; l.append(el("p", "xp-when", "New EC Hosts!")); if (still) l.append(...stop.hosts.map((h) => el("p", "xp-host is-in", h)));      // with no movement, all of them at once
+                else if (step === "hosts") { const r = el("div", "xp-hosts"), l = el("div"); names = l; l.append(el("p", "xp-when", "New EC Hosts!")); if (still) l.append(...stop.hosts.map((h, i) => named(h, i, "xp-host is-in")));      // with no movement, all of them at once
                      r.append(pic(), l); scene.append(r); }
                 else scene.append(el("p", "xp-year is-long", step === "title" ? "One More Thing..." : step === "toast" ? "Here's to Another Exciting Year!" : "HABBO")); if (!sky && step === "habbo") scene.append(el("p", "xp-line", "mazerats.net"));
             }
             if (step === "title") {
                 // Dark and quiet again, the lights still straight up, a word at a time, then a dot a bar up to the drop.
-                if (sky) sky.form([], "quick");
+                // The drones come out of the stars they became (the owner's: they "don't smoothly enter the screen"), the first of them before its beat.
                 F.rate(1e9); F.beams(0.55, 6); F.lamps([6, 5]);
-                [1.52, 3.02, 4.52, 6.02, 7.52, 9.02].forEach((t, i) => on(t, () => { so = i + 1; put(i ? "quick" : "across"); F.beams(0.55 + i * 0.06, 6); }));
+                [0.2, 2.6, 4.1, 5.7, 7.2, 8.7].forEach((t, i) => on(t, () => { so = i + 1; put(i ? "join" : "gather"); F.beams(0.55 + i * 0.06, 6); }));
                 on(10.9, () => F.rate(420, true, 0.7));
                 said.textContent = "One more thing...";
             } else if (step === "icon") {
@@ -848,7 +888,7 @@ void main() {
                 // One every two bars, sooner if there are many, each where the last one was.
                 const beat = 60 / MUSIC.bpm, gap = Math.min(8, Math.floor(12.5 / beat / stop.hosts.length)) * beat;
                 stop.hosts.forEach((h, i) => {
-                    on(19.02 - 0.3 + i * gap, () => { so = i + 1; put("quick"); if (names && !still) { const p = el("p", "xp-host", h); names.replaceChildren(p); void p.offsetWidth; p.classList.add("is-in"); } });
+                    on(19.02 - 0.3 + i * gap, () => { so = i + 1; put("quick"); if (names && !still) { const p = named(h, i, "xp-host"); names.replaceChildren(p); void p.offsetWidth; p.classList.add("is-in"); } });
                     on(19.02 + i * gap + 0.1, () => { side(0.07); F.beams(1, 6); said.textContent = (i ? "" : "New EC hosts: ") + h + "."; });
                     on(19.02 + i * gap + 1, () => F.beams(0.6, 6));
                 });
@@ -868,8 +908,8 @@ void main() {
                 // The O: everything at once, then the dark, and the drones go up to be stars while it rings out.
                 const O = HITS[4];
                 on(O - CLIMB, () => { for (const k of [0.2, 0.35, 0.5, 0.65, 0.8]) F.at(innerWidth * k, innerHeight * (0.14 + 0.1 * Math.random()), () => {}); });
-                on(O + 0.5, () => F.beams(0.35, 6)); on(O + 3.4, () => F.beams(0));
-                if (sky) on(O + 3.9, toStars);
+                on(O + 0.5, () => F.beams(0.35, 6)); on(O + 1.8, hush);          // and it ends as it was before all this (19 Dec 2026, the owner's)
+                if (sky) on(O + 3.9, () => toStars());
                 said.textContent = "H A B B O. mazerats.net";
             }
         }
@@ -886,6 +926,10 @@ void main() {
             if (n > last) { finish(); return; }
             const stop = stops[n], s = stop.s;
             at = n; cues = []; redraw = null; starry = false;
+            // One still ringing is left to, unless the show was stepped on.
+            if (voices && !byItself) voices.hush();
+            const voice = voices && s && (stop.kind === "light" && stop.c.title ? null : stop.c ? stop.c.id : (s.cards.find((c) => VOICES[c.id]) || {}).id);
+            if (voice && VOICES[voice]) cue(() => voices.say(voice), VOICES[voice].at);
             if (!byItself) { pos = stop.start; if (song && song.readyState > 0) song.currentTime = pos; }
             F.release(); F.upright(stop.step === "title"); F.lamps(stop.c ? stop.c.lamps : stop.intro ? [5, 4, 6] : stop.outro ? [0, 3, 2] : null);
             fetchPics(R, s ? R.scenes.indexOf(s) : 0, 4);
@@ -933,9 +977,9 @@ void main() {
                 if (stop.intro === 1) { F.rate(1e9); F.beams(0); cue(() => F.beams(0.6, 2), 0.8); cue(() => F.rate(1500, true, 0.5), 2.6); cue(() => F.beams(0.75, 4), 4.2); cue(begin, 1.9); }
                 else begin();
                 if (stop.intro === 2) { F.rate(850, true, 0.65); F.beams(0.9, 6); cue(() => F.rate(420, true, 0.8), 2.8); cue(() => F.beams(0.15), 4.6); }
-                else if (stop.outro) { F.rate(1500, true, 0.6); F.beams(0.7, 6); cue(() => F.rate(1e9), more ? 4 : 5.5); if (!more) cue(() => F.beams(0), 5.8); if (sky) cue(toStars, 6.6);
-                    // Something is coming: the searchlights swing straight up from wherever they are, and then hardly move (the owner's).
-                    if (more) cue(() => { F.upright(true); F.lamps([6, 5]); F.beams(0.55, 6); }, 4.4);
+                else if (stop.outro) { F.rate(1500, true, 0.6); F.beams(0.7, 6); cue(() => F.rate(1e9), more ? 4 : 5.5); if (sky) cue(() => toStars(!!more), more ? 5.3 : 6.6);
+                    // Something is coming, or it is over: either way the show is left as hush() has it.
+                    cue(hush, 4.4);
                 }
                 else if (!stop.intro) { F.rate(stop.volleys ? 170 : 380); F.beams(1, 6); }
                 for (let i = 0; i < (stop.volleys || 0); i++) cue(() => F.volley(), CLIMB + i * 480 / MUSIC.bpm);       // every two bars
@@ -966,6 +1010,7 @@ void main() {
             done = true; F.end(); bringBack();
             if (sky && !starry) sky.fall();
             if (bangs) bangs.level(0, 0.2);
+            if (voices) voices.level(0, 0.2);
             if (song) { const v = song.volume, t0 = performance.now(), f = setInterval(() => { const k = (performance.now() - t0) / 700; song.volume = Math.max(0, v * (1 - k)); if (k >= 1) { clearInterval(f); song.pause(); } }, 40); }
         }
         function closed() {
@@ -1226,29 +1271,36 @@ void main() {
     let waiting = 0;
     function look() {
         clearTimeout(waiting); waiting = 0;
+        if (drafting || !onPage()) return;
         const d = today(), kind = which(d);
         if (!kind || seen(d) || ui || show) return;
         if (!clear()) { waiting = setTimeout(look, 700); return; }
+        // A page left open a while asks the Warren's switches again before it opens anything.
+        if (Date.now() - askedAt > 3e5) { askedAt = Date.now(); switches().then((s) => { take(s); look(); }); return; }
         // The picture and the lights first, so it opens whole; then looked at once more.
-        const pic = new Image(); pic.src = PICTURE;
-        Promise.all([pic.decode().catch(() => {}), festoonArt(), document.fonts ? document.fonts.load("700 29px Caveat").catch(() => {}) : 0]).then(() => {
+        const pic = new Image(); pic.src = conf.messages[kind].picture || PICTURE;
+        Promise.all([pic.decode().catch(() => {}), conf.lights ? festoonArt() : 0, document.fonts ? document.fonts.load("700 29px Caveat").catch(() => {}) : 0]).then(() => {
             if (ui || show || seen(today())) return;
             if (!clear()) { waiting = setTimeout(look, 700); return; }
+            if (which(d) !== kind) { look(); return; }
             remember(d);
             open(kind);
         });
     }
-    // /review2026: its window, once the page is up.
+    // /review2026: its window, once the page is up. And the Warren's Preview, the same way.
     function arriveByLink() {
         if (window.PageMeta) window.PageMeta.set("review2026", "Our 2026 in Review | Maze Rats", "https://mazerats.net/review2026");
+        ready.then(() => whenUp("review"));
+    }
+    function whenUp(kind) {
         const t0 = Date.now(), loader = document.getElementById("site-loader");
         (function wait() {
             if (ui || show) return;
             if (loader && loader.isConnected && isUp(loader) && Date.now() - t0 < 15000) { setTimeout(wait, 200); return; }
-            open("review");
+            open(kind);
         })();
     }
     window.XmasPopup = { open, close: shut, fireworks, review: celebrate, look, arrive: arriveByLink };
-    const begin = () => { waiting = setTimeout(look, 900); };
+    const begin = () => { if (drafting) whenUp(drafting); else ready.then(() => { waiting = setTimeout(look, Math.max(900, conf.wait * 1000)); }); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin, { once: true }); else begin();
 })();

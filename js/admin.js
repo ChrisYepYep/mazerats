@@ -179,7 +179,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const hallwayStatus = document.getElementById("hallway-state-status");
     const hallwayXmasBtns = document.querySelectorAll(".hallway-xmas-btn");
     const oneMoreCard = document.getElementById("one-more-card"), oneMoreBtns = document.querySelectorAll(".one-more-btn");
-    const oneMoreBox = document.getElementById("one-more-hosts"), oneMoreSave = document.getElementById("one-more-save"), oneMoreStatus = document.getElementById("one-more-status");
+    const oneMoreBox = document.getElementById("one-more-hosts"), oneMoreAdd = document.getElementById("one-more-add"), oneMoreSave = document.getElementById("one-more-save"), oneMoreStatus = document.getElementById("one-more-status");
     // Fallin' Furni's own live/maintenance switch, in the game's rail group.
     const ffToggleEl = document.getElementById("ff-state-toggle");
     const ffToggleBtns = document.querySelectorAll(".ff-state-btn");
@@ -951,7 +951,7 @@ document.addEventListener("DOMContentLoaded", () => {
             maintenanceMessageEl.value = maintenanceMessageSaved;
             countMaintenanceMessage();
         }
-        if (oneMoreDirty()) oneMoreBox.value = oneMoreSaved;
+        if (oneMoreDirty()) paintOneMore(JSON.parse(oneMoreSaved));
         if (window.AdminDeadEnds) window.AdminDeadEnds.reset();
         if (window.AdminGuides) window.AdminGuides.reset();
         if (window.AdminErrors) window.AdminErrors.reset();
@@ -983,6 +983,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (window.AdminSkin && typeof window.AdminSkin.reset === "function") window.AdminSkin.reset();
         // And the homepage menu's unsaved layout (js/admin-menu.js, 30 Oct 2026).
         if (window.AdminMenu && typeof window.AdminMenu.reset === "function") window.AdminMenu.reset();
+        // And the Christmas messages' and the Year in Review's (js/admin-festive.js, 19 Dec 2026).
+        if (window.AdminFestive) window.AdminFestive.reset();
         // And an Origins News draft left open (js/admin-origins.js, 16 Dec 2026 scan).
         if (window.AdminOrigins && typeof window.AdminOrigins.reset === "function") window.AdminOrigins.reset();
     }
@@ -1155,7 +1157,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const menuCard = window.AdminMenu && typeof window.AdminMenu.isDirty === "function" ? window.AdminMenu : null;
         /* And a half-typed ban, or a player's edit not saved: resetAccountPanels empties those too. */
         const players = window.AdminPlayers && typeof window.AdminPlayers.isDirty === "function" ? window.AdminPlayers : null;
-        const settingsDirty = () => !paletteAsked && (spotOrderChanged() || customSpotDirty() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty())
+        const settingsDirty = () => !paletteAsked && (spotOrderChanged() || customSpotDirty() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty()) || !!(window.AdminFestive && window.AdminFestive.isDirty())
             || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty() || oneMoreDirty());
         let loggedOut = false;
         try {
@@ -3125,7 +3127,8 @@ document.addEventListener("DOMContentLoaded", () => {
            the bug scan): their Save and Clear were greyed, but the boxes
            took typing, and the date picker opened. */
         // And the Maintenance popup's message (4 Dec 2026, the bug scan).
-        [launchAtInput, ffLaunchAtInput, maintenanceMessageEl, oneMoreBox].forEach(input => { if (input) input.readOnly = !canWrite(); });
+        [launchAtInput, ffLaunchAtInput, maintenanceMessageEl].forEach(input => { if (input) input.readOnly = !canWrite(); });
+        if (oneMoreBox) paintOneMore(oneMoreRows());
         // Lifts the blanket greying back off the atlas panel alone. See
         // canWrite above for why the exception lives in a class rather than
         // in the rule.
@@ -11309,25 +11312,56 @@ document.addEventListener("DOMContentLoaded", () => {
     /* ---- "One more thing..." (18 Dec 2026, theirs): the new EC hosts after the
        Christmas show. The switch and the names save on their own; the box is
        only refilled while it holds nothing unsaved, as the Maintenance popup's is. */
-    let oneMoreSaved = "";
-    function oneMoreDirty() { return !!oneMoreBox && !oneMoreBox.readOnly && oneMoreBox.value.trim() !== oneMoreSaved.trim(); }
+    let oneMoreSaved = "[]";
+    const oneMoreMost = 8;
+    // What the rows say, as it is sent: a row with no name in it is nobody.
+    const oneMoreRows = () => [...oneMoreBox.querySelectorAll(".om-row")].map(r => ({ name: r.querySelector(".om-name").value.trim(), colour: r.querySelector(".om-colour").value.toLowerCase() }));
+    const oneMoreNow = () => JSON.stringify(oneMoreRows().filter(r => r.name));
+    function oneMoreDirty() { return !!oneMoreBox && canWrite() && oneMoreNow() !== oneMoreSaved; }
+    // Each name with its colour, as it looks against the night (19 Dec 2026, theirs: "let me pick colours the names appear in").
+    function paintOneMore(rows) {
+        const locked = !canWrite();
+        const make = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+        const redo = (change, focus) => { const all = oneMoreRows(); change(all); paintOneMore(all); const to = oneMoreBox.querySelectorAll(focus[0])[focus[1]]; if (to) to.focus(); };
+        oneMoreBox.replaceChildren(...rows.map((r, i) => {
+            const who = r.name || "name " + (i + 1), shown = make("span", { className: "om-shown", textContent: r.name || "Name" });
+            shown.setAttribute("aria-hidden", "true"); shown.style.color = r.colour;
+            const colour = make("input", { type: "color", className: "om-colour", value: r.colour, disabled: locked, title: "The colour this name appears in" }); colour.setAttribute("aria-label", "Colour of " + who);
+            const name = make("input", { type: "text", className: "ctl-input om-name", value: r.name, maxLength: 24, readOnly: locked, spellcheck: false, autocomplete: "off", placeholder: "Habbo name" }); name.setAttribute("aria-label", "New EC host " + (i + 1));
+            colour.addEventListener("input", () => { shown.style.color = colour.value; });
+            name.addEventListener("input", () => { shown.textContent = name.value.trim() || "Name"; });
+            const button = (text, label, off, fn) => { const b = make("button", { type: "button", className: "ctl-btn om-btn", textContent: text, title: label, disabled: locked || off, onclick: fn }); b.setAttribute("aria-label", label + ": " + who); return b; };
+            return make("div", { className: "om-row" }, colour, name, shown,
+                button("\u2191", "Move up", i === 0, () => redo(a => a.splice(i - 1, 0, a.splice(i, 1)[0]), [".om-name", i - 1])),
+                button("\u2193", "Move down", i === rows.length - 1, () => redo(a => a.splice(i + 1, 0, a.splice(i, 1)[0]), [".om-name", i + 1])),
+                button("\u00d7", "Remove", false, () => redo(a => a.splice(i, 1), [".om-name", Math.max(0, i - 1)])));
+        }));
+        oneMoreAdd.disabled = locked || rows.length >= oneMoreMost;
+    }
     function fillOneMore(o) {
         if (!oneMoreBox || !o) return;
         oneMoreBtns.forEach(b => b.classList.toggle("active", b.dataset.oneMore === (o.on ? "1" : "0")));
-        const next = (Array.isArray(o.hosts) ? o.hosts : []).join("\n");
-        if (!oneMoreDirty()) oneMoreBox.value = next;
-        oneMoreSaved = next;
+        const hosts = Array.isArray(o.hosts) ? o.hosts : [], rows = hosts.map((name, i) => ({ name, colour: Festive.hostColour(o.colours && o.colours[i], i) }));
+        const keep = oneMoreDirty();
+        oneMoreSaved = JSON.stringify(rows);
+        if (!keep) paintOneMore(rows);
     }
+    if (oneMoreAdd) oneMoreAdd.addEventListener("click", () => {
+        const all = oneMoreRows();
+        all.push({ name: "", colour: Festive.hostColour(null, all.length) });
+        paintOneMore(all);
+        oneMoreBox.querySelector(".om-row:last-child .om-name").focus();
+    });
     async function saveOneMore(change, said) {
-        const sent = oneMoreBox.value, all = [...oneMoreBtns, oneMoreSave];
+        const sent = oneMoreNow(), all = [...oneMoreBtns, oneMoreSave];
         all.forEach(b => { b.disabled = true; });
         oneMoreStatus.style.display = "none";
         switchSaves++;
         try {
             const s = await Api.updateSiteSettings(adminToken, change);
             switchSaves++;
-            // What was saved is the box as it stood, unless something was typed since.
-            if (change.oneMoreHosts && oneMoreBox.value === sent) oneMoreBox.value = oneMoreSaved;
+            // What was saved is the rows as they stood, unless something was typed since.
+            if (change.oneMoreHosts && oneMoreNow() === sent) oneMoreSaved = sent;
             fillOneMore(s && s.oneMore);
             oneMoreStatus.textContent = said;
         } catch (err) {
@@ -11345,7 +11379,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (on && oneMoreDirty()) { oneMoreStatus.textContent = "Save the names first, then switch it on."; oneMoreStatus.style.display = "block"; return; }
         saveOneMore({ oneMoreOn: on }, on ? "On. It plays at the end of the year in review." : "Off. The show ends with the year in review.");
     }));
-    if (oneMoreSave) oneMoreSave.addEventListener("click", () => saveOneMore({ oneMoreHosts: oneMoreBox.value.split(/\r?\n/).map(n => n.trim()).filter(Boolean) }, "Names saved."));
+    if (oneMoreSave) oneMoreSave.addEventListener("click", () => {
+        const rows = oneMoreRows().filter(r => r.name);
+        saveOneMore({ oneMoreHosts: rows.map(r => r.name), oneMoreColours: rows.map(r => r.colour) }, "Names and colours saved.");
+    });
 
     /* ---- The Christmas Hallway (29 Nov 2026, his): a switch of its own, off by default; the Hallway page passes it in (js/hallway.js) */
     function lightHallwayXmas(on) { hallwayXmasBtns.forEach(b => b.classList.toggle("active", b.dataset.hallwayXmas === (on ? "1" : "0"))); }
@@ -11827,6 +11864,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // And a moved spotlight order, and the skins' dates, unsaved (30 Oct 2026, the bug scan).
         const settingsDirty = spotOrderChanged() || customSpotDirty() || !!(window.AdminSkin && typeof AdminSkin.isDirty === "function" && AdminSkin.isDirty())
             || !!(window.AdminMenu && typeof AdminMenu.isDirty === "function" && AdminMenu.isDirty())
+            || !!(window.AdminFestive && AdminFestive.isDirty())
             // And a half-typed ban, or a player's edit not saved.
             || bansDirty() || !!(window.AdminPlayers && typeof AdminPlayers.isDirty === "function" && AdminPlayers.isDirty())
             // And the Maintenance popup's message (4 Dec 2026, the bug scan).

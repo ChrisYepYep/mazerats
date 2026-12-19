@@ -287,6 +287,7 @@
         if (saveBtn) saveBtn.disabled = !write || !dirty;
         if (discard) discard.disabled = !dirty || saving;
         if (reset) reset.disabled = !write || isDefault(draft);
+        document.dispatchEvent(new CustomEvent("admin:menu-painted"));
         const now = $("menu-layout-now");
         if (now) now.textContent = isDefault(saved) ? "The homepage menu is as it was built." : "The homepage menu is laid out as saved here.";
         // Focus follows the button pressed, so pressing again keeps moving the same thing.
@@ -424,8 +425,22 @@
     }
 
     // For js/admin.js: a layout moved and not saved, for the log out and leave-page questions.
+    // And for js/admin-festive.js (19 Dec 2026): one row's Shown, Admins only or Hidden, read from what is saved and saved at once.
     window.AdminMenu = {
         isDirty: () => changed(),
+        seenNow(id) { if (!loaded) return ""; const l = whole(saved); return l.hidden.includes(id) ? "hidden" : l.admins.includes(id) ? "admins" : "shown"; },
+        async setSeen(id, how) {
+            if (!loaded || saving) return "The homepage menu hasn't been read yet. Try again in a moment.";
+            if (changed()) return "The Homepage menu card below has changes you haven't saved. Save or discard those first.";
+            if (window.AdminMenu.seenNow(id) === how) return "";
+            draft = whole(saved);
+            setSeen(id, how);
+            await save(whole(draft), "Saved. Visitors see the new menu on their next page load.");
+            if (window.AdminMenu.seenNow(id) === how) return "";
+            draft = whole(saved);
+            paint();
+            return $("menu-layout-status").textContent || "Couldn't save the menu. Try again.";
+        },
         reset() { if (!loaded) return; draft = whole(saved); say(""); paint(); }
     };
 

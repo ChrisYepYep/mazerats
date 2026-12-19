@@ -131,7 +131,8 @@ const PICTURE_FIELDS = (() => {
            ![caption](address) lines, which the regex finds inside the body. */
         articles: ["thumb", "gallery.image", "wn.image", "body"],
         // The landing page's custom spotlights' pictures (29 Nov 2026; _custom-spotlights.js).
-        settings: ["spotlights.thumb"],
+        // And the Christmas pop-ups' (19 Dec 2026; js/festive.js).
+        settings: ["spotlights.thumb", ...["soon", "eve", "day", "box", "review"].map(k => `festive.messages.${k}.picture`)],
         // An Origins News draft's header pictures and the ones in its text (origins-drafts.js; 16 Dec 2026).
         origins_drafts: ["header.image", "header.thumb", "header.source", "header.stamp", "body"]
     };

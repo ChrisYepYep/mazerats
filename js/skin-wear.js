@@ -573,23 +573,38 @@
     refresh();
     verify();
 
-    /* THE CHRISTMAS POP-UP (18 Dec 2026, the owner's; js/xmas-popup.js), from
-       21 to 25 December only, on the homepage and the landing page: fetched on
-       the day, so it is nothing to load the rest of the year. Looked at again
-       whenever the skin is (a tab left open overnight, or an admin's
-       "Pretend it's"). It decides for itself whether it has been seen. */
-    let popAsked = false;
+    /* THE CHRISTMAS POP-UP (18 Dec 2026, the owner's; js/xmas-popup.js), on the
+       homepage and the landing page: fetched only on a day the Warren has one
+       on (festiveDays, 19 Dec 2026; js/festive.js), so it is nothing to load
+       the rest of the year. Looked at again whenever the skin is (a tab left
+       open overnight, or an admin's "Pretend it's"). It decides for itself
+       whether it has been seen.
+
+       ?popup-preview=<message> is the Warren's Preview button: taken out of
+       the address here, and nothing without the draft that button leaves in
+       this browser. */
+    try {
+        const q = new URLSearchParams(location.search), asked = q.get("popup-preview");
+        if (asked) {
+            window.__festivePreview = asked;
+            q.delete("popup-preview");
+            const rest = q.toString();
+            history.replaceState(history.state, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+        }
+    } catch (e) { /* an address it cannot rewrite: harmless */ }
+    let popAsked = false, popDays = [];
     function christmasPopup() {
         if (passive || !/^(home|welcome)$/.test((document.body && document.body.dataset.page) || "")) return;
-        const d = today();
-        if (d.getMonth() !== 11 || d.getDate() < 21 || d.getDate() > 25) return;
+        const d = today(), two = (n) => String(n).padStart(2, "0"), day = two(d.getMonth() + 1) + "-" + two(d.getDate());
+        const on = popDays.some(([from, to]) => (from <= to ? day >= from && day <= to : day >= from || day <= to));
+        if (!on && !window.__festivePreview) return;
         if (window.XmasPopup) { window.XmasPopup.look(); return; }
         if (popAsked) return;
         popAsked = true;
         const link = document.createElement("link");
-        link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=2";
-        // Its window is laid out by its sheet: without it, no pop-up.
-        link.onload = () => { const s = document.createElement("script"); s.src = "/js/xmas-popup.js?v=2"; document.head.appendChild(s); };
+        link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=3";
+        // Its window is laid out by its sheet: without it, no pop-up. The two scripts run in this order.
+        link.onload = () => ["/js/festive.js?v=3", "/js/xmas-popup.js?v=6"].forEach((src) => { const s = document.createElement("script"); s.async = false; s.src = src; document.head.appendChild(s); });
         document.head.appendChild(link);
     }
     document.addEventListener("mazerats:skin-changed", christmasPopup);
@@ -599,6 +614,10 @@
     if (typeof Api !== "undefined" && Api.getSiteSettings) {
         Api.getSiteSettings().then((s) => {
             if (!s || s.fromCache) return;          // an outage: keep what was remembered
+            if (Array.isArray(s.festiveDays)) {
+                popDays = s.festiveDays;
+                if (document.body) christmasPopup(); else document.addEventListener("DOMContentLoaded", christmasPopup, { once: true });
+            }
             const was = option("halloweenGoo"), wasAdvent = option("xmasAdvent");
             site = { skin: s.skin || "auto", skinSchedule: Array.isArray(s.skinSchedule) ? s.skinSchedule : [], theme: s.theme || "classic",
                 halloweenGoo: s.halloweenGoo !== false, xmasAdvent: s.xmasAdvent === true,
