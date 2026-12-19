@@ -46,6 +46,7 @@
    tab or a second admin pressing Discord on the same entry meanwhile is
    told so rather than posting it twice. A claim is let go when the post
    fails, and one older than CLAIM_MS is taken as abandoned. */
+const { isHidden } = require("./_hidden");
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, canWrite, refuseWrite, AUTH_UNAVAILABLE, isAuthUnavailable, UNAUTHORIZED } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
@@ -123,7 +124,7 @@ function heading(kind, activity, label) {
 async function recordOf(db, kind, id) {
     const coll = db.collection(COLLECTION[kind]);
     const record = await coll.findOne({ id }, { projection: { _id: 0 } });
-    if (!record || ((kind === "guide" || kind === "article") && record.status !== "published")) return null;
+    if (!record || (kind === "event" && isHidden(record)) || ((kind === "guide" || kind === "article") && record.status !== "published")) return null;
     const [all, retired] = await Promise.all([
         coll.find({}, { projection: { ...SLUG_FIELDS, status: 1 } }).toArray(),
         loadRetired(db, kind).catch(() => [])
@@ -198,7 +199,7 @@ async function build(db, col, b) {
         const [tk, tid] = [target.slice(0, target.indexOf(":")), target.slice(target.indexOf(":") + 1)];
         if (!COLLECTION[tk]) return { error: "That note's maze or event is unknown." };
         const found = await recordOf(db, tk, tid);
-        if (!found) return { error: "The maze or event that note is about is gone from the archive." };
+        if (!found) return { error: "The maze or event that note is about is hidden, or gone from the archive." };
         const tags = cards.tagsFor(tk, found.record, site, found.slug);
         embed.author = { name: heading("", activity, label) };
         embed.title = tags.title.slice(0, 256);
@@ -230,7 +231,7 @@ async function build(db, col, b) {
     const override = await col.findOne({ id: "o:" + key, type: "override" }, { projection: { _id: 0, hidden: 1 } });
     if (override && override.hidden) return { error: "That entry is hidden from What's New. Show it first." };
     const found = await recordOf(db, kind, id);
-    if (!found) return { error: kind === "guide" ? "That guide isn't published." : "That's gone from the archive." };
+    if (!found) return { error: kind === "guide" ? "That guide isn't published." : "That's hidden, or gone from the archive." };
     const tags = cards.tagsFor(kind, found.record, site, found.slug);
     embed.author = { name: heading(kind, activity, label) };
     embed.title = tags.title.slice(0, 256);

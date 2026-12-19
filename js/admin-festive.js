@@ -121,6 +121,9 @@
             pick.disabled = true; note.textContent = "Uploading…";
             try {
                 const r = await window.AdminUpload("popup-" + kind, f);
+                /* Saved or discarded meanwhile: the draft is a new one, and so is the form (19 Dec 2026, the bug scan). */
+                const now = draft.messages[kind];
+                if (now !== m) { now.picture = r.url; paint(card); touched(card); say(card, r.notice || "Picture uploaded. Save to put it live."); return; }
                 m.picture = r.url; note.textContent = r.notice || "Uploaded. Save to put it live.";
                 touched(card);
             } catch (e) {
@@ -279,9 +282,13 @@
         } catch (e) {
             saving = false;
             if (e && e.status === 409 && e.data && typeof e.data === "object") {
+                // What the other card had of its own; with nothing, it takes theirs either way (19 Dec 2026, the bug scan).
+                const mine = PART[card](draft), others = changed(OTHER[card]) ? PART[OTHER[card]](draft) : null;
                 readFrom(e.data);
+                draft = join(join(copy(saved), mine), others || {});
+                paintAll();
                 const ask = window.AdminConfirm ? await window.AdminConfirm("Someone else (or you, in another tab) has saved these since you opened this page, so yours was not saved.<br><br>Load theirs instead? Your changes here will be thrown away. Press No to keep yours; Save then puts them live over theirs.") : false;
-                if (ask) { draft = copy(saved); paintAll(); say(card, "Theirs is loaded. This is what visitors have now."); }
+                if (ask) { draft = join(draft, PART[card](saved)); paintAll(); say(card, "Theirs is loaded. This is what visitors have now."); }
                 else say(card, "Not saved: someone else changed these first. Press Save again to put yours live, or Discard to take theirs.", true);
             } else if (e && e.status === 401) {
                 say(card, "Not saved: your session had expired. Sign in, then try again.", true);

@@ -11,6 +11,7 @@ const { assignSlugs, settleSlug, idFor, recheckSlug, loadRetired, retireAddresse
 const { archiveMemo, mayHaveWritten, copies } = require("./_archive-memo");
 const { FIELD: CONVERTING, notConverting, isConverting } = require("./_converting");
 const { unlinkDeleted } = require("./_record-links");
+const { FIELD: HIDDEN, isHidden } = require("./_hidden");
 
 const archive = archiveMemo("events", "event");
 
@@ -233,6 +234,8 @@ async function handle(event) {
             if (params.retired === "1") return cachedJson(event, { records: all, retired }, { cache: false });
             return cachedJson(event, all, { cache: false });
         }
+        // A hidden event is the Warren's alone (_hidden.js). After the addresses, which count it.
+        all = all.filter(r => !isHidden(r));
         // spotlightAt too: the editor's version stamp (see PUT), nothing a page reads.
         all.forEach(r => { delete r.slugAliases; delete r.slugManual; delete r.slugAt; delete r.spotlightAt; });
         // Keyed at the edge on `full` alone, so a random parameter is not a
@@ -323,6 +326,21 @@ async function handle(event) {
         const doc = after && Object.prototype.hasOwnProperty.call(after, "value") ? after.value : after;
         if (!doc) return json(404, { error: `That ${kind} has been deleted. Reload the Warren.`, conflict: true });
         return json(200, { id, spotlight: on, rev: doc.rev });
+    }
+
+    /* HIDDEN OR SHOWN (19 Dec 2026, the owner's; _hidden.js): a PUT of
+       { eventHidden: id, hidden } and nothing else, from the event's row in
+       the Warren. Only the flag moves: updatedAt is left alone, so it is no
+       edit, and a form open on the event still saves. */
+    if (event.httpMethod === "PUT" && body && Object.prototype.hasOwnProperty.call(body, "eventHidden")) {
+        const id = body.eventHidden;
+        if (typeof id !== "string" || !id || id.length > 200 || typeof body.hidden !== "boolean" ||
+            Object.keys(body).some(k => k !== "eventHidden" && k !== "hidden")) {
+            return json(400, { error: "Say which event, and hidden or shown." });
+        }
+        const res = await events.updateOne({ id }, body.hidden ? { $set: { [HIDDEN]: true } } : { $unset: { [HIDDEN]: "" } });
+        if (!res.matchedCount) return json(404, { error: "That event has been deleted. Reload the Warren.", conflict: true });
+        return json(200, { id, hidden: body.hidden });
     }
 
     if (event.httpMethod === "PUT" && body && Array.isArray(body.spotlightOrder)) {
@@ -512,6 +530,8 @@ async function handle(event) {
         delete update._baseUpdatedAt;
         // convert.js's claim: server-owned (see _converting.js).
         delete update[CONVERTING];
+        // Nor is hidden the form's: its copy may be from before the button was pressed (see HIDDEN OR SHOWN).
+        delete update[HIDDEN];
         // When this last changed — server-stamped, and after the spread so a
         // stale value in the body cannot wind the clock back. See the same
         // field in rooms.js.

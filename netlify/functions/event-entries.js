@@ -122,6 +122,7 @@
    written (see _audit.js); the id rides in the query string so the log
    says which entry. */
 const crypto = require("crypto");
+const { isHidden, NOT_HIDDEN } = require("./_hidden");
 const { getDb, ensureUniqueIndex, ensureIndex } = require("./_db");
 const { hasAccount, canWrite, refuseWrite, roleOf, WRITE_SCOPES, usernameFromToken, UNAUTHORIZED, AUTH_UNAVAILABLE, isAuthUnavailable } = require("./_auth");
 const { playerFrom } = require("./_player");
@@ -422,13 +423,17 @@ async function currentEvent(db, known) {
     const config = known && known.config ? known.config : await readConfig(db);
     if (config.mode === "none" || config.mode === "closed") return null;
     const events = db.collection("events");
-    const shape = { projection: { _id: 0, id: 1, title: 1, date: 1, endDate: 1 } };
+    // Never a hidden one (_hidden.js): it would be named on the form.
+    const shape = { projection: { _id: 0, id: 1, title: 1, date: 1, endDate: 1, hidden: 1 } };
     const times = known && known.times ? known.times : await entryTimes(db);
     if (config.mode === "event") {
         const ev = config.eventId ? await events.findOne({ id: config.eventId }, shape) : null;
         // Chosen, then deleted: nothing, rather than an id nobody can read.
         if (!ev) return null;
         const out = { id: ev.id, title: ev.title || ev.id };
+        /* Hidden: entries are closed until it is shown again, not open under no
+           event (19 Dec 2026, the bug scan). Named to the Warren only: see entryState. */
+        if (isHidden(ev)) return { ...out, shut: "hidden" };
         const { start, end } = windowOf(ev, times);
         // Times set in the Warren aren't public (16 Dec 2026): the form doesn't say them.
         if (times[ev.id]) out.quiet = true;
@@ -445,7 +450,7 @@ async function currentEvent(db, known) {
     {
         const now = Date.now();
         const ids = Object.keys(times).filter(id => times[id].opensAt);
-        const evs = ids.length ? await events.find({ id: { $in: ids } }, shape).toArray() : [];
+        const evs = ids.length ? await events.find({ id: { $in: ids }, ...NOT_HIDDEN }, shape).toArray() : [];
         const openNow = evs.map(ev => ({ ev, w: windowOf(ev, times) }))
             .filter(x => x.w.start <= now && !(Number.isFinite(x.w.end) && now >= x.w.end))
             .sort((a, b) => b.w.start - a.w.start);
@@ -501,7 +506,7 @@ async function currentEvent(db, known) {
 const RECENT_MAX = 1000;
 function recentFilter(now) {
     const since = new Date(now - 2 * DAY_MS).toISOString();
-    return { $or: [
+    return { ...NOT_HIDDEN, $or: [
         { endDate: { $gte: since } },
         { date: { $gte: since } },
         { date: { $type: "date" } },
@@ -526,6 +531,7 @@ async function entryState(db) {
     if (config.mode === "closed") return { ev: null, album: false, closed: true, message: CLOSED };
     const known = { config, times };
     const ev = await currentEvent(db, known);
+    if (ev && ev.shut === "hidden") return { ev: null, album: false, closed: true, message: CLOSED };
     const album = await Albums.takesAlbums(db, ev);
     if (ev && ev.shut === "before") {
         return { ev, album, closed: true, message: ev.quiet ? `Entries for ${ev.title} aren't open yet.` : `Entries for ${ev.title} open at ${utcWhen(Date.parse(ev.opensAt))}.` };

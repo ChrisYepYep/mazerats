@@ -602,9 +602,9 @@
         if (popAsked) return;
         popAsked = true;
         const link = document.createElement("link");
-        link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=3";
+        link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=4";
         // Its window is laid out by its sheet: without it, no pop-up. The two scripts run in this order.
-        link.onload = () => ["/js/festive.js?v=3", "/js/xmas-popup.js?v=6"].forEach((src) => { const s = document.createElement("script"); s.async = false; s.src = src; document.head.appendChild(s); });
+        link.onload = () => ["/js/festive.js?v=3", "/js/xmas-popup.js?v=7"].forEach((src) => { const s = document.createElement("script"); s.async = false; s.src = src; document.head.appendChild(s); });
         document.head.appendChild(link);
     }
     document.addEventListener("mazerats:skin-changed", christmasPopup);

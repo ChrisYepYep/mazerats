@@ -1206,7 +1206,8 @@ void main() {
             frame = requestAnimationFrame(step);
             const ms = last ? Math.min(50, now - last) : 16, dt = ms / 1000; last = now; t += ms;
             if (document.documentElement.classList.contains("hallway-open")) { stop(); return; }
-            if (by && !over) by.tick(ms);
+            // While it fades too: its clock has stopped (done), and the lights are falling.
+            if (by) by.tick(ms);
             if (still) return;
             if (!over && !(by && by.held()) && (by || t < SHOW_FOR) && t >= next) { launch(); if (!by && Math.random() > 0.6) launch(); next = t + every * rnd(0.65, 1.35) * (w < 600 ? 1.7 : 1); }
             if (!by && !over && !finale && t >= SHOW_FOR) { finale = true; volley(); }

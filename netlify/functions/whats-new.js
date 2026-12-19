@@ -46,6 +46,7 @@
    editors do: a row that has moved on since is refused with a 409 saying so,
    with the row as it stands now in `current`. Absent means a caller that does
    not take part, and it saves as before. */
+const { hiddenEvents } = require("./_hidden");
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, hasAccount, canWrite, refuseWrite, AUTH_UNAVAILABLE, isAuthUnavailable, UNAUTHORIZED } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
@@ -197,6 +198,13 @@ exports.handler = async (event) => {
                a hidden one is how an automatic entry is taken off. */
             data.posts = data.posts.filter(p => p.hidden !== true);
             delete data.discord;
+            // Nor anything about a hidden event (_hidden.js).
+            const away = await hiddenEvents(db);
+            if (away.size) {
+                const names = r => typeof r.target === "string" && r.target.startsWith("event:") && away.has(r.target.slice(6));
+                data.posts = data.posts.filter(p => !names(p));
+                data.overrides = data.overrides.filter(o => !names(o));
+            }
             return cachedJson(event, data, { vary: "full" });
         } catch (e) {
             if (isAuthUnavailable(e)) return AUTH_UNAVAILABLE;

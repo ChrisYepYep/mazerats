@@ -32,6 +32,7 @@
    POST { from, id, base, fields }   -> { to, record, moved: [addresses], refs: {..} }
    =========================================================== */
 "use strict";
+const { isHidden } = require("./_hidden");
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
@@ -237,6 +238,7 @@ async function handler(event) {
     if (typeof body.base === "string" && String(old.updatedAt || "") !== body.base) {
         return json(409, { error: `Someone saved this ${from} since you opened the list. Reload it, then convert.`, conflict: true });
     }
+    if (from === "event" && isHidden(old)) return json(409, { error: "This event is hidden, and a maze can't be. Show it first, then convert it." });
     const blockers = await blockersOf(db, from, id);
     if (blockers.length) return json(409, { error: `This event has ${blockers.join(", ")}, so it can't become a maze.`, blockers });
 

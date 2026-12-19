@@ -106,7 +106,9 @@ const IGNORED = new Set([
     "furniRev", "furniPatch",
     "spotlight", "spotlightFrom", "spotlightUntil", "spotlightCaption", "spotlightColour", "spotlightCaptionAt", "spotlightCaptionAtHome", "spotlightAt", "spotlightImage",
     // Its place in the turns (27 Oct 2026), set from the Warren's Controls.
-    "spotlightOrder"
+    "spotlightOrder",
+    // Hidden or shown (19 Dec 2026, _hidden.js).
+    "hidden"
 ]);
 
 // Anything real that is not in a group above still deserves to be reported,

@@ -813,7 +813,7 @@ function spotlightGuideList() {
                     .filter(g => g && g.id && g.status === "published" && g.spotlight === true)
                     .map(g => Object.assign({}, g, {
                         id: "guide:" + g.id,
-                        thumb: g.spotlightImage || (window.GuideText ? GuideText.thumbOf(g) : g.thumb) || "",
+                        thumb: (window.GuideText ? GuideText.thumbOf(g) : g.thumb) || g.spotlightImage || "",
                         spotlightOrder: Number.isInteger(g.spotlightOrder) ? g.spotlightOrder : undefined,
                         _guide: g
                     }));

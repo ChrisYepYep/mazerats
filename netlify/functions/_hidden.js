@@ -1,0 +1,56 @@
+/* ===========================================================
+   Maze Rats — a hidden event (19 Dec 2026, the owner's: a button on every
+   event row in the Warren that "hides the event everywhere on the site
+   including the upcoming events ticker")
+
+   `hidden: true` on the event, set only by events.js's own request (PUT
+   { eventHidden: id, hidden }), never by an ordinary save. The Warren still
+   has the event whole. Nothing a visitor can ask for names it:
+     events.js           left out of the public list, which is what the
+                         ticker, the archive, search, the timeline, What's
+                         New, the spotlight and the year in review all read
+     share.js            its address is a 404, as one that never existed
+     sitemap.js          not listed
+     guides.js           a guide's button to it goes while it is hidden
+     articles.js         and an article's, and a prize wheel's title
+     whats-new.js        its notes and changes
+     contributors.js     its credits
+     dead-ends.js        its missing pieces
+     event-entries.js    never the event an entry is for
+     event-albums.js     a submission is shown without its name
+     whats-new-discord   not posted
+     convert.js          shown again first, or the maze would be public
+   The links themselves are kept, so showing it again puts it all back.
+   =========================================================== */
+"use strict";
+
+const FIELD = "hidden";
+const isHidden = doc => !!doc && doc[FIELD] === true;
+// The filter clause for "not hidden".
+const NOT_HIDDEN = { [FIELD]: { $ne: true } };
+
+/* Takes out what names a hidden event from a list about to be sent:
+   `idOf(x)` is the event x names (or ""), `drop(x)` lets go of it. The
+   events are only asked about when something names one; unreadable, every
+   such link goes, as nothing can say which are public. */
+async function withoutHidden(db, list, idOf, drop) {
+    const ids = [...new Set(list.map(idOf).filter(Boolean))];
+    if (!ids.length) return list;
+    let hidden;
+    try {
+        const rows = await db.collection("events").find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, [FIELD]: 1 } }).toArray();
+        hidden = new Set(rows.filter(isHidden).map(r => r.id));
+    } catch (e) {
+        console.error("hidden: events unreadable", e);
+        hidden = new Set(ids);
+    }
+    return hidden.size ? list.map(x => (hidden.has(idOf(x)) ? drop(x) : x)) : list;
+}
+
+// The events hidden now, for answers that name several in one go. A Map of id to title.
+async function hiddenEvents(db) {
+    const rows = await db.collection("events").find({ [FIELD]: true }, { projection: { _id: 0, id: 1, title: 1 } }).toArray();
+    return new Map(rows.map(r => [r.id, r.title || r.id]));
+}
+
+module.exports = { FIELD, isHidden, NOT_HIDDEN, withoutHidden, hiddenEvents };

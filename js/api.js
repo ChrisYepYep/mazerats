@@ -363,6 +363,8 @@ const Api = {
     // The spotlight's turns, in order (27 Oct 2026): see THE SPOTLIGHT'S ORDER in events.js.
     // One event, "article:<id>" or "guide:<id>" on or off (17 Dec 2026).
     switchSpotlight(token, id, on) { return this._write("/.netlify/functions/events", "PUT", token, { spotlightSwitch: id, on: on === true }); },
+    // An event taken off the site, or put back (19 Dec 2026; netlify/functions/_hidden.js).
+    setEventHidden(token, id, hidden) { return this._write("/.netlify/functions/events", "PUT", token, { eventHidden: id, hidden: hidden === true }); },
     setSpotlightOrder(token, ids) { return this._write("/.netlify/functions/events", "PUT", token, { spotlightOrder: ids }); },
     /* The landing page's custom spotlights (29 Nov 2026; netlify/functions/
        _custom-spotlights.js), kept in the settings: one saved (no id for a

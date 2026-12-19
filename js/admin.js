@@ -3352,7 +3352,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const f = document.createElement("iframe");
             f.className = "fc-frame";
             f.title = "Flowcharts editor";
-            f.src = "flowcharts.html?v=3";
+            f.src = "flowcharts.html?v=4";
             box.appendChild(f);
         },
         activity: () => loadActivity(),
@@ -3456,7 +3456,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const PANEL_FILES = {
         guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=14"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=13", "js/admin-articles.js?v=19", "js/admin-whats-new.js?v=6"],
+        whatsnew: ["js/article-text.js?v=13", "js/admin-articles.js?v=19", "js/admin-whats-new.js?v=7"],
         notifications: ["js/admin-notifications.js?v=2"],
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
         origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=5"],
@@ -6421,6 +6421,37 @@ document.addEventListener("DOMContentLoaded", () => {
         thumbWatchers[key].observe(img);
     }
 
+    /* HIDE AND SHOW (19 Dec 2026, theirs: "Clicking the hide button hides the
+       event everywhere on the site"). Saved the moment it is pressed, on its
+       own (HIDDEN OR SHOWN in events.js), so a form open on the event is not
+       touched. Show puts it back as it was. */
+    const hidingEvents = new Set();
+    async function hideEvent(id, hide) {
+        if (!canWrite() || hidingEvents.has(id)) return;
+        const buttonOf = () => { const row = [...COLLECTIONS.events.listEl.children].find(r => r.dataset.eventId === id); return row && row.querySelector(".admin-hide-btn"); };
+        const pressed = buttonOf(), held = pressed === document.activeElement;
+        hidingEvents.add(id);
+        if (pressed) { pressed.disabled = true; pressed.textContent = hide ? "Hiding…" : "Showing…"; }
+        let failed = "";
+        try {
+            await Api.setEventHidden(adminToken, id, hide);
+            // The copy there is now: the list may have been read again meanwhile.
+            const ev = workingEvents.find(e => e.id === id);
+            if (ev) { if (hide) ev.hidden = true; else delete ev.hidden; }
+        } catch (err) {
+            if (err.status === 401) { lockOut(); return; }
+            failed = err.message || "Couldn't save that. Try again.";
+        } finally {
+            hidingEvents.delete(id);
+        }
+        renderList("events");
+        // Recently added and What's New draw from the same copy (js/admin-recent.js, js/admin-whats-new.js).
+        if (!failed) document.dispatchEvent(new CustomEvent("admin:event-hidden"));
+        const again = buttonOf();
+        if (held && again && (!document.activeElement || document.activeElement === document.body)) again.focus({ preventScroll: true });
+        if (failed) await sayProblem(failed);
+    }
+
     function renderList(key) {
         const cfg = COLLECTIONS[key];
         // Controls' spotlight order is drawn from the same list (27 Oct 2026).
@@ -6459,7 +6490,9 @@ document.addEventListener("DOMContentLoaded", () => {
             // gallery image, rather than showing an empty square.
             const thumbSrc = item.thumb || (item.entrance && item.entrance.image) || (item.gallery && item.gallery[0] && item.gallery[0].image) || "";
             const row = document.createElement("div");
-            row.className = "chrome-list-row admin-row";
+            // Hidden (19 Dec 2026, theirs): on the site nowhere, and dimmed here (netlify/functions/_hidden.js).
+            const hidden = key === "events" && item.hidden === true;
+            row.className = "chrome-list-row admin-row" + (hidden ? " is-hidden-event" : "");
             row.innerHTML = `
                 <div class="row-thumb">
                     ${thumbSrc ? `<div class="row-thumb-crop"><img class="row-thumb-img" data-src="${imgCdn(thumbSrc, 160, 160, 65)}" alt=""></div>` : ""}
@@ -6470,11 +6503,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     <p class="row-desc">${escapeHtml(window.GuideText && GuideText.plain ? GuideText.plain(item.description || "") : (item.description || ""))}</p>
                 </div>
                 <div class="row-side">
-                    ${adminStatusBadges(key, item)}
+                    ${hidden ? '<span class="status-badge admin-hidden-badge">hidden</span>' : ""}${adminStatusBadges(key, item)}
                     ${key === "rooms" ? `<label class="admin-furni-complete"><input type="checkbox" class="admin-furni-complete-box"${item.furniComplete ? " checked" : ""}${canWrite() ? "" : " disabled"}> Furni complete</label>` : ""}
                     <div class="admin-row-actions">
                         <button type="button" class="btn admin-edit-btn">Edit</button>
                         ${key === "rooms" && canScanFurni() && isLocalSite() ? '<button type="button" class="btn admin-scan-btn">Scan</button>' : ""}
+                        ${key === "events" ? `<button type="button" class="btn admin-hide-btn" title="${hidden ? "Put this event back on the site" : "Take this event off the site everywhere, until you show it again"}" aria-label="${hidden ? "Show" : "Hide"} ${escapeHtml(title)}">${hidden ? "Show" : "Hide"}</button>` : ""}
                         <button type="button" class="btn admin-convert-btn" title="${key === "rooms" ? "Make this maze an event: it moves, and its old link forwards" : "Make this event a maze: it moves, and its old link forwards"}">${key === "rooms" ? "Make event" : "Make maze"}</button>
                         <button type="button" class="btn admin-delete-btn">Delete</button>
                     </div>
@@ -6488,6 +6522,12 @@ document.addEventListener("DOMContentLoaded", () => {
             row.querySelector(".admin-edit-btn").addEventListener("click", e => requestOpenForm(key, item.id, e.currentTarget));
             row.querySelector(".admin-delete-btn").addEventListener("click", () => oneDeleteAtATime(key + ":" + item.id, () => deleteItem(key, item.id)));
             row.querySelector(".admin-convert-btn").addEventListener("click", () => oneDeleteAtATime(key + ":" + item.id, () => convertItem(key, item.id)));
+            const hideBtn = row.querySelector(".admin-hide-btn");
+            if (hideBtn) {
+                row.dataset.eventId = item.id;
+                hideBtn.disabled = hidingEvents.has(item.id);
+                hideBtn.addEventListener("click", () => hideEvent(item.id, !hidden));
+            }
             const scanBtn = row.querySelector(".admin-scan-btn");
             if (scanBtn) scanBtn.addEventListener("click", () => scanOneItem(key, item.id));
             /* "Furni complete" (2 Oct 2026, the owner's): saved the moment it
@@ -7999,6 +8039,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const d = new Date(t);
             return `${d.getUTCDate()} ${d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
         };
+        if (ev.hidden === true) return "Hidden, so not shown";
         if (![ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].some(v => typeof v === "string" && v)) return "No thumbnail, so not shown";
         const from = spotOrderTime(ev.spotlightFrom), until = spotOrderTime(ev.spotlightUntil);
         if (until !== null && now >= until) return "Ended " + short(until);
@@ -9186,6 +9227,11 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!item || !canWrite()) return;
         const from = key === "rooms" ? "maze" : "event", to = key === "rooms" ? "event" : "maze";
         const title = item[cfg.fieldMap.title] || "this entry";
+        // convert.js refuses it too, but only once the whole box is filled in (19 Dec 2026, the bug scan).
+        if (from === "event" && item.hidden === true) {
+            await sayProblem(`"${title}" is hidden, and a maze can't be. Show it first, then convert it.`, "Event Is Hidden");
+            return;
+        }
         if (cfg.formEl.classList.contains("is-open") && cfg.formEl.dataset.editId === id) {
             await sayProblem(`"${title}" is open for editing. Save or cancel that first, then convert it.`, "Still Open");
             return;
@@ -11868,7 +11914,9 @@ document.addEventListener("DOMContentLoaded", () => {
             // And a half-typed ban, or a player's edit not saved.
             || bansDirty() || !!(window.AdminPlayers && typeof AdminPlayers.isDirty === "function" && AdminPlayers.isDirty())
             // And the Maintenance popup's message (4 Dec 2026, the bug scan).
-            || maintenanceMessageDirty();
+            || maintenanceMessageDirty()
+            // And the One more thing names (19 Dec 2026, the bug scan).
+            || oneMoreDirty();
         if (!Object.keys(COLLECTIONS).some(isFormDirty) && !isContributorFormDirty() && !whatsNewDirty && !noticeDirty && !settingsDirty) return;
         e.preventDefault();
         e.returnValue = "";

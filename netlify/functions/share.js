@@ -28,6 +28,7 @@
    here means the 3MB original is never what gets sent to a preview bot. */
 const fs = require("fs");
 const path = require("path");
+const { isHidden } = require("./_hidden");
 const { getDb } = require("./_db");
 const { policyFor } = require("./_csp");
 const { headersFor } = require("./_headers");
@@ -777,7 +778,8 @@ const COLLECTION = { maze: "rooms", event: "events", guide: "guides", article: "
 // address still counts when the addresses are worked out, as it does in
 // the API, or the two could name a guide differently. A draft article is
 // the same (2 Nov 2026).
-const isPublic = (kind, r) => (kind !== "guide" && kind !== "article") || (r && r.status === "published");
+// And a hidden event (19 Dec 2026, _hidden.js).
+const isPublic = (kind, r) => kind === "event" ? !!r && !isHidden(r) : (kind !== "guide" && kind !== "article") || (r && r.status === "published");
 
 /* THE ADDRESS BOOK, KEPT FOR A FEW SECONDS (2 Oct 2026).
 
@@ -808,7 +810,7 @@ async function addressesOf(db, kind, maxAge) {
     const kept = addressBook.get(kind);
     if (kept && Date.now() - kept.at < maxAge) return kept;
     const [all, retired] = await Promise.all([
-        db.collection(COLLECTION[kind]).find({}, { projection: { ...SLUG_FIELDS, status: 1 } }).toArray(),
+        db.collection(COLLECTION[kind]).find({}, { projection: { ...SLUG_FIELDS, status: 1, hidden: 1 } }).toArray(),
         loadRetired(db, kind).catch(e => {
             console.error("share: retired addresses unreadable", e);
             return null;
@@ -912,16 +914,18 @@ exports.handler = async (event) => {
                event (or the reverse) left its addresses in moved_addresses
                (netlify/functions/convert.js), retired here so nothing takes
                them, and forwarding to where it is now. */
-            let movedTo = null;
+            let movedTo = null, hiddenNow = false;
             if (!hit && (kind === "maze" || kind === "event") && isRetired(retired, slug)) {
                 const row = await db.collection("moved_addresses").findOne({ kind, slug: String(slug).trim().toLowerCase() });
                 if (row && (row.toKind === "maze" || row.toKind === "event") && typeof row.toId === "string") {
                     const other = await addressesOf(db, row.toKind, !fresh ? ADDRESSES_MS : FRESH_ADDRESSES_MS);
                     const there = resolveSlug(other.all, row.toKind, row.toId, other.retired);
-                    if (there) movedTo = { kind: row.toKind, slug: there.slug };
+                    if (there && isPublic(row.toKind, there.record)) movedTo = { kind: row.toKind, slug: there.slug };
+                    // Not a 410: hidden (_hidden.js) is not for good.
+                    else if (there) hiddenNow = true;
                 }
             }
-            return { found: hit, record: doc, gone: !hit && !movedTo && isRetired(retired, slug), movedTo };
+            return { found: hit, record: doc, gone: !hit && !movedTo && !hiddenNow && isRetired(retired, slug), movedTo };
         })(), LOOKUP_MS));
     } catch (e) {
         /* The database being down (or too slow — see withinTime) is not a

@@ -27,6 +27,7 @@
                          answer. With _baseUpdatedAt (3 Oct 2026), refused
                          with a 409 if the flag has changed since.
      DELETE ?type=&id=   canWrite. The record is no longer a dead end. */
+const { hiddenEvents } = require("./_hidden");
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { hasAccount, canWrite, refuseWrite, usernameFromToken, UNAUTHORIZED, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
@@ -101,9 +102,12 @@ exports.handler = async (event) => {
                 ]).toArray()
             ]);
 
-            const trail = waiting.map(w => ({ type: w._id.type, id: w._id.id, leads: w.n }));
+            // Not a hidden event's, for visitors (_hidden.js).
+            const away = full ? new Map() : await hiddenEvents(db);
+            const out = (type, id) => type === "event" && away.has(id);
+            const trail = waiting.map(w => ({ type: w._id.type, id: w._id.id, leads: w.n })).filter(w => !out(w.type, w.id));
             const data = {
-                flags: full ? all.map(f => ({ ...publicFlag(f), markedBy: f.markedBy || null, updatedAt: f.updatedAt || null })) : all.map(publicFlag),
+                flags: full ? all.map(f => ({ ...publicFlag(f), markedBy: f.markedBy || null, updatedAt: f.updatedAt || null })) : all.map(publicFlag).filter(f => !out(f.type, f.id)),
                 trail
             };
             // The admin copy is never cached: it is read straight after a save.

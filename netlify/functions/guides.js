@@ -51,6 +51,7 @@
    notice (a new list position, say) and a stale form would otherwise pass
    the check after one of those. Guides saved before rev existed have none,
    which counts as 0. */
+const { withoutHidden } = require("./_hidden");
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, usernameFromToken, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
 const { cachedJson } = require("./_cache");
@@ -218,6 +219,8 @@ const revOf = g => Number(g && g.rev) || 0;
 
 // The public list as last read here, for a ?fresh without an account (3 Oct 2026; see the GET).
 const FRESH_LIST_MS = 1000;
+// A guide linking a hidden event is sent without the link (_hidden.js).
+const unnamed = (db, list) => withoutHidden(db, list, g => (g.linkKind === "event" ? g.linkId : ""), g => ({ ...g, linkKind: "", linkId: "", linkTitle: "" }));
 let publicMemo = null;
 
 exports.handler = async (event) => {
@@ -297,7 +300,7 @@ exports.handler = async (event) => {
             const hit = DRAFT_KEY.test(key) ? list.find(g => g.draftKey === key) : null;
             const noStore = { ...SECURITY_HEADERS, "Cache-Control": "no-store" };
             if (!hit) return { statusCode: 404, headers: noStore, body: JSON.stringify({ error: "That draft link doesn't open anything. It may have been reset." }) };
-            return { statusCode: 200, headers: noStore, body: JSON.stringify({ ...publicGuide(hit), draftKey: key }) };
+            return { statusCode: 200, headers: noStore, body: JSON.stringify({ ...(await unnamed(db, [publicGuide(hit)]))[0], draftKey: key }) };
         }
         /* Every guide has a draft key for the Warren's Copy link: one saved
            before keys existed is given one on this read. Not a save: no rev. */
@@ -310,7 +313,7 @@ exports.handler = async (event) => {
             }
         }
         if (!full) {
-            list = list.filter(g => g.status === "published").map(publicGuide);
+            list = await unnamed(db, list.filter(g => g.status === "published").map(publicGuide));
             // Stamped when the read began, so a save it raced is not counted in it.
             publicMemo = { at: readAt, list };
         }

@@ -66,6 +66,7 @@
    be an "articles/" upload, and every {{embed}} line a type, names and
    values on the allow-list (_article-embeds.js), or the save is refused
    saying which. */
+const { withoutHidden, hiddenEvents } = require("./_hidden");
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, usernameFromToken, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
 const { cachedJson } = require("./_cache");
@@ -212,6 +213,16 @@ const publicCopy = a => {
 
 // The public list as last read here, for a ?fresh without an account (see guides.js).
 const FRESH_LIST_MS = 1000;
+// An article about a hidden event is sent without naming it (_hidden.js).
+const unnamed = async (db, list) => {
+    const out = await withoutHidden(db, list, a => a.eventId || "", a => ({ ...a, eventId: "" }));
+    // A prize wheel keeps its event's title (bindWheels in _article-embeds.js): "Prize draw" instead.
+    const wheels = a => Object.values(a.embedData && typeof a.embedData === "object" ? a.embedData : {}).filter(v => v && typeof v === "object" && Array.isArray(v.names) && v.event);
+    if (!out.some(a => wheels(a).length)) return out;
+    const titles = new Set([...(await hiddenEvents(db))].flat());
+    return !titles.size ? out : out.map(a => !wheels(a).some(v => titles.has(v.event)) ? a
+        : { ...a, embedData: Object.fromEntries(Object.entries(a.embedData).map(([ref, v]) => [ref, v && Array.isArray(v.names) && titles.has(v.event) ? { ...v, event: "" } : v])) });
+};
 let publicMemo = null;
 
 exports.handler = async (event) => {
@@ -277,7 +288,7 @@ exports.handler = async (event) => {
             const key = String(params.draft || "");
             const hit = DRAFT_KEY.test(key) ? list.find(a => a.draftKey === key) : null;
             if (!hit) return json(404, { error: "That draft link doesn't open anything. It may have been reset." });
-            return json(200, { ...publicCopy(hit), draftKey: key });
+            return json(200, { ...(await unnamed(db, [publicCopy(hit)]))[0], draftKey: key });
         }
         /* Every article has a draft key for the Warren's Copy link: one saved
            before keys existed is given one on this read. Not a save: no rev. */
@@ -291,7 +302,7 @@ exports.handler = async (event) => {
             }
         }
         if (!full) {
-            list = list.filter(a => a.status === "published").map(publicCopy);
+            list = await unnamed(db, list.filter(a => a.status === "published").map(publicCopy));
             publicMemo = { at: readAt, list };
         }
         if (full && params.retired === "1") return cachedJson(event, { records: list, retired }, { cache: false });

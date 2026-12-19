@@ -11,6 +11,7 @@
    a maze that closed two years ago is exactly the visitor this archive
    exists for — leaving them out would index only the part of the site that
    is already easy to find. */
+const { isHidden } = require("./_hidden");
 const { getDb } = require("./_db");
 const { headersFor } = require("./_headers");
 const { withoutJunk, junkRedirect } = require("./_query");
@@ -135,7 +136,7 @@ exports.handler = async (event) => {
         const db = await getDb();
         const [rooms, events, settings, retiredRooms, retiredEvents, retiredGuides] = await Promise.all([
             db.collection("rooms").find({}, { projection: { ...SLUG_FIELDS, updatedAt: 1, createdAt: 1 } }).toArray(),
-            db.collection("events").find({}, { projection: { ...SLUG_FIELDS, updatedAt: 1, createdAt: 1 } }).toArray(),
+            db.collection("events").find({}, { projection: { ...SLUG_FIELDS, updatedAt: 1, createdAt: 1, hidden: 1 } }).toArray(),
             db.collection("settings").findOne({ _id: "site" }, { projection: { fallinFurniState: 1, puraPanicState: 1, ratRaceState: 1, hallwayState: 1 } }).catch(() => SETTINGS_UNREAD),
             retiredOf(db, "maze"), retiredOf(db, "event"), retiredOf(db, "guide")
         ]);
@@ -205,7 +206,7 @@ exports.handler = async (event) => {
             // When the RECORD last changed, not when the event is: an
             // upcoming event's date is in the future, which is no kind of
             // modification date.
-            if (e.id) entries.push(url(`${origin}/event/${encodeURIComponent(eventSlugs.get(e.id))}`, lastmod(e.updatedAt || e.createdAt), "0.5"));
+            if (e.id && !isHidden(e)) entries.push(url(`${origin}/event/${encodeURIComponent(eventSlugs.get(e.id))}`, lastmod(e.updatedAt || e.createdAt), "0.5"));
         });
         /* The Guides window and each published guide. Read on their own so a guides
            collection that does not exist yet costs the archive's entries

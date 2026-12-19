@@ -116,6 +116,7 @@
         return {
             target: `${kind}:${item.id}`,
             kind,
+            offSite: kind === "event" && item.hidden === true,      // hidden with the event row's own button
             name: kind === "event" ? item.title : isGuide ? item.title : item.name,
             meta: kind === "event" ? `Event${item.host ? " · " + item.host : ""}`
                 : isGuide ? `Guide${item.category ? " · " + item.category : ""}`
@@ -242,7 +243,7 @@
             <div class="chrome-list-row admin-row wn-row${e.hidden ? " is-hidden" : ""}" data-key="${esc(key)}">
                 <div class="row-info">
                     <h3><span class="wn-verb is-${esc(e.activity)}">${esc(e.verb || VERBS[e.activity] || "Added")}</span> ${esc(e.name || "(untitled)")}</h3>
-                    <p class="row-creator">${esc(e.meta)}${flags.length ? ` <span class="wn-flags">Changed here: ${esc(flags.join(", "))}</span>` : ""}${posted ? ` <span class="wn-flags">Posted to Discord ${esc(shortDay(posted.postedAt))}</span>` : ""}</p>
+                    <p class="row-creator">${esc(e.meta)}${e.offSite ? ' <span class="wn-flags">Event hidden from the site</span>' : ""}${flags.length ? ` <span class="wn-flags">Changed here: ${esc(flags.join(", "))}</span>` : ""}${posted ? ` <span class="wn-flags">Posted to Discord ${esc(shortDay(posted.postedAt))}</span>` : ""}</p>
                     ${e.line ? `<p class="row-creator wn-line">${esc(e.line)}</p>` : ""}
                     ${recentHtml(e)}
                 </div>
@@ -257,7 +258,7 @@
                            <button type="button" class="btn admin-delete-btn" data-wn="delete-post" aria-label="Delete ${esc(e.name || "(untitled)")}">Delete</button>`
                         : `<button type="button" class="btn admin-edit-btn" data-wn="amend" aria-label="${openOverride === e.target ? "Close" : "Amend"} ${esc(e.name || "(untitled)")}">${openOverride === e.target ? "Close" : "Amend"}</button>
                            <button type="button" class="btn admin-edit-btn" data-wn="toggle-hide" aria-label="${e.hidden ? "Show" : "Hide"} ${esc(e.name || "(untitled)")}">${e.hidden ? "Show" : "Hide"}</button>`}
-                    ${e.hidden ? "" : posting === key
+                    ${e.hidden || e.offSite ? "" : posting === key
                         // Going now (30 Oct 2026, the bug scan): Discord can take seconds to answer.
                         ? `<button type="button" class="btn admin-edit-btn" data-wn="discord" disabled aria-label="Posting ${esc(e.name || "(untitled)")} to Discord">Posting…</button>`
                         // Named, so a screen reader hears more than "Discord" on every row (30 Oct 2026).

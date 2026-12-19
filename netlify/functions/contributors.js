@@ -1,5 +1,6 @@
 /* /.netlify/functions/contributors — CRUD API for the console modal's
    Contributors page. Mirrors rooms.js/events.js. */
+const { hiddenEvents } = require("./_hidden");
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, AUTH_UNAVAILABLE, isAuthUnavailable } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
@@ -131,6 +132,9 @@ exports.handler = async (event) => {
                the list straight after a save reads the truth. Keyed on
                `full` alone, so a random parameter is not a way past it. */
             if (full) return json(200, all);
+            // A hidden event is nobody's credit while it is hidden (_hidden.js).
+            const away = await hiddenEvents(db);
+            if (away.size) all.forEach(c => { if (Array.isArray(c.events)) c.events = c.events.filter(id => !away.has(id)); });
             return cachedJson(event, all, { vary: "full" });
         } catch (e) {
             console.error("contributors: read failed", e);

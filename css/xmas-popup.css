@@ -17,6 +17,18 @@
 .xp-foot .view-switch-btn.xp-go { justify-content: center; min-width: 168px; min-height: 34px; padding: 7px 16px; font-size: 0.84375rem; }
 .xp-foot .view-switch-btn.xp-go:focus-visible { outline: 2px solid #ffd36a; outline-offset: 2px; }
 
+@media (max-width: 480px) {
+    .xp-words { padding: 16px 14px 0; }
+    .xp-words .xp-head { font-size: 25px; }
+    .xp-foot { padding: 0 14px 18px; }
+}
+
+/* The fireworks: over everything, and presses go through to the page. The show stands on these too. */
+.xp-fireworks { position: fixed; inset: 0; z-index: 330; pointer-events: none; background: rgba(3, 7, 16, 0.72); animation: xp-night 0.35s ease-out; transition: opacity 0.65s; }
+.xp-fireworks canvas { display: block; width: 100%; height: 100%; }
+.xp-fireworks.is-going { opacity: 0; }
+@keyframes xp-night { from { opacity: 0; } }
+
 /* The year in review, over the fireworks (18 Dec 2026). */
 .xp-fireworks.is-review { pointer-events: auto; background: none; }
 /* The page goes out of the way (js/xmas-popup.js, clearStage): down below the window, the top bar up, the night sky in behind. */

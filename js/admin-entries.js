@@ -373,6 +373,7 @@
         const at = iso => when(iso || "");
         const now = config.mode === "closed" ? "Entries are closed: the console's form says so, and nothing is taken."
             : open && open.title && open.shut === "before" ? `Entries for ${open.title} open by themselves at ${at(open.opensAt)}${open.closesAt ? ` and close at ${at(open.closesAt)}` : ""}. ${open.quiet ? "Until then the form says they aren't open yet, without the time." : "Until then the form says when."}`
+            : open && open.shut === "hidden" ? `${open.title} is hidden from the site, so entries are closed until you show it again.`
             : open && open.title && open.shut === "after" ? `${open.title} has ended, so entries are closed.`
             : open && open.title && open.closesAt ? `New entries go to ${open.title}, until it ends at ${at(open.closesAt)}.`
             : open && open.title ? `New entries go to ${open.title}.` : "New entries are not filed under any event right now.";
@@ -409,6 +410,7 @@
                entries yet (2 Oct 2026, launch-eve scan): the flash said "now
                go to" it while the line under the box said they don't. */
             flash(config.mode === "closed" ? "Entries are closed now."
+                : open && open.shut === "hidden" ? `${open.title} is hidden from the site, so entries are closed until you show it again.`
                 : open && open.title && open.shut === "before" ? `Entries will go to ${open.title} once it starts.`
                 : open && open.title && open.shut === "after" ? `${open.title} has ended, so no entries are taken.`
                 : open && open.title ? `New entries now go to ${open.title}.` : "New entries are not filed under any event now.");
@@ -597,6 +599,7 @@
             return mine ? { kind: "soon", text: `Opens ${when(open.opensAt)}`, title: `Entries for ${open.title} open by themselves then.` }
                 : { kind: "shut", text: "Not taking entries", title: `New entries will go to ${open.title}.` };
         }
+        if (open && open.shut === "hidden") return { kind: "shut", text: "Entries closed", title: `${open.title} is hidden from the site. Show it to take entries.` };
         if (open && open.title && open.shut === "after") return { kind: "shut", text: "Entries closed", title: `${open.title} has ended.` };
         if (!eventFilter) return { kind: "live", text: `Taking entries${goes === "none" ? " (no event)" : `: ${name}`}`, title: open && open.closesAt ? `Until ${when(open.closesAt)}.` : "" };
         if (eventFilter === goes) return { kind: "live", text: "Taking entries", title: open && open.closesAt ? `Until ${when(open.closesAt)}.` : "" };

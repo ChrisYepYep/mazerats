@@ -346,6 +346,15 @@
         } catch (err) { /* unreadable; treat as nothing seen */ }
     }
 
+    /* Another tab may have added to it (19 Dec 2026, the bug scan): taken from
+       storage again before it is counted, drawn from or added to. Storage that
+       can't be read leaves this tab's own as it is. */
+    function freshAsked() {
+        try {
+            if (Array.isArray(JSON.parse(localStorage.getItem(ASKED_KEY)))) { loadAsked(); }
+        } catch (err) { /* as it is */ }
+    }
+
     function saveAsked() {
         try {
             localStorage.setItem(ASKED_KEY, JSON.stringify(Object.keys(asked)));
@@ -368,13 +377,16 @@
 
     function markAsked(id) {
         if (state && state.test) { return; }
-        if (!id || asked[id]) { return; }
+        if (!id) { return; }
+        freshAsked();
+        if (asked[id]) { return; }
         asked[id] = 1;
         saveAsked();
     }
 
     function freshCount(cats) {
         var n = 0;
+        freshAsked();
         cats.forEach(function (c) {
             (BY_CAT[c] || []).forEach(function (id) { if (!asked[id]) { n++; } });
         });
@@ -419,6 +431,7 @@
 
     function drawFrom(cats, want) {
         var pools = [];
+        freshAsked();
         cats.forEach(function (id) {
             var ids = (BY_CAT[id] || []).filter(function (q) { return !asked[q]; });
             if (ids.length) { pools.push(shuffle(ids)); }

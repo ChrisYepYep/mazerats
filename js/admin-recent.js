@@ -87,12 +87,14 @@
         return small((g && (typeof g === "string" ? g : g.image)) || "");
     };
 
+    const hiddenEvents = new Set();      // keys of the events hidden from the site
     /* Every record Recently added could show, keyed as js/home.js keys
        them, with the day it reached What's New ("added"). */
     function records() {
         const pool = window.AdminWhatsNew && window.AdminWhatsNew.pool();
         if (!pool) return null;
         const out = [];
+        hiddenEvents.clear();
         const now = Date.now();
         const ov = k => pool.overrides.get(k) || null;
         const addedDay = (k, auto) => {
@@ -114,6 +116,8 @@
         pool.events.forEach(e => {
             if (!e || !e.id) return;
             const key = "event:" + e.id;
+            // Hidden (js/admin.js hideEvent): the homepage has no such event.
+            if (e.hidden === true) { hiddenEvents.add(key); return; }
             out.push({ key, type: "event", kind: "Event", name: e.title || e.id, by: e.host || "", pic: picOf(e),
                 day: addedDay(key, dayOf(e.createdAt || BACKFILL)), stamp: String(e.createdAt || ""),
                 wnHidden: !!(ov(key) && ov(key).hidden), spot: e.spotlight === true && !!picOf(e) && inWindow(e) });
@@ -142,7 +146,7 @@
     function lineUp(all) {
         const byKey = new Map(all.map(r => [r.key, r]));
         const pinKeys = state.pins.map(p => p.key);
-        const pinned = state.pins.map(p => ({ ...(byKey.get(p.key) || { key: p.key, kind: "", name: "(gone from the archive)", gone: true }), pinnedAt: p.at, pinned: true }));
+        const pinned = state.pins.map(p => ({ ...(byKey.get(p.key) || { key: p.key, kind: "", name: hiddenEvents.has(p.key) ? "(hidden event)" : "(gone from the archive)", gone: true }), pinnedAt: p.at, pinned: true }));
         const live = pinned.filter(p => !p.gone);
         const hidden = new Set(state.hidden), shownToo = new Set(state.shown), kinds = new Set(state.kinds);
         const auto = all.filter(r => !r.wnHidden && !hidden.has(r.key) && !pinKeys.includes(r.key) && kinds.has(r.type));
@@ -472,6 +476,7 @@
         list.addEventListener("dragend", () => { dragKey = ""; mark(null); paint(); });
 
         document.addEventListener("admin:wn-render", paint);
+        document.addEventListener("admin:event-hidden", paint);
         /* A maze made an event, or the other way (js/admin.js convertItem):
            convert.js rewrote its key in the saved pins and hidden and moved
            recentAddedAt on, so the copy here is stale and the next press was

@@ -12544,10 +12544,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!reviewLoading) {
             reviewLoading = new Promise((resolve, reject) => {
                 const link = document.createElement("link");
-                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=3";
+                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=4";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=3")).then(() => loadPuraScript("/js/xmas-popup.js?v=6")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=3")).then(() => loadPuraScript("/js/xmas-popup.js?v=7")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
@@ -13952,7 +13952,8 @@ document.addEventListener("DOMContentLoaded", () => {
             .filter(g => g && g.spotlight === true)
             .map(g => Object.assign({}, g, {
                 id: "guide:" + g.id,
-                thumb: g.spotlightImage || (typeof GuideText !== "undefined" ? GuideText.thumbOf(g) : g.thumb) || "",
+                // Its spotlight picture is tried first (thumb, above); this is what is left if that won't load.
+                thumb: (typeof GuideText !== "undefined" ? GuideText.thumbOf(g) : g.thumb) || g.spotlightImage || "",
                 _guide: g,
                 spotlightOrder: Number.isInteger(g.spotlightOrder) ? g.spotlightOrder : undefined
             }));

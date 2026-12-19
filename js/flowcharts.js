@@ -196,14 +196,33 @@ async function sendStashed() {
   try { all = JSON.parse(localStorage.getItem(STASH) || "null"); } catch (e) { all = null; }
   if (!all || typeof all !== "object") return;
   try { localStorage.removeItem(STASH); } catch (e) {}
+  const keep = {};
   for (const id of Object.keys(all)) {
     const b = all[id];
     if (!b || b.id !== id || !IDOK.test(id) || !(Date.now() - b.at < 7 * 864e5)) continue;
     const now = maps[id], base = b._baseRev || null;
     if (base ? !(now && now.rev === base) : !!now) continue;   // saved after all, changed since, or gone
     try { const got = await call("PUT", "", { id, title: b.title, nodes: b.nodes, edges: b.edges, _baseRev: base }); maps[id] = meta(got); }
-    catch (e) { if (e.status === 401) { stashPut(b); } }
+    catch (e) {
+      /* Not sent (19 Dec 2026, the bug scan: only a 401 was kept, so one
+         dropped connection lost the edits). Anything but a refusal goes back,
+         and openMap opens the map on these edits, to save as any others. */
+      if (![400, 403, 404, 409, 413].includes(e.status)) keep[id] = b;
+    }
   }
+  if (Object.keys(keep).length) try { localStorage.setItem(STASH, JSON.stringify(keep)); } catch (e) {}
+}
+// The kept edits for a map about to be opened, if it is still as they found it; taken out of the keeping.
+function takeStashed(id, rev) {
+  if (viewOnly) return null;
+  try {
+    const all = JSON.parse(localStorage.getItem(STASH) || "null");
+    const b = all && all[id];
+    if (!b) return null;
+    delete all[id];
+    if (Object.keys(all).length) localStorage.setItem(STASH, JSON.stringify(all)); else localStorage.removeItem(STASH);
+    return b.id === id && b._baseRev === rev && Date.now() - b.at < 7 * 864e5 ? b : null;
+  } catch (e) { return null; }
 }
 
 // ---- undo
@@ -1271,7 +1290,9 @@ async function openMap(id) {
   }
   if (seq !== openSeq) return false;
   maps[id] = meta(m);
-  open(id, m); setSaved("Saved");
+  const kept = takeStashed(id, m.rev);
+  open(id, kept ? { ...m, title: kept.title, nodes: kept.nodes, edges: kept.edges } : m);
+  if (kept) save(); else setSaved("Saved");
   return true;
 }
 function open(id, m, keepView) {

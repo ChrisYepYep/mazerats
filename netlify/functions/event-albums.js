@@ -28,6 +28,7 @@
    GET ?a=<token>   { name, event, count, createdAt, deletesAt }
    GET ?a=<token>&n=<n>[&small=1]   One picture. */
 const crypto = require("crypto");
+const { isHidden } = require("./_hidden");
 const { getDb, ensureUniqueIndex, ensureIndex } = require("./_db");
 const { livePlayerFrom, playerFrom } = require("./_player");
 const { clientIp, clientNet } = require("./_net");
@@ -344,10 +345,11 @@ async function finish(event, db, body) {
 // ------------------------------------------------------------------- seeing
 
 async function eventsById(db, ids) {
-    const list = ids.length ? await db.collection("events").find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, title: 1, date: 1, endDate: 1 } }).toArray() : [];
+    const list = ids.length ? await db.collection("events").find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, title: 1, date: 1, endDate: 1, hidden: 1 } }).toArray() : [];
     return new Map(list.map(ev => [ev.id, ev]));
 }
-const titleOf = (row, ev) => (ev && ev.title) || row.eventTitle || null;
+// A hidden event is not named (_hidden.js).
+const titleOf = (row, ev) => isHidden(ev) ? null : (ev && ev.title) || row.eventTitle || null;
 
 async function mine(event, db) {
     const player = await livePlayerFrom(db, event);
