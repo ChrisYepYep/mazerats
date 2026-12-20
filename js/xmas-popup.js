@@ -259,7 +259,7 @@
        out of its quiet opening, the finale (64 bars on), the last chords, and
        the end. The show keeps these times whether or not it can be heard. */
     // The bars from 19.02 to 37.02 are played twice, so that there is time for everything (they join on the beat, in the same key).
-    const MUSIC = { src: "/assets/sounds/year-in-review.m4a", volume: 0.5, bpm: 160, drop: 13.02, finale: 127.02, drumsStop: 139.02, outro: 139.8, end: 149, more: 148.5, moreEnd: 203.9 };
+    const MUSIC = { src: "/assets/sounds/year-in-review.m4a?v=2", volume: 0.5, bpm: 160, drop: 13.02, finale: 127.02, drumsStop: 139.02, outro: 139.8, end: 149, more: 148.5, moreEnd: 203.9 };
     /* From MUSIC.more the file starts the track again, for "One more thing...",
        under the last two seconds of the first time round (the owner's: no
        silence between them); without that part the show ends before it is heard.
@@ -652,14 +652,14 @@ void main() {
        keeps its own volume under them. Played through the fireworks' own sound,
        which the press on the button has already allowed. */
     const VOICES = {
-        "event liminal-labyrinth-an-audio-experience": { src: "/assets/sounds/review-liminal.m4a?v=2", at: 0.8 },
-        "event quackface-escape-the-mask": { src: "/assets/sounds/review-quackface.m4a?v=2", at: 0.5 }
+        "event liminal-labyrinth-an-audio-experience": { src: "/assets/sounds/review-liminal.m4a?v=3", at: 0.8 },
+        "event quackface-escape-the-mask": { src: "/assets/sounds/review-quackface.m4a?v=3", at: 0.5 }
     };
     /* The countdown's sound: a low chord swelling under a deep beat on each of
        the five, and a hall that rings on for a few seconds into the quiet
        start of the soundtrack. Made for this; the first beat is SUSPENSE.lead
        in. Played through the same part as the voices, at the music's level. */
-    const SUSPENSE = { src: "/assets/sounds/review-countdown.m4a?v=2", lead: 1, beats: [0, 1.2, 2.4, 3.6, 4.9], long: 6.5 };      // a little over a second each, and the 1 is held (the owner's: "for suspense")
+    const SUSPENSE = { src: "/assets/sounds/review-countdown.m4a?v=3", lead: 1, beats: [0, 1.2, 2.4, 3.6, 4.9], long: 6.5 };      // a little over a second each, and the 1 is held (the owner's: "for suspense")
     function makeVoices(air, sources) {
         const out = air.createGain(), clips = {}; let on = null;
         out.gain.value = 0; out.connect(air.destination);
