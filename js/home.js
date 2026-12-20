@@ -12544,16 +12544,18 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!reviewLoading) {
             reviewLoading = new Promise((resolve, reject) => {
                 const link = document.createElement("link");
-                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=7";
+                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=8";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=6")).then(() => loadPuraScript("/js/xmas-popup.js?v=11")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=6")).then(() => loadPuraScript("/js/xmas-popup.js?v=12")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
     const reviewNotLoaded = e => { console.warn("The Year in Review could not be loaded", e); tellNotLoaded("Year in Review", "The Year in Review"); };
     window.openYearReview = function () {
-        const song = new Audio("/assets/sounds/year-in-review.m4a?v=2");
+        // Its Opus copy where AAC can't be played (js/xmas-popup.js, NO_AAC).
+        const probe = document.createElement("audio"), noAac = !probe.canPlayType('audio/mp4; codecs="mp4a.40.2"') && !!probe.canPlayType('audio/ogg; codecs="opus"');
+        const song = new Audio("/assets/sounds/year-in-review." + (noAac ? "ogg" : "m4a") + "?v=2");
         song.volume = 0;
         const Air = window.AudioContext || window.webkitAudioContext;
         let air = null;      // for the fireworks' own sounds, begun here for the same reason

@@ -18,6 +18,10 @@
    again and in whichever palette the page wears (19 Dec 2026, the owner's). */
 .xp-foot .view-switch-btn.xp-go { justify-content: center; min-width: 168px; min-height: 34px; padding: 7px 16px; font-size: 0.84375rem; }
 .xp-foot .view-switch-btn.xp-go:focus-visible { outline: 2px solid #ffd36a; outline-offset: 2px; }
+/* Less motion asked for: the light show anyway, or back to cards (20 Dec 2026, idea 34). A plain link under Start. */
+.xp-anyway { display: block; margin: 10px auto 0; padding: 4px 6px; border: 0; background: none; color: inherit; font: 600 13px/1.3 inherit; text-decoration: underline; text-underline-offset: 3px; opacity: 0.78; cursor: var(--cursor-pointer); }
+.xp-anyway:hover { opacity: 1; }
+.xp-anyway:focus-visible { outline: 2px solid #ffd36a; outline-offset: 2px; opacity: 1; }
 
 @media (max-width: 480px) {
     .xp-words { padding: 16px 16px 0; }
@@ -123,6 +127,9 @@ html.xp-show .xm-snowfall, html.xp-show .xm-dig, html.xp-show .xm-drift { opacit
 .xp-review p.xp-year.is-long { font-size: clamp(38px, 8vw, 84px); display: grid; place-items: center; }
 /* In lights (18 Dec 2026): everything shown is drawn on .xp-lightshow. */
 .xp-lightshow { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* Waiting for the music or the first pictures, at nightfall (20 Dec 2026, idea 21): a thin bar low in the middle. */
+.xp-load { position: absolute; z-index: 2; left: 50%; bottom: max(14%, calc(env(safe-area-inset-bottom) + 48px)); width: min(240px, 60vw); height: 4px; transform: translateX(-50%); border-radius: 2px; background: rgba(244, 248, 255, 0.18); overflow: hidden; }
+.xp-load-fill { width: 8%; height: 100%; background: #f4f8ff; transition: width 0.4s ease-out; }
 /* Two cards on a phone held upright: side by side they would be slivers, so they stack, each with a shorter picture. */
 @media (max-width: 560px) and (orientation: portrait) {
     .xp-card:not(:only-child) { width: min(310px, 84vw); }

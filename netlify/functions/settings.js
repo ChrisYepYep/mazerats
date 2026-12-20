@@ -793,7 +793,9 @@ async function write(event, settings, db) {
                     }
                 }
                 update.oneMoreHosts = names;
-                update.oneMoreAt = new Date().toISOString();
+                // Always a new stamp, even for two saves in the same millisecond, or the older tab's would still match.
+                const prevAt = was && typeof was.oneMoreAt === "string" ? Date.parse(was.oneMoreAt) : NaN;
+                update.oneMoreAt = new Date(Math.max(Date.now(), Number.isFinite(prevAt) ? prevAt + 1 : 0)).toISOString();
                 // Sent without colours (a Warren open since before there were any): each name keeps the one it had.
                 const had = oneMoreHosts(was), hues = oneMoreColours(was);
                 update.oneMoreColours = names.map((n, i) => Festive.hostColour(given ? given[tidy.indexOf(n)] : hues[had.indexOf(n)], i));

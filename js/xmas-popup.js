@@ -59,6 +59,13 @@
     let askedAt = Date.now();
     const ready = typeof Api !== "undefined" && Api.getSiteSettings ? Promise.race([Api.getSiteSettings().then(take, () => {}), new Promise((ok) => setTimeout(ok, 6000))]) : Promise.resolve();
     const reduceMq = matchMedia("(prefers-reduced-motion: reduce)");
+    /* "Play the light show anyway" (20 Dec 2026, the owner's yes to idea 34):
+       a visitor whose computer asks for less motion (every Windows PC with
+       animation effects off) can have the light show all the same, and it is
+       remembered. Only the Year in Review's show: the rest of the site still does as asked. */
+    const ANYWAY = "xp-motion-anyway";
+    const anyway = () => { try { return localStorage.getItem(ANYWAY) === "1"; } catch (e) { return false; } };
+    const setAnyway = (on) => { try { if (on) localStorage.setItem(ANYWAY, "1"); else localStorage.removeItem(ANYWAY); } catch (e) { /* this visit only, then */ } };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
     // ---------- when ----------
@@ -140,7 +147,7 @@
         if (!ui) return;
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); return; }
         if (e.key !== "Tab") return;
-        const [first, last] = [ui.close, ui.go];
+        const [first, last] = [ui.close, ui.other || ui.go];
         if (e.shiftKey ? document.activeElement !== last : document.activeElement === last || !ui.win.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
     }
 
@@ -164,11 +171,18 @@
         if (W.sign) words.append(el("p", "xp-sign", W.sign));
         const go = el("button", "view-switch-btn xp-go", W.button); go.type = "button";
         const foot = el("div", "xp-foot"); foot.appendChild(go);
+        // Less motion asked for: the show comes on cards, or as lights if this says so.
+        let other = null;
+        if (shows && reduceMq.matches) {
+            other = el("button", "xp-anyway", anyway() ? "Show it on cards instead" : "Play the light show anyway"); other.type = "button";
+            other.addEventListener("click", () => { setAnyway(!anyway()); shut(true); celebrate(); });
+            foot.appendChild(other);
+        }
         frame.append(scene, words, foot);
         win.append(bar, frame); overlay.appendChild(win);
 
         const had = document.body.classList.contains("modal-open");
-        ui = { kind, overlay, win, close, go, scene, had, clock: 0, back: document.activeElement };
+        ui = { kind, overlay, win, close, go, other, scene, had, clock: 0, back: document.activeElement };
         document.body.appendChild(overlay);
         document.body.classList.add("modal-open");
         close.addEventListener("click", () => shut());
@@ -232,7 +246,8 @@
        assets/img/review-<title>.png. over: a small line above that. bars: how
        long it is up, if not three. short: its name in lights, where the
        picture says the rest of it. lamps: the colours of the searchlights
-       with it (LAMPS, below). line is said by the cards and not by the
+       with it (LAMPS, below). sky: a sky of its own behind it (SKY_ART, below).
+       beams: "narrow" for searchlights half as wide while it is up. line is said by the cards and not by the
        drones. not: ones the archive dates to the year that were not in it.
 
        No archive to read, and the button sets off plain fireworks. For next year's, write its scenes and change the year. */
@@ -244,14 +259,14 @@
             { when: "February and March", line: "Rounds of functional furni madness, all for a jade gift.", cards: [["event", "testing-facility-a", { as: "Testing Facility A and B", pics: ["g0", "event testing-facility-b g0"], bars: 5 }]] },
             { when: "March", line: "Two new mazes opened their doors.", cards: [["maze", "snake-maze", { pics: ["g1"], bars: 4 }], ["maze", "a-functional-maze", { pics: ["entrance"], bars: 4 }]] },
             { when: "May", line: "The Little Maze reopened, now with 100 rooms.", cards: [["event", "the-little-maze-100", { title: "little-maze-100", lamps: [2, 5, 2, 4], pics: ["maze the-little-maze g1"], part: [0.02, 0, 0.8, 0.84] }]] },
-            { when: "June", line: "Deep within the Alhambra, the Emir demanded his tea.", cards: [["event", "sands-serpents", { pics: ["entrance"] }]] },
+            { when: "June", line: "Deep within the Alhambra, the Emir demanded his tea.", cards: [["event", "sands-serpents", { pics: ["entrance"], sky: "lanterns" }]] },
             { when: "July", line: "A new maze, and this one takes teamwork.", cards: [["maze", "laberinto-cooperativo", { pics: ["entrance"] }]] },
-            { when: "August", line: "One for your ears, and one for your furni knowledge.", cards: [["event", "liminal-labyrinth-an-audio-experience", { title: "liminal-labyrinth", lamps: [3, 4], over: "An Audio Experience", pics: ["maze liminal-labyrinth g33"], part: [0.02, 0, 0.8, 0.84] }], ["event", "the-lost-index", { pics: ["g12"], part: [0.065, 0, 0.755, 0.85] }]] },
+            { when: "August", line: "One for your ears, and one for your furni knowledge.", cards: [["event", "liminal-labyrinth-an-audio-experience", { title: "liminal-labyrinth", lamps: [3, 8, 9, 10, 11], beams: "narrow", over: "An Audio Experience", pics: ["maze liminal-labyrinth g33"], part: [0.02, 0, 0.8, 0.84] }], ["event", "the-lost-index", { pics: ["g12"], part: [0.065, 0, 0.755, 0.85] }]] },
             { when: "August", line: "Spidercides' 100th EC event, and a trip back to the Testing Facility.", cards: [["event", "the-lost-relic", { pics: ["finish"] }], ["event", "testing-facility-sep-a", { pics: ["g0"] }]] },
             { when: "October", line: "Mazerats.net opened, with a party and a vault full of vermin.", cards: [["event", "mazerats-net-launch", { beside: ["MAZE RATS", "LAUNCH"], pics: ["/assets/img/rat_sit.png"], part: [0, 0, 1, 1] }], ["maze", "vermins-vault", { title: "vermins-vault", lamps: [6, 5, 7, 5], pics: ["g7"], part: [0.02, 0, 0.8, 0.83] }]] },
-            { when: "Halloween", line: "Secrets to uncover, and a mask to escape.", cards: [["event", "the-secrets-of-glukko", { pics: ["g16"], part: [0.02, 0, 0.98, 0.97], lamps: [1, 6] }], ["event", "quackface-escape-the-mask", { short: "Quackface", pics: ["/assets/img/review-quackface.png"], part: [0, 0, 1, 1], lamps: [3, 0, 3, 6], bars: 4 }]] },
+            { when: "Halloween", line: "Secrets to uncover, and a mask to escape.", cards: [["event", "the-secrets-of-glukko", { pics: ["g16"], part: [0.02, 0, 0.98, 0.97], lamps: [1, 6], sky: "halloween" }], ["event", "quackface-escape-the-mask", { short: "Quackface", pics: ["/assets/img/review-quackface.png"], part: [0, 0, 1, 1], lamps: [3, 0, 3, 6], bars: 4, sky: "halloween" }]] },
             { when: "December", line: "Two more new mazes, just in time for Christmas.", cards: [["maze", "theme-maze", { pics: ["g6"] }], ["maze", "spheal-mansion-maze", { pics: ["entrance"], part: [0.0185, 0, 0.9815, 1] }]] },      // its left edge has the screenshot's own arrows on it
-            { when: "December", line: "Then Frostmere rose, and brought plenty of snow with it.", cards: [["event", "the-rise-of-frostmere", { title: "frostmere", lamps: [4, 5], pics: ["g9"] }]] }
+            { when: "December", line: "Then Frostmere rose, and brought plenty of snow with it.", cards: [["event", "the-rise-of-frostmere", { title: "frostmere", lamps: [4, 5], pics: ["g9"], sky: "aurora" }]] }
         ]
     };
     /* The soundtrack (the owner's, who has permission to use it): DJ Fuse's
@@ -259,7 +274,13 @@
        out of its quiet opening, the finale (64 bars on), the last chords, and
        the end. The show keeps these times whether or not it can be heard. */
     // The bars from 19.02 to 37.02 are played twice, so that there is time for everything (they join on the beat, in the same key).
-    const MUSIC = { src: "/assets/sounds/year-in-review.m4a?v=2", volume: 0.5, bpm: 160, drop: 13.02, finale: 127.02, drumsStop: 139.02, outro: 139.8, end: 149, more: 148.5, moreEnd: 203.9 };
+    /* Opus copies (20 Dec 2026, idea 29): a browser that can't play AAC
+       (Chromium on Linux, Windows N editions) watched the show in silence.
+       There, each sound is its .ogg beside it: the same audio, encoded to
+       Opus from the m4a, lined up to the sample. Everyone else keeps the m4a. */
+    const NO_AAC = (() => { try { const a = document.createElement("audio"); return !a.canPlayType('audio/mp4; codecs="mp4a.40.2"') && !!a.canPlayType('audio/ogg; codecs="opus"'); } catch (e) { return false; } })();
+    const sound = (src) => (NO_AAC ? src.replace(".m4a", ".ogg") : src);
+    const MUSIC = { src: sound("/assets/sounds/year-in-review.m4a?v=2"), volume: 0.5, bpm: 160, drop: 13.02, finale: 127.02, drumsStop: 139.02, outro: 139.8, end: 149, more: 148.5, moreEnd: 203.9 };
     /* From MUSIC.more the file starts the track again, for "One more thing...",
        under the last two seconds of the first time round (the owner's: no
        silence between them); without that part the show ends before it is heard.
@@ -299,7 +320,7 @@
                         const [k, i, w] = p.split(" "), other = w && get(k, i);
                         return w ? (other ? pictureOf(other, w) : "") : pictureOf(r, p);
                     }).filter(Boolean).map((src) => ({ src, part: o.part }));
-                    return { id: kind + " " + id, kind, name: o.as || plain(r.title || r.name), by: plain(r.host || r.creator), pics, over: o.over, beside: o.beside, short: o.short, lamps: o.lamps, bars: o.bars || 3, title: o.title && `/assets/img/review-${o.title}.png` };
+                    return { id: kind + " " + id, kind, name: o.as || plain(r.title || r.name), by: plain(r.host || r.creator), pics, over: o.over, beside: o.beside, short: o.short, lamps: o.lamps, sky: o.sky, beams: o.beams, bars: o.bars || 3, title: o.title && `/assets/img/review-${o.title}.png` };
                 }).filter(Boolean)
             })).filter((s) => s.cards.length);
             return scenes.length < 4 ? null : { scenes, mazes: find.maze.filter((r) => of(r.added) && !REVIEW.not.includes(r.id)).length, events: find.event.filter((r) => of(r.date) && !REVIEW.not.includes(r.id)).length };
@@ -363,7 +384,10 @@
     const MOVES = { rise: { dur: 2.3, lag: 1.1, burst: 0 }, across: { dur: 1.3, lag: 0.45, burst: 0 }, quick: { dur: 0.85, lag: 0.3, burst: 0 }, snap: { dur: 0.26, lag: 0.06, burst: 0 }, burst: { dur: 0.9, lag: 0.45, burst: 1 }, stars: { dur: 4.2, lag: 1.6, burst: 0 }, starsSoon: { dur: 2.5, lag: 0.8, burst: 0 }, gather: { dur: 2, lag: 0.8, burst: 0 }, join: { dur: 1.4, lag: 0.5, burst: 0 } };
     function makeLights(host) {
         const cv = el("canvas", "xp-lightshow"); cv.setAttribute("aria-hidden", "true");
-        const gl = cv.getContext("webgl", { alpha: true, antialias: false, premultipliedAlpha: true });
+        /* failIfMajorPerformanceCaveat (20 Dec 2026, the owner's yes to the
+           scan's idea 31): WebGL drawn in software, by the processor, gives
+           none, so that machine gets the cards rather than a show at a few frames a second. */
+        const gl = cv.getContext("webgl", { alpha: true, antialias: false, premultipliedAlpha: true, failIfMajorPerformanceCaveat: true });
         if (!gl) return null;
         const V = `attribute vec3 a, b; attribute vec4 ca, cb, m; attribute vec2 s;
 uniform float now, fall, pulse, dpr; uniform vec2 res; varying vec4 c;
@@ -418,8 +442,8 @@ void main() {
         cv.addEventListener("webglcontextrestored", () => { if (!ended) build(); });
         host.appendChild(cv);
         const send = (name, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf[name]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); };
-        let dpr = 1, now = 0, fell = -1;
-        const size = () => { dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr); gl.viewport(0, 0, cv.width, cv.height); };
+        let dpr = 1, now = 0, fell = -1, cap = N, pic = PIC, sharp = 2;
+        const size = () => { dpr = Math.min(sharp, devicePixelRatio || 1); cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr); gl.viewport(0, 0, cv.width, cv.height); };
         size();
 
         const read = (c) => { const q = c.getContext("2d", { willReadFrequently: true }); return q.getImageData(0, 0, c.width, c.height).data; };
@@ -448,7 +472,7 @@ void main() {
             if (!lit) return { w: 0, h: 0, dots: [] };
             const gain = Math.max(1, Math.min(1.9, 235 / top.sort((a, b) => a - b)[Math.floor(top.length * 0.93)])) / 255;
             const bx = x0 / n, by = y0 / m, bw = (x1 - x0) / n, bh = (y1 - y0) / m, k = Math.min(wide / (bw * iw), tall / (bh * ih)), w = bw * iw * k, h = bh * ih * k;
-            const gap = Math.max((innerWidth < 600 ? 2.7 : 4.2) * (fine || 1), Math.sqrt(w * h * lit / ((x1 - x0) * (y1 - y0)) / Math.min(PIC, most)));
+            const gap = Math.max((innerWidth < 600 ? 2.7 : 4.2) * (fine || 1), Math.sqrt(w * h * lit / ((x1 - x0) * (y1 - y0)) / Math.min(pic, most)));
             const cols = Math.max(1, Math.floor(w / gap)), rows = Math.max(1, Math.floor(h / gap)), p = ask(cols, rows, bx, by, bw, bh), dots = [];
             for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
                 const i = (y * cols + x) * 4;
@@ -518,9 +542,9 @@ void main() {
             const gone = fell >= 0 || !CB.some((v, i) => i % 4 === 3 && v);
             if (gone && (how === "across" || how === "quick")) how = "rise";
             const sky = how === "gather" || how === "join", go = MOVES[how] || MOVES.across;
-            if (list.length > N) list = list.slice(0, N);
-            // Dealt out at random, so a picture comes together everywhere at once.
+            // Dealt out at random, so a picture comes together everywhere at once; then as many as there are drones (cap: fewer on a slow device, picked evenly).
             if (!keep) for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+            if (list.length > cap) list = list.slice(0, cap);
             for (let i = 0; i < N; i++) {
                 const p = list[i], a = i * 3, c = i * 4;
                 if (keep && !gone && how !== "now" && how !== "burst") {
@@ -548,7 +572,15 @@ void main() {
             fell = -1;
         }
         return {
-            fromPicture, fromPixels, fromWords, form, size, room: N,
+            fromPicture, fromPixels, fromWords, form, size, get room() { return cap; },
+            /* Fewer drones, and a coarser screen, for a device that can't keep
+               up (20 Dec 2026, idea 31): k of them, at most 1.5 pixels to the
+               page's. Asked during the opening lines, before any have a place. */
+            less(k) {
+                cap = Math.round(N * k); pic = Math.round(PIC * k);
+                if (sharp > 1.5) { sharp = 1.5; size(); }
+            },
+            get fewer() { return cap < N; },
             fall: () => { if (fell < 0) fell = now; },          // let go of the picture: the lights drop away as sparks
             draw(dt, pulse) {
                 now += dt;
@@ -556,7 +588,7 @@ void main() {
                 gl.uniform1f(u.now, now);
                 gl.uniform1f(u.fall, fell < 0 ? 0 : now - fell);
                 gl.uniform1f(u.pulse, pulse); gl.uniform1f(u.dpr, dpr); gl.uniform2f(u.res, cv.width, cv.height);
-                gl.drawArrays(gl.POINTS, 0, N);
+                gl.drawArrays(gl.POINTS, 0, cap);
             },
             stop: () => { ended = true; const x = gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); }
         };
@@ -652,14 +684,14 @@ void main() {
        keeps its own volume under them. Played through the fireworks' own sound,
        which the press on the button has already allowed. */
     const VOICES = {
-        "event liminal-labyrinth-an-audio-experience": { src: "/assets/sounds/review-liminal.m4a?v=3", at: 0.8 },
-        "event quackface-escape-the-mask": { src: "/assets/sounds/review-quackface.m4a?v=3", at: 0.5 }
+        "event liminal-labyrinth-an-audio-experience": { src: sound("/assets/sounds/review-liminal.m4a?v=3"), at: 0.8 },
+        "event quackface-escape-the-mask": { src: sound("/assets/sounds/review-quackface.m4a?v=3"), at: 0.5 }
     };
     /* The countdown's sound: a low chord swelling under a deep beat on each of
        the five, and a hall that rings on for a few seconds into the quiet
        start of the soundtrack. Made for this; the first beat is SUSPENSE.lead
        in. Played through the same part as the voices, at the music's level. */
-    const SUSPENSE = { src: "/assets/sounds/review-countdown.m4a?v=3", lead: 1, beats: [0, 1.2, 2.4, 3.6, 4.9], long: 6.5 };      // a little over a second each, and the 1 is held (the owner's: "for suspense")
+    const SUSPENSE = { src: sound("/assets/sounds/review-countdown.m4a?v=3"), lead: 1, beats: [0, 1.2, 2.4, 3.6, 4.9], long: 6.5 };      // a little over a second each, and the 1 is held (the owner's: "for suspense")
     function makeVoices(air, sources) {
         const out = air.createGain(), clips = {}; let on = null;
         out.gain.value = 0; out.connect(air.destination);
@@ -751,7 +783,7 @@ void main() {
 
     function review(R, song, more, air) {
         if (show) { if (song) song.pause(); if (air) air.close(); return; }
-        const still = reduceMq.matches, had = document.body.classList.contains("modal-open"), back = document.activeElement;
+        const still = reduceMq.matches && !anyway(), had = document.body.classList.contains("modal-open"), back = document.activeElement;
         const stage = el("div", "xp-review"); stage.tabIndex = -1;
         stage.setAttribute("role", "dialog"); stage.setAttribute("aria-modal", "true"); stage.setAttribute("aria-label", REVIEW.year + " in review");
         const sky = still ? null : makeLights(stage), stops = plan(R, !!sky, more), last = stops.length - 1, theEnd = more ? MUSIC.moreEnd : MUSIC.end;
@@ -809,8 +841,23 @@ void main() {
                 try { const from = air.createMediaElementSource(song); music = air.createGain(); from.connect(music); music.connect(air.destination); settable = true; } catch (e) { music = null; }
             }
             song.volume = loud; if (settable) vol.append(bar); vol.append(speaker); menu.append(vol);
+            // Loaded while the opening lines are up, not when the drop asks for it (idea 21/30).
+            song.preload = "auto";
         }
-        menu.append(hold, shutIt); fold(false);
+        /* Full screen (20 Dec 2026, idea 33): the browser's bars out of the
+           way, on a computer, an Android phone or an iPad. Not offered where
+           it can't be had (an iPhone). Left again when the show ends. */
+        const root = document.documentElement, fsAsk = root.requestFullscreen || root.webkitRequestFullscreen;
+        const fsNow = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+        const FULL = icon("M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM1 10h2v3h3v2H1zM13 10h2v5h-5v-2h3z"), SMALL = icon("M4 1h2v5H1V4h3zM10 1h2v3h3v2h-5zM1 10h5v5H4v-3H1zM10 10h5v2h-3v3h-2z");
+        let wentFull = false;
+        const full = fsAsk && document.fullscreenEnabled !== false && document.webkitFullscreenEnabled !== false ? button(FULL, "Full screen", () => {
+            if (fsNow()) { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x) Promise.resolve(x.call(document)).catch(() => {}); }
+            else { wentFull = true; Promise.resolve(fsAsk.call(root)).catch(() => { wentFull = false; }); }
+        }) : null;
+        const fsShown = () => { if (!full) return; const on = !!fsNow(); full.innerHTML = on ? SMALL : FULL; full.setAttribute("aria-label", on ? "Leave full screen" : "Full screen"); };
+        if (full) { document.addEventListener("fullscreenchange", fsShown); document.addEventListener("webkitfullscreenchange", fsShown); }
+        menu.append(hold, ...(full ? [full] : []), shutIt); fold(false);
         // A press anywhere else on the show puts it away again.
         stage.addEventListener("pointerdown", (e) => { if (!ctl.contains(e.target)) fold(false); });
         ctl.append(menu, opener);
@@ -843,6 +890,16 @@ void main() {
             song.wanted = on && pos >= 0 && !resting;      // not before it starts, nor after
             if (air && !done) { const p = on ? air.resume() : air.suspend(); if (p && p.catch) p.catch(() => {}); }
             if (song.wanted) { song.volume = loud; if (music) { music.gain.cancelScheduledValues(air.currentTime); music.gain.value = song.muted ? 0 : loud; } const p = song.play(); if (p) p.catch(() => {}); } else song.pause();
+            if (media) try { media.playbackState = held ? "paused" : "playing"; } catch (e) { /* not this one */ }
+        }
+        /* THE LOCK SCREEN (20 Dec 2026, idea 28): the show's name and picture
+           on a phone's lock screen and in the computer's media controls, and
+           their play and pause work the show's own. Taken away when it ends. */
+        const media = song && navigator.mediaSession && typeof MediaMetadata === "function" ? navigator.mediaSession : null;
+        const onMedia = (fn) => { for (const [k, f] of [["play", () => { if (held && !done) hold.click(); }], ["pause", () => { if (!held && !done) hold.click(); }], ["stop", () => finish()]]) try { media.setActionHandler(k, fn ? f : null); } catch (e) { /* not offered */ } };
+        if (media) {
+            try { media.metadata = new MediaMetadata({ title: `Our ${REVIEW.year} in Review`, artist: "Maze Rats", album: "mazerats.net", artwork: [{ src: new URL("/assets/img/og-review2026.jpg?v=1", location.href).href, sizes: "1200x630", type: "image/jpeg" }] }); } catch (e) { /* the page's title, then */ }
+            onMedia(true);
         }
         /* Paused or played from outside (the lock screen, headphones taken
            out): the show pauses or plays with it, not on in silence (20 Dec
@@ -1068,7 +1125,9 @@ void main() {
             if (!byItself) { pos = stop.start; if (song && song.readyState > 0) song.currentTime = pos; }
             else if (!n && song && song.readyState > 0 && song.currentTime > 0.3) song.currentTime = 0;
             if (song && !song.wanted) sing();
-            F.release(); F.upright(stop.step === "title"); F.lamps(stop.c ? stop.c.lamps : stop.intro ? [5, 4, 6] : stop.outro ? [0, 3, 2] : null);
+            F.release(); F.upright(stop.step === "title");
+            F.narrow(!!(stop.c && stop.c.beams === "narrow"));
+            F.sky(stop.c ? stop.c.sky : stop.kind === "cards" ? (s.cards.find((c) => c.sky) || {}).sky : null); F.lamps(stop.c ? stop.c.lamps : stop.intro ? [5, 4, 6] : stop.outro ? [0, 3, 2] : null);
             fetchPics(R, s ? R.scenes.indexOf(s) : 0, 4);
             if (scene) { const o = scene; o.classList.add("is-out"); setTimeout(() => o.remove(), still ? 0 : 320); }
             scene = el("div", "xp-scene-one"); body.appendChild(scene);
@@ -1135,6 +1194,9 @@ void main() {
             const dusk = lines.length ? 1.2 + lines.length * EACH : 0, first = dusk + (five ? 2 : 0), all = five ? first + SUSPENSE.long : dusk ? dusk + 1.2 : 0;
             at = -1; pos = -all; cues = []; redraw = null; starry = false;
             const on = (t, fn) => cues.push({ at: t - all, fn });
+            F.sky(null); F.narrow(false);
+            // Held at nightfall, if what the show starts with is not in yet (the loading bar, above).
+            gate = { at: dusk - all, waited: 0 };
             F.rate(1e9); F.beams(0); F.lamps([7, 1, 2, 3, 4, 5, 6, 0]);
             if (scene) scene.remove();
             scene = el("div", "xp-scene-one is-in"); body.appendChild(scene);
@@ -1176,7 +1238,7 @@ void main() {
             resting = { left: conf.show.stay }; cues = []; at = last + 1;
             if (voices) voices.hush();
             hushSong(); if (song) song.wanted = false;      // so that stepping back starts it again
-            F.rate(1e9); hush();
+            F.rate(1e9); hush(); F.sky(null); F.narrow(false);
             if (sky && !starry) toStars(true);
             if (scene) { const o = scene; o.classList.add("is-out"); setTimeout(() => o.remove(), still ? 0 : 320); }
             scene = el("div", "xp-scene-one is-in");
@@ -1236,11 +1298,57 @@ void main() {
                 if (k >= 1) { clearInterval(fading); song.pause(); }
             }, 40);
         }
+        /* THE LOADING BAR (20 Dec 2026, the owner's yes to idea 21: "in the
+           background ... to improve loading"). Everything is fetched from the
+           press of Start, behind the opening lines. Only if the music or the
+           first scenes' pictures are still not in when night falls, before the
+           countdown, does the show wait there, with a thin bar; at most 12
+           seconds, then it goes on as it would have. A phone that will not
+           load music until it plays (an iPhone) is not waited for. */
+        const loadBar = el("div", "xp-load"), loadFill = el("div", "xp-load-fill");
+        loadBar.setAttribute("role", "progressbar"); loadBar.setAttribute("aria-label", "Loading the show"); loadBar.append(loadFill);
+        let gate = null;
+        function gateReady() {
+            const imgs = [];
+            for (const s of R.scenes.slice(0, 2)) for (const c of s.cards) for (const src of [c.title, c.pics[0] && c.pics[0].src]) { const i = src && fetched.get(src); if (i) imgs.push(i); }
+            const pics = imgs.filter((i) => i.complete).length;
+            let tune = 1, tuneOk = true;
+            if (song && !song.error && song.networkState === 2 && song.readyState < 3) {
+                tuneOk = false;
+                const b = song.buffered; tune = b && b.length ? Math.min(1, b.end(b.length - 1) / 20) : 0;
+            }
+            return { ok: tuneOk && pics === imgs.length, part: (tune * 2 + pics) / (2 + imgs.length) };
+        }
+        // Whether the clock may go on to `to`: false holds it at the gate.
+        function gatePass(to, ms) {
+            if (!gate || to < gate.at) return true;
+            const r = gateReady();
+            if (r.ok || gate.waited > 12) { clearGate(); return true; }
+            gate.waited += ms / 1000;
+            if (gate.waited > 0.5 && !loadBar.isConnected) stage.append(loadBar);
+            loadFill.style.width = Math.round(8 + r.part * 92) + "%";
+            return false;
+        }
+        function clearGate() { gate = null; loadBar.remove(); }
+        /* How fast this device draws (idea 31), over the opening lines: one
+           that can't keep up gets fewer drones before any of them has a place. */
+        const frames = [];
+        let measured = false;
+        function measure(ms) {
+            if (!sky || document.hidden || pos >= 0) return;
+            frames.push(ms);
+            if (frames.length < 50) return;
+            measured = true;
+            const mid = frames.slice(10).sort((a, b) => a - b)[20];        // the middle one, past the first few (the page still settling)
+            if (mid > 30) { sky.less(mid > 45 ? 0.35 : 0.55); if (redraw) redraw(); }
+        }
         // Called by the show every frame. The music keeps the time while it plays; without it, a hidden tab waits.
         function tick(ms) {
             let pulse = 0;
             if (!done && !held) {
-                pos += ms / 1000;
+                if (!measured) measure(ms);
+                if (gatePass(pos + ms / 1000, ms)) pos += ms / 1000;
+                else pos = gate.at;
                 if (playing()) {
                     const off = song.currentTime - pos;
                     if (Math.abs(off) < 0.6) pos += off * 0.15;
@@ -1280,6 +1388,11 @@ void main() {
             if (session) try { session.type = was || "auto"; } catch (e) { /* as it was */ }
             if (awake && awake.release) awake.release().catch(() => {});
             awake = null;
+            if (media) { onMedia(false); try { media.metadata = null; media.playbackState = "none"; } catch (e) { /* gone with the page */ } }
+            if (full) { document.removeEventListener("fullscreenchange", fsShown); document.removeEventListener("webkitfullscreenchange", fsShown); }
+            // Full screen only if the show asked for it: one the visitor was in already stays.
+            if (wentFull && fsNow()) { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x) Promise.resolve(x.call(document)).catch(() => {}); }
+            clearGate();
             if (sky) sky.stop();
             document.removeEventListener("keydown", key, true); document.removeEventListener("visibilitychange", sing);
             if (!had) document.body.classList.remove("modal-open");
@@ -1305,6 +1418,7 @@ void main() {
         document.addEventListener("keydown", key, true); document.addEventListener("visibilitychange", sing);
         stage.focus({ preventScroll: true });
         fetchPic(RAT); if (more) fetchPic(EC);
+        fetchPics(R, 0, 2);       // the first scenes now, for the loading gate; the rest four scenes ahead as it goes
         if (song) level();
         fetchHeads(R);
         overture(); sing();
@@ -1325,6 +1439,104 @@ void main() {
        release() lets those fall. */
     const COLOURS = [[255, 74, 90], [82, 224, 110], [255, 206, 70], [120, 200, 255], [255, 255, 255], [255, 140, 56], [255, 128, 210]];
     const SHOW_FOR = 6600, MOST = 4800;
+    /* The themed skies (fireworks' sky(), below), each drawn on the fireworks'
+       canvas behind its searchlights: draw(ctx, layer, w, h, dt, by), with
+       layer.a from 0 to 1 as it fades in and out, layer.t its own clock and
+       layer.own its own things. Square pixels, as the site's art is. */
+    const SKIES = true;
+    const skyRnd = (a, b) => a + Math.random() * (b - a);
+    const skyArt = {};
+    const glowOf = (key, rgb, stops) => skyArt[key] || (skyArt[key] = (() => {
+        const c = el("canvas"); c.width = c.height = 64; const q = c.getContext("2d"), g = q.createRadialGradient(32, 32, 0, 32, 32, 32);
+        stops.forEach(([at, alpha]) => g.addColorStop(at, `rgba(${rgb},${alpha})`)); q.fillStyle = g; q.fillRect(0, 0, 64, 64); return c;
+    })());
+    // An aurora's curtain, one colour: bright along its foot, fading up into the night.
+    const curtainOf = (rgb) => skyArt["curtain" + rgb] || (skyArt["curtain" + rgb] = (() => {
+        const c = el("canvas"); c.width = 1; c.height = 128; const q = c.getContext("2d"), g = q.createLinearGradient(0, 0, 0, 128);
+        g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(0.5, `rgba(${rgb},0.25)`); g.addColorStop(0.88, `rgba(${rgb},1)`); g.addColorStop(0.94, `rgba(${rgb},0.55)`); g.addColorStop(1, `rgba(${rgb},0)`);
+        q.fillStyle = g; q.fillRect(0, 0, 1, 128); return c;
+    })());
+    const BAT = [
+        ["X.............X", "XX...........XX", ".XXX..X.X..XXX.", "..XXXXXXXXXXX..", "....XXXXXXX....", "......X.X......"],
+        [".....X...X.....", "...XXXXXXXXX...", ".XXXXXXXXXXXXX.", "XXX...XXX...XXX", "X.............X", "..............."],
+        ["......X.X......", "....XXXXXXX....", "..XXXXXXXXXXX..", ".XXX..XXX..XXX.", "XX...........XX", "X.............X"]
+    ];
+    // A sky lantern, drawn once: a paper body, narrower at its foot, lit from the flame inside it.
+    const lanternArt = () => skyArt.lantern || (skyArt.lantern = (() => {
+        const W = 40, H = 56, c = el("canvas"); c.width = W; c.height = H; const q = c.getContext("2d");
+        q.beginPath(); q.moveTo(5, 4); q.lineTo(35, 4); q.quadraticCurveTo(37, 4, 36.5, 8); q.lineTo(30, 47); q.lineTo(10, 47); q.lineTo(3.5, 8); q.quadraticCurveTo(3, 4, 5, 4); q.closePath();
+        const body = q.createLinearGradient(0, 4, 0, 47);
+        body.addColorStop(0, "#b4421c"); body.addColorStop(0.35, "#e9792c"); body.addColorStop(0.78, "#ffc062"); body.addColorStop(1, "#fff0b8");
+        q.fillStyle = body; q.fill();
+        // The flame's light through the paper, brightest low in the middle.
+        const lit = q.createRadialGradient(20, 40, 1, 20, 36, 22); lit.addColorStop(0, "rgba(255,250,215,0.95)"); lit.addColorStop(0.45, "rgba(255,214,120,0.45)"); lit.addColorStop(1, "rgba(255,170,70,0)");
+        q.save(); q.clip(); q.fillStyle = lit; q.fillRect(0, 0, W, H);
+        // Its ribs, faint.
+        q.strokeStyle = "rgba(120,40,10,0.28)"; q.lineWidth = 1;
+        for (const x of [13, 20, 27]) { q.beginPath(); q.moveTo(x + (x - 20) * 0.25, 4); q.lineTo(x - (x - 20) * 0.1, 47); q.stroke(); }
+        q.restore();
+        // The opening at its foot, and the flame.
+        q.fillStyle = "#7a2a10"; q.fillRect(10, 46, 20, 2);
+        const fl = q.createRadialGradient(20, 50, 0, 20, 50, 6); fl.addColorStop(0, "rgba(255,255,230,1)"); fl.addColorStop(0.5, "rgba(255,200,90,0.8)"); fl.addColorStop(1, "rgba(255,140,40,0)");
+        q.fillStyle = fl; q.fillRect(12, 43, 16, 13);
+        return c;
+    })());
+    const SKY_ART = {
+        /* Frostmere: three curtains of green, teal and violet, drifting and
+           rippling across the top of the sky. Drawn small and spread out
+           smoothly over the window, so there are no strips in it (21 Dec 2026, the owner's). */
+        aurora: { draw(ctx, L, w, h) {
+            const o = L.own, cols = 320, rows = 180;
+            if (!o.c) { o.c = el("canvas"); o.c.width = cols; o.c.height = rows; o.q = o.c.getContext("2d"); }
+            const q = o.q, t = L.t;
+            q.globalCompositeOperation = "source-over"; q.clearRect(0, 0, cols, rows); q.globalCompositeOperation = "lighter";
+            const BANDS = [["90,255,170", 0.15, 0.07, 3.1, 0.22, 0.32, 0.62, 0], ["70,200,255", 0.09, 0.05, 5.3, -0.16, 0.24, 0.42, 2], ["176,120,255", 0.21, 0.04, 7.9, 0.29, 0.18, 0.3, 4]];
+            for (const [rgb, y, amp, f, sp, tall, most, k] of BANDS) {
+                const art = curtainOf(rgb);
+                for (let x = 0; x < cols; x++) {
+                    const u = x / cols;
+                    const top = rows * (y + amp * Math.sin(u * f + t * sp + k) + 0.02 * Math.sin(u * f * 3.1 - t * 0.5 + k)) - rows * tall * 0.6;
+                    const high = rows * tall * (0.75 + 0.25 * Math.sin(u * 7 + t * 0.6 + k));
+                    q.globalAlpha = most * (0.55 + 0.3 * Math.sin(u * 9 - t * 0.9 + k * 2) + 0.15 * Math.sin(u * 23 + t * 0.4 + k)) * Math.min(1, u * 5, (1 - u) * 5);
+                    q.drawImage(art, x, top, 1, high);
+                }
+            }
+            ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = L.a; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(o.c, 0, 0, w, h);
+        } },
+        /* Halloween: bats of lights, as the drones are (21 Dec 2026, the owner's:
+           no moon), flapping across the sky in orange and purple. */
+        halloween: { draw(ctx, L, w, h, dt) {
+            if (!L.own.bats) L.own.bats = Array.from({ length: w < 600 ? 5 : 8 }, (x, i) => ({ x: skyRnd(-0.1, 1.1), y: skyRnd(0.06, 0.4), v: skyRnd(0.035, 0.065) * (Math.random() > 0.5 ? 1 : -1), p: skyRnd(0, 6.28), s: skyRnd(0.75, 1.25), f: skyRnd(6, 8.5), c: i % 3 === 2 ? "176,96,255" : "255,140,40" }));
+            ctx.globalCompositeOperation = "lighter";
+            for (const b of L.own.bats) {
+                b.x += b.v * dt; if (b.x > 1.15) b.x = -0.15; if (b.x < -0.15) b.x = 1.15;
+                const cell = Math.max(3, 4.2 * b.s * Math.min(1.4, w / 900 + 0.45)), wing = Math.floor(L.t * b.f + b.p) % 4, art = BAT[wing === 3 ? 1 : wing];
+                const x0 = b.x * w, y0 = (b.y + 0.02 * Math.sin(L.t * 1.6 + b.p)) * h, glow = glowOf("bat" + b.c, b.c, [[0, 0.9], [0.3, 0.35], [1, 0]]);
+                art.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === "X") {
+                    const x = x0 + (b.v < 0 ? 14 - i : i) * cell, y = y0 + j * cell;
+                    ctx.globalAlpha = L.a * 0.85; ctx.drawImage(glow, x - cell * 1.1, y - cell * 1.1, cell * 2.2, cell * 2.2);
+                    ctx.globalAlpha = L.a; ctx.fillStyle = "rgb(255,236,210)"; ctx.fillRect(x - cell * 0.16, y - cell * 0.16, cell * 0.32, cell * 0.32);
+                } });
+            }
+        } },
+        /* The Alhambra: sky lanterns rising slowly, swaying, some near and
+           large, most far off, small and dim (21 Dec 2026, the second go). */
+        lanterns: { draw(ctx, L, w, h, dt) {
+            if (!L.own.list) L.own.list = Array.from({ length: w < 600 ? 12 : 22 }, () => { const z = Math.pow(Math.random(), 1.6); return { x: skyRnd(0.03, 0.97), y: skyRnd(0.1, 1.15), z, p: skyRnd(0, 6.28) }; }).sort((a, b) => a.z - b.z);
+            const art = lanternArt(), glow = glowOf("lanternglow", "255,165,70", [[0, 0.55], [0.35, 0.18], [1, 0]]), big = Math.min(1.3, Math.max(0.6, w / 1100));
+            for (const n of L.own.list) {
+                const size = (14 + 46 * n.z) * big, speed = 0.012 + 0.03 * n.z;
+                n.y -= speed * dt; if (n.y < -0.12) { n.y = 1.12; n.x = skyRnd(0.03, 0.97); }
+                const x = n.x * w + Math.sin(L.t * (0.35 + n.z * 0.3) + n.p) * (6 + 14 * n.z), y = n.y * h, tilt = Math.sin(L.t * 0.5 + n.p) * 0.06;
+                const fade = L.a * Math.min(1, (n.y + 0.1) * 4, (1.12 - n.y) * 4) * (0.45 + 0.55 * n.z), flick = 0.92 + 0.08 * Math.sin(L.t * 9 + n.p * 3);
+                ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = fade * 0.75 * flick;
+                ctx.drawImage(glow, x - size * 1.5, y - size * 1.2, size * 3, size * 3);
+                ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = fade * flick;
+                ctx.save(); ctx.translate(x, y); ctx.rotate(tilt); ctx.drawImage(art, -size * 0.36, -size * 0.5, size * 0.72, size); ctx.restore();
+            }
+        } }
+    };
     let show = null;
     function fireworks(by) {
         if (show || (reduceMq.matches && !by)) return;
@@ -1363,9 +1575,11 @@ void main() {
            the bass, the next the middle, the inner ones the treble. Each
            change is eased and none goes dark between beats, so the row never
            flashes. */
-        const LAMPS = [[255, 52, 84], [255, 138, 34], [255, 206, 60], [60, 236, 110], [40, 214, 240], [64, 112, 255], [160, 76, 255], [255, 70, 196]];
+        const LAMPS = [[255, 52, 84], [255, 138, 34], [255, 206, 60], [60, 236, 110], [40, 214, 240], [64, 112, 255], [160, 76, 255], [255, 70, 196],
+            // Greens, for Liminal Labyrinth (21 Dec 2026, the owner's): emerald, mint, lime and a sea green, beside 3 above.
+            [24, 190, 92], [130, 255, 170], [170, 250, 90], [40, 200, 160]];
         const TURNS = [[7, 5], [4, 2], [3, 6], [1, 5, 1, 7], [4, 7], [2, 6], [0, 2], [3, 5]], row = [];
-        let lampsOf = null, lit = [0, 0, 0], asked = [0, 6], up = false, raised = 0;      // up: all pointing straight up, barely drifting, and steady; raised: how far there they are, 0 to 1
+        let lampsOf = null, slim = 1, slimTo = 1, lit = [0, 0, 0], asked = [0, 6], up = false, raised = 0;      // up: all pointing straight up, barely drifting, and steady; raised: how far there they are, 0 to 1
         function hang() {
             const n = w < 600 ? 8 : 14;
             if (row.length === n) return;
@@ -1406,7 +1620,8 @@ void main() {
             const drift = by.clock() * 0.22, rise = raised * raised * (3 - 2 * raised), mix = (a, b) => a + (b - a) * rise, b = Math.floor(beat) - since, k = Math.min(1, (beat % 1) * 1.7), e = k * k * (3 - 2 * k), bar = Math.floor(b / 4), k2 = Math.min(1, ((beat - since) / 4 - bar) * 3.2);
             lit = lit.map((v, j) => { const to = (+BEATS[j][Math.floor(beat)] || 0) / 9; return v + (to - v) * Math.min(1, dt * (to > v ? 12 : 5)); });
             const cols = (n) => lampsOf || TURNS[((n >> 2) % TURNS.length + TURNS.length) % TURNS.length], colour = (i, n) => { const c = cols(n); return c[(((i + n) % c.length) + c.length) % c.length]; };
-            const long = Math.hypot(w, h) * 0.98, wide = Math.max(90, long * 0.15), foot = Math.max(120, long * 0.17);
+            slim += (slimTo - slim) * Math.min(1, dt * 2.5);      // narrower or wider over a moment, not at once
+            const long = Math.hypot(w, h) * 0.98, wide = Math.max(90, long * 0.15) * slim, foot = Math.max(120, long * 0.17) * (0.5 + 0.5 * slim);
             row.forEach((p, i) => {
                 p.now += (p.to - p.now) * Math.min(1, dt * 1.8);
                 if (p.now < 0.01) return;
@@ -1422,6 +1637,27 @@ void main() {
                 }
             });
             ctx.globalAlpha = 1; ctx.drawImage(air, 0, 0, aw * LESS, ah * LESS);
+        }
+        /* THEMED SKIES (20 Dec 2026, the owner's yes to idea 5, "be prepared to
+           revert"): behind a scene, a sky of its own. An aurora over Frostmere,
+           an orange moon and bats at Halloween, paper lanterns rising over the
+           Alhambra. (Liminal's flicker went on 21 Dec: narrow green searchlights instead, beams:.) Each fades in with
+           its scene and out with it; none flashes. The scene's cards say which
+           (sky:, in REVIEW). To take them out, set SKIES to false. */
+        const layers = {};          // name: { a: how much of it is up, to: where it is going, t: its own clock }
+        let skyAsked = null;
+        function sky(name) {
+            skyAsked = SKIES && name && SKY_ART[name] ? name : null;
+            for (const k in layers) layers[k].to = 0;
+            if (skyAsked) (layers[skyAsked] || (layers[skyAsked] = { a: 0, to: 0, t: 0, own: {} })).to = 1;
+        }
+        function skies(dt) {
+            for (const k in layers) {
+                const L = layers[k];
+                L.a += Math.sign(L.to - L.a) * Math.min(Math.abs(L.to - L.a), dt / 1.6); L.t += dt;
+                if (L.a <= 0 && !L.to) { if (SKY_ART[k].off) SKY_ART[k].off(L, by); delete layers[k]; continue; }
+                ctx.save(); SKY_ART[k].draw(ctx, L, w, h, dt, by); ctx.restore();
+            }
         }
         function burst(x, y, c) {
             const k = scale() * big, n = Math.random(), kind = n < 0.03 ? "star" : n < 0.11 ? "ring" : n < 0.27 ? "willow" : n < 0.5 ? "two" : "ball", c2 = (c + 1 + Math.floor(Math.random() * (COLOURS.length - 1))) % COLOURS.length;
@@ -1474,6 +1710,10 @@ void main() {
 
         function step(now) {
             frame = requestAnimationFrame(step);
+            /* At most about 60 a second (20 Dec 2026, idea 31): a 120 or 144Hz
+               screen drew every frame it was offered, twice the work for nothing
+               anybody sees. A frame too soon after the last is skipped. */
+            if (last && now - last < 12) return;
             const ms = last ? Math.min(50, now - last) : 16, dt = ms / 1000; last = now; t += ms;
             if (document.documentElement.classList.contains("hallway-open")) { stop(); return; }
             // While it fades too: its clock has stopped (done), and the lights are falling.
@@ -1483,6 +1723,7 @@ void main() {
             if (!by && !over && !finale && t >= SHOW_FOR) { finale = true; volley(); }
 
             ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1; ctx.clearRect(0, 0, w, h);
+            if (by) skies(dt);
             ctx.globalCompositeOperation = "lighter";
             if (by) searchlights(dt);
             /* The glows share one brightness between them, and each comes up
@@ -1534,8 +1775,8 @@ void main() {
         for (let i = 0; i < n; i++) launch(w * (i + 0.5) / n + rnd(-40, 40));
         next = 450;
         frame = requestAnimationFrame(step);
-        return { end, volley, write, release, rate: (ms, edges, size) => { every = ms; sides = !!edges; big = size || 1; next = t + ms * rnd(0.3, 1); },
-            pop: (x, y) => { if (!still) burst(x, y, Math.floor(Math.random() * COLOURS.length)); }, beams, upright: (on) => { up = on; }, lamps: (list) => { lampsOf = list || null; }, at: (x, y, then) => launch(x, { y, G: 2300, then }) };
+        return { end, volley, write, release, sky, rate: (ms, edges, size) => { every = ms; sides = !!edges; big = size || 1; next = t + ms * rnd(0.3, 1); },
+            pop: (x, y) => { if (!still) burst(x, y, Math.floor(Math.random() * COLOURS.length)); }, beams, upright: (on) => { up = on; }, lamps: (list) => { lampsOf = list || null; }, narrow: (on) => { slimTo = on ? 0.42 : 1; }, at: (x, y, then) => launch(x, { y, G: 2300, then }) };
     }
 
     // ---------- shown by itself ----------
