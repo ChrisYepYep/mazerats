@@ -32,7 +32,16 @@ const on = (m, d, f = F.DEFAULTS) => F.which(f, new Date(2026, m - 1, d, 12));
     assert.deepStrictEqual([20, 21, 23, 24, 25, 26, 27].map(d => on(12, d)), [null, "soon", "soon", "eve", "day", "box", null]);
     // Over the new year, switched on, and the more particular one winning.
     const f = F.merge({ messages: { review: { on: true, from: "12-20", to: "01-05" } } });
-    assert.deepStrictEqual([on(12, 20, f), on(12, 25, f), on(1, 5, f), on(1, 6, f)], ["review", "day", "review", null]);
+    assert.deepStrictEqual([on(12, 20, f), on(12, 25, f), on(1, 5, f), on(1, 6, f)], [null, "day", null, null]);
+    // The Year in Review never stands in for a Christmas message: it comes after it.
+    const q = (m, d, g = f) => F.queue(g, new Date(2026, m - 1, d, 12));
+    assert.deepStrictEqual([q(12, 19), q(12, 20), q(12, 25), q(1, 5), q(12, 25, F.DEFAULTS)], [[], ["review"], ["day", "review"], ["review"], ["day"]]);
+    for (const k of F.XMAS) assert.strictEqual(F.merge({ messages: { [k]: { does: "review" } } }).messages[k].does, "fireworks", "a button set to the show before 20 Dec 2026");
+    const daily = F.merge({ again: "daily" }), on25 = new Date(2026, 11, 25), on26 = new Date(2026, 11, 26);
+    assert.notStrictEqual(F.stamp(daily, "box", on25), F.stamp(daily, "box", on26)); assert.strictEqual(F.stamp(daily, "review", on25), F.stamp(daily, "review", on26), "its own how often");
+    // Paragraphs: as written, and one long block broken up without losing a word.
+    for (const k of F.KINDS) { const ps = F.paragraphs(F.DEFAULTS.messages[k].text), one = F.paragraphs(ps.join(" ")); assert.ok(ps.length > 1 && ps.every(p => p.length < 240), k); assert.strictEqual(one.join(" "), ps.join(" ")); if (k !== "review") assert.deepStrictEqual(one, ps, k); }
+    assert.deepStrictEqual(F.paragraphs("Short. And sweet."), ["Short. And sweet."]); assert.strictEqual(F.paragraphs("no stops at all ".repeat(40)).length, 1);
     assert.strictEqual(F.stamp(f, "review", new Date(2026, 11, 31)), F.stamp(f, "review", new Date(2027, 0, 2)), "one run, one showing");
     assert.notStrictEqual(F.stamp(f, "day", new Date(2026, 11, 25)), F.stamp(f, "day", new Date(2027, 11, 25)), "again next year");
     assert.strictEqual(on(12, 25, F.merge({ on: false })), null);

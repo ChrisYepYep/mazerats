@@ -12529,8 +12529,8 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     if (/^\/habbopets\/?$/.test(location.pathname)) window.openHabboPets({ fromAddress: true });
 
-    /* THE YEAR IN REVIEW (18 Dec 2026, the owner's): the light show from the
-       Christmas pop-up (js/xmas-popup.js), by its menu row and at /review2026,
+    /* THE YEAR IN REVIEW (18 Dec 2026, the owner's): the light show in
+       js/xmas-popup.js, by its menu row and at /review2026,
        The row is Shown, Admins only or Hidden in the Warren's menu card and
        nothing else decides it, no date (the owner's: "i'll just toggle it when
        ready"); the address works for anybody who has it (the owner's, to share
@@ -12544,10 +12544,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!reviewLoading) {
             reviewLoading = new Promise((resolve, reject) => {
                 const link = document.createElement("link");
-                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=4";
+                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=5";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=3")).then(() => loadPuraScript("/js/xmas-popup.js?v=7")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=4")).then(() => loadPuraScript("/js/xmas-popup.js?v=8")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
@@ -12560,7 +12560,7 @@ document.addEventListener("DOMContentLoaded", () => {
         try { air = Air ? new Air() : null; } catch (e) { /* none to be had */ }
         const p = song.play();
         if (p) p.then(() => { if (!song.wanted) song.pause(); }, () => {});
-        loadYearReview().then(() => window.XmasPopup.review({ song, air, link: true })).catch(e => { song.pause(); if (air) air.close(); reviewNotLoaded(e); });
+        loadYearReview().then(() => window.XmasPopup.review({ song, air })).catch(e => { song.pause(); if (air) air.close(); reviewNotLoaded(e); });
     };
     if (/^\/review2026\/?$/.test(location.pathname)) {
         loadYearReview().then(() => window.XmasPopup.arrive()).catch(reviewNotLoaded);

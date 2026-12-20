@@ -25,20 +25,26 @@
    remembers nothing. XmasPopup.open("day"), ("eve") or ("soon") opens it any
    time, and XmasPopup.review() plays the show.
 
-   THE SHOW ALSO HAS A MENU ROW (Year in Review) AND AN ADDRESS, /review2026
-   (js/home.js, openYearReview). No dates on it (the owner's): the row is
-   Shown, Admins only or Hidden in the Warren's menu card, and this pop-up's
-   button plays the show only while the row is Shown, plain fireworks
-   otherwise. The address always plays it, so it can be shared first. It opens
-   the same window with a Start button, as a browser plays no sound until
-   something is pressed. */
+   THE YEAR IN REVIEW HAS A WINDOW OF ITS OWN (20 Dec 2026, the owner's: "the
+   christmas pop up should never start the year in review show, instead the
+   year in review pop up comes up separately after the christmas pop up").
+   Where a day has both, the Christmas one is first and the other opens once
+   that is closed and its fireworks are over (Festive.queue, look()). Each is
+   remembered apart, so neither stands in the other's way.
+
+   THE SHOW ALSO HAS A MENU ROW AND AN ADDRESS, /review2026 (js/home.js,
+   openYearReview). The row is Shown, Admins only or Hidden in the Warren's
+   menu card, with no dates on it. The address always works, so it can be
+   shared first: it opens the window with the Start button, as a browser plays
+   no sound until something is pressed. */
 (function () {
     "use strict";
     if (window.XmasPopup) return;
 
     const SEEN_KEY = "mazerats_xmas_popup";         // { day: "2026/1/" }: each message as last shown (stamp in js/festive.js)
     const DRAFT_KEY = "mazerats_festive_draft";     // the Warren's unsaved words, for its Preview buttons (js/admin-festive.js)
-    const PICTURE = "/assets/img/xmas-popup.png?v=1";
+    const PICTURE = "/assets/img/xmas-popup.png?v=1", REVIEW_PICTURE = "/assets/img/review-popup.webp?v=1";
+    const picOf = (kind) => conf.messages[kind].picture || (kind === "review" ? REVIEW_PICTURE : PICTURE);
     const Festive = window.Festive;
     let conf = Festive.merge(null);
     /* The Warren's Preview: this page shows its draft, opens the message asked
@@ -58,20 +64,20 @@
     // ---------- when ----------
     const today = () => (window.SkinWear && SkinWear.today ? SkinWear.today() : new Date());
     const previewing = () => !!(window.SkinWear && SkinWear.source && SkinWear.source() === "preview");
-    const which = (d) => Festive.which(conf, d);
-    const stamp = (d) => which(d) + " " + Festive.stamp(conf, which(d), d);
-    let shownHere = "";                             // for a browser that keeps nothing, and for a preview
+    const stamp = (kind, d) => kind + " " + Festive.stamp(conf, kind, d);
+    const shownHere = new Set();                    // for a browser that keeps nothing, and for a preview
     const record = () => { try { const r = JSON.parse(localStorage.getItem(SEEN_KEY)); return r && typeof r === "object" ? r : {}; } catch (e) { return {}; } };
-    const seen = (d) => {
-        if (!which(d)) return true;
-        if (shownHere === stamp(d)) return true;
-        if (previewing() || conf.again === "always") return false;
-        return record()[which(d)] === Festive.stamp(conf, which(d), d);
+    const seen = (kind, d) => {
+        if (shownHere.has(stamp(kind, d))) return true;
+        if (previewing() || Festive.againOf(conf, kind) === "always") return false;
+        return record()[kind] === Festive.stamp(conf, kind, d);
     };
-    const remember = (d) => {
+    // The first of the day's that this browser has not had.
+    const next = (d) => Festive.queue(conf, d).find((k) => !seen(k, d)) || null;
+    const remember = (kind, d) => {
         if (drafting) return;
-        shownHere = stamp(d);
-        if (!previewing()) try { localStorage.setItem(SEEN_KEY, JSON.stringify(Object.assign(record(), { [which(d)]: Festive.stamp(conf, which(d), d) }))); } catch (e) { /* private mode: once a page */ }
+        shownHere.add(stamp(kind, d));
+        if (!previewing()) try { localStorage.setItem(SEEN_KEY, JSON.stringify(Object.assign(record(), { [kind]: Festive.stamp(conf, kind, d) }))); } catch (e) { /* private mode: once a page */ }
     };
     const OURS = /^\/(home\/?|home\.html|index\.html)?$/;
     const onPage = () => conf.pages === "both" || (conf.pages === "home") === /^\/home/.test(location.pathname);
@@ -140,8 +146,10 @@
 
     function open(kind) {
         if (ui) return;
-        const W = conf.messages[kind] || conf.messages.day, review = kind === "review", shows = review ? "review" : W.does;
-        const overlay = el("div", "modal-overlay open xp-overlay"), win = el("div", "modal xp-window");
+        if (!conf.messages[kind]) kind = "day";
+        clearTimeout(waiting); waiting = 0;
+        const W = conf.messages[kind], shows = kind === "review";
+        const overlay = el("div", "modal-overlay open xp-overlay"), win = el("div", "modal xp-window" + (shows ? " is-review" : ""));
         win.setAttribute("role", "dialog"); win.setAttribute("aria-modal", "true");
         win.setAttribute("aria-labelledby", "xp-title"); win.setAttribute("aria-describedby", "xp-words"); win.tabIndex = -1;
         const bar = el("div", "chrome-titlebar"), title = el("h2", null, W.title); title.id = "xp-title";
@@ -149,10 +157,10 @@
         const x = el("img"); x.src = "/assets/img/modal_topclose_x.png"; x.alt = ""; close.appendChild(x);
         bar.append(title, close);
         const frame = el("div", "chrome-frame xp-frame"), scene = el("div", "xp-scene"), pic = el("img", "xp-pic");
-        pic.src = W.picture || PICTURE; pic.alt = ""; pic.width = 430; pic.height = 248; pic.draggable = false;
+        pic.src = picOf(kind); pic.alt = ""; pic.width = 430; pic.height = 248; pic.draggable = false;
         scene.appendChild(pic);
         const words = el("div", "xp-words"); words.id = "xp-words";
-        words.append(el("p", "xp-head", W.head), el("p", "xp-text", W.text));
+        words.append(el("p", "xp-head", W.head), ...Festive.paragraphs(W.text).map((p) => el("p", "xp-text", p)));
         if (W.sign) words.append(el("p", "xp-sign", W.sign));
         const go = el("button", "view-switch-btn xp-go", W.button); go.type = "button";
         const foot = el("div", "xp-foot"); foot.appendChild(go);
@@ -160,11 +168,11 @@
         win.append(bar, frame); overlay.appendChild(win);
 
         const had = document.body.classList.contains("modal-open");
-        ui = { overlay, win, close, go, scene, had, clock: 0, back: document.activeElement };
+        ui = { kind, overlay, win, close, go, scene, had, clock: 0, back: document.activeElement };
         document.body.appendChild(overlay);
         document.body.classList.add("modal-open");
         close.addEventListener("click", () => shut());
-        go.addEventListener("click", () => { shut(shows === "review"); if (shows === "review") celebrate({ link: review || !!drafting }); else if (shows === "fireworks") fireworks(); });
+        go.addEventListener("click", () => { shut(shows); if (shows) celebrate(); else if (W.does === "fireworks") fireworks(); });
         // A press that began outside the window and ended there, so dragging out of it does not shut it.
         let pressed = false;
         overlay.addEventListener("pointerdown", (e) => { pressed = e.target === overlay; });
@@ -172,7 +180,7 @@
         document.addEventListener("keydown", onKey, true);
         if (conf.lights) hangLights();
         // The year in review's pages and first pictures, so the button has them ready.
-        if (shows === "review") getReview().then((R) => { if (R) fetchPics(R, 0, 3); });
+        if (shows) getReview().then((R) => { if (R) { fetchPics(R, 0, 3); fetchHeads(R); } });
         win.focus({ preventScroll: true });
     }
 
@@ -194,12 +202,14 @@
         u.overlay.classList.add("closing");
         setTimeout(() => u.overlay.remove(), reduceMq.matches ? 0 : 180);
         if (u.back && u.back.isConnected && u.back !== document.body) u.back.focus({ preventScroll: true });
+        // Whatever else the day has, after a moment, or once the fireworks this set off are over.
+        if (showNext !== true) waiting = setTimeout(() => (drafting ? followDraft(u.kind) : look()), Math.max(1200, conf.wait * 1000));
     }
 
     // ---------- the year in review ----------
     /* 18 Dec 2026, the owner's: "See if you can make the firework show into a
-       'year in review' covering major events and new mazes in 2026." The
-       button now sets off this: sparks write the year, a rocket climbs to each
+       'year in review' covering major events and new mazes in 2026." Its
+       own window's button (and its menu row) sets off this: sparks write the year, a rocket climbs to each
        card and bursts, and the card opens out of it, month by month, to a
        finale that writes the next year.
 
@@ -223,8 +233,7 @@
        with it (LAMPS, below). line is said by the cards and not by the
        drones. not: ones the archive dates to the year that were not in it.
 
-       No archive to read, and the button sets off plain fireworks as it first
-       did. For next year's, write its scenes and change the year. */
+       No archive to read, and the button sets off plain fireworks. For next year's, write its scenes and change the year. */
     const REVIEW = {
         year: 2026,
         not: ["the-nuts-with-friends-maze", "the-great-holiday-duck-out"],
@@ -298,6 +307,23 @@
     // Fetched a few scenes ahead, so a card never opens empty.
     const fetched = new Map();
     const fetchPic = (src) => { if (src && !fetched.has(src)) { const i = new Image(); i.src = src; fetched.set(src, i); } };
+    /* The hosts' own Habbo heads, beside their names (20 Dec 2026, the owner's):
+       the small head the Profiles window draws, from this site, as the drones
+       have to read its pixels. One not found leaves the name by itself. */
+    const heads = new Map();
+    const hostsOf = (by) => by.split(/,|&/).map((n) => n.trim()).filter(Boolean).slice(0, 3);
+    const headsOf = (c) => (c.by ? hostsOf(c.by).map((n) => heads.get(n)).filter((i) => i && i.complete && i.naturalWidth) : []);
+    function fetchHeads(R) {
+        for (const s of R.scenes) for (const c of s.cards) for (const n of c.by ? hostsOf(c.by) : []) {
+            if (heads.has(n) || !Api.getHabboProfile) continue;
+            heads.set(n, null);
+            Api.getHabboProfile(n).then((p) => {
+                const figure = p && p.avatar && new URL(p.avatar, location.href).searchParams.get("figure");
+                if (!figure) return;
+                const i = new Image(); i.src = "/.netlify/functions/habbo-outline?" + new URLSearchParams({ figure, kind: "head-colour", v: "2" }); heads.set(n, i);
+            }).catch(() => { /* the name alone */ });
+        }
+    }
     const fetchPics = (R, from, n) => R.scenes.slice(from, from + n).forEach((s) => s.cards.forEach((c) => { fetchPic(c.title); c.pics.forEach((p) => fetchPic(p.src)); }));
     const RAT = "/assets/img/review-santa-rat.png", EC = "/assets/img/review-ec.png";
     // "#rrggbb" as a drone's light, 0 to 1 each. A dark one is brightened: against the night it would not be seen.
@@ -311,12 +337,6 @@
     function moreOf(s) {
         const o = s && s.oneMore;
         return o && o.on === true && Array.isArray(o.hosts) && o.hosts.length ? { hosts: o.hosts.slice(0, 8).map(String), colours: o.hosts.slice(0, 8).map((h, i) => lightOf(Festive.hostColour(o.colours && o.colours[i], i))) } : null;
-    }
-    // Is the menu row Shown? As js/home.js reads the layout: placed nowhere, it is the admins' (ADMINS_FIRST there).
-    function rowShown(s) {
-        const l = s && s.menuLayout, has = (list) => Array.isArray(list) && list.includes("review");
-        if (!l || has(l.hidden) || has(l.admins)) return false;
-        return has(l.top) || Object.values(l.folds || {}).some(has);
     }
     /* The Warren's switches as they are now, not as they were when the page was
        opened, so one just switched off does not play in a tab left open. Given
@@ -424,8 +444,20 @@ void main() {
             }
             return { w, h, dots };
         }
+        // A small pixel picture, a drone to each pixel, a little larger than it so that they close up; its black lines are a dim blue, and anything else dark is brightened.
+        function fromPixels(img, tall) {
+            const c = el("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0);
+            const d = read(c), at = [];
+            for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) { const i = (y * c.width + x) * 4; if (d[i + 3] > 100) at.push([x, y, d[i], d[i + 1], d[i + 2]]); }
+            if (!at.length) return { w: 0, h: 0, dots: [] };
+            const x0 = Math.min(...at.map((p) => p[0])), y0 = Math.min(...at.map((p) => p[1])), wide = Math.max(...at.map((p) => p[0])) - x0 + 1, high = Math.max(...at.map((p) => p[1])) - y0 + 1, gap = tall / high;
+            return { w: wide * gap, h: tall, dots: at.map(([x, y, ...rgb]) => {
+                const top = Math.max(...rgb), k = (top < 100 ? 100 / top : 1.1) / 255, ink = top < 12;
+                return [(x - x0 + 0.5) * gap - wide * gap / 2, (y - y0 + 0.5) * gap, gap * 1.2, ...(ink ? [0.1, 0.13, 0.24] : rgb.map((v) => Math.min(1, v * k)))];
+            }) };
+        }
         // And for words, as large as fit, on the number of lines that suits them best.
-        function fromWords(text, wide, tall, rgb, most, lines) {
+        function fromWords(text, wide, tall, rgb, most, lines, grain) {
             const q = el("canvas").getContext("2d"), font = (px) => `900 ${px}px Montserrat, sans-serif`, words = text.split(" ");
             q.font = font(100);
             let best = null;
@@ -440,7 +472,7 @@ void main() {
                 const px = Math.min(most, tall / (set.length * 1.05), 100 * wide / Math.max(...set.map((l) => q.measureText(l).width)));
                 if (!best || px > best.px * 1.08) best = { px, set };
             }
-            const gap = Math.max(innerWidth < 600 ? 1.45 : 2, best.px / 19), h = best.set.length * best.px * 1.05, fine = 4;
+            const gap = Math.max(innerWidth < 600 ? 1.45 : 2, best.px / (grain || 19)), h = best.set.length * best.px * 1.05, fine = 4;
             const cols = Math.ceil(wide / gap), rows = Math.ceil(h / gap), c = el("canvas"); c.width = cols * fine; c.height = rows * fine;
             const g = c.getContext("2d", { willReadFrequently: true }); g.font = font(best.px / gap * fine); g.textAlign = "center"; g.textBaseline = "middle";
             best.set.forEach((l, i) => g.fillText(l, c.width / 2, (i + 0.54) * best.px * 1.05 / gap * fine));
@@ -500,7 +532,7 @@ void main() {
             fell = -1;
         }
         return {
-            fromPicture, fromWords, form, size, room: N,
+            fromPicture, fromPixels, fromWords, form, size, room: N,
             fall: () => { if (fell < 0) fell = now; },          // let go of the picture: the lights drop away as sparks
             draw(dt, pulse) {
                 now += dt;
@@ -527,13 +559,14 @@ void main() {
         document.body.appendChild(sky);
         root.style.setProperty("--xp-down", Math.round(scrollY + innerHeight + 80) + "px");
         sky.getBoundingClientRect();                    // so its fade has somewhere to start from
-        root.classList.add("xp-show");
+        root.classList.add("xp-show");                  // the sky itself waits for night()
         const away = setTimeout(() => root.classList.add("xp-away"), reduceMq.matches ? 0 : 1500);
-        return () => {
+        const night = (on) => root.classList.toggle("xp-night", on);
+        return { night, back() {
             clearTimeout(away);
-            root.classList.remove("xp-show", "xp-away");
+            root.classList.remove("xp-show", "xp-away", "xp-night");
             setTimeout(() => { sky.remove(); if (!root.classList.contains("xp-show")) root.style.removeProperty("--xp-down"); }, reduceMq.matches ? 0 : 1500);
-        };
+        } };
     }
 
     /* The button's show: the review if its pages are in, or plain fireworks.
@@ -605,11 +638,16 @@ void main() {
         "event liminal-labyrinth-an-audio-experience": { src: "/assets/sounds/review-liminal.m4a?v=2", at: 0.8 },
         "event quackface-escape-the-mask": { src: "/assets/sounds/review-quackface.m4a?v=2", at: 0.5 }
     };
-    function makeVoices(air, R) {
+    /* The countdown's sound: a low chord swelling under a deep beat on each of
+       the five, and a hall that rings on for a few seconds into the quiet
+       start of the soundtrack. Made for this; the first beat is SUSPENSE.lead
+       in. Played through the same part as the voices, at the music's level. */
+    const SUSPENSE = { src: "/assets/sounds/review-countdown.m4a?v=2", lead: 1, beats: [0, 1.2, 2.4, 3.6, 4.9], long: 6.5 };      // a little over a second each, and the 1 is held (the owner's: "for suspense")
+    function makeVoices(air, sources) {
         const out = air.createGain(), clips = {}; let on = null;
         out.gain.value = 0; out.connect(air.destination);
-        for (const s of R.scenes) for (const c of s.cards) if (VOICES[c.id]) fetch(VOICES[c.id].src).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-            .then((b) => new Promise((ok, no) => air.decodeAudioData(b, ok, no))).then((b) => { clips[c.id] = b; }).catch(() => { /* the show without it */ });
+        for (const [id, src] of Object.entries(sources)) fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+            .then((b) => new Promise((ok, no) => air.decodeAudioData(b, ok, no))).then((b) => { clips[id] = b; }).catch(() => { /* the show without it */ });
         return {
             // True if it was there to play.
             say(id) {
@@ -622,24 +660,24 @@ void main() {
             level: (v, over) => { out.gain.cancelScheduledValues(air.currentTime); out.gain.setTargetAtTime(v * 1.15, air.currentTime, over || 0.03); }
         };
     }
-    function celebrate({ song: begun, air = newAir(), link } = {}) {
+    function celebrate({ song: begun, air = newAir() } = {}) {
         if (show) { if (begun) begun.pause(); if (air) air.close(); return; }
         if (air && air.state !== "running") air.resume().catch(() => {});
-        // Seen by its link: the pop-up that offers it does not follow it.
-        if (link && !drafting && which(today())) remember(today());
+        // Watched, however it was come by: the window that offers it does not follow it.
+        remember("review", today());
         // Started and stopped inside the press itself, or some browsers would not let it play a moment later.
         const song = begun || (typeof Audio !== "undefined" ? new Audio(MUSIC.src) : null);
         if (song && !begun) { song.volume = 0; const p = song.play(); if (p) p.then(() => { if (!song.wanted) song.pause(); }, () => {}); }
         let gone = false;
         const instead = () => { leaveAddress(); if (air) air.close(); fireworks(); };
-        const late = setTimeout(() => { gone = true; instead(); }, link ? 9000 : 5000);     // a slow archive does not hold the button up
+        const late = setTimeout(() => { gone = true; instead(); }, 9000);     // a slow archive does not hold the button up
         Promise.all([getReview(), switches()]).then(([all, s]) => {
             if (gone) return;
             clearTimeout(late);
             take(s);
             // Less the parts the Warren leaves out.
             const R = all && Object.assign({}, all, { scenes: all.scenes.map((x) => Object.assign({}, x, { cards: x.cards.filter((c) => !conf.show.hide.includes(c.id)) })).filter((x) => x.cards.length) });
-            if (R && R.scenes.length && (link || previewing() || rowShown(s))) review(R, song, moreOf(s), air); else instead();
+            if (R && R.scenes.length) review(R, song, moreOf(s), air); else instead();
         });
     }
 
@@ -705,7 +743,10 @@ void main() {
            no page set its volume, only mute, so there it has no slider. */
         const start = conf.show.volume / 100;
         let loud = start;
-        const bangs = song && air && conf.show.booms ? makeBangs(air) : null, voices = song && air && conf.show.voices ? makeVoices(air, R) : null;
+        const bangs = song && air && conf.show.booms ? makeBangs(air) : null, clips = {};
+        if (conf.show.countdown) clips.countdown = SUSPENSE.src;
+        if (conf.show.voices) for (const s of R.scenes) for (const c of s.cards) if (VOICES[c.id]) clips[c.id] = VOICES[c.id].src;
+        const voices = song && air && Object.keys(clips).length ? makeVoices(air, clips) : null;
         const ON = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v4h-1zM12 4h1v8h-1z"), OFF = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v1h-1zM11 7h1v1h-1zM12 8h1v1h-1zM13 9h1v1h-1zM14 10h1v1h-1zM14 6h1v1h-1zM13 7h1v1h-1zM11 9h1v1h-1zM10 10h1v1h-1z");
         const vol = el("div", "xp-vol"), bar = el("input", "xp-vol-bar"), speaker = button(ON, "Mute", () => { song.muted = !song.muted; if (!song.muted && !loud) loud = start; level(); });
         bar.type = "range"; bar.min = 0; bar.max = 100; bar.step = 5; bar.setAttribute("aria-label", "Volume");
@@ -721,19 +762,21 @@ void main() {
         if (song) { song.volume = loud; if (Math.abs(song.volume - loud) < 0.01) vol.append(bar); vol.append(speaker); ctl.append(vol); }
         ctl.append(hold, shutIt);
         const tabs = [...ctl.querySelectorAll("button, input")];
+        const dim = el("div", "xp-dim"); stage.prepend(dim);
         stage.append(body, ctl, said);
 
-        let at = -1, pos = 0, nudged = 0, tab = -1, held = false, done = false, scene = null, redraw = null, starry = false, cues = [];
+        let at = -1, pos = 0, nudged = 0, tab = -1, held = false, done = false, scene = null, redraw = null, starry = false, cues = [], stars = [], resting = null;
         const F = fireworks({ stage, still, tick, gone: closed, held: () => held, clock: () => pos,
             bang: (side, size) => { const b = Math.floor(Math.max(0, pos - 0.27) * MUSIC.bpm / 60); if (bangs && playing()) bangs.bang(side, size, BEATS.reduce((n, s) => n + (+s[b] || 0), 0) / 27); }, size: () => { if (sky) { sky.size(); if (redraw) redraw(); } } });
         if (!conf.show.beams) F.beams = () => {};
-        const bringBack = clearStage();
+        const page = clearStage(), bringBack = page.back;
         const playing = () => song && !song.paused && !song.error && !song.seeking && song.readyState > 2;
         // The music follows the show: on, unless it is paused, over or out of sight.
         function sing() {
             if (!song) return;
-            song.wanted = !held && !done && !document.hidden;
-            if (air && !done) { const p = song.wanted ? air.resume() : air.suspend(); if (p && p.catch) p.catch(() => {}); }
+            const on = !held && !done && !document.hidden;
+            song.wanted = on && pos >= 0 && !resting;      // not before it starts, nor after
+            if (air && !done) { const p = on ? air.resume() : air.suspend(); if (p && p.catch) p.catch(() => {}); }
             if (song.wanted) { song.volume = loud; const p = song.play(); if (p) p.catch(() => {}); } else song.pause();
         }
         // Something to do a while into this stop, in the show's own time, so that it waits while the show is paused.
@@ -744,8 +787,18 @@ void main() {
             if (src) { const i = el("img"); i.src = src; i.alt = ""; i.draggable = false; i.onerror = () => p.remove(); p.style.setProperty("--pic", `url("${src}")`); p.appendChild(i); b.appendChild(p); }
             const f = el("figcaption");
             f.append(el("span", "xp-card-kind", c.kind === "maze" ? "New maze" : "Event"), el("span", "xp-card-name", c.name));
-            if (c.by) f.append(el("span", "xp-card-by", "by " + c.by));
+            if (c.by) { const by = el("span", "xp-card-by", "by " + c.by); for (const h of headsOf(c)) { const i = h.cloneNode(); i.alt = ""; i.className = "xp-card-head"; by.append(i); } f.append(by); }
             b.appendChild(f); return b;
+        }
+        // "Hosted by" and whoever it was, their head at the end of it.
+        function hostInLights(c, wide, size) {
+            const text = credit(c);
+            if (!text) return null;
+            const faces = headsOf(c).map((i) => sky.fromPixels(i, size * 2.8)), sp = size * 0.45, room = faces.reduce((n, f) => n + f.w + sp, 0);
+            const p = sky.fromWords(text, wide - room, size * 1.3, PALE, size), w = p.measure(text), all = w + room, h = Math.max(p.h, ...faces.map((f) => f.h)), dots = p.dots.map((d) => [d[0] + (w - all) / 2, d[1] + (h - p.h) / 2, ...d.slice(2)]);
+            let x = w - all / 2;
+            for (const f of faces) { for (const d of f.dots) dots.push([d[0] + x + sp + f.w / 2, d[1] + (h - f.h) / 2, ...d.slice(2)]); x += sp + f.w; }
+            return { w: all, h, dots };
         }
         const credit = (c) => (c.by ? (c.kind === "maze" ? "New maze by " : "Hosted by ") + c.by : c.kind === "maze" ? "New maze" : "");
         // One thing under another, down the middle of the window.
@@ -773,9 +826,9 @@ void main() {
         // The month, the picture, the name and whose it is.
         function cardInLights(s, c, n) {
             const W = innerWidth, H = innerHeight, narrow = W < 600, short = H < 480, wide = Math.min(W * (narrow ? 0.92 : 0.86), 1080), gap = Math.max(8, Math.min(24, H * 0.028));
-            const when = sky.fromWords(s.when, wide, 60, ICE, short ? 24 : narrow ? 32 : Math.min(46, H * 0.06));
-            const name = sky.fromWords(c.short || c.name, wide, short ? 40 : narrow ? 92 : Math.min(120, H * 0.15), c.kind === "maze" ? MINT : GOLD, short ? 36 : narrow ? 44 : Math.min(68, H * 0.085), short ? 1 : 2);
-            const host = credit(c) ? sky.fromWords(credit(c), wide, 44, PALE, short ? 20 : narrow ? 22 : Math.min(34, H * 0.045)) : null;
+            const when = sky.fromWords(s.when, wide, 60, ICE, short ? 22 : narrow ? 28 : Math.min(40, H * 0.05));
+            const name = sky.fromWords(c.short || c.name, wide, short ? 54 : narrow ? 130 : Math.min(230, H * 0.25), c.kind === "maze" ? MINT : GOLD, short ? 50 : narrow ? 60 : Math.min(112, H * 0.135), short ? 1 : 2);
+            const host = hostInLights(c, wide, short ? 20 : narrow ? 24 : Math.min(42, H * 0.052));
             const words = [when, name, host].filter(Boolean), p = c.pics[n], img = p && fetched.get(p.src);
             if (!img || !img.complete || !img.naturalWidth) return stack(words, gap);
             if (c.beside) return stack([when, besideInLights(c, img, p.part, Math.min(wide, 1000), H * (short ? 0.5 : 0.46)), host].filter(Boolean), gap * 1.4);
@@ -806,7 +859,8 @@ void main() {
         function toStars(soon) {
             starry = true; redraw = null;
             const n = innerWidth < 600 ? 420 : 900;
-            sky.form(Array.from({ length: n }, () => { const b = 0.45 + 0.55 * Math.random(); return [Math.random() * innerWidth, Math.random() * innerHeight * 0.96, 1.1 + Math.random() * 1.5, b * 0.92, b * 0.96, b]; }), soon ? "starsSoon" : "stars");
+            stars = Array.from({ length: n }, () => { const b = 0.45 + 0.55 * Math.random(); return [Math.random() * innerWidth, Math.random() * innerHeight * 0.96, 1.1 + Math.random() * 1.5, b * 0.92, b * 0.96, b]; });
+            sky.form(stars, soon ? "starsSoon" : "stars");
         }
         // "One more thing...": each step of it, as the drones have it so far.
         function moreInLights(step, stop, so) {
@@ -923,14 +977,17 @@ void main() {
         }
         function go(n, byItself) {
             if (done || n < 0) return;
-            if (n > last) { finish(); return; }
+            if (n > last) { if (resting || !conf.show.stay) finish(); else rest(); return; }
             const stop = stops[n], s = stop.s;
+            wake(); if (at < 0) opened();
             at = n; cues = []; redraw = null; starry = false;
             // One still ringing is left to, unless the show was stepped on.
             if (voices && !byItself) voices.hush();
             const voice = voices && s && (stop.kind === "light" && stop.c.title ? null : stop.c ? stop.c.id : (s.cards.find((c) => VOICES[c.id]) || {}).id);
             if (voice && VOICES[voice]) cue(() => voices.say(voice), VOICES[voice].at);
             if (!byItself) { pos = stop.start; if (song && song.readyState > 0) song.currentTime = pos; }
+            else if (!n && song && song.readyState > 0 && song.currentTime > 0.3) song.currentTime = 0;
+            if (song && !song.wanted) sing();
             F.release(); F.upright(stop.step === "title"); F.lamps(stop.c ? stop.c.lamps : stop.intro ? [5, 4, 6] : stop.outro ? [0, 3, 2] : null);
             fetchPics(R, s ? R.scenes.indexOf(s) : 0, 4);
             if (scene) { const o = scene; o.classList.add("is-out"); setTimeout(() => o.remove(), still ? 0 : 320); }
@@ -986,6 +1043,116 @@ void main() {
                 said.textContent = `${stop.text}. ${stop.line}.`;
             }
         }
+        /* BEFORE IT (20 Dec 2026, the owner's: "before the website background
+           image fades out, have text appear that says 'Dim the lights...'",
+           and a five second countdown in drones of every colour). The show's
+           clock runs up to 0, where its first stop is: the page goes, each
+           line has its moment over the maze background, night falls, and the
+           five are counted down on it. The right arrow goes straight on. */
+        const EACH = 2.5;
+        function overture() {
+            const lines = conf.show.lines.split("\n").map((l) => l.trim()).filter(Boolean), five = conf.show.countdown;
+            const dusk = lines.length ? 1.2 + lines.length * EACH : 0, first = dusk + (five ? 2 : 0), all = five ? first + SUSPENSE.long : dusk ? dusk + 1.2 : 0;
+            at = -1; pos = -all; cues = []; redraw = null; starry = false;
+            const on = (t, fn) => cues.push({ at: t - all, fn });
+            F.rate(1e9); F.beams(0); F.lamps([7, 1, 2, 3, 4, 5, 6, 0]);
+            if (scene) scene.remove();
+            scene = el("div", "xp-scene-one is-in"); body.appendChild(scene);
+            page.night(!dusk); dim.classList.toggle("is-on", !!dusk);
+            lines.forEach((text, i) => {
+                const p = el("p", "xp-before", text), t = 1.2 + i * EACH;
+                on(t, () => { scene.replaceChildren(p); void p.offsetWidth; p.classList.add("is-in"); said.textContent = text; });
+                on(t + EACH - 0.65, () => p.classList.remove("is-in"));
+            });
+            on(dusk, () => { scene.replaceChildren(); page.night(true); dim.classList.remove("is-on"); });
+            if (!five) return;
+            on(first - SUSPENSE.lead, () => { if (voices) voices.say("countdown"); F.upright(true); F.beams(0.18, 6); });
+            for (let i = 0; i < 5; i++) on(first + SUSPENSE.beats[i] - (!sky ? 0 : i ? 0.35 : 1.7), () => {      // the five has to come down out of the sky first
+                const make = () => countInLights(5 - i);
+                F.beams(0.3 + i * 0.15, 6); said.textContent = String(5 - i);
+                if (sky) { sky.form(make(), i ? "snap" : "join"); redraw = () => sky.form(make(), "now"); }
+                else scene.replaceChildren(el("p", "xp-year", String(5 - i)));
+            });
+        }
+        // One of the five, and a ring round it that loses a fifth each time: every colour there is, turning on from one to the next.
+        function countInLights(n) {
+            const W = innerWidth, H = innerHeight, r = Math.min(W * 0.4, H * 0.38), p = sky.fromWords(String(n), r * 2, r * 1.5, PALE, r * 1.35, 1, 32), dots = [];
+            const hue = (h) => [0, 8, 4].map((k) => { const x = (k + h * 12) % 12; return 0.56 - 0.44 * Math.max(-1, Math.min(x - 3, 9 - x, 1)); });
+            for (const d of p.dots) dots.push([d[0] + W / 2, d[1] + (H - p.h) / 2, d[2], ...hue((d[0] / r * 0.35 + d[1] / p.h * 0.5 + n * 0.23 + 2 + Math.random() * 0.12) % 1)]);
+            const gap = W < 600 ? 4 : 6, round = Math.floor(6.283 * r / gap);
+            for (let k = 0; k < 3; k++) for (let i = 0; i < round * n / 5; i++) { const a = i / round * 6.283 - 1.571, R = r + k * gap; dots.push([W / 2 + Math.cos(a) * R, H / 2 + Math.sin(a) * R, gap * 0.95, ...hue((i / round + n * 0.2) % 1)]); }
+            return dots;
+        }
+        // However the opening is left: night, and nothing of it still up.
+        function opened() {
+            page.night(true); dim.classList.remove("is-on"); redraw = null;
+            if (sky) sky.fall();
+        }
+        /* AFTER IT (the owner's): the night sky and the slow upright lights
+           stay for half a minute with WATCH AGAIN in the middle, its words and
+           its frame in drones out of the stars and a real button under them.
+           Left alone, the website comes back by itself. */
+        function rest() {
+            resting = { left: conf.show.stay }; cues = []; at = last + 1;
+            if (voices) voices.hush();
+            hushSong(); if (song) song.wanted = false;      // so that stepping back starts it again
+            F.rate(1e9); hush();
+            if (sky && !starry) toStars(true);
+            if (scene) { const o = scene; o.classList.add("is-out"); setTimeout(() => o.remove(), still ? 0 : 320); }
+            scene = el("div", "xp-scene-one is-in");
+            const b = el("button", "xp-again" + (sky ? " is-lights" : "")); b.type = "button";
+            b.append(el("span", "xp-again-mark"), el("span", null, "Watch Again"));
+            b.addEventListener("click", again);
+            body.appendChild(scene); scene.appendChild(b); tabs.unshift(b); tab = -1;
+            said.textContent = "The end. Watch again?";
+            if (!sky) return;
+            const make = () => {
+                const W = innerWidth, H = innerHeight, px = Math.max(24, Math.min(54, W * 0.062, H * 0.1)), p = sky.fromWords("Watch Again", W * 0.8, px * 1.3, PALE, px, 1), mark = px * 0.62, sp = px * 0.5;
+                const tw = p.measure("Watch Again"), w = mark + sp + tw + px * 1.9, h = px * 2.3, x0 = (W - w) / 2, y0 = (H - h) / 2, gap = Math.max(2.6, px / 10), dots = [];
+                const r0 = body.getBoundingClientRect();
+                b.style.cssText = `left:${x0 - r0.left}px;top:${y0 - r0.top}px;width:${w}px;height:${h}px`;
+                const left = x0 + px * 0.95;
+                for (const d of p.dots) dots.push([d[0] + left + mark + sp + tw / 2, d[1] + (H - p.h) / 2, d[2], d[3], d[4], d[5]]);
+                // A play mark before the words.
+                const fine = Math.max(2, px / 19);
+                for (let x = 0; x < mark; x += fine) for (let y = -mark / 2 * (1 - x / mark); y <= mark / 2 * (1 - x / mark); y += fine) dots.push([left + x, H / 2 + y, fine, ...GOLD]);
+                // The frame, two drones thick, with its corners cut as the site's own buttons are.
+                for (let k = 0; k < 2; k++) {
+                    const o = k * gap, cut = gap * 2;
+                    for (let x = x0 + cut; x <= x0 + w - cut; x += gap) dots.push([x, y0 + o, gap, ...GOLD], [x, y0 + h - o, gap, ...GOLD]);
+                    for (let y = y0 + cut; y <= y0 + h - cut; y += gap) dots.push([x0 + o, y, gap, ...GOLD], [x0 + w - o, y, gap, ...GOLD]);
+                }
+                return dots;
+            };
+            const up = make(), mine = resting;
+            // The stars keep their places, and more come down to be the button.
+            const come = () => { if (resting === mine && !done) { sky.form(stars.concat(up), "join", null, true); b.classList.add("is-in"); } };
+            come();
+            redraw = () => sky.form(stars.concat(make()), "now");
+        }
+        function wake() {
+            if (!resting) return;
+            resting = null; const b = tabs.shift(); tab = -1;
+            if (document.activeElement === b) stage.focus({ preventScroll: true });
+        }
+        function again() {
+            if (done || !resting) return;
+            wake(); if (sky) sky.fall();
+            if (held) hold.click();
+            F.upright(false);
+            if (song && song.readyState > 0) song.currentTime = 0;
+            overture(); sing();
+        }
+        // The music out over a moment, wherever it is.
+        let fading = 0;
+        function hushSong() {
+            if (!song || song.paused) return;
+            const v = song.volume, t0 = performance.now(); clearInterval(fading);
+            fading = setInterval(() => {
+                if (!done && !resting) { clearInterval(fading); return; }
+                const k = (performance.now() - t0) / 700; song.volume = Math.max(0, v * (1 - k)); if (k >= 1) { clearInterval(fading); song.pause(); }
+            }, 40);
+        }
         // Called by the show every frame. The music keeps the time while it plays; without it, a hidden tab waits.
         function tick(ms) {
             let pulse = 0;
@@ -1000,7 +1167,8 @@ void main() {
                     if ((pos >= MUSIC.drop && pos < MUSIC.drumsStop) || (pos >= MUSIC.more + 13.02 && pos < MUSIC.more + HITS[0])) pulse = Math.exp(-((pos - MUSIC.drop) % (60 / MUSIC.bpm)) * 8);
                 }
                 for (const c of cues.filter((c) => pos >= c.at)) { cues.splice(cues.indexOf(c), 1); c.fn(); }
-                if (pos >= (at < last ? stops[at + 1].start : theEnd)) go(at + 1, true);
+                if (resting) { resting.left -= ms / 1000; if (resting.left <= 0) finish(); }
+                else if (pos >= (at < last ? stops[at + 1].start : theEnd)) go(at + 1, true);
             }
             if (sky) sky.draw(ms / 1000, pulse);
             return pulse;
@@ -1011,7 +1179,7 @@ void main() {
             if (sky && !starry) sky.fall();
             if (bangs) bangs.level(0, 0.2);
             if (voices) voices.level(0, 0.2);
-            if (song) { const v = song.volume, t0 = performance.now(), f = setInterval(() => { const k = (performance.now() - t0) / 700; song.volume = Math.max(0, v * (1 - k)); if (k >= 1) { clearInterval(f); song.pause(); } }, 40); }
+            hushSong();
         }
         function closed() {
             leaveAddress();
@@ -1037,7 +1205,8 @@ void main() {
         stage.focus({ preventScroll: true });
         fetchPic(RAT); if (more) fetchPic(EC);
         if (song) level();
-        go(0); sing();
+        fetchHeads(R);
+        overture(); sing();
     }
 
     // ---------- the fireworks ----------
@@ -1273,18 +1442,18 @@ void main() {
     function look() {
         clearTimeout(waiting); waiting = 0;
         if (drafting || !onPage()) return;
-        const d = today(), kind = which(d);
-        if (!kind || seen(d) || ui || show) return;
-        if (!clear()) { waiting = setTimeout(look, 700); return; }
+        const d = today(), kind = next(d);
+        if (!kind || ui) return;
+        if (show || !clear()) { waiting = setTimeout(look, 700); return; }
         // A page left open a while asks the Warren's switches again before it opens anything.
         if (Date.now() - askedAt > 3e5) { askedAt = Date.now(); switches().then((s) => { take(s); look(); }); return; }
         // The picture and the lights first, so it opens whole; then looked at once more.
-        const pic = new Image(); pic.src = conf.messages[kind].picture || PICTURE;
+        const pic = new Image(); pic.src = picOf(kind);
         Promise.all([pic.decode().catch(() => {}), conf.lights ? festoonArt() : 0, document.fonts ? document.fonts.load("700 29px Caveat").catch(() => {}) : 0]).then(() => {
-            if (ui || show || seen(today())) return;
-            if (!clear()) { waiting = setTimeout(look, 700); return; }
-            if (which(d) !== kind) { look(); return; }
-            remember(d);
+            if (ui) return;
+            if (show || !clear()) { clearTimeout(waiting); waiting = setTimeout(look, 700); return; }
+            if (next(d) !== kind) { look(); return; }
+            remember(kind, d);
             open(kind);
         });
     }
@@ -1296,10 +1465,16 @@ void main() {
     function whenUp(kind) {
         const t0 = Date.now(), loader = document.getElementById("site-loader");
         (function wait() {
-            if (ui || show) return;
-            if (loader && loader.isConnected && isUp(loader) && Date.now() - t0 < 15000) { setTimeout(wait, 200); return; }
+            if (ui) return;
+            if (show || (loader && loader.isConnected && isUp(loader) && Date.now() - t0 < 15000)) { setTimeout(wait, 200); return; }
+            if (kind === "review") remember("review", today());
             open(kind);
         })();
+    }
+    // A Christmas message's Preview goes on to the Year in Review's window where visitors' would: on one of its days, and it is on.
+    function followDraft(kind) {
+        const m = conf.messages[kind], on = (s) => Festive.queue(conf, new Date(2026, s.slice(0, 2) - 1, +s.slice(3), 12)).includes("review");
+        if (kind !== "review" && (on(m.from) || on(m.to))) whenUp("review");
     }
     window.XmasPopup = { open, close: shut, fireworks, review: celebrate, look, arrive: arriveByLink };
     const begin = () => { if (drafting) whenUp(drafting); else ready.then(() => { waiting = setTimeout(look, Math.max(900, conf.wait * 1000)); }); };

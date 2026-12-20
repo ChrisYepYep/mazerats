@@ -17,7 +17,7 @@
     "use strict";
     const Festive = window.Festive;
     const DRAFT_KEY = "mazerats_festive_draft";
-    const PICTURE = "/assets/img/xmas-popup.png?v=1";
+    const PICTURE = "/assets/img/xmas-popup.png?v=1", REVIEW_PICTURE = "/assets/img/review-popup.webp?v=1";      // as js/xmas-popup.js
     const NAMES = { soon: "Before Christmas", eve: "Christmas Eve", day: "Christmas Day", box: "Boxing Day", review: "Year in Review" };
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -83,7 +83,7 @@
         const most = Festive.MOST[key], left = el("span", { class: "fe-left" });
         const count = () => { const n = Array.from(box.value).length; left.textContent = `${n} / ${most}`; left.classList.toggle("is-bad", n > most); };
         const box = el(long ? "textarea" : "input", { class: "ctl-input" + (long ? " ctl-textarea" : ""), readOnly: locked(), oninput: () => { at[key] = box.value; count(); touched(card); } });
-        if (long) box.rows = 7; else box.type = "text";
+        if (long) box.rows = key === "lines" ? 5 : 10; else box.type = "text";
         box.value = at[key];
         count();
         return [box, left];
@@ -114,7 +114,7 @@
         const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", hidden: true });
         const pick = el("button", { type: "button", class: "ctl-btn", text: "Upload another", onclick: () => file.click() });
         const usual = el("button", { type: "button", class: "ctl-btn", text: "Use the usual picture", onclick: () => { m.picture = ""; show(); touched(card); } });
-        const show = () => { img.src = m.picture || PICTURE; usual.hidden = !m.picture; pick.disabled = usual.disabled = locked(); };
+        const show = () => { img.src = m.picture || (kind === "review" ? REVIEW_PICTURE : PICTURE); usual.hidden = !m.picture; pick.disabled = usual.disabled = locked(); };
         file.addEventListener("change", async () => {
             const f = file.files[0];
             if (!f) return;
@@ -143,14 +143,15 @@
             paint(card); touched(card);
         } });
         return el("div", { class: "fe-form" },
-            row(review ? "Opens by itself" : "This message", review ? "On, it opens for visitors on these dates with no menu row or link needed, and its button always plays the show. Where a Christmas message covers the same day, the one with fewer days wins." : "", onOff(m, "on", card, after)),
+            row(review ? "Opens by itself" : "This message", review ? "On, it opens for visitors on these dates, menu row or not. If there's a Christmas message that day too, that comes first and this follows once it's closed." : "", onOff(m, "on", card, after)),
+            review ? row("How often", "For each visitor. Watching the show counts as having seen it.", seg(m, "again", [["once", "Once"], ["daily", "Once a day"], ["always", "Every page load"]], card)) : null,
             row("Dates", "Every year, both days included, by each visitor's own calendar.", el("div", { class: "fe-row-of" }, date(m, "from", card, "From"), el("span", { class: "fe-to", text: "to" }), date(m, "to", card, "To"))),
             row("Window title", "", ...words(m, "title", card)),
             row("Headline", "", ...words(m, "head", card)),
-            row("Message", "", ...words(m, "text", card, true)),
+            row("Message", "Leave an empty line between paragraphs. One long block is split into short ones for you.", ...words(m, "text", card, true)),
             row("Sign-off", "Leave it empty for none.", ...words(m, "sign", card)),
             row("Button says", "", ...words(m, "button", card)),
-            review ? null : row("Button does", "The Year in Review plays only while its menu row is Shown (the card below). Until then visitors get fireworks.", seg(m, "does", [["review", "Year in Review"], ["fireworks", "Fireworks"], ["close", "Just closes"]], card)),
+            review ? null : row("Button does", "", seg(m, "does", [["fireworks", "Fireworks"], ["close", "Just closes"]], card)),
             row("Picture", "Shown at 430 by 248, so 1290 by 744 is ideal. The lights hang over its top edge.", picture(m, kind, card)),
             el("div", { class: "fe-row-of" }, el("button", { type: "button", class: "ctl-btn", text: "Preview", title: "Opens the homepage in a new tab with this message, saved or not. Only you see it.", onclick: () => preview(kind, card) }), back));
     }
@@ -172,7 +173,7 @@
             title("How pop-ups show", "the Year in Review's too"),
             el("div", { class: "fe-form" },
                 row("Where", "", seg(draft, "pages", [["both", "Both"], ["home", "Homepage"], ["landing", "Landing page"]], "xmas")),
-                row("How often", "Each message, for each visitor.", seg(draft, "again", [["once", "Once"], ["daily", "Once a day"], ["always", "Every page load"]], "xmas")),
+                row("How often", "Each Christmas message, for each visitor. The Year in Review has its own, below.", seg(draft, "again", [["once", "Once"], ["daily", "Once a day"], ["always", "Every page load"]], "xmas")),
                 row("Opens after", "", ...number(draft, "wait", "xmas", 1, 60, 1, "s")),
                 row("Festoon lights", "", onOff(draft, "lights", "xmas")),
                 row("Show again", "For when the words change after people have seen them. It happens when you save.", el("button", { type: "button", class: "ctl-btn", text: asked ? "Will show again once saved" : "Show again to everyone", disabled: locked() || asked, onclick: () => { draft.round = Math.min(9999, saved.round + 1); paintXmas(); touched("xmas"); } }))));
@@ -202,6 +203,9 @@
             messageForm("review", "review"),
             title("The show"),
             el("div", { class: "fe-form" },
+                row("Before it starts", "One line each, six at most: they fade in and out in turn over the maze background. Leave it empty for none.", ...words(S, "lines", "review", true)),
+                row("Countdown", "Five to one in coloured lights, with its own sound.", onOff(S, "countdown", "review")),
+                row("Stays at the end", "How long the night sky and the Watch Again button stay up. At 0 it closes straight away.", ...number(S, "stay", "review", 0, 60, 5, "s")),
                 row("Music starts at", "Visitors can still change it.", ...number(S, "volume", "review", 5, 100, 5, "%")),
                 row("Firework sounds", "", onOff(S, "booms", "review")),
                 row("Ghostly voices", "Over Liminal Labyrinth and Quackface.", onOff(S, "voices", "review")),
@@ -220,9 +224,9 @@
     // What visitors have now, in a line, for the folded bar (js/admin-ctl-folds.js).
     function summaries() {
         if (!loaded) return;
-        const on = Festive.XMAS.filter((k) => Festive.isOn(saved, k)), today = Festive.which(saved, new Date()), m = saved.messages.review;
+        const on = Festive.XMAS.filter((k) => Festive.isOn(saved, k)), today = Festive.queue(saved, new Date()), m = saved.messages.review;
         $("festive-now").textContent = !saved.on ? "Off" : !on.length ? "All four are off"
-            : (today && today !== "review" ? `Showing today: ${NAMES[today]} · ` : "") + on.map((k) => `${NAMES[k]} ${sayDays(saved.messages[k])}`).join(", ");
+            : (today.length ? `Showing today: ${today.map((k) => NAMES[k]).join(", then ")} · ` : "") + on.map((k) => `${NAMES[k]} ${sayDays(saved.messages[k])}`).join(", ");
         const how = window.AdminMenu && AdminMenu.seenNow ? AdminMenu.seenNow("review") : "";
         $("review-now").textContent = (how ? `Menu row: ${{ shown: "Shown", admins: "Admins only", hidden: "Hidden" }[how]} · ` : "") + (m.on ? `Opens by itself ${sayDays(m)}` : "Doesn't open by itself");
     }
@@ -318,7 +322,7 @@
             if (!b || b.disabled || b.classList.contains("active")) return;
             say("review", "Saving…");
             const wrong = await AdminMenu.setSeen("review", b.dataset.seen);
-            say("review", wrong || { shown: "Live: Year in Review is in everyone's menu, and the Christmas button plays it.", admins: "Only signed-in admins see the menu row now.", hidden: "The menu row is hidden from everyone." }[b.dataset.seen], !!wrong);
+            say("review", wrong || { shown: "Live: Year in Review is in everyone's menu.", admins: "Only signed-in admins see the menu row now.", hidden: "The menu row is hidden from everyone." }[b.dataset.seen], !!wrong);
             paintRow();
         });
         document.addEventListener("admin:menu-painted", paintRow);
