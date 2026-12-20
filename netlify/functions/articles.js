@@ -66,7 +66,7 @@
    be an "articles/" upload, and every {{embed}} line a type, names and
    values on the allow-list (_article-embeds.js), or the save is refused
    saying which. */
-const { withoutHidden, hiddenEvents } = require("./_hidden");
+const { withoutHidden, hiddenEvents, unlinkAll } = require("./_hidden");
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, hasAccount, canWrite, refuseWrite, UNAUTHORIZED, usernameFromToken, isAuthUnavailable, AUTH_UNAVAILABLE } = require("./_auth");
 const { cachedJson } = require("./_cache");
@@ -215,7 +215,8 @@ const publicCopy = a => {
 const FRESH_LIST_MS = 1000;
 // An article about a hidden event is sent without naming it (_hidden.js).
 const unnamed = async (db, list) => {
-    const out = await withoutHidden(db, list, a => a.eventId || "", a => ({ ...a, eventId: "" }));
+    // And its words' links to one are only words (20 Dec 2026).
+    const out = await unlinkAll(db, await withoutHidden(db, list, a => a.eventId || "", a => ({ ...a, eventId: "" })), a => [a.body], (a, un) => ({ ...a, body: un(a.body) }));
     // A prize wheel keeps its event's title (bindWheels in _article-embeds.js): "Prize draw" instead.
     const wheels = a => Object.values(a.embedData && typeof a.embedData === "object" ? a.embedData : {}).filter(v => v && typeof v === "object" && Array.isArray(v.names) && v.event);
     if (!out.some(a => wheels(a).length)) return out;

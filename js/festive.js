@@ -37,7 +37,7 @@
             review: { on: false, from: "12-27", to: "12-31", title: "Year in Review", head: "Our 2026 in lights", text: "Turn your sound up, dim the lights and get comfy.\n\nHere's our year of mazes and events, written across the night sky.", sign: "The Maze Rats Team", button: "Start the show", again: "once", picture: "" }
         },
         show: {
-            volume: 50,        // where the music starts, 5 to 100
+            volume: 80,        // where the music starts, 5 to 100 (80 since 20 Dec 2026, the owner's)
             booms: true,       // the fireworks' own sounds
             beams: true,       // the searchlights
             voices: true,      // the clips said over Liminal Labyrinth and Quackface

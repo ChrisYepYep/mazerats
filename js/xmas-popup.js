@@ -777,20 +777,44 @@ void main() {
         /* Where the music's volume cannot be set (an iPhone: it plays at full),
            the booms and voices are mixed for full too, or they came out about
            6dB under it (20 Dec 2026, the bug scan). */
-        let settable = true;
+        let settable = true, music = null;
         function level() {
             const v = song.muted ? 0 : loud, mix = song.muted ? 0 : settable ? loud : 1;
-            if (!done) { song.volume = loud; if (bangs) bangs.level(mix); if (voices) voices.level(mix); }
+            if (!done) { song.volume = loud; if (music) music.gain.setTargetAtTime(v, air.currentTime, 0.03); if (bangs) bangs.level(mix); if (voices) voices.level(mix); }
             bar.value = Math.round(v * 100); bar.style.setProperty("--v", bar.value + "%");
             speaker.innerHTML = v ? ON : OFF; speaker.setAttribute("aria-label", v ? "Mute" : "Turn the sound on");
         }
         bar.addEventListener("input", () => { loud = bar.value / 100; song.muted = !loud; level(); });
         bar.addEventListener("pointerup", () => stage.focus({ preventScroll: true }));      // so the arrow keys go back to the show
-        const ctl = el("div", "xp-ctl");
+        /* THE CONTROLS IN A MENU (20 Dec 2026, the owner's: "put the volume,
+           pause, and X close button inside a burger menu ... slide out when
+           pressed"). Shut, its items are out of the Tab order (inert). */
+        const ctl = el("div", "xp-ctl"), menu = el("div", "xp-menu");
+        const BURGER = icon("M2 3h12v2H2zM2 7h12v2H2zM2 11h12v2H2z");
+        const opener = button(BURGER, "Show the controls", () => fold(!ctl.classList.contains("is-open")));
+        opener.setAttribute("aria-expanded", "false"); opener.classList.add("xp-burger");
+        function fold(open) {
+            ctl.classList.toggle("is-open", open); menu.inert = !open;
+            opener.setAttribute("aria-expanded", String(open)); opener.setAttribute("aria-label", open ? "Hide the controls" : "Show the controls");
+        }
         // Tried at a half, as an iPhone keeps it at 1 whatever is asked: at a Warren volume of 100 that passed (20 Dec 2026, the bug scan).
-        if (song) { song.volume = 0.5; settable = Math.abs(song.volume - 0.5) < 0.01; song.volume = loud; if (settable) vol.append(bar); vol.append(speaker); ctl.append(vol); }
-        ctl.append(hold, shutIt);
-        const tabs = [...ctl.querySelectorAll("button, input")];
+        if (song) {
+            song.volume = 0.5; settable = Math.abs(song.volume - 0.5) < 0.01;
+            /* An iPhone (Safari 16.4 on, where the show also asks to be heard
+               on silent): the music through a volume of the show's own, so it
+               has a slider and fades out on closing, not stopping dead (20 Dec
+               2026, the owner's). Older ones keep the plain song, which the
+               silent switch does not mute. */
+            if (!settable && air && navigator.audioSession) {
+                try { const from = air.createMediaElementSource(song); music = air.createGain(); from.connect(music); music.connect(air.destination); settable = true; } catch (e) { music = null; }
+            }
+            song.volume = loud; if (settable) vol.append(bar); vol.append(speaker); menu.append(vol);
+        }
+        menu.append(hold, shutIt); fold(false);
+        // A press anywhere else on the show puts it away again.
+        stage.addEventListener("pointerdown", (e) => { if (!ctl.contains(e.target)) fold(false); });
+        ctl.append(menu, opener);
+        const tabs = [opener, ...menu.querySelectorAll("button, input")];
         const dim = el("div", "xp-dim"); stage.prepend(dim);
         stage.append(body, ctl, said);
 
@@ -818,7 +842,14 @@ void main() {
             const on = !held && !done && !document.hidden;
             song.wanted = on && pos >= 0 && !resting;      // not before it starts, nor after
             if (air && !done) { const p = on ? air.resume() : air.suspend(); if (p && p.catch) p.catch(() => {}); }
-            if (song.wanted) { song.volume = loud; const p = song.play(); if (p) p.catch(() => {}); } else song.pause();
+            if (song.wanted) { song.volume = loud; if (music) { music.gain.cancelScheduledValues(air.currentTime); music.gain.value = song.muted ? 0 : loud; } const p = song.play(); if (p) p.catch(() => {}); } else song.pause();
+        }
+        /* Paused or played from outside (the lock screen, headphones taken
+           out): the show pauses or plays with it, not on in silence (20 Dec
+           2026, the owner's). Its own pauses happen when it does not want the song. */
+        if (song) {
+            song.addEventListener("pause", () => { if (song.wanted && !done && !held && !song.ended && !document.hidden) hold.click(); });
+            song.addEventListener("play", () => { if (held && !done && !resting && pos >= 0) hold.click(); });
         }
         // Something to do a while into this stop, in the show's own time, so that it waits while the show is paused.
         const cue = (fn, after) => { if (still) fn(); else cues.push({ at: pos + after, fn }); };
@@ -1196,10 +1227,13 @@ void main() {
         let fading = 0;
         function hushSong() {
             if (!song || song.paused) return;
-            const v = song.volume, t0 = performance.now(); clearInterval(fading);
+            if (music) music.gain.cancelScheduledValues(air.currentTime);
+            const v = music ? music.gain.value : song.volume, t0 = performance.now(); clearInterval(fading);
             fading = setInterval(() => {
                 if (!done && !resting) { clearInterval(fading); return; }
-                const k = (performance.now() - t0) / 700; song.volume = Math.max(0, v * (1 - k)); if (k >= 1) { clearInterval(fading); song.pause(); }
+                const k = (performance.now() - t0) / 700, g = Math.max(0, v * (1 - k));
+                if (music) music.gain.value = g; else song.volume = g;
+                if (k >= 1) { clearInterval(fading); song.pause(); }
             }, 40);
         }
         // Called by the show every frame. The music keeps the time while it plays; without it, a hidden tab waits.
@@ -1254,11 +1288,14 @@ void main() {
         // The arrow keys still step through it.
         function key(e) {
             if (e.target === bar && /^(Arrow|Home|End|Page)/.test(e.key)) { e.stopPropagation(); return; }
-            const act = { Escape: finish, ArrowRight: () => go(at + 1), ArrowLeft: () => go(at - 1) }[e.key];
+            // Escape shuts the menu first, if it is out.
+            const act = { Escape: () => { if (ctl.classList.contains("is-open")) { fold(false); opener.focus({ preventScroll: true }); } else finish(); }, ArrowRight: () => go(at + 1), ArrowLeft: () => go(at - 1) }[e.key];
             if (act) { e.preventDefault(); e.stopPropagation(); act(); return; }
             if (e.key !== "Tab") return;
             // Kept count of here: the site's own windows may already have moved the focus by now.
-            e.preventDefault(); tab = tab < 0 && e.shiftKey ? tabs.length - 1 : (tab + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length; tabs[tab].focus();
+            // Less the menu's, while it is shut.
+            const can = tabs.filter((t) => !t.closest("[inert]"));
+            e.preventDefault(); tab = tab < 0 && e.shiftKey ? can.length - 1 : (tab + (e.shiftKey ? -1 : 1) + can.length) % can.length; can[tab].focus();
         }
         document.body.classList.add("modal-open");
         /* Heard on an iPhone set to silent, as the music is: without it the

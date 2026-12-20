@@ -11359,6 +11359,7 @@ document.addEventListener("DOMContentLoaded", () => {
        Christmas show. The switch and the names save on their own; the box is
        only refilled while it holds nothing unsaved, as the Maintenance popup's is. */
     let oneMoreSaved = "[]";
+    let oneMoreAt = "";        // when the names shown were saved: sent back, so an older tab can't save over newer ones (20 Dec 2026)
     const oneMoreMost = 8;
     // What the rows say, as it is sent: a row with no name in it is nobody.
     const oneMoreRows = () => [...oneMoreBox.querySelectorAll(".om-row")].map(r => ({ name: r.querySelector(".om-name").value.trim(), colour: r.querySelector(".om-colour").value.toLowerCase() }));
@@ -11390,7 +11391,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const hosts = Array.isArray(o.hosts) ? o.hosts : [], rows = hosts.map((name, i) => ({ name, colour: Festive.hostColour(o.colours && o.colours[i], i) }));
         const keep = oneMoreDirty();
         oneMoreSaved = JSON.stringify(rows);
-        if (!keep) paintOneMore(rows);
+        if (!keep) { paintOneMore(rows); oneMoreAt = typeof o.at === "string" ? o.at : ""; }
     }
     if (oneMoreAdd) oneMoreAdd.addEventListener("click", () => {
         const all = oneMoreRows();
@@ -11408,10 +11409,21 @@ document.addEventListener("DOMContentLoaded", () => {
             switchSaves++;
             // What was saved is the rows as they stood, unless something was typed since.
             if (change.oneMoreHosts && oneMoreNow() === sent) oneMoreSaved = sent;
+            if (change.oneMoreHosts && s && s.oneMore && typeof s.oneMore.at === "string") oneMoreAt = s.oneMore.at;
             fillOneMore(s && s.oneMore);
             oneMoreStatus.textContent = said;
         } catch (err) {
             if (err.status === 401) { lockOut(); return; }
+            if (err.status === 409 && err.data && err.data.oneMore) {
+                // Someone else saved names first: theirs, or yours over them, as the Christmas cards ask.
+                const theirs = err.data.oneMore;
+                oneMoreAt = typeof theirs.at === "string" ? theirs.at : "";
+                const take = window.AdminConfirm ? await window.AdminConfirm("Someone else (or you, in another tab) has saved these names since you opened this page, so yours were not saved.<br><br>Load theirs instead? Your changes here will be thrown away. Press No to keep yours; Save then puts them live over theirs.") : false;
+                if (take) { paintOneMore([]); oneMoreSaved = "[]"; fillOneMore(theirs); oneMoreStatus.textContent = "Theirs are loaded. This is what visitors get."; }
+                else oneMoreStatus.textContent = "Not saved: someone else changed the names first. Press Save again to put yours live.";
+                oneMoreStatus.style.display = "block";
+                return;
+            }
             oneMoreStatus.textContent = err.message || "Couldn't save that.";
             if (answerless(err)) relightSwitches();
         } finally {
@@ -11427,7 +11439,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }));
     if (oneMoreSave) oneMoreSave.addEventListener("click", () => {
         const rows = oneMoreRows().filter(r => r.name);
-        saveOneMore({ oneMoreHosts: rows.map(r => r.name), oneMoreColours: rows.map(r => r.colour) }, "Names and colours saved.");
+        saveOneMore({ oneMoreHosts: rows.map(r => r.name), oneMoreColours: rows.map(r => r.colour), oneMoreBase: oneMoreAt }, "Names and colours saved.");
     });
 
     /* ---- The Christmas Hallway (29 Nov 2026, his): a switch of its own, off by default; the Hallway page passes it in (js/hallway.js) */

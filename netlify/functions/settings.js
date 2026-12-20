@@ -119,7 +119,8 @@ const oneMoreHosts = (doc) => (doc && Array.isArray(doc.oneMoreHosts) ? doc.oneM
 const oneMoreColours = (doc) => oneMoreHosts(doc).map((n, i) => Festive.hostColour(doc.oneMoreColours && doc.oneMoreColours[i], i));
 function oneMoreOf(doc, admin) {
     const hosts = oneMoreHosts(doc), colours = oneMoreColours(doc), on = !!(doc && doc.oneMoreOn === true) && hosts.length > 0;
-    if (admin) return { on, hosts, colours };
+    // at: when the names were last saved, sent back as oneMoreBase so an older tab cannot save over newer ones (20 Dec 2026, the owner's).
+    if (admin) return { on, hosts, colours, at: doc && typeof doc.oneMoreAt === "string" ? doc.oneMoreAt : "" };
     return on ? { on, hosts, colours } : { on: false, hosts: [], colours: [] };
 }
 const hallwayXmasOf = (doc) => !!(doc && doc.hallwayXmas === true);
@@ -770,7 +771,7 @@ async function write(event, settings, db) {
         }
         // "One more thing..." (see oneMoreOf): its names, and its switch, which needs a name to announce.
         if (body.oneMoreHosts !== undefined || body.oneMoreColours !== undefined || body.oneMoreOn !== undefined) {
-            const was = await settings.findOne({ _id: "site" }, { projection: { oneMoreOn: 1, oneMoreHosts: 1, oneMoreColours: 1 } });
+            const was = await settings.findOne({ _id: "site" }, { projection: { oneMoreOn: 1, oneMoreHosts: 1, oneMoreColours: 1, oneMoreAt: 1 } });
             if (body.oneMoreColours !== undefined && body.oneMoreHosts === undefined) return json(400, { error: "The colours are saved with their names." });
             if (body.oneMoreOn !== undefined && typeof body.oneMoreOn !== "boolean") return json(400, { error: "oneMoreOn must be true or false" });
             if (body.oneMoreHosts !== undefined) {
@@ -781,7 +782,18 @@ async function write(event, settings, db) {
                 if (names.length > ONE_MORE_MAX) return json(400, { error: `At most ${ONE_MORE_MAX} names.` });
                 const long = names.find(n => n.length > ONE_MORE_NAME);
                 if (long) return json(400, { error: `"${long.slice(0, 40)}" is too long for a name.` });
+                /* Saved over since this page read them (another tab, or another
+                   admin): refused, with theirs (20 Dec 2026). A Warren from before
+                   sends no base and is let through. */
+                const base = body.oneMoreBase;
+                if (base !== undefined) {
+                    if (typeof base !== "string" || base.length > 40) return json(400, { error: "oneMoreBase must be the at it was read with" });
+                    if ((was && typeof was.oneMoreAt === "string" ? was.oneMoreAt : "") !== base) {
+                        return json(409, { error: "Someone else has changed the names since this page read them.", conflict: true, oneMore: oneMoreOf(was, true) });
+                    }
+                }
                 update.oneMoreHosts = names;
+                update.oneMoreAt = new Date().toISOString();
                 // Sent without colours (a Warren open since before there were any): each name keeps the one it had.
                 const had = oneMoreHosts(was), hues = oneMoreColours(was);
                 update.oneMoreColours = names.map((n, i) => Festive.hostColour(given ? given[tidy.indexOf(n)] : hues[had.indexOf(n)], i));

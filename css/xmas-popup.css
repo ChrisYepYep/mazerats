@@ -99,7 +99,11 @@ html.xp-show .xm-snowfall, html.xp-show .xm-dig, html.xp-show .xm-drift { opacit
 @media (max-width: 400px) { .xp-hosts { flex-direction: column; text-align: center; } .xp-hosts > div { min-width: 0; } }
 .xp-review p.xp-host { font: 900 clamp(20px, 5.6vmin, 44px)/1.15 Montserrat, sans-serif; color: #f4f8ff; opacity: 0; transition: opacity 0.4s; }
 .xp-review p.xp-host.is-in { opacity: 1; }
-.xp-ctl { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 4px; }
+.xp-ctl { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 4px; }
+/* The controls in a menu (20 Dec 2026): the burger stays, the rest slides out to its left when it is pressed. */
+.xp-menu { display: flex; align-items: center; gap: 4px; max-width: 0; overflow: hidden; opacity: 0; transform: translateX(16px); border-radius: 8px; background: rgba(6, 11, 28, 0.6); transition: max-width 0.32s cubic-bezier(0.2, 0.7, 0.3, 1), opacity 0.2s, transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.xp-ctl.is-open .xp-menu { max-width: 340px; opacity: 1; transform: none; padding: 0 2px; }
+.xp-ctl.is-open .xp-burger { opacity: 1; background: rgba(244, 248, 255, 0.12); }
 .xp-ctl-btn { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: none; color: #f4f8ff; opacity: 0.6; cursor: var(--cursor-pointer); }
 .xp-ctl-btn:hover { opacity: 1; background: rgba(244, 248, 255, 0.12); }
 /* The volume's slider comes out to the left of its speaker when that is pointed at; on a touch screen it is always out. */
@@ -138,4 +142,4 @@ html.xp-show .xm-snowfall, html.xp-show .xm-dig, html.xp-show .xm-drift { opacit
     .xp-review p.xp-when { font-size: 22px; }
     .xp-review p.xp-year { height: 120px; font-size: 110px; }
 }
-@media (prefers-reduced-motion: reduce) { .xp-card, .xp-scene-one, .xp-scene-one p, .xp-vol-bar, .xp-sky, .xp-fireworks.is-review::before, html.xp-show body > *, body > main, body > .fellow-fansites, body > .site-footer, body > .site-header { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .xp-menu, html.xp-moving body > main, html.xp-moving body > .fellow-fansites, html.xp-moving body > .site-footer, html.xp-moving body > .site-header, .xp-card, .xp-scene-one, .xp-scene-one p, .xp-vol-bar, .xp-sky, .xp-fireworks.is-review::before, html.xp-show body > *, body > main, body > .fellow-fansites, body > .site-footer, body > .site-header { transition: none; } }

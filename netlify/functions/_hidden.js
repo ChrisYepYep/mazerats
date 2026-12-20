@@ -53,4 +53,17 @@ async function hiddenEvents(db) {
     return new Map(rows.map(r => [r.id, r.title || r.id]));
 }
 
-module.exports = { FIELD, isHidden, NOT_HIDDEN, withoutHidden, hiddenEvents };
+/* A link in written text ([words](event:id), js/guide-text.js) to a hidden
+   event: just its words (20 Dec 2026, the owner's). It went to the 404. */
+const LINK = /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
+const unlinkHidden = (text, hidden) => (typeof text !== "string" || !text.includes("](event:") ? text
+    : text.replace(LINK, (all, words, to) => { const m = /^event:(.+)$/.exec(to); return m && hidden.has(m[1]) ? words : all; }));
+// Every text in a list that may hold such links, through unlinkHidden. A failed read takes every event link out.
+async function unlinkAll(db, list, texts, put) {
+    if (!list.some(x => texts(x).some(t => typeof t === "string" && t.includes("](event:")))) return list;
+    let hidden;
+    try { hidden = await hiddenEvents(db); } catch (e) { console.error("hidden: events unreadable", e); hidden = { has: () => true, size: 1 }; }
+    return hidden.size ? list.map(x => put(x, (t) => unlinkHidden(t, hidden))) : list;
+}
+
+module.exports = { FIELD, isHidden, NOT_HIDDEN, withoutHidden, hiddenEvents, unlinkHidden, unlinkAll };

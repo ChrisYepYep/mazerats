@@ -138,11 +138,11 @@ exports.handler = async (event) => {
         return imagesStore().getWithMetadata(key, { type: "arrayBuffer" });
     };
     try {
-        try {
-            result = await read();
-        } catch (first) {
-            await new Promise(r => setTimeout(r, 150));
-            result = await read();
+        /* Twice more, the second after longer (20 Dec 2026): Blobs answered 503
+           for about three seconds on 13 Dec, past the one 150ms retry. */
+        for (const wait of [0, 150, 900]) {
+            if (wait) await new Promise(r => setTimeout(r, wait));
+            try { result = await read(); break; } catch (e) { if (wait === 900) throw e; }
         }
     } catch (e) {
         console.error("image: read failed for", key, e.message);
