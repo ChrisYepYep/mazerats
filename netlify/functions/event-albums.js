@@ -215,6 +215,7 @@ async function draftOf(db, body) {
     return draft;
 }
 
+const MAX_SENDS = 6;        // sends of one picture to one draft
 const DATA_URL = /^data:[^;,]+;base64,([A-Za-z0-9+/=]*)$/;
 const bytesOf = dataUrl => { const m = DATA_URL.exec(E.text(dataUrl)); return m ? Buffer.from(m[1], "base64") : null; };
 
@@ -243,6 +244,11 @@ async function picture(event, db, body) {
        counted for only what it adds (16 Dec 2026, the bug scan): it replaces
        the one already written, which was counted when it came. */
     const before = draft.pictures && draft.pictures[n] && Number(draft.pictures[n].bytes) > 0 ? Number(draft.pictures[n].bytes) : 0;
+    /* But not without end (20 Dec 2026, the bug scan): each send is written
+       out again, while only its growth was counted, so one slot could be sent
+       over and over for free. The console itself tries a picture 3 times. */
+    const sends = draft.pictures && draft.pictures[n] ? (Number(draft.pictures[n].sends) || 1) : 0;
+    if (sends >= MAX_SENDS) return json(429, { error: `Picture ${n} has been sent too many times. Start the submission again.`, n });
     const charge = Math.max(0, clean.length - before);
     const quota = charge ? await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, charge, QUOTA) : () => Promise.resolve();
     if (typeof quota !== "function") {
@@ -261,7 +267,7 @@ async function picture(event, db, body) {
         return json(503, { error: UNSAVED });
     }
     await db.collection(A.DRAFTS).updateOne({ id: draft.id }, {
-        $set: { [`pictures.${n}`]: { type: kind.mime, bytes: clean.length, small: Boolean(littleKind) }, touchedAt: new Date() }
+        $set: { [`pictures.${n}`]: { type: kind.mime, bytes: clean.length, small: Boolean(littleKind), sends: sends + 1 }, touchedAt: new Date() }
     });
     return json(200, { n });
 }

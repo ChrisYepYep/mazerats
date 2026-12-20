@@ -48,7 +48,7 @@ html.xp-night .xp-sky { opacity: 1; }
 html.xp-away.xp-night .xp-fireworks.is-review::before { opacity: 1; }
 html.xp-show, html.xp-show body { overflow: hidden; }
 html.xp-show { scrollbar-gutter: auto; }
-body > main, body > .fellow-fansites, body > .site-footer, body > .site-header { transition: transform 1.25s cubic-bezier(0.2, 0.7, 0.3, 1); }
+html.xp-moving body > main, html.xp-moving body > .fellow-fansites, html.xp-moving body > .site-footer, html.xp-moving body > .site-header { transition: transform 1.25s cubic-bezier(0.2, 0.7, 0.3, 1); }
 html.xp-show body > main, html.xp-show body > .fellow-fansites, html.xp-show body > .site-footer { transform: translateY(var(--xp-down, 120vh)); transition-timing-function: cubic-bezier(0.55, 0, 0.8, 0.4); }
 html.xp-show body > .site-header { transform: translateY(-260px); transition-timing-function: cubic-bezier(0.55, 0, 0.8, 0.4); }
 html.xp-away body > main, html.xp-away body > .fellow-fansites, html.xp-away body > .site-footer, html.xp-away body > .site-header { visibility: hidden; }
@@ -95,6 +95,8 @@ html.xp-show .xm-snowfall, html.xp-show .xm-dig, html.xp-show .xm-drift { opacit
 .xp-ec { width: clamp(110px, 24vmin, 216px); height: auto; image-rendering: pixelated; }
 .xp-hosts { display: flex; align-items: center; gap: clamp(18px, 5vw, 56px); text-align: left; }
 .xp-hosts > div { min-width: min(54vw, 420px); display: grid; gap: clamp(6px, 1.6vh, 14px); }
+/* A small phone has no room for the icon beside the names: under it (20 Dec 2026, the bug scan: 21px too wide at 320). */
+@media (max-width: 400px) { .xp-hosts { flex-direction: column; text-align: center; } .xp-hosts > div { min-width: 0; } }
 .xp-review p.xp-host { font: 900 clamp(20px, 5.6vmin, 44px)/1.15 Montserrat, sans-serif; color: #f4f8ff; opacity: 0; transition: opacity 0.4s; }
 .xp-review p.xp-host.is-in { opacity: 1; }
 .xp-ctl { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 4px; }
@@ -103,7 +105,9 @@ html.xp-show .xm-snowfall, html.xp-show .xm-dig, html.xp-show .xm-drift { opacit
 /* The volume's slider comes out to the left of its speaker when that is pointed at; on a touch screen it is always out. */
 .xp-vol { display: flex; align-items: center; border-radius: 6px; }
 .xp-vol-bar { appearance: none; -webkit-appearance: none; width: 0; height: 40px; margin: 0; padding: 0; border: 0; background: none; opacity: 0; cursor: var(--cursor-pointer); transition: width 0.2s, opacity 0.2s; }
-.xp-vol:hover .xp-vol-bar, .xp-vol-bar:focus-visible, .xp-vol:has(:focus-visible) .xp-vol-bar, .xp-vol-bar:active { width: 88px; margin: 0 4px 0 8px; opacity: 0.9; }
+.xp-vol:hover .xp-vol-bar, .xp-vol-bar:focus-visible, .xp-vol-bar:active { width: 88px; margin: 0 4px 0 8px; opacity: 0.9; }
+/* On its own: a browser without :has() drops the whole list it is in, hover and all (20 Dec 2026, the bug scan). */
+.xp-vol:has(:focus-visible) .xp-vol-bar { width: 88px; margin: 0 4px 0 8px; opacity: 0.9; }
 @media (hover: none) { .xp-vol-bar { width: 88px; margin: 0 4px 0 8px; opacity: 0.6; } }
 .xp-vol-bar:focus-visible { outline: 2px solid #ffd36a; outline-offset: -8px; }
 .xp-vol-bar::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #f4f8ff var(--v, 50%), rgba(244, 248, 255, 0.3) 0); }

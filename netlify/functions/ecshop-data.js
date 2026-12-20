@@ -65,6 +65,10 @@ async function handlePost(event) {
 
 const STALE_MS = 2 * 60 * 60 * 1000;
 let building = null;   // one build at a time per container
+/* When a visitor's build last failed: for a few minutes after it the stored
+   copy is served at once, not after another 7s wait on Origins (20 Dec 2026, the bug scan). */
+let failedAt = 0;
+const RETRY_MS = 3 * 60 * 1000;
 
 /* ?views=<classname>: the pictures FurniIndex has of one furni, for the
    picture viewer, when the list carries none (furni FurniIndex draws but has
@@ -142,11 +146,12 @@ exports.handler = async (event) => {
         console.warn("ecshop-data: the stored list couldn't be read -", e.message);
         return unavailable();
     }
-    if (!state || Date.now() - state.checkedAt > STALE_MS) {
+    if (!state || (Date.now() - state.checkedAt > STALE_MS && Date.now() - failedAt > RETRY_MS)) {
         try {
             building = building || refresh({ timeoutMs: 7000 }).finally(() => { building = null; });
             state = await building;
         } catch (e) {
+            failedAt = Date.now();
             console.warn("ecshop-data: build failed -", e.message);
             if (!state) return unavailable();
         }

@@ -11916,7 +11916,9 @@ document.addEventListener("DOMContentLoaded", () => {
             // And the Maintenance popup's message (4 Dec 2026, the bug scan).
             || maintenanceMessageDirty()
             // And the One more thing names (19 Dec 2026, the bug scan).
-            || oneMoreDirty();
+            || oneMoreDirty()
+            // And Event Entries' unsaved times or results (20 Dec 2026, the bug scan).
+            || !!(window.AdminEntries && typeof AdminEntries.isDirty === "function" && AdminEntries.isDirty());
         if (!Object.keys(COLLECTIONS).some(isFormDirty) && !isContributorFormDirty() && !whatsNewDirty && !noticeDirty && !settingsDirty) return;
         e.preventDefault();
         e.returnValue = "";

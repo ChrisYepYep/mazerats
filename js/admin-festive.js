@@ -123,7 +123,8 @@
                 const r = await window.AdminUpload("popup-" + kind, f);
                 /* Saved or discarded meanwhile: the draft is a new one, and so is the form (19 Dec 2026, the bug scan). */
                 const now = draft.messages[kind];
-                if (now !== m) { now.picture = r.url; paint(card); touched(card); say(card, r.notice || "Picture uploaded. Save to put it live."); return; }
+                /* Or the form was drawn again over it (On/Off, a message tab): the same draft, but this one is off the page (20 Dec 2026, the bug scan). */
+                if (now !== m || !img.isConnected) { now.picture = r.url; paint(card); touched(card); say(card, r.notice || "Picture uploaded. Save to put it live."); return; }
                 m.picture = r.url; note.textContent = r.notice || "Uploaded. Save to put it live.";
                 touched(card);
             } catch (e) {
@@ -219,7 +220,21 @@
                 el("div", { class: "fe-row-of" }, el("button", { type: "button", class: "ctl-btn", text: "Original show", title: "Puts everything under The show back as it was built", disabled: locked(), onclick: () => { draft.show = copy(Festive.DEFAULTS.show); paintReview(); touched("review"); } }))));
         paintRow();
     }
-    const paint = (card) => (card === "xmas" ? paintXmas() : paintReview());
+    /* Drawn again with the focus where it was (20 Dec 2026, the bug scan): a
+       save, On/Off or Original words rebuilt the card under the field being
+       typed in, and the next keys went nowhere. The same place in the same card. */
+    function keepFocus(fn) {
+        const a = document.activeElement, box = a && a.closest ? a.closest("#festive-body, #review-body") : null;
+        if (!box) return fn();
+        const all = () => [...box.querySelectorAll("input, textarea, select, button")];
+        const i = all().indexOf(a), sel = typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null;
+        fn();
+        const b = all()[i];
+        if (!b || b === document.activeElement || b.disabled) return;
+        b.focus({ preventScroll: true });
+        if (sel && b.tagName === a.tagName && typeof b.setSelectionRange === "function") try { b.setSelectionRange(sel[0], sel[1]); } catch (e) { /* not a text box */ }
+    }
+    const paint = (card) => keepFocus(() => (card === "xmas" ? paintXmas() : paintReview()));
 
     // What visitors have now, in a line, for the folded bar (js/admin-ctl-folds.js).
     function summaries() {
@@ -250,13 +265,15 @@
 
     // ---------- reading and saving ----------
     const readFrom = (s) => { saved = Festive.merge(s && s.festive); savedAt = s && typeof s.festiveAt === "string" ? s.festiveAt : ""; };
-    const paintAll = () => { paintXmas(); paintReview(); bars(); };
+    const paintAll = () => keepFocus(() => { paintXmas(); paintReview(); bars(); });
     async function load() {
         try {
             readFrom(await window.AdminFreshSettings(30000));
             draft = copy(saved); loaded = true;
         } catch (e) {
             for (const card of ["xmas", "review"]) say(card, "Couldn't read the settings. Reload to try again.", true);
+            // On the folded bars too, which said "Reading the settings…" for good (20 Dec 2026, the bug scan).
+            for (const id of ["festive-now", "review-now"]) if ($(id)) $(id).textContent = "Couldn't read the settings. Reload to try again.";
         }
         paintAll();
     }

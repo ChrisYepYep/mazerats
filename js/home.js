@@ -12544,14 +12544,14 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!reviewLoading) {
             reviewLoading = new Promise((resolve, reject) => {
                 const link = document.createElement("link");
-                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=5";
+                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=6";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=4")).then(() => loadPuraScript("/js/xmas-popup.js?v=8")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=5")).then(() => loadPuraScript("/js/xmas-popup.js?v=9")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
-    const reviewNotLoaded = e => { console.warn("The Year in Review could not be loaded", e); tellNotLoaded("Year in Review", "the Year in Review"); };
+    const reviewNotLoaded = e => { console.warn("The Year in Review could not be loaded", e); tellNotLoaded("Year in Review", "The Year in Review"); };
     window.openYearReview = function () {
         const song = new Audio("/assets/sounds/year-in-review.m4a");
         song.volume = 0;

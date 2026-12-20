@@ -428,6 +428,11 @@
         const id = kindPick || eventFilter || (open && open.id) || (events[0] && events[0].id) || "none";
         const album = albumEvents.includes(id);
         const titled = albumEvents.map(x => (x === "none" ? "entries under no event" : eventTitle(x))).join(", ");
+        /* Times typed and not saved yet stay through a redraw (an approve, the
+           minute's refresh) for the same event (20 Dec 2026, the bug scan). */
+        const was = kindEl.querySelector("[data-times]");
+        const typed = was && was.hasAttribute("data-dirty") && was.getAttribute("data-times") === id
+            ? [was.querySelector("#entries-opens").value, was.querySelector("#entries-closes").value] : null;
         kindEl.innerHTML = `
             <label class="ctl-label" for="entries-kind-event">Each entry for</label>
             <div class="sort-box">
@@ -445,7 +450,17 @@
             </div>
             <span class="admin-hint ee-open-now">${escapeHtml(titled ? `Taking up to 40 pictures: ${titled}.` : "Every event is taking one picture.")}</span>
             ${id === "none" ? "" : timesRow(id)}`;
+        const now = typed && kindEl.querySelector("[data-times]");
+        if (now) {
+            now.setAttribute("data-dirty", "");
+            now.querySelector("#entries-opens").value = typed[0];
+            now.querySelector("#entries-closes").value = typed[1];
+        }
     }
+    kindEl.addEventListener("input", e => {
+        const row = e.target.closest && e.target.closest("[data-times]");
+        if (row) row.setAttribute("data-dirty", "");
+    });
 
     /* An event's own opening and closing times for entries (16 Dec 2026, the
        owner's), typed in UTC. Blank uses the event's dates in the archive.
@@ -487,6 +502,7 @@
         if (opensAt && closesAt && Date.parse(closesAt) <= Date.parse(opensAt)) { flash("Entries have to close after they open.", true); return; }
         const mine = sessionNo;
         loadGen++;
+        row.removeAttribute("data-dirty");      // saved (or cleared): the redraw shows what is stored
         row.querySelectorAll("button, input").forEach(x => { x.disabled = true; });
         try {
             const out = await Api._write(`${ENTRIES_FN}?action=times&event=${encodeURIComponent(id)}`, "PUT", token(), { opensAt, closesAt });
@@ -501,6 +517,7 @@
         } catch (err) {
             if (mine !== sessionNo) return;
             if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
+            if (!clear) row.setAttribute("data-dirty", "");     // not saved: keep what was typed
         }
         if (mine !== sessionNo) return;
         renderOpen();
@@ -1921,6 +1938,8 @@
        snapshot, and whether an article holds a draw already. */
     window.AdminEntries = {
         reset, closeViewer,
+        // Unsaved Opens/Closes times, or results typing (20 Dec 2026, the bug scan).
+        isDirty: () => resultsDirty || !!kindEl.querySelector("[data-times][data-dirty]"),
         draws: {
             async events() {
                 if (!events.length) await loadEvents();

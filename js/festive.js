@@ -170,7 +170,8 @@
     function paragraphs(text) {
         const given = String(text).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
         if (given.length !== 1 || given[0].includes("\n") || given[0].length < 150) return given;
-        const said = given[0].split(/(?<=[.!?][)"']?)\s+(?=["'(]?[A-Z])/);
+        // No lookbehind, which Safari before 16.4 cannot parse: the whole file failed there (20 Dec 2026, the bug scan).
+        const said = given[0].replace(/([.!?][)"']?)\s+(?=["'(]?[A-Z])/g, "$1\u0000").split("\u0000");
         if (said.length < 3) return said;
         const out = [said[0]];
         let piece = "";

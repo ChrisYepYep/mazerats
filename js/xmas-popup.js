@@ -181,6 +181,8 @@
         if (conf.lights) hangLights();
         // The year in review's pages and first pictures, so the button has them ready.
         if (shows) getReview().then((R) => { if (R) { fetchPics(R, 0, 3); fetchHeads(R); } });
+        // And the countdown's sound, needed a second in when the opening lines are left empty (20 Dec 2026, the bug scan).
+        if (shows && conf.show.countdown && typeof fetch === "function") fetch(SUSPENSE.src).catch(() => {});
         win.focus({ preventScroll: true });
     }
 
@@ -386,26 +388,36 @@ void main() {
   float r = length(gl_PointCoord - 0.5) * 2.0, h = max(0.0, 1.0 - r), i = (smoothstep(0.40, 0.24, r) + 0.30 * h * h) * c.a;
   vec3 o = c.rgb * i; gl_FragColor = vec4(o, max(o.r, max(o.g, o.b)));
 }`;
-        const prog = gl.createProgram();
-        for (const [kind, src] of [[gl.VERTEX_SHADER, V], [gl.FRAGMENT_SHADER, F]]) {
-            const sh = gl.createShader(kind); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh);
-        }
-        gl.linkProgram(prog);
-        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
-        gl.useProgram(prog); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-        host.appendChild(cv);
-
         const small = Math.min(innerWidth, innerHeight) < 600, PIC = small ? 9000 : 15000, N = small ? 14000 : 23000;
         const A = new Float32Array(N * 3), B = new Float32Array(N * 3), CA = new Float32Array(N * 4), CB = new Float32Array(N * 4), M = new Float32Array(N * 4).fill(1), S = new Float32Array(N * 2);
         for (let i = 0; i < S.length; i++) S[i] = Math.random();
-        const buf = {};
-        for (const [name, data, size] of [["a", A, 3], ["b", B, 3], ["ca", CA, 4], ["cb", CB, 4], ["m", M, 4], ["s", S, 2]]) {
-            const at = gl.getAttribLocation(prog, name); buf[name] = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, buf[name]); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-            gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0);
+        /* The program and its buffers, made from the arrays as they are: again
+           when a context the GPU dropped comes back (a phone put away, a driver
+           reset), so the drones go on where they were (20 Dec 2026, the bug scan). */
+        const buf = {}, u = {};
+        let ended = false;
+        function build() {
+            const prog = gl.createProgram();
+            for (const [kind, src] of [[gl.VERTEX_SHADER, V], [gl.FRAGMENT_SHADER, F]]) {
+                const sh = gl.createShader(kind); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh);
+            }
+            gl.linkProgram(prog);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+            gl.useProgram(prog); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+            for (const [name, data, size] of [["a", A, 3], ["b", B, 3], ["ca", CA, 4], ["cb", CB, 4], ["m", M, 4], ["s", S, 2]]) {
+                const at = gl.getAttribLocation(prog, name); buf[name] = gl.createBuffer();
+                gl.bindBuffer(gl.ARRAY_BUFFER, buf[name]); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+                gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0);
+            }
+            for (const n of ["now", "fall", "pulse", "dpr", "res"]) u[n] = gl.getUniformLocation(prog, n);
+            gl.viewport(0, 0, cv.width, cv.height);
+            return true;
         }
+        if (!build()) return null;
+        cv.addEventListener("webglcontextlost", (e) => { if (!ended) e.preventDefault(); });       // so that it may come back
+        cv.addEventListener("webglcontextrestored", () => { if (!ended) build(); });
+        host.appendChild(cv);
         const send = (name, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf[name]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); };
-        const u = {}; for (const n of ["now", "fall", "pulse", "dpr", "res"]) u[n] = gl.getUniformLocation(prog, n);
         let dpr = 1, now = 0, fell = -1;
         const size = () => { dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr); gl.viewport(0, 0, cv.width, cv.height); };
         size();
@@ -516,6 +528,10 @@ void main() {
                     if (!p && sky) continue;          // a star not needed yet
                 }
                 settle(i);
+                /* Let go already (Watch Again's fallen stars and frame): every
+                   one counts as dark, so all come down out of the sky as on the
+                   first play, not lit up again where they fell (20 Dec 2026, the bug scan). */
+                if (sky && fell >= 0) CA[c + 3] = 0;
                 M[c] = now; M[c + 1] = go.dur; M[c + 2] = go.lag; M[c + 3] = go.burst;
                 if (p) {
                     B[a] = p[0] * dpr; B[a + 1] = p[1] * dpr; B[a + 2] = p[2] * dpr; CB[c] = p[3]; CB[c + 1] = p[4]; CB[c + 2] = p[5]; CB[c + 3] = 1;
@@ -542,7 +558,7 @@ void main() {
                 gl.uniform1f(u.pulse, pulse); gl.uniform1f(u.dpr, dpr); gl.uniform2f(u.res, cv.width, cv.height);
                 gl.drawArrays(gl.POINTS, 0, N);
             },
-            stop: () => { const x = gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); }
+            stop: () => { ended = true; const x = gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); }
         };
     }
 
@@ -559,13 +575,14 @@ void main() {
         document.body.appendChild(sky);
         root.style.setProperty("--xp-down", Math.round(scrollY + innerHeight + 80) + "px");
         sky.getBoundingClientRect();                    // so its fade has somewhere to start from
-        root.classList.add("xp-show");                  // the sky itself waits for night()
+        // xp-moving carries the slide, there and back, and only then (20 Dec 2026, the bug scan: always on, it slowed the Hallway).
+        root.classList.add("xp-moving", "xp-show");     // the sky itself waits for night()
         const away = setTimeout(() => root.classList.add("xp-away"), reduceMq.matches ? 0 : 1500);
         const night = (on) => root.classList.toggle("xp-night", on);
         return { night, back() {
             clearTimeout(away);
             root.classList.remove("xp-show", "xp-away", "xp-night");
-            setTimeout(() => { sky.remove(); if (!root.classList.contains("xp-show")) root.style.removeProperty("--xp-down"); }, reduceMq.matches ? 0 : 1500);
+            setTimeout(() => { sky.remove(); if (!root.classList.contains("xp-show")) { root.style.removeProperty("--xp-down"); root.classList.remove("xp-moving"); } }, reduceMq.matches ? 0 : 1500);
         } };
     }
 
@@ -660,8 +677,13 @@ void main() {
             level: (v, over) => { out.gain.cancelScheduledValues(air.currentTime); out.gain.setTargetAtTime(v * 1.15, air.currentTime, over || 0.03); }
         };
     }
+    /* One show at a time from the press on (20 Dec 2026, the bug scan): a
+       double press got to here twice before either had made the show, and the
+       second song and AudioContext were never closed. */
+    let starting = false;
     function celebrate({ song: begun, air = newAir() } = {}) {
-        if (show) { if (begun) begun.pause(); if (air) air.close(); return; }
+        if (show || starting) { if (begun) begun.pause(); if (air) air.close(); return; }
+        starting = true;
         if (air && air.state !== "running") air.resume().catch(() => {});
         // Watched, however it was come by: the window that offers it does not follow it.
         remember("review", today());
@@ -669,15 +691,17 @@ void main() {
         const song = begun || (typeof Audio !== "undefined" ? new Audio(MUSIC.src) : null);
         if (song && !begun) { song.volume = 0; const p = song.play(); if (p) p.then(() => { if (!song.wanted) song.pause(); }, () => {}); }
         let gone = false;
-        const instead = () => { leaveAddress(); if (air) air.close(); fireworks(); };
+        const instead = () => { starting = false; leaveAddress(); if (air) air.close(); fireworks(); };
         const late = setTimeout(() => { gone = true; instead(); }, 9000);     // a slow archive does not hold the button up
-        Promise.all([getReview(), switches()]).then(([all, s]) => {
+        // And the lettering the drones are drawn from, or the first words could come out in a stand-in (20 Dec 2026, the bug scan).
+        const font = document.fonts && document.fonts.load ? document.fonts.load("900 100px Montserrat").catch(() => {}) : null;
+        Promise.all([getReview(), switches(), font]).then(([all, s]) => {
             if (gone) return;
             clearTimeout(late);
             take(s);
             // Less the parts the Warren leaves out.
             const R = all && Object.assign({}, all, { scenes: all.scenes.map((x) => Object.assign({}, x, { cards: x.cards.filter((c) => !conf.show.hide.includes(c.id)) })).filter((x) => x.cards.length) });
-            if (R && R.scenes.length) review(R, song, moreOf(s), air); else instead();
+            if (R && R.scenes.length) { starting = false; review(R, song, moreOf(s), air); } else instead();
         });
     }
 
@@ -726,7 +750,7 @@ void main() {
     }
 
     function review(R, song, more, air) {
-        if (show) return;
+        if (show) { if (song) song.pause(); if (air) air.close(); return; }
         const still = reduceMq.matches, had = document.body.classList.contains("modal-open"), back = document.activeElement;
         const stage = el("div", "xp-review"); stage.tabIndex = -1;
         stage.setAttribute("role", "dialog"); stage.setAttribute("aria-modal", "true"); stage.setAttribute("aria-label", REVIEW.year + " in review");
@@ -750,16 +774,21 @@ void main() {
         const ON = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v4h-1zM12 4h1v8h-1z"), OFF = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v1h-1zM11 7h1v1h-1zM12 8h1v1h-1zM13 9h1v1h-1zM14 10h1v1h-1zM14 6h1v1h-1zM13 7h1v1h-1zM11 9h1v1h-1zM10 10h1v1h-1z");
         const vol = el("div", "xp-vol"), bar = el("input", "xp-vol-bar"), speaker = button(ON, "Mute", () => { song.muted = !song.muted; if (!song.muted && !loud) loud = start; level(); });
         bar.type = "range"; bar.min = 0; bar.max = 100; bar.step = 5; bar.setAttribute("aria-label", "Volume");
+        /* Where the music's volume cannot be set (an iPhone: it plays at full),
+           the booms and voices are mixed for full too, or they came out about
+           6dB under it (20 Dec 2026, the bug scan). */
+        let settable = true;
         function level() {
-            const v = song.muted ? 0 : loud;
-            if (!done) { song.volume = loud; if (bangs) bangs.level(v); if (voices) voices.level(v); }
+            const v = song.muted ? 0 : loud, mix = song.muted ? 0 : settable ? loud : 1;
+            if (!done) { song.volume = loud; if (bangs) bangs.level(mix); if (voices) voices.level(mix); }
             bar.value = Math.round(v * 100); bar.style.setProperty("--v", bar.value + "%");
             speaker.innerHTML = v ? ON : OFF; speaker.setAttribute("aria-label", v ? "Mute" : "Turn the sound on");
         }
         bar.addEventListener("input", () => { loud = bar.value / 100; song.muted = !loud; level(); });
         bar.addEventListener("pointerup", () => stage.focus({ preventScroll: true }));      // so the arrow keys go back to the show
         const ctl = el("div", "xp-ctl");
-        if (song) { song.volume = loud; if (Math.abs(song.volume - loud) < 0.01) vol.append(bar); vol.append(speaker); ctl.append(vol); }
+        // Tried at a half, as an iPhone keeps it at 1 whatever is asked: at a Warren volume of 100 that passed (20 Dec 2026, the bug scan).
+        if (song) { song.volume = 0.5; settable = Math.abs(song.volume - 0.5) < 0.01; song.volume = loud; if (settable) vol.append(bar); vol.append(speaker); ctl.append(vol); }
         ctl.append(hold, shutIt);
         const tabs = [...ctl.querySelectorAll("button, input")];
         const dim = el("div", "xp-dim"); stage.prepend(dim);
@@ -772,7 +801,19 @@ void main() {
         const page = clearStage(), bringBack = page.back;
         const playing = () => song && !song.paused && !song.error && !song.seeking && song.readyState > 2;
         // The music follows the show: on, unless it is paused, over or out of sight.
+        /* The screen stays on (20 Dec 2026, the bug scan): music does not keep a
+           phone awake, and it locked part way through. Let go when it is hidden,
+           so asked for again on coming back; as the quiz does. */
+        let awake = null;
+        function stayAwake() {
+            if (awake || done || document.hidden || !navigator.wakeLock) return;
+            awake = navigator.wakeLock.request("screen").then((l) => {
+                if (done) { l.release().catch(() => {}); return; }
+                awake = l; l.addEventListener("release", () => { if (awake === l) awake = null; });
+            }, () => { awake = null; });
+        }
         function sing() {
+            stayAwake();
             if (!song) return;
             const on = !held && !done && !document.hidden;
             song.wanted = on && pos >= 0 && !resting;      // not before it starts, nor after
@@ -861,6 +902,14 @@ void main() {
             const n = innerWidth < 600 ? 420 : 900;
             stars = Array.from({ length: n }, () => { const b = 0.45 + 0.55 * Math.random(); return [Math.random() * innerWidth, Math.random() * innerHeight * 0.96, 1.1 + Math.random() * 1.5, b * 0.92, b * 0.96, b]; });
             sky.form(stars, soon ? "starsSoon" : "stars");
+            /* Turned or resized while they are up: the same stars over the new
+               window (20 Dec 2026, the bug scan: they stayed in the old one). */
+            let w0 = innerWidth, h0 = innerHeight;
+            redraw = () => {
+                const kx = innerWidth / w0, ky = innerHeight / h0; w0 = innerWidth; h0 = innerHeight;
+                for (const p of stars) { p[0] *= kx; p[1] *= ky; }
+                sky.form(stars, "now");
+            };
         }
         // "One more thing...": each step of it, as the drones have it so far.
         function moreInLights(step, stop, so) {
@@ -943,7 +992,7 @@ void main() {
                 const beat = 60 / MUSIC.bpm, gap = Math.min(8, Math.floor(12.5 / beat / stop.hosts.length)) * beat;
                 stop.hosts.forEach((h, i) => {
                     on(19.02 - 0.3 + i * gap, () => { so = i + 1; put("quick"); if (names && !still) { const p = named(h, i, "xp-host"); names.replaceChildren(p); void p.offsetWidth; p.classList.add("is-in"); } });
-                    on(19.02 + i * gap + 0.1, () => { side(0.07); F.beams(1, 6); said.textContent = (i ? "" : "New EC hosts: ") + h + "."; });
+                    on(19.02 + i * gap + 0.1, () => { side(0.07); F.beams(1, 6); said.textContent = still ? "New EC hosts: " + stop.hosts.join(", ") + "." : (i ? "" : "New EC hosts: ") + h + "."; });     // all at once with less motion, as the cues are (20 Dec 2026, the bug scan)
                     on(19.02 + i * gap + 1, () => F.beams(0.6, 6));
                 });
             } else if (step === "toast") {
@@ -1161,6 +1210,10 @@ void main() {
                 if (playing()) {
                     const off = song.currentTime - pos;
                     if (Math.abs(off) < 0.6) pos += off * 0.15;
+                    /* The show fell behind (slow frames, which gain it at most 50ms
+                       each): it catches up with the music, which is not sent back
+                       (20 Dec 2026, the bug scan: on a slow phone it jumped back every 2.5s). */
+                    else if (off > 0) pos = song.currentTime;
                     // It stuck while the show went on (a slow connection): bring it level, but do not keep trying.
                     else if (performance.now() - nudged > 2500) { nudged = performance.now(); song.currentTime = pos; }
                     // The lights beat with the drums.
@@ -1183,9 +1236,16 @@ void main() {
         }
         function closed() {
             leaveAddress();
+            /* Whatever else the day has, as the window's X does (20 Dec 2026, the
+               bug scan): come by /review2026 on Christmas Day, the message never
+               opened on that visit once Start was pressed. */
+            if (!waiting) waiting = setTimeout(() => (drafting ? followDraft("review") : look()), Math.max(1200, conf.wait * 1000));
             if (!done) { bringBack(); if (song) song.pause(); }
             done = true;
             if (air) { if (bangs) bangs.close(); else air.close(); }
+            if (session) try { session.type = was || "auto"; } catch (e) { /* as it was */ }
+            if (awake && awake.release) awake.release().catch(() => {});
+            awake = null;
             if (sky) sky.stop();
             document.removeEventListener("keydown", key, true); document.removeEventListener("visibilitychange", sing);
             if (!had) document.body.classList.remove("modal-open");
@@ -1201,6 +1261,10 @@ void main() {
             e.preventDefault(); tab = tab < 0 && e.shiftKey ? tabs.length - 1 : (tab + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length; tabs[tab].focus();
         }
         document.body.classList.add("modal-open");
+        /* Heard on an iPhone set to silent, as the music is: without it the
+           countdown, before the music starts, was not (20 Dec 2026, the bug scan; Safari 16.4 on). */
+        const session = navigator.audioSession, was = session && session.type;
+        if (session) try { session.type = "playback"; } catch (e) { /* as it was */ }
         document.addEventListener("keydown", key, true); document.addEventListener("visibilitychange", sing);
         stage.focus({ preventScroll: true });
         fetchPic(RAT); if (more) fetchPic(EC);

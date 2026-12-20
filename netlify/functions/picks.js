@@ -40,6 +40,7 @@ const json = (statusCode, data) => ({
 
 const text = (v) => (typeof v === "string" ? v : "");
 
+const { withoutHidden } = require("./_hidden");
 const KIND = "week";
 const CITATION_MAX = 1200;
 const HISTORY = 104;               // two years of weeks is plenty for a public page
@@ -82,11 +83,12 @@ exports.handler = async (event) => {
                 return json(200, { thisWeek: mondayOf(new Date()), picks: all });
             }
             const thisWeek = mondayOf(new Date());
-            const shown = await picks
+            /* Less a hidden event's picks (20 Dec 2026, the bug scan: the 19 Dec hide missed this one). */
+            const shown = (await withoutHidden(db, await picks
                 .find({ kind: KIND, published: true, weekOf: { $lte: thisWeek } }, { projection: { _id: 0 } })
                 .sort({ weekOf: -1 })
                 .limit(HISTORY)
-                .toArray();
+                .toArray(), (p) => (p.type === "event" ? p.recordId : ""), () => null)).filter(Boolean);
             const current = shown.length && shown[0].weekOf === thisWeek ? publicPick(shown[0]) : null;
             const past = (current ? shown.slice(1) : shown).map(publicPick);
             // Keyed on `full` alone: nothing else changes this answer, so a

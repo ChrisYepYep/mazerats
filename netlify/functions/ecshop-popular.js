@@ -120,4 +120,12 @@ exports.handler = async (event) => {
     return json(200, { counted: true });
 };
 
+/* A database blip answers 503, not the platform's raw error with its stack (20 Dec 2026, the bug scan). */
+const answer = exports.handler;
+exports.handler = async (event) => {
+    try { return await answer(event); } catch (e) {
+        console.error("ecshop-popular:", e && e.message);
+        return json(503, { error: "Couldn't read the popular furni just now." }, { "Cache-Control": "no-store" });
+    }
+};
 exports.handler = require("./_errors").withErrorReporting("ecshop-popular", exports.handler);
