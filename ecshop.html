@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <!-- /ecshop (17 Dec 2026, the owner's): an EC furni request list, built
-         from Habbo Origins' own furni names so every line is a real class
-         name. Unlisted: in no menu and not for search engines. -->
+         from Habbo Origins' own furni names so every line is a real
+         product code (21 Dec 2026; class names before). Unlisted: in no menu and not for search engines. -->
     <base href="/">
     <meta name="mazerats:build" content="dev">
     <script src="/js/error-report.js?v=8"></script>
@@ -16,24 +16,24 @@
          the title, made by tools/og-ecshop.py in the Habbo Pets card's style.
          Search engines are still kept out (robots above); a pasted link
          still gets its picture. -->
-    <meta name="description" content="EC furni requests for Habbo Origins: every furni by its real class name, updated every hour from Habbo's own data.">
+    <meta name="description" content="EC furni requests for Habbo Origins: every furni by its real product code, updated every hour from Habbo's own data.">
     <link rel="canonical" href="https://mazerats.net/ecshop">
     <meta property="og:url" content="https://mazerats.net/ecshop">
     <meta property="og:site_name" content="Maze Rats">
     <meta property="og:title" content="EC Shop | Maze Rats">
-    <meta property="og:description" content="EC furni requests for Habbo Origins: every furni by its real class name, updated every hour from Habbo's own data.">
+    <meta property="og:description" content="EC furni requests for Habbo Origins: every furni by its real product code, updated every hour from Habbo's own data.">
     <meta property="og:type" content="website">
     <meta property="og:image" content="https://mazerats.net/assets/img/og-ecshop.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://mazerats.net/assets/img/og-ecshop.png">
-    <meta property="og:image:alt" content="EC SHOP, Every furni. Every class name., in gold letters on a dark band across a Habbo floor crowded with dragon lamps, ice cream machines and fans in every colour">
-    <meta name="twitter:image:alt" content="EC SHOP, Every furni. Every class name., in gold letters on a dark band across a Habbo floor crowded with dragon lamps, ice cream machines and fans in every colour">
+    <meta property="og:image:alt" content="EC SHOP, Furni requests by product code., in gold letters on a dark band across a Habbo floor crowded with dragon lamps, ice cream machines and fans in every colour">
+    <meta name="twitter:image:alt" content="EC SHOP, Furni requests by product code., in gold letters on a dark band across a Habbo floor crowded with dragon lamps, ice cream machines and fans in every colour">
     <link rel="icon" href="/assets/icons/favicon.ico" sizes="32x32">
     <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
     <link rel="stylesheet" href="css/style.css?v=31">
-    <link rel="stylesheet" href="css/ecshop.css?v=9">
+    <link rel="stylesheet" href="css/ecshop.css?v=10">
     <!-- Always classic dark (17 Dec 2026, the owner's): the classic palette
          with the dark layer over it, whatever the site's own switch says, so
          no switch script here; html carries data-dark from the start. -->
@@ -93,7 +93,7 @@
                             <div class="ec-search">
                                 <label class="ec-label" for="ec-q">Search</label>
                                 <div class="ec-search-box">
-                                    <input type="search" id="ec-q" placeholder="Name, class name or description" autocomplete="off" spellcheck="false">
+                                    <input type="search" id="ec-q" placeholder="Name, product code or description" autocomplete="off" spellcheck="false">
                                     <button type="button" class="ec-search-clear" id="ec-q-clear" aria-label="Clear the search" title="Clear the search" hidden>×</button>
                                 </div>
                             </div>
@@ -112,7 +112,7 @@
                                         <option value="za">Name Z–A</option>
                                         <option value="date-desc">Release date, newest first</option>
                                         <option value="date-asc">Release date, oldest first</option>
-                                        <option value="class">Class name</option>
+                                        <option value="code">Product code</option>
                                     </select>
                                 </label>
                             </div>
@@ -127,16 +127,18 @@
                             <h2>Your list</h2>
                             <div class="ec-cart-stats" id="ec-cart-stats">Nothing added yet.</div>
                             <ul class="ec-cart-list" id="ec-cart-list"></ul>
-                            <label class="ec-label" for="ec-csv">For the EC form <span class="ec-hint">(classname,quantity)</span></label>
+                            <label class="ec-label" for="ec-csv">For the EC form <span class="ec-hint">(product code,quantity)</span></label>
                             <textarea id="ec-csv" readonly rows="7" spellcheck="false" placeholder="Add furni and the list appears here."></textarea>
+                            <div class="ec-nocode-note" id="ec-nocode" hidden></div>
                             <div class="ec-cart-actions">
                                 <button type="button" class="ec-btn ec-btn-go" id="ec-copy">Copy list</button>
+                                <button type="button" class="ec-btn" id="ec-save">Save as .txt</button>
                                 <button type="button" class="ec-btn" id="ec-paste-open">Paste a list</button>
                                 <button type="button" class="ec-btn ec-btn-danger" id="ec-clear">Clear</button>
                             </div>
                             <div class="ec-paste" id="ec-paste" hidden>
-                                <label class="ec-label" for="ec-paste-text">Paste classname,quantity lines</label>
-                                <textarea id="ec-paste-text" rows="6" spellcheck="false" placeholder="rare_dragonlamp*4,1&#10;poster_1000,3"></textarea>
+                                <label class="ec-label" for="ec-paste-text">Paste product codes or class names, with quantities</label>
+                                <textarea id="ec-paste-text" rows="6" spellcheck="false" placeholder="a5 rare_dragonlamp,1&#10;poster 51,3"></textarea>
                                 <div class="ec-cart-actions">
                                     <button type="button" class="ec-btn ec-btn-go" id="ec-paste-add">Add to list</button>
                                     <button type="button" class="ec-btn" id="ec-paste-replace">Replace list</button>
@@ -152,7 +154,7 @@
                     <summary>What changed in Origins' list</summary>
                     <div id="ec-changes-body"></div>
                 </details>
-                <p class="ec-foot">Names and class names come from Habbo Origins' own game texts, checked every hour; this page picks up a new copy by itself. Pictures, release dates and links are from <a href="https://furniindex.com" target="_blank" rel="noopener">FurniIndex</a>, which doesn't list every furni yet.</p>
+                <p class="ec-foot">Names and product codes come from Habbo Origins' own game data, checked every hour; this page picks up a new copy by itself. Pictures, release dates and links are from <a href="https://furniindex.com" target="_blank" rel="noopener">FurniIndex</a>, which doesn't list every furni yet. Habbo doesn't say which furni a code belongs to, so they are matched here; a furni without a certain match says so and is left out of the copied list.</p>
             </div>
         </div>
     </main>
@@ -171,7 +173,7 @@
                 <div class="ec-v-head">
                     <div>
                         <div class="ec-v-name" id="ec-v-name"></div>
-                        <button type="button" class="ec-class" id="ec-v-class" title="Copy the class name"></button>
+                        <button type="button" class="ec-class" id="ec-v-class" title="Copy the product code"></button>
                     </div>
                     <a class="ec-btn ec-btn-sm ec-v-fi" id="ec-v-fi" target="_blank" rel="noopener" hidden>FurniIndex ↗</a>
                 </div>
@@ -194,6 +196,6 @@
             </div>
         </div>
     </dialog>
-    <script src="js/ecshop.js?v=14"></script>
+    <script src="js/ecshop.js?v=17"></script>
 </body>
 </html>

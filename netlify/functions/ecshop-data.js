@@ -146,10 +146,13 @@ exports.handler = async (event) => {
         console.warn("ecshop-data: the stored list couldn't be read -", e.message);
         return unavailable();
     }
-    if (!state || (Date.now() - state.checkedAt > STALE_MS && Date.now() - failedAt > RETRY_MS)) {
+    // A copy from before the product codes (21 Dec 2026) is as good as stale.
+    const old = state && (Date.now() - state.checkedAt > STALE_MS || !(state.sources && state.sources.products));
+    if (!state || (old && Date.now() - failedAt > RETRY_MS)) {
         try {
             building = building || refresh({ timeoutMs: 7000 }).finally(() => { building = null; });
             state = await building;
+            if (!state.sources.products) failedAt = Date.now();   // no codes: don't ask again on every visit
         } catch (e) {
             failedAt = Date.now();
             console.warn("ecshop-data: build failed -", e.message);

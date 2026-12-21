@@ -1,5 +1,11 @@
-/* /ecshop: pick furni and quantities, copy the classname,quantity list for an
+/* /ecshop: pick furni and quantities, copy the productcode,quantity list for an
    EC furni request (17 Dec 2026, the owner's).
+
+   Staff's form takes PRODUCT codes (21 Dec 2026): "a2 heart", not heart. Each
+   furni has its code in pc, or in pm the few it could be, or neither (see
+   netlify/functions/_ecshop-codes.js). Only a known code goes in the copied
+   list; the rest stay on the list being built and are named under it. The list
+   itself is still kept by class name, so lists saved before this still work.
 
    The list is /.netlify/functions/ecshop-data (see netlify/functions/_ecshop.js):
    every furni Habbo Origins' own texts name, by class name, with FurniIndex's
@@ -26,7 +32,7 @@
     const els = {
         status: $("ec-status"), q: $("ec-q"), chips: $("ec-status-chips"), kind: $("ec-kind"),
         sort: $("ec-sort"), count: $("ec-count"), list: $("ec-list"), more: $("ec-more"),
-        cartStats: $("ec-cart-stats"), cartList: $("ec-cart-list"), csv: $("ec-csv"), copy: $("ec-copy"),
+        cartStats: $("ec-cart-stats"), cartList: $("ec-cart-list"), csv: $("ec-csv"), nocode: $("ec-nocode"), copy: $("ec-copy"), save: $("ec-save"),
         clear: $("ec-clear"), pasteOpen: $("ec-paste-open"), paste: $("ec-paste"), pasteText: $("ec-paste-text"),
         pasteAdd: $("ec-paste-add"), pasteReplace: $("ec-paste-replace"), pasteCancel: $("ec-paste-cancel"),
         pasteReport: $("ec-paste-report"), changes: $("ec-changes"), changesBody: $("ec-changes-body"), toast: $("ec-toast")
@@ -129,6 +135,8 @@
         state.data = data;
         state.byClass = new Map(data.items.map(it => [it.c, it]));
         state.byLower = new Map(data.items.map(it => [it.c.toLowerCase(), it]));
+        state.byCode = new Map(data.items.filter(it => it.pc).map(it => [it.pc, it]));
+        state.byCodeLower = new Map(data.items.filter(it => it.pc).map(it => [it.pc.toLowerCase(), it]));
         renderStatus();
         renderAdded();
         renderChanges();
@@ -342,7 +350,7 @@
                 return `<li class="ec-added-tile${q ? " in-cart" : ""}${justFound.has(it.c) ? " is-fresh" : ""}" data-c="${esc(it.c)}">
                     <button type="button" class="ec-added-find" data-find="${esc(it.c)}" title="Find ${esc(nameOf(it))} in the list">
                         <span class="ec-added-pic${it.p ? " ec-zoom" : ""}"${it.p ? ` data-zoom="${esc(it.c)}" title="Enlarge"` : ""}>${pic(it, "ec-img-sm")}</span>
-                        <span class="ec-added-text"><span class="ec-added-name">${esc(nameOf(it))}</span><span class="ec-added-class">${esc(it.c)}</span></span>
+                        <span class="ec-added-text"><span class="ec-added-name">${esc(nameOf(it))}</span><span class="ec-added-class">${esc(it.pc || "No product code")}</span></span>
                     </button>
                     <button type="button" class="ec-btn ec-btn-sm ec-added-add" data-add1="${esc(it.c)}" aria-label="Add one ${esc(nameOf(it))}">+1</button>
                 </li>`;
@@ -379,7 +387,7 @@
     /* ---------- the catalogue ---------- */
     function matches(it, words) {
         if (!words.length) return true;
-        const hay = (it._h || (it._h = `${it.n} ${it.c} ${it.d}`.toLowerCase()));
+        const hay = (it._h || (it._h = `${it.n} ${it.pc || (it.pm || []).join(" ")} ${it.c} ${it.d}`.toLowerCase()));
         return words.every(w => hay.includes(w));
     }
 
@@ -423,12 +431,13 @@
             case "za": out.sort((a, b) => byName(b, a)); break;
             case "date-desc": out.sort(byDate(-1)); break;
             case "date-asc": out.sort(byDate(1)); break;
-            case "class": out.sort((a, b) => a.c.localeCompare(b.c)); break;
+            // Furni with no code go last.
+            case "code": out.sort((a, b) => (!a.pc - !b.pc) || (a.pc || a.c).localeCompare(b.pc || b.c)); break;
             default: out.sort(byName);
         }
-        // An exact class name typed in goes to the top.
-        const exact = els.q.value.trim();
-        const hit = exact && out.findIndex(it => it.c === exact);
+        // An exact product code or class name typed in goes to the top.
+        const exact = els.q.value.trim().toLowerCase();
+        const hit = exact && out.findIndex(it => (it.pc || "").toLowerCase() === exact || it.c.toLowerCase() === exact);
         if (hit > 0) out.unshift(out.splice(hit, 1)[0]);
         state.results = out;
         if (resetPage) state.shown = PAGE;
@@ -446,6 +455,15 @@
             : `<span class="${cls} ec-nopic" aria-hidden="true">?</span>`;
     }
 
+    // The code line of a furni: its code, or why there isn't one.
+    const NO_CODE = "Habbo Origins publishes no product code for this furni that we can find. It can stay on your list, but it is left out of what you copy: ask staff for its code.";
+    const MAYBE_CODE = "Several furni share this name and Habbo doesn't say which code is which, so it is left out of what you copy: ask staff which one it is.";
+    function codeHtml(it) {
+        if (it.pc) return `<button type="button" class="ec-class" data-copy="${esc(it.pc)}" title="Copy the product code">${esc(it.pc)}</button>`;
+        if (it.pm) return `<div class="ec-nocode" title="${esc(MAYBE_CODE)}">Code not certain: ${it.pm.length > 1 ? "one of" : "maybe"} ${it.pm.map(esc).join(", ")}</div>`;
+        return `<div class="ec-nocode" title="${esc(NO_CODE)}">No product code found</div>`;
+    }
+
     function rowHtml(it) {
         const q = qtyOf(it.c);
         const badges = [];
@@ -458,6 +476,7 @@
         facts.push(it.k === "w" ? "Wall" : "Floor");
         if (it.x) facts.push(`${it.x}×${it.y}`);
         if (it.rd && it.rd.length) facts.push("Released " + it.rd.map(d => esc(fmtDate(d))).join(", "));
+        if (it.pc !== it.c) facts.push("Class " + esc(it.c));
         const pop = state.popular && state.popular.get(it.c);
         if (pop) facts.push(`<span class="ec-pop">On ${pop.lists.toLocaleString()} list${pop.lists === 1 ? "" : "s"}</span>`);
         if (it.u) facts.push(`<a href="${esc(it.u)}" target="_blank" rel="noopener">FurniIndex ↗</a>`);
@@ -467,7 +486,7 @@
                 : `<div class="ec-pic">${pic(it, "ec-img")}</div>`}
             <div class="ec-info">
                 <div class="ec-name">${esc(nameOf(it))} ${badges.join(" ")}</div>
-                <button type="button" class="ec-class" data-copy="${esc(it.c)}" title="Copy the class name">${esc(it.c)}</button>
+                ${codeHtml(it)}
                 ${it.d ? `<div class="ec-desc">${esc(it.d)}</div>` : ""}
                 <div class="ec-facts">${facts.join(" · ")}</div>
             </div>
@@ -557,7 +576,14 @@
             ? `${rows.length.toLocaleString()} furni, ${total.toLocaleString()} in all` +
               (missing.length ? ` <span class="ec-warn">· ${missing.length} not in Origins' list any more</span>` : "")
             : "Nothing added yet.";
-        els.csv.value = rows.map(r => `${r.c},${r.q}`).join("\n");
+        const code = r => { const it = state.byClass.get(r.c); return it && it.pc; };
+        els.csv.value = rows.filter(code).map(r => `${code(r)},${r.q}`).join("\n");
+        const without = state.data ? rows.filter(r => state.byClass.has(r.c) && !code(r)) : [];
+        els.nocode.hidden = !without.length;
+        els.nocode.innerHTML = without.length
+            ? `<span class="ec-warn">${without.length} left out, no product code known.</span> Ask staff for ${without.length === 1 ? "its code" : "their codes"}: ` +
+              without.map(r => `${esc(nameOf(state.byClass.get(r.c)))} (${esc(r.c)}) ×${r.q.toLocaleString()}`).join(", ")
+            : "";
     }
 
     function cartRowHtml(r) {
@@ -569,7 +595,7 @@
                     : `<div class="ec-cart-pic">${it ? pic(it, "ec-img-sm") : '<span class="ec-img-sm ec-nopic">!</span>'}</div>`}
                 <div class="ec-cart-info">
                     <div class="ec-cart-name">${esc(it ? nameOf(it) : r.c)}</div>
-                    <div class="ec-cart-class">${esc(r.c)}${gone ? ' — <span class="ec-warn">Origins no longer names this</span>' : ""}</div>
+                    <div class="ec-cart-class">${it ? (it.pc ? esc(it.pc) : '<span class="ec-warn">No product code known</span>') : esc(r.c)}${gone ? ' — <span class="ec-warn">Origins no longer names this</span>' : ""}</div>
                 </div>
                 <input type="number" class="ec-qty-in ec-cart-qty" min="0" max="${MAX_QTY}" value="${r.q}" aria-label="Quantity of ${esc(it ? nameOf(it) : r.c)}">
                 <button type="button" class="ec-remove" aria-label="Remove ${esc(it ? nameOf(it) : r.c)}">×</button>
@@ -578,21 +604,25 @@
 
     /* ---------- pasting a list back in ---------- */
     /* Also read (18 Dec 2026, the bug scan): quoted CSV, a comma at the end, and
-       thousands written 1,000. A line with a quantity of 0 is reported. */
+       thousands written 1,000. A line with a quantity of 0 is reported.
+       Product codes and class names both work, so an old list can be pasted in
+       to get its codes; a code can have spaces in it ("a2 heart"). */
+    const known = s => state.byCode.get(s) || state.byClass.get(s);
     function parsePasted(text) {
         const found = [], unknown = [], fixed = [], skipped = [];
         for (const raw of String(text).split(/\r?\n/)) {
             const line = raw.replace(/["\u201c\u201d]/g, "").replace(/[\s,;]+$/, "").trim();
-            if (!line || /^name_id\s*,/i.test(line) || /^classname\s*,/i.test(line)) continue;
-            const m = line.match(/^([^\s,;]+)\s+(\d{1,3}(?:,\d{3})+)$/) ||
-                line.match(/^(.+?)\s*[,;\t]\s*(\d{1,3}(?:,\d{3})+|\d+)$/) || line.match(/^(\S+)\s+(\d+)$/);
+            if (!line || /^(name_id|classname|product_?code)\s*,/i.test(line)) continue;
+            // "poster 51" alone is a code, not 51 posters.
+            const m = known(line) ? null : line.match(/^([^,;]+?)\s+(\d{1,3}(?:,\d{3})+)$/) ||
+                line.match(/^(.+?)\s*[,;\t]\s*(\d{1,3}(?:,\d{3})+|\d+)$/) || line.match(/^(.+?)\s+(\d+)$/);
             const cls = (m ? m[1] : line).trim();
             const q = m ? clampQty(m[2].replace(/,/g, "")) : 1;
             if (!q) { skipped.push(line); continue; }
-            let it = state.byClass.get(cls);
+            let it = known(cls);
             if (!it) {
-                it = state.byLower.get(cls.toLowerCase());
-                if (it) fixed.push(`${cls} → ${it.c}`);
+                it = state.byCodeLower.get(cls.toLowerCase()) || state.byLower.get(cls.toLowerCase());
+                if (it) fixed.push(`${cls} → ${it.pc || it.c}`);
             }
             if (it) found.push({ c: it.c, q });
             else unknown.push(cls);
@@ -619,7 +649,7 @@
         renderList();
         const parts = [keep ? "Nothing there could be added, so your list hasn't changed." : `${found.length} line${found.length === 1 ? "" : "s"} added.`];
         if (fixed.length) parts.push(`Spelling corrected: ${fixed.map(esc).join(", ")}.`);
-        if (unknown.length) parts.push(`<span class="ec-warn">Not in Origins' list, so left out: ${unknown.map(esc).join(", ")}</span>`);
+        if (unknown.length) parts.push(`<span class="ec-warn">Not recognised, so left out: ${unknown.map(esc).join(", ")}</span>`);
         if (skipped.length) parts.push(`<span class="ec-warn">No quantity, so left out: ${skipped.map(esc).join(", ")}</span>`);
         els.pasteReport.innerHTML = parts.join(" ");
         if (!unknown.length && !skipped.length) els.pasteText.value = "";
@@ -834,14 +864,14 @@
         viewer.zoom = 1;
         viewer.shadow.checked = false;
         viewer.name.textContent = nameOf(it);
-        viewer.cls.textContent = it.c;
-        viewer.cls.dataset.copy = it.c;
+        viewer.cls.textContent = it.pc || "No product code found";
+        viewer.cls.disabled = !it.pc;
         viewer.fi.hidden = !it.u;
         if (it.u) viewer.fi.href = it.u;
         viewer.note.hidden = true;
         if (/^custom_book$|^writable_book$/.test(it.c)) {
             viewer.note.hidden = false;
-            viewer.note.textContent = "Habbo's data has one class name for this book, with no colour versions: its look is chosen on the book itself in the game. The request is always " + it.c + ",1.";
+            viewer.note.textContent = "Habbo's data has one product code for this book, with no colour versions: its look is chosen on the book itself in the game. The request is always " + (it.pc || it.c) + ",1.";
         }
         viewer.wait.hidden = true;
         viewer.img.removeAttribute("src");
@@ -875,7 +905,8 @@
         const pk = e.target.closest("[data-pick]");
         if (pk) { viewer.pick = +pk.dataset.pick; renderViewer(); return; }
         if (e.target.closest("#ec-v-class")) {
-            navigator.clipboard.writeText(viewer.it.c).then(() => toast(`Copied ${viewer.it.c}`), () => {});
+            const code = viewer.it.pc;
+            if (code) navigator.clipboard.writeText(code).then(() => toast(`Copied ${code}`), () => {});
         }
     });
     viewer.shadow.addEventListener("change", renderViewer);
@@ -953,8 +984,32 @@
         if (b) findInCatalogue(b.dataset.find);
     }));
 
+    // True when there is something to copy or save; says why when there isn't.
+    function hasLines() {
+        if (els.csv.value) return true;
+        toast(state.cart.length ? "Nothing on your list has a known product code." : "Your list is empty.");
+        return false;
+    }
+    /* The same lines as a file, furnilist_2026-12-21.txt, dated by this
+       computer's clock (21 Dec 2026, the owner's). Counts towards Popular as a
+       copied list does. */
+    els.save.addEventListener("click", () => {
+        if (!hasLines()) return;
+        const d = new Date(), two = n => String(n).padStart(2, "0");
+        const name = `furnilist_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.txt`;
+        const url = URL.createObjectURL(new Blob([els.csv.value + "\n"], { type: "text/plain;charset=utf-8" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        toast(`Saved as ${name}`);
+        sendList();
+    });
     els.copy.addEventListener("click", async () => {
-        if (!els.csv.value) return;
+        if (!hasLines()) return;
         try {
             await navigator.clipboard.writeText(els.csv.value);
             toast("List copied.");

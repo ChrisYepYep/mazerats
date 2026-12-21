@@ -133,6 +133,10 @@
     text-align: left;
 }
 .ec-class:hover { text-decoration: underline; }
+.ec-class:disabled { color: var(--danger-text); cursor: inherit; text-decoration: none; }
+.ec-nocode { font-size: 0.76rem; color: var(--danger-text); padding: 1px 0; overflow-wrap: anywhere; }
+.ec-nocode-note { font-size: 0.76rem; color: var(--parchment-dim); overflow-wrap: anywhere; max-height: 9em; overflow-y: auto; }
+.ec-nocode-note[hidden] { display: none; }
 .ec-desc { font-size: 0.78rem; color: var(--parchment-dim); margin-top: 2px; }
 .ec-facts { font-size: 0.72rem; color: var(--parchment-dim); margin-top: 3px; }
 .ec-facts a { color: var(--amber-bright); }

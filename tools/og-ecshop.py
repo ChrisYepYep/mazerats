@@ -112,7 +112,7 @@ def centred(text, font, y, fill):
     d.text(((W - (r - l)) // 2 - l, y - t), text, font=font, fill=fill)
 
 centred("EC SHOP", title_font, band_top + 26, amber)
-centred("Every furni. Every class name.", sub_font, band_top + 26 + 96 + 40, cream)
+centred("Furni requests by product code.", sub_font, band_top + 26 + 96 + 40, cream)
 
 img.convert("RGB").save(OUT, optimize=True)
 print("wrote", OUT, img.size, "pool", n)

@@ -158,7 +158,7 @@
   # spins the prize wheel and articles bind its draws with the first; Pura Panic's
   # run checks and stats replay games with the second. Required statically, named
   # here for the same silent-failure reason as the rest.
-  included_files = ["tools/hallway-editor/furni-parts.js", "tools/hallway-editor/wall-items.js", "tools/hallway-editor/live-key.js","assets/hallway/map.json", "js/wheel-draw.js", "js/pura-engine.js","netlify/functions/_furnidata.json", "netlify/functions/_furni-api-map.json", "netlify/functions/_habbo-names.json", "netlify/functions/_furni-catalogue-seed.json", "netlify/functions/_furni-legacy.json", "netlify/functions/_furni-mirror.json", "js/featured-days.js", "js/dead-ends.js", "js/article-text.js", "js/guide-text.js", "js/origins-text.js", "js/festive.js", "home.html"]
+  included_files = ["tools/hallway-editor/furni-parts.js", "tools/hallway-editor/wall-items.js", "tools/hallway-editor/live-key.js","assets/hallway/map.json", "js/wheel-draw.js", "js/pura-engine.js","netlify/functions/_furnidata.json", "netlify/functions/_ecshop-codes.json", "netlify/functions/_furni-api-map.json", "netlify/functions/_habbo-names.json", "netlify/functions/_furni-catalogue-seed.json", "netlify/functions/_furni-legacy.json", "netlify/functions/_furni-mirror.json", "js/featured-days.js", "js/dead-ends.js", "js/article-text.js", "js/guide-text.js", "js/origins-text.js", "js/festive.js", "home.html"]
 
 # The live site's speed on a phone (2 Nov 2026), for the Warren's Speed card.
 # Wakes every five minutes and nearly always does nothing: Google's PageSpeed

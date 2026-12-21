@@ -1,10 +1,12 @@
 /* /ecshop's furni list (17 Dec 2026, the owner's): every furni Habbo Origins
    names, by its real class name, for an EC furni request.
 
-   WHY NOT PRODUCT CODES. ec.origins.tools builds its list from product_*_name
-   texts, and a product code is not a class name: "a5 rare_dragonlamp" is the
-   product, rare_dragonlamp*4 the furni, so its list asks for things that don't
-   exist. Origins' own client texts (origins-gamedata.habbo.com/external_texts,
+   THE EC FORM TAKES PRODUCT CODES (21 Dec 2026). This page used to give class
+   names, and staff's tool refused them: "a5 rare_dragonlamp" is the product,
+   rare_dragonlamp*4 the furni. The list is still furni by class name, as that
+   is what has a picture and a name; each now carries the code to ask for in pc
+   (see _ecshop-codes.js, which also says how a furni and its code are matched).
+   Origins' own client texts (origins-gamedata.habbo.com/external_texts,
    the file the game itself loads) name each furni under its class:
      furni_<class>_name / _desc       floor furni
      wallitem_<class>_name / _desc    wall furni
@@ -29,9 +31,11 @@
    sizes) every FURNIDATA_EVERY_MS, its last answer carried between. */
 
 const { blobStore } = require("./_blobs.js");
+const { parseProducts, giveCodes, keepCodes } = require("./_ecshop-codes.js");
 
 const TEXTS = "https://origins-gamedata.habbo.com/external_texts/1";
 const FURNIDATA = "https://origins.habbo.com/gamedata/furnidata_json/1";
+const PRODUCTS = "https://origins.habbo.com/gamedata/productdata_json/1";
 const FI_INDEX = "https://api.furniindex.com/furnidata/index.json";
 const FI_PICTURES = "https://api.furniindex.com/furni/";
 // Origins sits behind a WAF that refuses a faked browser; this is what _furnidata.js sends.
@@ -167,13 +171,14 @@ async function furniIndexCatalogue(how) {
    list is to be believed. */
 async function build(prev, { timeoutMs = 8000, fresh = false, catalogue = "", mayShrink = null } = {}) {
     const now = Date.now();
-    const [texts, fd, fiIndex, fiCat] = await Promise.allSettled([
+    const [texts, fd, fiIndex, fiCat, pd] = await Promise.allSettled([
         fetchWith(TEXTS, timeoutMs),
         (!fresh && prev && prev.furnidataAt && now - prev.furnidataAt < FURNIDATA_EVERY_MS)
             ? Promise.reject(new Error("not due"))
             : fetchWith(FURNIDATA, timeoutMs, "json"),
         fetchWith(FI_INDEX, timeoutMs, "json"),
-        furniIndexCatalogue(catalogue)
+        furniIndexCatalogue(catalogue),
+        fetchWith(PRODUCTS, timeoutMs, "json")
     ]);
     if (texts.status !== "fulfilled") throw new Error("Origins texts: " + (texts.reason && texts.reason.message));
     const named = parseTexts(texts.value);
@@ -281,6 +286,16 @@ async function build(prev, { timeoutMs = 8000, fresh = false, catalogue = "", ma
     }
     items.sort((a, b) => (a.n || a.c).localeCompare(b.n || b.c) || a.c.localeCompare(b.c));
 
+    // The product codes. A failed or cut-off read keeps the last copy's.
+    let products = pd.status === "fulfilled" ? parseProducts(pd.value) : null;
+    if (products && products.size < 5000) {
+        console.warn(`ecshop: productdata named only ${products.size} products; keeping the old codes`);
+        products = null;
+    }
+    if (products) giveCodes(items, products);
+    else keepCodes(items, prevByClass);
+    const hadCodes = !!(prev && prev.sources && prev.sources.products);
+
     // What changed since the stored copy, for the page's "What changed" list.
     const changes = ((prev && prev.changes) || []).slice();
     let changed = !prev;
@@ -305,6 +320,8 @@ async function build(prev, { timeoutMs = 8000, fresh = false, catalogue = "", ma
         furnidataAt: dims ? now : ((prev && prev.furnidataAt) || 0),
         sources: {
             texts: "ok",
+            // "" until the codes have been read once: ecshop-data.js builds again.
+            products: products ? "ok" : hadCodes ? "kept" : "",
             furnidata: dims || (fd.reason && fd.reason.message === "not due") ? "ok" : "kept",
             furniindex: fiCat.status === "fulfilled" && !fiCat.value.kept && now - (fiCat.value.fetchedAt || 0) < CATALOGUE_OLD_MS ? "ok" : "kept"
         },
