@@ -706,11 +706,29 @@ void main() {
             d[i] += loud * Math.min(1, t / 0.008) * Math.exp(-t / 0.11) * (Math.sin(ph) + 0.22 * Math.sin(2 * ph) * Math.exp(-t / 0.04));
         } };
         thump(0, 1, 74, 40); thump(0.26, 0.72, 82, 44);
-        for (let i = 0; i < len; i++) d[i] = Math.tanh(d[i] * 2.2) * 0.82 * Math.min(1, (len - i) / (rate * 0.1));
+        for (let i = 0; i < len; i++) d[i] = Math.tanh(d[i] * 2.2) * 0.74 * Math.min(1, (len - i) / (rate * 0.1));
+        return b;
+    }
+    /* And under it a low rumble that never stops (21 Dec 2026, the owner's:
+       "a longer sustain of the bass so it's constantly rumbling"): four
+       seconds that loop without a seam (every part of it turns a whole
+       number of times in four seconds), deep sines slowly swelling over a
+       dark noise. Played as the voices' bed, alongside the beats. */
+    function rumble(air) {
+        const rate = air.sampleRate, len = rate * 4, b = air.createBuffer(1, len, rate), d = b.getChannelData(0);
+        let lp = 0, lp2 = 0; const noise = new Float32Array(len + rate);
+        for (let i = 0; i < len + rate; i++) { lp += (Math.random() * 2 - 1 - lp) * 0.012; lp2 += (lp - lp2) * 0.03; noise[i] = lp2; }
+        for (let i = 0; i < len; i++) {
+            const t = i / rate, k = 6.2832 * t;
+            // The noise's last second laid over its first, so its end runs into its start.
+            const fade = i < rate ? i / rate : 1, n = noise[i] * fade + (i < rate ? noise[len + i] * (1 - fade) : 0);
+            const v = (Math.sin(k * 41.25) + 0.6 * Math.sin(k * 55) * (0.7 + 0.3 * Math.sin(k * 0.5)) + 0.35 * Math.sin(k * 82.5)) * (0.78 + 0.22 * Math.sin(k * 0.25)) + n * 9;
+            d[i] = Math.tanh(v * 0.9) * 0.42;
+        }
         return b;
     }
     function makeVoices(air, sources) {
-        const out = air.createGain(), clips = {}; let on = null;
+        const out = air.createGain(), clips = {}; let on = null, bed = null;
         out.gain.value = 0; out.connect(air.destination);
         for (const [id, src] of Object.entries(sources)) if (typeof src === "function") { try { clips[id] = src(air); } catch (e) { /* without it */ } } else fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
             .then((b) => new Promise((ok, no) => air.decodeAudioData(b, ok, no))).then((b) => { clips[id] = b; }).catch(() => { /* the show without it */ });
@@ -722,6 +740,15 @@ void main() {
                 const s = air.createBufferSource(), g = air.createGain(); g.gain.value = v; s.buffer = clips[id]; s.connect(g); g.connect(out); s.start(); on = { s, g };
                 return true;
             },
+            // One that loops under the others until let go, rising to v over the seconds given.
+            bed(id, v, over) {
+                if (!clips[id] || air.state !== "running") return;
+                this.unbed(0.3);
+                const s = air.createBufferSource(), g = air.createGain(), t = air.currentTime; s.buffer = clips[id]; s.loop = true;
+                g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * 0.6, t + 1.2); g.gain.linearRampToValueAtTime(v, t + Math.max(1.3, over || 0));
+                s.connect(g); g.connect(out); s.start(); bed = { s, g };
+            },
+            unbed(over = 1.2) { if (!bed) return; const t = air.currentTime; bed.g.gain.cancelScheduledValues(t); bed.g.gain.setValueAtTime(bed.g.gain.value, t); bed.g.gain.linearRampToValueAtTime(0, t + over); try { bed.s.stop(t + over + 0.1); } catch (e) { /* over already */ } bed = null; },
             hush() { if (!on) return; on.g.gain.setTargetAtTime(0, air.currentTime, 0.15); try { on.s.stop(air.currentTime + 1); } catch (e) { /* over already */ } on = null; },
             level: (v, over) => { out.gain.cancelScheduledValues(air.currentTime); out.gain.setTargetAtTime(v * 1.15, air.currentTime, over || 0.03); }
         };
@@ -818,7 +845,7 @@ void main() {
         let loud = start;
         const bangs = song && air && conf.show.booms ? makeBangs(air) : null, clips = {};
         if (conf.show.countdown) clips.countdown = SUSPENSE.src;
-        if (conf.show.lines && conf.show.lines.trim()) clips.heartbeat = heartbeat;
+        if (conf.show.lines && conf.show.lines.trim()) { clips.heartbeat = heartbeat; clips.rumble = rumble; }
         if (conf.show.voices) for (const s of R.scenes) for (const c of s.cards) if (VOICES[c.id]) clips[c.id] = VOICES[c.id].src;
         const voices = song && air && Object.keys(clips).length ? makeVoices(air, clips) : null;
         const ON = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v4h-1zM12 4h1v8h-1z"), OFF = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v1h-1zM11 7h1v1h-1zM12 8h1v1h-1zM13 9h1v1h-1zM14 10h1v1h-1zM14 6h1v1h-1zM13 7h1v1h-1zM11 9h1v1h-1zM10 10h1v1h-1z");
@@ -1148,6 +1175,7 @@ void main() {
             at = n; cues = []; redraw = null; starry = false;
             // One still ringing is left to, unless the show was stepped on.
             if (voices && !byItself) voices.hush();
+            if (voices) voices.unbed();          // the rumble, if the countdown never came to let it go
             const voice = voices && s && (stop.kind === "light" && stop.c.title ? null : stop.c ? stop.c.id : (s.cards.find((c) => VOICES[c.id]) || {}).id);
             if (voice && VOICES[voice]) cue(() => voices.say(voice), VOICES[voice].at);
             if (!byItself) { pos = stop.start; if (song && song.readyState > 0) song.currentTime = pos; }
@@ -1233,15 +1261,13 @@ void main() {
                 const p = el("p", "xp-before", text), t = 1.2 + i * EACH;
                 on(t, () => { scene.replaceChildren(p); void p.offsetWidth; p.classList.add("is-in"); said.textContent = text; });
                 on(t + EACH - 0.65, () => p.classList.remove("is-in"));
-                // A beat as each line comes up, a softer one halfway through it, growing a little line by line.
-                const v = 0.62 + 0.38 * (i + 1) / lines.length;
-                on(t, () => { if (voices) voices.say("heartbeat", v); });
-                on(t + EACH / 2, () => { if (voices) voices.say("heartbeat", v * 0.55); });
+                // A beat as each line comes up, and only then (21 Dec 2026, the owner's), growing a little line by line.
+                on(t, () => { if (voices) { if (!i) voices.bed("rumble", 0.55, dusk - t); voices.say("heartbeat", 0.62 + 0.38 * (i + 1) / lines.length); } });
             });
             if (lines.length) on(dusk, () => { if (voices) voices.say("heartbeat", 1); });          // and the last as night falls
             on(dusk, () => { scene.replaceChildren(); page.night(true); dim.classList.remove("is-on"); });
             if (!five) return;
-            on(first - SUSPENSE.lead, () => { if (voices) voices.say("countdown"); F.upright(true); F.beams(0.18, 6); });
+            on(first - SUSPENSE.lead, () => { if (voices) { voices.say("countdown"); voices.unbed(1.5); } F.upright(true); F.beams(0.18, 6); });
             for (let i = 0; i < 5; i++) on(first + SUSPENSE.beats[i] - (!sky ? 0 : i ? 0.35 : 1.7), () => {      // the five has to come down out of the sky first
                 const make = () => countInLights(5 - i);
                 F.beams(0.3 + i * 0.15, 6); said.textContent = String(5 - i);
@@ -1268,7 +1294,7 @@ void main() {
            Left alone, the website comes back by itself. */
         function rest() {
             resting = { left: conf.show.stay }; cues = []; at = last + 1;
-            if (voices) voices.hush();
+            if (voices) { voices.hush(); voices.unbed(0.4); }
             hushSong(); if (song) song.wanted = false;      // so that stepping back starts it again
             F.rate(1e9); hush(); F.sky(null); F.narrow(false);
             if (sky && !starry) toStars(true);
