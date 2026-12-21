@@ -684,7 +684,7 @@ void main() {
        keeps its own volume under them. Played through the fireworks' own sound,
        which the press on the button has already allowed. */
     const VOICES = {
-        "event sands-serpents": { src: sound("/assets/sounds/review-sands.m4a?v=2"), at: 0.6 },          // the owner's own clip (21 Dec 2026), the same hall under it
+        "event sands-serpents": { src: sound("/assets/sounds/review-sands.m4a?v=3"), at: 0.6 },          // the owner's own clip (21 Dec 2026), the same hall under it
         "event liminal-labyrinth-an-audio-experience": { src: sound("/assets/sounds/review-liminal.m4a?v=3"), at: 0.8 },
         "event quackface-escape-the-mask": { src: sound("/assets/sounds/review-quackface.m4a?v=3"), at: 0.5 }
     };
