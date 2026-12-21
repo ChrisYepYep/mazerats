@@ -259,7 +259,7 @@
             { when: "February and March", line: "Rounds of functional furni madness, all for a jade gift.", cards: [["event", "testing-facility-a", { as: "Testing Facility A and B", pics: ["g0", "event testing-facility-b g0"], bars: 5 }]] },
             { when: "March", line: "Two new mazes opened their doors.", cards: [["maze", "snake-maze", { pics: ["g1"], bars: 4 }], ["maze", "a-functional-maze", { pics: ["entrance"], bars: 4 }]] },
             { when: "May", line: "The Little Maze reopened, now with 100 rooms.", cards: [["event", "the-little-maze-100", { title: "little-maze-100", lamps: [2, 5, 2, 4], pics: ["maze the-little-maze g1"], part: [0.02, 0, 0.8, 0.84] }]] },
-            { when: "June", line: "Deep within the Alhambra, the Emir demanded his tea.", cards: [["event", "sands-serpents", { pics: ["entrance"], sky: "lanterns" }]] },
+            { when: "June", line: "Deep within the Alhambra, the Emir demanded his tea.", cards: [["event", "sands-serpents", { pics: ["entrance"] }]] },
             { when: "July", line: "A new maze, and this one takes teamwork.", cards: [["maze", "laberinto-cooperativo", { pics: ["entrance"] }]] },
             { when: "August", line: "One for your ears, and one for your furni knowledge.", cards: [["event", "liminal-labyrinth-an-audio-experience", { title: "liminal-labyrinth", lamps: [3, 8, 9, 10, 11], beams: "narrow", over: "An Audio Experience", pics: ["maze liminal-labyrinth g33"], part: [0.02, 0, 0.8, 0.84] }], ["event", "the-lost-index", { pics: ["g12"], part: [0.065, 0, 0.755, 0.85] }]] },
             { when: "August", line: "Spidercides' 100th EC event, and a trip back to the Testing Facility.", cards: [["event", "the-lost-relic", { pics: ["finish"] }], ["event", "testing-facility-sep-a", { pics: ["g0"] }]] },
@@ -548,7 +548,7 @@ void main() {
             for (let i = 0; i < N; i++) {
                 const p = list[i], a = i * 3, c = i * 4;
                 if (keep && !gone && how !== "now" && how !== "burst") {
-                    if (p && CB[c + 3] && B[a] === Math.fround(p[0] * dpr) && B[a + 1] === Math.fround(p[1] * dpr)) continue;
+                    if (p && CB[c + 3] && B[a] === Math.fround(p[0] * dpr) && B[a + 1] === Math.fround(p[1] * dpr) && CB[c] === Math.fround(p[3]) && CB[c + 1] === Math.fround(p[4]) && CB[c + 2] === Math.fround(p[5])) continue;
                     if (!p && sky) continue;          // a star not needed yet
                 }
                 settle(i);
@@ -691,18 +691,35 @@ void main() {
        the five, and a hall that rings on for a few seconds into the quiet
        start of the soundtrack. Made for this; the first beat is SUSPENSE.lead
        in. Played through the same part as the voices, at the music's level. */
+    // Every colour there is, turning from one to the next (h 0-1): the countdown's, and the EC hosts' at the end.
+    const rainbow = (h) => [0, 8, 4].map((k) => { const x = (k + h * 12) % 12; return 0.56 - 0.44 * Math.max(-1, Math.min(x - 3, 9 - x, 1)); });
     const SUSPENSE = { src: sound("/assets/sounds/review-countdown.m4a?v=3"), lead: 1, beats: [0, 1.2, 2.4, 3.6, 4.9], long: 6.5 };      // a little over a second each, and the 1 is held (the owner's: "for suspense")
+    /* THE HEARTBEAT under the opening lines (21 Dec 2026, the owner's: "a
+       low heart beat type bass", timed to the words): one lub-dub, made here
+       rather than fetched, a falling low sine pushed a little into
+       harmonics so a laptop or phone speaker carries it too. The overture plays it
+       through the voices, so it follows the volume, Mute and Pause. */
+    function heartbeat(air) {
+        const rate = air.sampleRate, len = Math.round(rate * 0.95), b = air.createBuffer(1, len, rate), d = b.getChannelData(0);
+        const thump = (at, loud, hi, lo) => { let ph = 0; for (let i = Math.round(at * rate); i < len; i++) {
+            const t = i / rate - at, f = lo + (hi - lo) * Math.exp(-t / 0.05); ph += 6.2832 * f / rate;
+            d[i] += loud * Math.min(1, t / 0.008) * Math.exp(-t / 0.11) * (Math.sin(ph) + 0.22 * Math.sin(2 * ph) * Math.exp(-t / 0.04));
+        } };
+        thump(0, 1, 74, 40); thump(0.26, 0.72, 82, 44);
+        for (let i = 0; i < len; i++) d[i] = Math.tanh(d[i] * 2.2) * 0.82 * Math.min(1, (len - i) / (rate * 0.1));
+        return b;
+    }
     function makeVoices(air, sources) {
         const out = air.createGain(), clips = {}; let on = null;
         out.gain.value = 0; out.connect(air.destination);
-        for (const [id, src] of Object.entries(sources)) fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        for (const [id, src] of Object.entries(sources)) if (typeof src === "function") { try { clips[id] = src(air); } catch (e) { /* without it */ } } else fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
             .then((b) => new Promise((ok, no) => air.decodeAudioData(b, ok, no))).then((b) => { clips[id] = b; }).catch(() => { /* the show without it */ });
         return {
             // True if it was there to play.
-            say(id) {
+            say(id, v = 1) {
                 if (!clips[id] || air.state !== "running") return false;
                 this.hush();
-                const s = air.createBufferSource(), g = air.createGain(); s.buffer = clips[id]; s.connect(g); g.connect(out); s.start(); on = { s, g };
+                const s = air.createBufferSource(), g = air.createGain(); g.gain.value = v; s.buffer = clips[id]; s.connect(g); g.connect(out); s.start(); on = { s, g };
                 return true;
             },
             hush() { if (!on) return; on.g.gain.setTargetAtTime(0, air.currentTime, 0.15); try { on.s.stop(air.currentTime + 1); } catch (e) { /* over already */ } on = null; },
@@ -775,7 +792,7 @@ void main() {
                 { kind: "more", step: "title", start: MUSIC.more },
                 { kind: "more", step: "icon", start: MUSIC.more + 13.02 - CLIMB },
                 { kind: "more", step: "hosts", start: MUSIC.more + 16.02, hosts: more.hosts, colours: more.colours },
-                { kind: "more", step: "toast", start: MUSIC.more + 34.02 - CLIMB },
+                { kind: "more", step: "toast", start: MUSIC.more + 35.52 - CLIMB },
                 { kind: "more", step: "habbo", start: MUSIC.more + HITS[0] - 0.2 }
             ] : [])
         ];
@@ -801,6 +818,7 @@ void main() {
         let loud = start;
         const bangs = song && air && conf.show.booms ? makeBangs(air) : null, clips = {};
         if (conf.show.countdown) clips.countdown = SUSPENSE.src;
+        if (conf.show.lines && conf.show.lines.trim()) clips.heartbeat = heartbeat;
         if (conf.show.voices) for (const s of R.scenes) for (const c of s.cards) if (VOICES[c.id]) clips[c.id] = VOICES[c.id].src;
         const voices = song && air && Object.keys(clips).length ? makeVoices(air, clips) : null;
         const ON = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v4h-1zM12 4h1v8h-1z"), OFF = icon("M1 6h3V5h1V4h1V3h2v10H6v-1H5v-1H4v-1H1zM10 6h1v1h-1zM11 7h1v1h-1zM12 8h1v1h-1zM13 9h1v1h-1zM14 10h1v1h-1zM14 6h1v1h-1zM13 7h1v1h-1zM11 9h1v1h-1zM10 10h1v1h-1z");
@@ -1027,10 +1045,15 @@ void main() {
                 // The icon to the left, and to its right "New EC Hosts!", then each name in its place (the owner's: one at a time), all one size.
                 const all = Math.min(W * 0.92, 1060), side = there ? Math.min(all * (narrow ? 0.27 : 0.3), H * 0.5) : 0, sp = there ? all * (narrow ? 0.05 : 0.07) : 0, room = all - side - sp;
                 const row = H * 0.24, size = Math.min(...["New EC", "Hosts!", ...stop.hosts].map((h) => words(h, room, row, PALE, row * 0.85).px));
-                const say = so ? [words(stop.hosts[so - 1], room, row, stop.colours[so - 1], size)] : ["New EC", "Hosts!"].map((t) => words(t, room, row, ICE, size));
+                /* After the last name: all of them back, the last moving down for the others above it (so n + 1),
+                   then in the countdown's every colour (n + 2) (21 Dec 2026, the owner's). */
+                const n = stop.hosts.length, every = so > n, rowAll = Math.min(row, H * 0.8 / n), sizeAll = every ? Math.min(...stop.hosts.map((h) => words(h, room, rowAll, PALE, rowAll * 0.85).px)) : 0;
+                const say = every ? stop.hosts.map((h, i) => words(h, room, rowAll, stop.colours[i], sizeAll)) : so ? [words(stop.hosts[so - 1], room, row, stop.colours[so - 1], size)] : ["New EC", "Hosts!"].map((t) => words(t, room, row, ICE, size));
                 const widest = Math.max(...["New EC", "Hosts!", ...stop.hosts].map((t) => say[0].measure(t))), x0 = (W - side - sp - widest) / 2, x = x0 + side + sp;
                 if (there) { const p = sky.fromPicture(icon, side, side * 1.2, [0, 0, 1, 1], 5000, 0.85); for (const d of p.dots) out.push([d[0] + x0 + side / 2, d[1] + (H - p.h) / 2, d[2], d[3], d[4], d[5]]); }
+                const from = out.length;
                 say.forEach((p, i) => put(out, p, x, H / 2 + (i - say.length / 2) * p.h));
+                if (so > n + 1) for (let j = from; j < out.length; j++) { const d = out[j]; d.splice(3, 3, ...rainbow((d[0] / W * 0.6 + d[1] / H * 0.9 + Math.random() * 0.12) % 1)); }
             } else if (step === "habbo") {
                 const each = [[1, 0.3, 0.42], [1, 0.62, 0.2], [1, 0.85, 0.3], [0.36, 1, 0.5], [0.4, 0.8, 1]], p = words("HABBO", wide, H * 0.6, PALE, H * 0.46), site = words("mazerats.net", wide, H * 0.2, PALE, p.px * 0.36), y = (H - p.h - site.h) / 2, x = (W - p.measure("HABBO")) / 2, l = -p.measure("HABBO") / 2, ends = [1, 2, 3, 4, 5].map((i) => l + p.measure("HABBO".slice(0, i)));
                 const by = [[], [], [], [], []];
@@ -1083,10 +1106,15 @@ void main() {
                     on(19.02 + i * gap + 0.1, () => { side(0.07); F.beams(1, 6); said.textContent = still ? "New EC hosts: " + stop.hosts.join(", ") + "." : (i ? "" : "New EC hosts: ") + h + "."; });     // all at once with less motion, as the cues are (20 Dec 2026, the bug scan)
                     on(19.02 + i * gap + 1, () => F.beams(0.6, 6));
                 });
+                // A bar after the last: the others come back above it; a bar on, all of them in every colour. The toast is two bars or more after that.
+                const n = stop.hosts.length, bar = 4 * beat, lastAt = 19.02 + (n - 1) * gap;
+                if (n > 1) on(lastAt + bar, () => { so = n + 1; put("across"); if (names && !still) names.replaceChildren(...stop.hosts.map((h, i) => named(h, i, "xp-host is-in"))); said.textContent = "New EC hosts: " + stop.hosts.join(", ") + "."; });
+                on(lastAt + (n > 1 ? 2 : 1) * bar, () => { so = n + 2; put("across"); side(0.1); F.beams(1, 6); });
+                on(lastAt + (n > 1 ? 2 : 1) * bar + 1, () => F.beams(0.6, 6));
             } else if (step === "toast") {
                 F.rate(170); F.beams(1, 6); F.lamps(null);
                 if (sky) arrive("burst", make);
-                for (let i = 0; i < 3; i++) on(34.02 + i * 3, () => F.volley());
+                for (let i = 0; i < 3; i++) on(35.52 + i * 2.25, () => F.volley());          // two bars later than it was, for the hosts all together (21 Dec 2026)
                 on(41.6, () => F.rate(1e9));
                 said.textContent = "Here's to another exciting year!";
             } else {
@@ -1205,7 +1233,12 @@ void main() {
                 const p = el("p", "xp-before", text), t = 1.2 + i * EACH;
                 on(t, () => { scene.replaceChildren(p); void p.offsetWidth; p.classList.add("is-in"); said.textContent = text; });
                 on(t + EACH - 0.65, () => p.classList.remove("is-in"));
+                // A beat as each line comes up, a softer one halfway through it, growing a little line by line.
+                const v = 0.62 + 0.38 * (i + 1) / lines.length;
+                on(t, () => { if (voices) voices.say("heartbeat", v); });
+                on(t + EACH / 2, () => { if (voices) voices.say("heartbeat", v * 0.55); });
             });
+            if (lines.length) on(dusk, () => { if (voices) voices.say("heartbeat", 1); });          // and the last as night falls
             on(dusk, () => { scene.replaceChildren(); page.night(true); dim.classList.remove("is-on"); });
             if (!five) return;
             on(first - SUSPENSE.lead, () => { if (voices) voices.say("countdown"); F.upright(true); F.beams(0.18, 6); });
@@ -1219,10 +1252,9 @@ void main() {
         // One of the five, and a ring round it that loses a fifth each time: every colour there is, turning on from one to the next.
         function countInLights(n) {
             const W = innerWidth, H = innerHeight, r = Math.min(W * 0.4, H * 0.38), p = sky.fromWords(String(n), r * 2, r * 1.5, PALE, r * 1.35, 1, 32), dots = [];
-            const hue = (h) => [0, 8, 4].map((k) => { const x = (k + h * 12) % 12; return 0.56 - 0.44 * Math.max(-1, Math.min(x - 3, 9 - x, 1)); });
-            for (const d of p.dots) dots.push([d[0] + W / 2, d[1] + (H - p.h) / 2, d[2], ...hue((d[0] / r * 0.35 + d[1] / p.h * 0.5 + n * 0.23 + 2 + Math.random() * 0.12) % 1)]);
+            for (const d of p.dots) dots.push([d[0] + W / 2, d[1] + (H - p.h) / 2, d[2], ...rainbow((d[0] / r * 0.35 + d[1] / p.h * 0.5 + n * 0.23 + 2 + Math.random() * 0.12) % 1)]);
             const gap = W < 600 ? 4 : 6, round = Math.floor(6.283 * r / gap);
-            for (let k = 0; k < 3; k++) for (let i = 0; i < round * n / 5; i++) { const a = i / round * 6.283 - 1.571, R = r + k * gap; dots.push([W / 2 + Math.cos(a) * R, H / 2 + Math.sin(a) * R, gap * 0.95, ...hue((i / round + n * 0.2) % 1)]); }
+            for (let k = 0; k < 3; k++) for (let i = 0; i < round * n / 5; i++) { const a = i / round * 6.283 - 1.571, R = r + k * gap; dots.push([W / 2 + Math.cos(a) * R, H / 2 + Math.sin(a) * R, gap * 0.95, ...rainbow((i / round + n * 0.2) % 1)]); }
             return dots;
         }
         // However the opening is left: night, and nothing of it still up.
@@ -1377,7 +1409,10 @@ void main() {
             hushSong();
         }
         function closed() {
-            leaveAddress();
+            // Its entry taken back, if it is still the one we are on; the homepage's own address once that has landed.
+            removeEventListener("popstate", onPop);
+            if (pushedEntry && history.state && history.state.xpShow) { addEventListener("popstate", () => leaveAddress(), { once: true }); history.back(); }
+            else leaveAddress();
             /* Whatever else the day has, as the window's X does (20 Dec 2026, the
                bug scan): come by /review2026 on Christmas Day, the message never
                opened on that visit once Start was pressed. */
@@ -1411,6 +1446,15 @@ void main() {
             e.preventDefault(); tab = tab < 0 && e.shiftKey ? can.length - 1 : (tab + (e.shiftKey ? -1 : 1) + can.length) % can.length; can[tab].focus();
         }
         document.body.classList.add("modal-open");
+        /* BACK CLOSES IT (21 Dec 2026, the owner's yes to idea 35), as
+           Fallin' Furni's window does: the show pushes an entry for the
+           phone's or the browser's Back to take away, rather than Back
+           leaving the page. Closed any other way, it takes the entry back
+           itself (closed, above), so the history is as it was. */
+        let pushedEntry = false;
+        if (!(history.state && history.state.xpShow)) { try { history.pushState(Object.assign({}, history.state, { xpShow: 1 }), ""); pushedEntry = true; } catch (e) { /* Back leaves the page, then */ } }
+        const onPop = () => { if (!done && !(history.state && history.state.xpShow)) finish(); };
+        addEventListener("popstate", onPop);
         /* Heard on an iPhone set to silent, as the music is: without it the
            countdown, before the music starts, was not (20 Dec 2026, the bug scan; Safari 16.4 on). */
         const session = navigator.audioSession, was = session && session.type;
@@ -1461,26 +1505,6 @@ void main() {
         [".....X...X.....", "...XXXXXXXXX...", ".XXXXXXXXXXXXX.", "XXX...XXX...XXX", "X.............X", "..............."],
         ["......X.X......", "....XXXXXXX....", "..XXXXXXXXXXX..", ".XXX..XXX..XXX.", "XX...........XX", "X.............X"]
     ];
-    // A sky lantern, drawn once: a paper body, narrower at its foot, lit from the flame inside it.
-    const lanternArt = () => skyArt.lantern || (skyArt.lantern = (() => {
-        const W = 40, H = 56, c = el("canvas"); c.width = W; c.height = H; const q = c.getContext("2d");
-        q.beginPath(); q.moveTo(5, 4); q.lineTo(35, 4); q.quadraticCurveTo(37, 4, 36.5, 8); q.lineTo(30, 47); q.lineTo(10, 47); q.lineTo(3.5, 8); q.quadraticCurveTo(3, 4, 5, 4); q.closePath();
-        const body = q.createLinearGradient(0, 4, 0, 47);
-        body.addColorStop(0, "#b4421c"); body.addColorStop(0.35, "#e9792c"); body.addColorStop(0.78, "#ffc062"); body.addColorStop(1, "#fff0b8");
-        q.fillStyle = body; q.fill();
-        // The flame's light through the paper, brightest low in the middle.
-        const lit = q.createRadialGradient(20, 40, 1, 20, 36, 22); lit.addColorStop(0, "rgba(255,250,215,0.95)"); lit.addColorStop(0.45, "rgba(255,214,120,0.45)"); lit.addColorStop(1, "rgba(255,170,70,0)");
-        q.save(); q.clip(); q.fillStyle = lit; q.fillRect(0, 0, W, H);
-        // Its ribs, faint.
-        q.strokeStyle = "rgba(120,40,10,0.28)"; q.lineWidth = 1;
-        for (const x of [13, 20, 27]) { q.beginPath(); q.moveTo(x + (x - 20) * 0.25, 4); q.lineTo(x - (x - 20) * 0.1, 47); q.stroke(); }
-        q.restore();
-        // The opening at its foot, and the flame.
-        q.fillStyle = "#7a2a10"; q.fillRect(10, 46, 20, 2);
-        const fl = q.createRadialGradient(20, 50, 0, 20, 50, 6); fl.addColorStop(0, "rgba(255,255,230,1)"); fl.addColorStop(0.5, "rgba(255,200,90,0.8)"); fl.addColorStop(1, "rgba(255,140,40,0)");
-        q.fillStyle = fl; q.fillRect(12, 43, 16, 13);
-        return c;
-    })());
     const SKY_ART = {
         /* Frostmere: three curtains of green, teal and violet, drifting and
            rippling across the top of the sky. Drawn small and spread out
@@ -1518,22 +1542,6 @@ void main() {
                     ctx.globalAlpha = L.a * 0.85; ctx.drawImage(glow, x - cell * 1.1, y - cell * 1.1, cell * 2.2, cell * 2.2);
                     ctx.globalAlpha = L.a; ctx.fillStyle = "rgb(255,236,210)"; ctx.fillRect(x - cell * 0.16, y - cell * 0.16, cell * 0.32, cell * 0.32);
                 } });
-            }
-        } },
-        /* The Alhambra: sky lanterns rising slowly, swaying, some near and
-           large, most far off, small and dim (21 Dec 2026, the second go). */
-        lanterns: { draw(ctx, L, w, h, dt) {
-            if (!L.own.list) L.own.list = Array.from({ length: w < 600 ? 12 : 22 }, () => { const z = Math.pow(Math.random(), 1.6); return { x: skyRnd(0.03, 0.97), y: skyRnd(0.1, 1.15), z, p: skyRnd(0, 6.28) }; }).sort((a, b) => a.z - b.z);
-            const art = lanternArt(), glow = glowOf("lanternglow", "255,165,70", [[0, 0.55], [0.35, 0.18], [1, 0]]), big = Math.min(1.3, Math.max(0.6, w / 1100));
-            for (const n of L.own.list) {
-                const size = (14 + 46 * n.z) * big, speed = 0.012 + 0.03 * n.z;
-                n.y -= speed * dt; if (n.y < -0.12) { n.y = 1.12; n.x = skyRnd(0.03, 0.97); }
-                const x = n.x * w + Math.sin(L.t * (0.35 + n.z * 0.3) + n.p) * (6 + 14 * n.z), y = n.y * h, tilt = Math.sin(L.t * 0.5 + n.p) * 0.06;
-                const fade = L.a * Math.min(1, (n.y + 0.1) * 4, (1.12 - n.y) * 4) * (0.45 + 0.55 * n.z), flick = 0.92 + 0.08 * Math.sin(L.t * 9 + n.p * 3);
-                ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = fade * 0.75 * flick;
-                ctx.drawImage(glow, x - size * 1.5, y - size * 1.2, size * 3, size * 3);
-                ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = fade * flick;
-                ctx.save(); ctx.translate(x, y); ctx.rotate(tilt); ctx.drawImage(art, -size * 0.36, -size * 0.5, size * 0.72, size); ctx.restore();
             }
         } }
     };
@@ -1640,8 +1648,8 @@ void main() {
         }
         /* THEMED SKIES (20 Dec 2026, the owner's yes to idea 5, "be prepared to
            revert"): behind a scene, a sky of its own. An aurora over Frostmere,
-           an orange moon and bats at Halloween, paper lanterns rising over the
-           Alhambra. (Liminal's flicker went on 21 Dec: narrow green searchlights instead, beams:.) Each fades in with
+           bats at Halloween. (21 Dec 2026, his notes: the moon,
+           the Alhambra's lanterns and Liminal's flicker went; Liminal has narrow green searchlights instead, beams:.) Each fades in with
            its scene and out with it; none flashes. The scene's cards say which
            (sky:, in REVIEW). To take them out, set SKIES to false. */
         const layers = {};          // name: { a: how much of it is up, to: where it is going, t: its own clock }
