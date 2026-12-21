@@ -684,7 +684,7 @@ void main() {
        keeps its own volume under them. Played through the fireworks' own sound,
        which the press on the button has already allowed. */
     const VOICES = {
-        "event sands-serpents": { src: sound("/assets/sounds/review-sands.m4a?v=1"), at: 0.6 },          // the owner's own clip (21 Dec 2026), the same hall under it
+        "event sands-serpents": { src: sound("/assets/sounds/review-sands.m4a?v=2"), at: 0.6 },          // the owner's own clip (21 Dec 2026), the same hall under it
         "event liminal-labyrinth-an-audio-experience": { src: sound("/assets/sounds/review-liminal.m4a?v=3"), at: 0.8 },
         "event quackface-escape-the-mask": { src: sound("/assets/sounds/review-quackface.m4a?v=3"), at: 0.5 }
     };
@@ -725,9 +725,42 @@ void main() {
         }
         return b;
     }
+    /* A PHONE'S SPEAKER (21 Dec 2026, the owner's, on an iPhone: "the
+       suspense intro audio (all of it) is much quieter than the main
+       soundtrack"). The heartbeat, the held E and the countdown's chord live
+       at 40-80Hz, under what a phone can play, so most of them was never
+       heard. On a touch screen, the part of them under 150Hz is also pushed
+       through a soft clip into its overtones, and those (200Hz-1.6kHz) are
+       laid in beside it: the ear hears the low note from them. A limiter
+       after, as the two together go over the top. Only those three sounds:
+       the voices stay as they are. Measured through a phone-like speaker
+       (all under 300Hz gone): the opening lines went from 29dB under the
+       drop to 9dB under, about level with the song's own quiet start, and
+       the countdown from 20dB to 6dB. */
+    function phoneLift(air, from, to) {
+        const lo = air.createBiquadFilter(); lo.type = "lowpass"; lo.frequency.value = 150;
+        const drive = air.createGain(); drive.gain.value = 5;
+        const clip = air.createWaveShaper(), n = 1024, curve = new Float32Array(n);
+        for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; curve[i] = Math.tanh(x * 3 + 0.3 * x * x); }          // the square term adds the even overtones
+        clip.curve = curve; clip.oversample = "4x";
+        const hi1 = air.createBiquadFilter(), hi2 = air.createBiquadFilter(), top = air.createBiquadFilter(), mix = air.createGain();
+        hi1.type = hi2.type = "highpass"; hi1.frequency.value = hi2.frequency.value = 190; top.type = "lowpass"; top.frequency.value = 1600;
+        mix.gain.value = 0.5;
+        from.connect(lo); lo.connect(drive); drive.connect(clip); clip.connect(hi1); hi1.connect(hi2); hi2.connect(top); top.connect(mix); mix.connect(to);
+    }
+    const smallSpeaker = () => { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
     function makeVoices(air, sources) {
-        const out = air.createGain(), clips = {}; let on = null, bed = null;
-        out.gain.value = 0; out.connect(air.destination);
+        const out = air.createGain(), pre = air.createGain(), deep = air.createGain(), clips = {}; let on = null, bed = null;
+        out.gain.value = 0; out.connect(air.destination); pre.connect(out);
+        let lifted = false;
+        if (smallSpeaker()) try {
+            const both = air.createGain(), stop = air.createDynamicsCompressor();
+            stop.threshold.value = -4; stop.knee.value = 2; stop.ratio.value = 20; stop.attack.value = 0.002; stop.release.value = 0.12;
+            const trim = air.createGain(); trim.gain.value = 0.82;          // the limiter adds a gain of its own
+            phoneLift(air, deep, both); deep.connect(both); both.connect(stop); stop.connect(trim); trim.connect(pre); lifted = true;
+        } catch (e) { /* plain, then */ }
+        if (!lifted) deep.connect(pre);
+        const DEEP = new Set(["heartbeat", "rumble", "countdown"]), into = (id) => (DEEP.has(id) ? deep : pre);
         for (const [id, src] of Object.entries(sources)) if (typeof src === "function") { try { clips[id] = src(air); } catch (e) { /* without it */ } } else fetch(src).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
             .then((b) => new Promise((ok, no) => air.decodeAudioData(b, ok, no))).then((b) => { clips[id] = b; }).catch(() => { /* the show without it */ });
         return {
@@ -735,7 +768,7 @@ void main() {
             say(id, v = 1) {
                 if (!clips[id] || air.state !== "running") return false;
                 this.hush();
-                const s = air.createBufferSource(), g = air.createGain(); g.gain.value = v; s.buffer = clips[id]; s.connect(g); g.connect(out); s.start(); on = { s, g };
+                const s = air.createBufferSource(), g = air.createGain(); g.gain.value = v; s.buffer = clips[id]; s.connect(g); g.connect(into(id)); s.start(); on = { s, g };
                 return true;
             },
             // One that loops under the others until let go, rising to v over the seconds given.
@@ -744,7 +777,7 @@ void main() {
                 this.unbed(0.3);
                 const s = air.createBufferSource(), g = air.createGain(), t = air.currentTime; s.buffer = clips[id]; s.loop = true;
                 g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * 0.6, t + 1.2); g.gain.linearRampToValueAtTime(v, t + Math.max(1.3, over || 0));
-                s.connect(g); g.connect(out); s.start(); bed = { s, g };
+                s.connect(g); g.connect(into(id)); s.start(); bed = { s, g };
             },
             unbed(over = 1.2) { if (!bed) return; const t = air.currentTime; bed.g.gain.cancelScheduledValues(t); bed.g.gain.setValueAtTime(bed.g.gain.value, t); bed.g.gain.linearRampToValueAtTime(0, t + over); try { bed.s.stop(t + over + 0.1); } catch (e) { /* over already */ } bed = null; },
             hush() { if (!on) return; on.g.gain.setTargetAtTime(0, air.currentTime, 0.15); try { on.s.stop(air.currentTime + 1); } catch (e) { /* over already */ } on = null; },
