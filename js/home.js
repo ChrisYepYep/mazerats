@@ -12547,7 +12547,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=8";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=6")).then(() => loadPuraScript("/js/xmas-popup.js?v=15")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=6")).then(() => loadPuraScript("/js/xmas-popup.js?v=16")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }

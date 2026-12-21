@@ -678,12 +678,13 @@ void main() {
         };
     }
     /* THE VOICES (19 Dec 2026, the owner's): a clip said over a part of the
-       show. Liminal Labyrinth's own narrator, and the trailer of Quackface:
+       show. Sands and Serpents' own clip, Liminal Labyrinth's own narrator, and the trailer of Quackface:
        Escape the Mask from 1:11. Each file is two layers, the voice clean and a
        huge hall of it underneath, so the words are still heard; the soundtrack
        keeps its own volume under them. Played through the fireworks' own sound,
        which the press on the button has already allowed. */
     const VOICES = {
+        "event sands-serpents": { src: sound("/assets/sounds/review-sands.m4a?v=1"), at: 0.6 },          // the owner's own clip (21 Dec 2026), the same hall under it
         "event liminal-labyrinth-an-audio-experience": { src: sound("/assets/sounds/review-liminal.m4a?v=3"), at: 0.8 },
         "event quackface-escape-the-mask": { src: sound("/assets/sounds/review-quackface.m4a?v=3"), at: 0.5 }
     };
