@@ -709,21 +709,18 @@ void main() {
         for (let i = 0; i < len; i++) d[i] = Math.tanh(d[i] * 2.2) * 0.74 * Math.min(1, (len - i) / (rate * 0.1));
         return b;
     }
-    /* And under it a low rumble that never stops (21 Dec 2026, the owner's:
-       "a longer sustain of the bass so it's constantly rumbling"): four
-       seconds that loop without a seam (every part of it turns a whole
-       number of times in four seconds), deep sines slowly swelling over a
-       dark noise. Played as the voices' bed, alongside the beats. */
+    /* And under it a held bass note (21 Dec 2026, the owner's: "a longer
+       sustain of the bass so it's constantly rumbling"; the first go was
+       mostly noise, and sounded like hiss): a low E, two voices a quarter of
+       a hertz apart so it slowly swells and ebbs, with a few soft overtones
+       for small speakers. No noise in it. Four seconds that loop without a
+       seam: every part turns a whole number of times in four seconds. */
     function rumble(air) {
         const rate = air.sampleRate, len = rate * 4, b = air.createBuffer(1, len, rate), d = b.getChannelData(0);
-        let lp = 0, lp2 = 0; const noise = new Float32Array(len + rate);
-        for (let i = 0; i < len + rate; i++) { lp += (Math.random() * 2 - 1 - lp) * 0.012; lp2 += (lp - lp2) * 0.03; noise[i] = lp2; }
         for (let i = 0; i < len; i++) {
-            const t = i / rate, k = 6.2832 * t;
-            // The noise's last second laid over its first, so its end runs into its start.
-            const fade = i < rate ? i / rate : 1, n = noise[i] * fade + (i < rate ? noise[len + i] * (1 - fade) : 0);
-            const v = (Math.sin(k * 41.25) + 0.6 * Math.sin(k * 55) * (0.7 + 0.3 * Math.sin(k * 0.5)) + 0.35 * Math.sin(k * 82.5)) * (0.78 + 0.22 * Math.sin(k * 0.25)) + n * 9;
-            d[i] = Math.tanh(v * 0.9) * 0.42;
+            const k = 6.2832 * i / rate; let v = 0;
+            for (let h = 1; h <= 5; h++) v += (Math.sin(k * 41.25 * h) + Math.sin(k * 41.5 * h + h)) * 0.5 / Math.pow(h, 1.6);
+            d[i] = Math.tanh(v * 0.75 * (0.82 + 0.18 * Math.sin(k * 0.5))) * 0.42;
         }
         return b;
     }
