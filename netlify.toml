@@ -178,7 +178,7 @@
 
 # Event albums past their time (11 Dec 2026): hourly, at 41 past. One whose
 # event ended sixty days ago loses its pictures; one started and never
-# finished goes after two hours. See netlify/functions/album-sweep.js.
+# finished goes once nothing has come for two hours. See netlify/functions/album-sweep.js.
 [functions."album-sweep"]
   schedule = "41 * * * *"
 

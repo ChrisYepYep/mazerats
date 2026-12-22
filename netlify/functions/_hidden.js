@@ -16,6 +16,7 @@
      whats-new.js        its notes and changes
      contributors.js     its credits
      dead-ends.js        its missing pieces
+     profiles.js         its host's Event Host badge
      event-entries.js    never the event an entry is for
      event-albums.js     a submission is shown without its name
      whats-new-discord   not posted

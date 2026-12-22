@@ -29,9 +29,11 @@
         if (tiny) return [DAYS[next.getDay()], clock(next).replace(" ", "").replace(/:\d\d[AP]M$/, m => m.slice(0, 3))];
         const today = new Date(now), tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1);
         const named = DAYS[next.getDay()], date = next.getDate() + " " + MONTHS[next.getMonth()];
+        /* TONIGHT only for an evening show, from 5pm; earlier the same day it is TODAY (20 Dec 2026, the owner's: a morning stream said TONIGHT) */
+        const tonight = next.getHours() >= 17 ? "TONIGHT" : "TODAY";
         /* the narrow stand's slip: three short lines, and no room for TOMORROW there, so the day's name */
-        if (room && room.rows >= 25) return sameDay(next, today) ? ["TONIGHT", clock(next)] : [named, date, clock(next)];
-        const day = sameDay(next, today) ? "TONIGHT" : sameDay(next, tomorrow) ? "TOMORROW" : named + " " + date;
+        if (room && room.rows >= 25) return sameDay(next, today) ? [tonight, clock(next)] : [named, date, clock(next)];
+        const day = sameDay(next, today) ? tonight : sameDay(next, tomorrow) ? "TOMORROW" : named + " " + date;
         return [day, clock(next)];
     }
     window.LeetShow = { lines, get feed() { return feed; } };

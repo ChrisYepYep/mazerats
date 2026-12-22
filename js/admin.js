@@ -1159,7 +1159,9 @@ document.addEventListener("DOMContentLoaded", () => {
         /* And a half-typed ban, or a player's edit not saved: resetAccountPanels empties those too. */
         const players = window.AdminPlayers && typeof window.AdminPlayers.isDirty === "function" ? window.AdminPlayers : null;
         const settingsDirty = () => !paletteAsked && (spotOrderChanged() || customSpotDirty() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty()) || !!(window.AdminFestive && window.AdminFestive.isDirty())
-            || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty() || oneMoreDirty());
+            || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty() || oneMoreDirty()
+            // And an Origins draft, and an event's entry times and results (22 Dec 2026, the bug scan).
+            || !!(window.AdminOrigins && window.AdminOrigins.isDirty()) || !!(window.AdminEntries && window.AdminEntries.isDirty()));
         let loggedOut = false;
         try {
             /* Round again if, once the awaits are back, something is open
@@ -3456,16 +3458,16 @@ document.addEventListener("DOMContentLoaded", () => {
        take it from there. guide-text.js stays a <script>: the maze list and
        the formatting bar use it too. */
     const PANEL_FILES = {
-        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=14"],
+        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=15"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=13", "js/admin-articles.js?v=19", "js/admin-whats-new.js?v=7"],
-        notifications: ["js/admin-notifications.js?v=2"],
+        whatsnew: ["js/article-text.js?v=13", "js/admin-articles.js?v=20", "js/admin-whats-new.js?v=7"],
+        notifications: ["js/admin-notifications.js?v=3"],
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
-        origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=5"],
+        origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=6"],
         // Image Hosting (16 Dec 2026): pictures at /i/<folder>/<name>, with folders.
-        hosting: ["js/admin-hosting.js?v=4"],
+        hosting: ["js/admin-hosting.js?v=5"],
         // EC Shop (22 Dec 2026): the product code password, changes and record.
-        ecshop: ["js/admin-ecshop.js?v=1"]
+        ecshop: ["js/admin-ecshop.js?v=2"]
     };
     // A section's files without opening it (12 Dec 2026: Controls' Recently added reads What's New's records).
     window.AdminLoadPanelFiles = name => (PANEL_FILES[name] ? loadFiles(PANEL_FILES[name]) : Promise.resolve());

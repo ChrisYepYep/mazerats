@@ -12,19 +12,21 @@
     const token = () => (typeof window.AdminToken === "function" && window.AdminToken()) || "";
     const when = v => { const d = new Date(v); return isNaN(d) ? "" : d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
 
-    let data = null, status = "", asked = 0;
+    let data = null, status = "", asked = 0, acting = 0;
 
     async function call(method, body, q) {
+        const tok = token();
         const res = await fetch(URL_ + (q || ""), {
-            method, headers: { "Content-Type": "application/json", "x-admin-token": token() },
+            method, headers: { "Content-Type": "application/json", "x-admin-token": tok },
             body: body ? JSON.stringify(body) : undefined
         });
         const d = await res.json().catch(() => ({}));
-        if (res.status === 401 && window.AdminLockOut) window.AdminLockOut();
+        if (res.status === 401 && tok === token() && window.AdminLockOut) window.AdminLockOut();
         if (!res.ok) throw new Error(d.error || "Request failed: " + res.status);
         return d;
     }
     async function load() {
+        if (acting) return;   // the change under way answers with the whole list
         const mine = ++asked;
         if (!data) app.innerHTML = '<p class="admin-empty">Loading…</p>';
         try {
@@ -52,8 +54,11 @@
             <span class="ih-text"><span class="ih-name">${title}</span><span class="ih-meta">${more ? more + " · " : ""}by ${who}${r.took ? ` · taken from ${esc(r.took)}` : ""}</span></span>
             <span class="es-when">${esc(when(r.at))}</span></div>`;
     }
-    function draw() {
+    // Redrawn with a password half typed kept, and the keyboard's place.
+    function draw(clearPass) {
         const d = data;
+        const box = app.querySelector("#es-pass"), typed = box && !clearPass ? box.value : "";
+        const at = document.activeElement, inside = !!at && app.contains(at), inBox = inside && at === box;
         app.innerHTML = `
             <form class="es-lock" id="es-form">
                 <p class="es-lock-now">${d.set
@@ -78,12 +83,24 @@
             <div class="ih-list">${d.log.length ? d.log.map(logRow).join("") : '<p class="ih-empty">Nothing yet.</p>'}</div>
             ${d.more ? '<button type="button" class="admin-action-pill es-older" data-older>Show older</button>' : ""}
             <p class="admin-hint">Names are what people typed, so they're only as good as their word. Wrong passwords are kept for 90 days, changes for good.</p>`;
+        const now = app.querySelector("#es-pass");
+        if (now && typed) now.value = typed;
+        if (inside) ((inBox && now) || panel.querySelector("#es-refresh")).focus({ preventScroll: true });
     }
     async function act(body, done, btn) {
+        if (acting) return;
+        const mine = acting = ++asked;
         if (btn) btn.disabled = true;
-        asked++;
-        try { data = await call("POST", body); status = done; } catch (e) { status = e.message; }
-        if (data) draw();
+        let ok = false;
+        try {
+            const d = await call("POST", body);
+            if (mine !== asked) return;   // logged out meanwhile
+            data = d; status = done; ok = true;
+        } catch (e) {
+            if (mine !== asked) return;
+            status = e.message;
+        } finally { if (acting === mine) acting = 0; }
+        if (data) draw(ok && body.action === "set-password");
     }
     const ask = (html, opts) => (typeof window.AdminConfirm === "function" ? window.AdminConfirm(html, opts) : Promise.resolve(false));
 
@@ -102,12 +119,12 @@
                 const d = await call("GET", null, "?before=" + encodeURIComponent(from.log[from.log.length - 1].at));
                 if (data !== from) return;
                 data.log.push(...d.log); data.more = d.more; status = "";
-            } catch (er) { status = er.message; }
+            } catch (er) { if (data !== from) return; status = er.message; }
             if (data) draw();
             return;
         }
         if (back) {
-            const row = data.edits.find(x => x.c === back.dataset.back);
+            const row = data && data.edits.find(x => x.c === back.dataset.back);
             if (!row || !(await ask(`Put <b>${esc(row.n || row.c)}</b> back to ${row.auto ? esc(row.auto) : "having no matched code"}?`))) return;
             act({ action: "put-back", id: row.c }, "Put back.", back);
         } else if (off) {
@@ -116,6 +133,6 @@
     });
     panel.querySelector("#es-refresh").addEventListener("click", load);
     window.AdminEcshopReload = load;
-    window.AdminEcshopReset = () => { asked++; data = null; status = ""; app.innerHTML = ""; };
+    window.AdminEcshopReset = () => { asked++; acting = 0; data = null; status = ""; app.innerHTML = ""; };
     load();
 })();

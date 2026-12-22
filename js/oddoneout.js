@@ -261,25 +261,30 @@
        and into the account's figures in memory too, so the card is right
        the moment the day ends — the filed day's answer then replaces them
        with the server's own count (wireResults). */
-    function bankDay() {
+    /* `late` ({ day, solved, scored }): an earlier day only now filed, whose
+       figures come from the server's answer (22 Dec 2026; see refreshDay). */
+    function bankDay(late) {
         // A practice run is not a day played: the real one, after the
         // launch cut, is the one the streak and totals count.
-        if (state && state.practice) return;
+        if (!late && state && state.practice) return;
+        const { day: forDay, solved, scored } = late ||
+            { day: day(), solved: state.picks.filter(p => p.right).length, scored: score() };
+        const of = late ? ROUNDS : dealt().length || ROUNDS;
         /* Once per day, and never a day older than the last one banked: a
            day banked from the server's record (refreshDay) can be the day
            before one already banked here, and counting it then would move
            lastDay backwards and restart the streak. ISO days compare as
            strings. */
         const count = s => {
-            if (!s || (s.lastDay && s.lastDay >= day())) return false;
-            s.streak = s.lastDay === window.Daily.dayBefore(day()) ? s.streak + 1 : 1;
+            if (!s || (s.lastDay && s.lastDay >= forDay)) return false;
+            s.streak = s.lastDay === window.Daily.dayBefore(forDay) ? s.streak + 1 : 1;
             // The best run and the day's square, for the streak strip (2 Nov 2026).
             s.best = Math.max(s.best || 0, s.streak);
             s.days += 1;
-            s.bestDay = Math.max(s.bestDay || 0, score());
-            s.points = (s.points || 0) + score();
-            s.lastDay = day();
-            if (window.Daily.noteRecent) window.Daily.noteRecent(s, day(), state.picks.filter(p => p.right).length, dealt().length || ROUNDS);
+            s.bestDay = Math.max(s.bestDay || 0, scored);
+            s.points = (s.points || 0) + scored;
+            s.lastDay = forDay;
+            if (window.Daily.noteRecent) window.Daily.noteRecent(s, forDay, solved, of);
             return true;
         };
         const fresh = count(localStats);
@@ -288,7 +293,7 @@
         shownStats();
         /* Said once per day finished (18 Nov 2026), for a skin that marks it:
            the GTA skin's "Mission passed" banner. Nothing else listens. */
-        if (fresh) try {
+        if (fresh && !late) try {
             document.dispatchEvent(new CustomEvent("mazerats:daily-done", { detail: {
                 game: "odd", solved: state.picks.filter(p => p.right).length, rounds: dealt().length || ROUNDS, points: score() } }));
         } catch (e) { /* an old browser: no banner */ }
@@ -1778,12 +1783,20 @@
            used to be replaced here by today's blank day and never sent
            again. The server still takes it for a while if its picks were
            recorded in time (LATE FILING in netlify/functions/daily-scores.js;
-           Daily.fileable says how long). Not awaited for its answer beyond
-           this: whatever it says, that day is over on this device. */
+           Daily.fileable says how long). Whatever it says, that day is over
+           on this device. A day one round short here goes too: the last pick
+           can have reached the server with its reply lost, and a Guest Rat's
+           streak, kept in this browser alone, needs it counted (22 Dec 2026,
+           the bug scan). A day really unfinished is refused. */
         const previous = ours(state) ? deal : null;
-        const owed = own.find(s => s.day !== reply.day && s.done && !s.posted);
+        const nearlyDone = s => s.done || (Array.isArray(s.picks) && s.picks.length >= ROUNDS - 1);
+        const owed = own.find(s => s.day !== reply.day && nearlyDone(s) && !s.posted && !s.practice);
         if (owed && signedIn() && window.Daily.fileable && window.Daily.fileable(owed.day)) {
-            await window.Daily.submit("odd", owed.day);
+            const sent = await window.Daily.submit("odd", owed.day);
+            const row = sent.body;
+            if (sent.ok && row && Number.isFinite(row.points) && Number.isFinite(row.solved)) {
+                bankDay({ day: owed.day, solved: row.solved, scored: row.points });
+            }
         }
 
         deal = { day: reply.day, rounds: reply.rounds };

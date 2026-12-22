@@ -103,7 +103,6 @@
 
     // ---------- state ----------
     let drafts = [];
-    let loaded = false;
     let editing = null;      // the draft in the editor
     let stored = null;       // as last saved (null: never saved)
     let snapshot = "";
@@ -132,21 +131,25 @@
         source: d.header.source, stamp: d.header.stamp, settings: d.header.settings
     });
     const isDirty = () => !!editing && (formState(editing) !== snapshot || headerDirty);
+    // What the header picture is drawn from.
+    const headerState = d => JSON.stringify([d.header.source, d.header.stamp, d.header.settings]);
 
     // ---------- the list ----------
     /* 16 Dec 2026 scan: a read still out when + New draft or Edit was pressed
        used to answer into the editor, renderList() wiping it and whatever was
        typed (or, failing, its error replacing it). The list is only drawn, and
        the Loading line only shown, while no draft is open. */
+    let reads = 0;
     async function load() {
+        const mine = ++reads;
         if (!editing) app.innerHTML = '<p class="admin-empty">Loading…</p>';
         try {
             const list = await call(URL_ + "?full=1", "GET");
+            if (mine !== reads) return;
             drafts = Array.isArray(list) ? list : [];
-            loaded = true;
             if (!editing) renderList();
         } catch (err) {
-            if (sessionGone(err) || editing) return;
+            if (mine !== reads || sessionGone(err) || editing) return;
             app.innerHTML = `<p class="admin-empty admin-form-error" role="alert">${esc(err.message)} <button type="button" class="admin-action-pill" data-od-retry>Try again</button></p>`;
             app.querySelector("[data-od-retry]").addEventListener("click", load);
         }
@@ -201,7 +204,7 @@
                 await call(`${URL_}?id=${encodeURIComponent(d.id)}`, "DELETE");
                 drafts = drafts.filter(x => x.id !== d.id);
                 cleanUp(picturesOf(d), new Set());
-                renderList();
+                if (!editing) renderList();   // one opened while the delete was out stays open
             } catch (err) {
                 if (!sessionGone(err)) tell(err.message);
             }
@@ -656,8 +659,17 @@
     function rerenderKeepingScroll() {
         const scroller = panel.closest(".admin-stage") || document.scrollingElement;
         const top = scroller ? scroller.scrollTop : 0;
+        // The box being typed in keeps its place too (a new draft's first save redraws).
+        const at = document.activeElement;
+        const was = at && app.contains(at) && at.dataset.f ? { f: at.dataset.f, a: at.selectionStart, b: at.selectionEnd, top: at.scrollTop } : null;
         renderEditor();
         drawHeader();
+        const box = was && $(`[data-f="${was.f}"]`);
+        if (box) {
+            box.focus({ preventScroll: true });
+            try { if (was.a != null) box.setSelectionRange(was.a, was.b); } catch (e) { /* not a text box */ }
+            box.scrollTop = was.top;
+        }
         if (scroller) scroller.scrollTop = top;
     }
 
@@ -857,6 +869,11 @@
         const mine = session;
         setStatus("Saving…");
         try {
+            /* What this save sends, taken now (22 Dec 2026 scan): the boxes stay
+               open while it is out, and what was typed meanwhile was counted
+               as saved, then dropped without a question on leaving. */
+            const sent = formState(editing), sentHeader = headerState(editing);
+            const d = JSON.parse(JSON.stringify(editing));
             if (headerDirty) {
                 if (editing.header.source) {
                     setStatus("Saving the header picture…");
@@ -868,28 +885,30 @@
                         window.AdminUpload(name, new File([hb], `${name}-header`, { type: "image/png" }), "origins"),
                         window.AdminUpload(name, new File([tb], `${name}-thumb`, { type: "image/png" }), "origins")
                     ]);
+                    if (mine !== session) return;
                     uploaded.add(hr.url); uploaded.add(tr.url);
-                    editing.header.image = hr.url;
-                    editing.header.thumb = tr.url;
+                    editing.header.image = d.header.image = hr.url;
+                    editing.header.thumb = d.header.thumb = tr.url;
                 } else {
-                    editing.header.image = "";
-                    editing.header.thumb = "";
+                    editing.header.image = d.header.image = "";
+                    editing.header.thumb = d.header.thumb = "";
                 }
             }
             const body = {
                 id: editing.id || undefined,
-                title: editing.title, category: editing.category, date: editing.date, summary: editing.summary,
-                body: editing.body, notes: editing.notes, status: editing.status, postedUrl: editing.postedUrl,
-                headerInBody: editing.headerInBody !== false,
-                header: { image: editing.header.image, thumb: editing.header.thumb, source: editing.header.source, stamp: editing.header.stamp, settings: editing.header.settings },
+                title: d.title, category: d.category, date: d.date, summary: d.summary,
+                body: d.body, notes: d.notes, status: d.status, postedUrl: d.postedUrl,
+                headerInBody: d.headerInBody !== false,
+                header: { image: d.header.image, thumb: d.header.thumb, source: d.header.source, stamp: d.header.stamp, settings: d.header.settings },
                 _baseRev: editing.id ? (stored ? stored.rev : undefined) : undefined
             };
             const saved = await call(URL_, editing.id ? "PUT" : "POST", body);
             if (mine !== session) return;
             // What this save no longer points at: the old header files, replaced pictures.
-            const keep = picturesOf(saved);
-            cleanUp(new Set([...picturesOf(stored), ...uploaded]), keep);
-            uploaded.clear();
+            // One added since this save set off is still wanted, and still unsaved.
+            const kept = picturesOf(saved), now = picturesOf(editing);
+            cleanUp(new Set([...picturesOf(stored), ...uploaded]), new Set([...kept, ...now]));
+            [...uploaded].forEach(u => { if (kept.has(u) || !now.has(u)) uploaded.delete(u); });
             const i = drafts.findIndex(x => x.id === saved.id);
             if (i === -1) drafts.unshift(saved); else drafts[i] = saved;
             drafts.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -899,10 +918,11 @@
             editing.rev = saved.rev;
             editing.previewKey = saved.previewKey;
             editing.updatedAt = saved.updatedAt;
-            headerDirty = false;
-            snapshot = formState(editing);
-            if (andClose) { renderList(); return; }
+            headerDirty = headerState(editing) !== sentHeader;
+            snapshot = sent;
+            if (andClose && !isDirty()) { renderList(); return; }
             if (wasNew) rerenderKeepingScroll(); else renderLink();
+            if (isDirty()) { setStatus("Saved, but not what you changed since. Press Save again for that."); return; }
             setStatus("Saved " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
         } catch (err) {
             if (sessionGone(err)) { setStatus("Sign in again, then press Save.", true); return; }
@@ -1032,17 +1052,18 @@
        signed in next, to save under their name. Closed without deleting its
        uploads (they were the last account's), and read afresh next showing. */
     window.AdminOrigins = {
+        isDirty,
         reset() {
             session++;
+            reads++;
             uploaded.clear();
             editing = null;
             stored = null;
             headerDirty = false;
             drafts = [];
             addBtn.hidden = false;
-            // The next showing reads again (the observer below), so the list
-            // goes now; a first read that failed keeps its Try again.
-            if (loaded) app.innerHTML = "";
+            // The next showing reads again (the observer below), so the list goes now.
+            app.innerHTML = "";
         }
     };
 
@@ -1059,7 +1080,8 @@
         applyRole();
     }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
     new MutationObserver(() => {
-        if (!panel.hidden && loaded && !editing) load();
+        // A first read refused by an expired session too, once signed in again (22 Dec 2026 scan).
+        if (!panel.hidden && !editing && token()) load();
         if (!panel.hidden && editing) sizeFrame();
     }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
 })();

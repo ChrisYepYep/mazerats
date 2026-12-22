@@ -111,14 +111,13 @@
         if (inQtyBox()) held.set(key, draw);
         else draw();
     }
-    document.addEventListener("focusout", () => {
-        if (held.size) setTimeout(() => {
-            if (inQtyBox()) return;
-            const draws = [...held.values()];
-            held.clear();
-            draws.forEach(draw => draw());
-        }, 400);
-    });
+    function drawHeld() {
+        if (inQtyBox()) return;
+        const draws = [...held.values()];
+        held.clear();
+        draws.forEach(draw => draw());
+    }
+    document.addEventListener("focusout", () => { if (held.size) setTimeout(drawHeld, 400); });
 
     // The browser's own words for a dropped connection or a cut-off answer ("Failed to fetch") are nobody's.
     const sayError = e => (e instanceof TypeError || e instanceof SyntaxError) ? "Couldn't load the furni list." : e.message;
@@ -144,6 +143,9 @@
         renderChips();
         applyFilters(false);
         renderCart();
+        // The open viewer follows too, so it never shows or copies an old code (22 Dec 2026).
+        const open = viewer.it && state.byClass.get(viewer.it.c);
+        if (open) { viewer.it = open; showCode(open); }
     }
 
     /* onBytes(received) is called as the body arrives, when given: the
@@ -273,14 +275,17 @@
 
     // The auto-update: quietly ask whether Origins' list has a newer copy.
     let polling = false, lastPoll = 0;
+    let codesAt = 0;       // the copy the codes on the page are from, when a save here brought them (takeCodes)
     async function poll(first) {
         if (polling || held.has("data") || !state.data || document.hidden || Date.now() - lastPoll < 60000) return;
         polling = true;
         lastPoll = Date.now();
         try {
             const next = await fetchData(state.data.checkedAt);
-            // A pull may have landed meanwhile: never swap in an older list.
-            if (next && !held.has("data") && next.checkedAt > state.data.checkedAt) whenFree("data", () => {
+            // A pull or a saved code may have landed meanwhile: never swap in an older list.
+            const newer = () => next.checkedAt > state.data.checkedAt && next.checkedAt >= codesAt;
+            if (next && !held.has("data") && newer()) whenFree("data", () => {
+                if (!newer()) return;
                 const before = state.data;
                 const had = new Set(before.items.map(i => i.c));
                 const added = next.items.filter(i => !had.has(i.c)).length;
@@ -304,7 +309,7 @@
         els.status.innerHTML =
             `<strong>${n.toLocaleString()}</strong> furni in Habbo Origins' list, ` +
             `${counts.r.toLocaleString()} released. Checked ${esc(fmtWhen(d.checkedAt))}` +
-            (d.builtAt !== d.checkedAt ? `, last changed ${esc(fmtWhen(d.builtAt))}` : "") + ". Updates itself." +
+            (fmtWhen(d.builtAt) !== fmtWhen(d.checkedAt) ? `, last changed ${esc(fmtWhen(d.builtAt))}` : "") + ". Updates itself." +
             (kept.length ? ` <span class="ec-warn">(${esc(kept.join(" and "))} couldn't be reached; using the last copy for ${kept.length > 1 ? "those" : "that"})</span>` : "");
     }
 
@@ -377,7 +382,7 @@
 
     function renderChips() {
         const items = state.data.items;
-        const counts = { popular: state.popular ? state.popular.size : 0, all: items.length, r: 0, new: 0, u: 0, t: 0 };
+        const counts = { popular: state.popular ? items.filter(it => state.popular.has(it.c)).length : 0, all: items.length, r: 0, new: 0, u: 0, t: 0 };
         items.forEach(it => { counts[it.s]++; if (isNew(it)) counts.new++; });
         put(els.chips, Object.entries(STATUS).map(([k, s]) =>
             (k === "popular" && !counts[k]) ? "" :
@@ -612,20 +617,22 @@
        Product codes and class names both work, so an old list can be pasted in
        to get its codes; a code can have spaces in it ("a2 heart"). */
     const known = s => state.byCode.get(s) || state.byClass.get(s);
+    const knownAny = s => known(s) || state.byCodeLower.get(s.toLowerCase()) || state.byLower.get(s.toLowerCase());
     function parsePasted(text) {
         const found = [], unknown = [], fixed = [], skipped = [];
         for (const raw of String(text).split(/\r?\n/)) {
             const line = raw.replace(/["\u201c\u201d]/g, "").replace(/[\s,;]+$/, "").trim();
             if (!line || /^(name_id|classname|product_?code)\s*,/i.test(line)) continue;
-            // "poster 51" alone is a code, not 51 posters.
-            const m = known(line) ? null : line.match(/^([^,;]+?)\s+(\d{1,3}(?:,\d{3})+)$/) ||
+            // "poster 51" alone is a code, not 51 posters; "poster 51,300" is 300 of it, not 51,300 of "poster".
+            const own = line.match(/^(.+?)\s*,\s*(\d+)$/);
+            const m = knownAny(line) ? null : own && knownAny(own[1]) ? own : line.match(/^([^,;]+?)\s+(\d{1,3}(?:,\d{3})+)$/) ||
                 line.match(/^(.+?)\s*[,;\t]\s*(\d{1,3}(?:,\d{3})+|\d+)$/) || line.match(/^(.+?)\s+(\d+)$/);
             const cls = (m ? m[1] : line).trim();
             const q = m ? clampQty(m[2].replace(/,/g, "")) : 1;
             if (!q) { skipped.push(line); continue; }
             let it = known(cls);
             if (!it) {
-                it = state.byCodeLower.get(cls.toLowerCase()) || state.byLower.get(cls.toLowerCase());
+                it = knownAny(cls);
                 if (it) fixed.push(`${cls} → ${it.pc || it.c}`);
             }
             if (it) found.push({ c: it.c, q });
@@ -864,7 +871,7 @@
     function showCode(it) {
         viewer.cls.textContent = it.pc || "No product code found";
         viewer.cls.disabled = !it.pc;
-        $("ec-v-code-edit").innerHTML = editBtn(it);
+        put($("ec-v-code-edit"), editBtn(it));
     }
     async function openViewer(c) {
         const it = state.byClass.get(c);
@@ -895,12 +902,12 @@
                 const res = await fetch(DATA + "?views=" + encodeURIComponent(c));
                 const body = res.ok ? await res.json() : null;
                 if (body && body.v) viewer.views.set(c, body.v);
-                if (viewer.it === it) {
+                if (viewer.it && viewer.it.c === c) {
                     viewer.v = (body && body.v) || null;
                     renderViewer();
                 }
             } catch (e) { /* the one picture we have still shows */ }
-            if (viewer.it === it && viewer.img.complete && viewer.img.naturalWidth) viewer.wait.hidden = true;
+            if (viewer.it && viewer.it.c === c && viewer.img.complete && viewer.img.naturalWidth) viewer.wait.hidden = true;
         }
     }
 
@@ -953,7 +960,8 @@
         el: $("ec-code"), form: $("ec-code-form"), title: $("ec-code-title"), what: $("ec-code-what"),
         lock: $("ec-code-lock"), name: $("ec-code-name"), pass: $("ec-code-pass"),
         edit: $("ec-code-edit"), input: $("ec-code-input"), maybe: $("ec-code-maybe"),
-        msg: $("ec-code-msg"), go: $("ec-code-go"), it: null, was: "", open: false, sureOf: "", busy: false
+        msg: $("ec-code-msg"), go: $("ec-code-go"), it: null, was: "", open: false, sureOf: "", busy: false,
+        turn: 0        // goes up as the box opens or shuts, so a late answer can tell it isn't its box any more
     };
     const coderSay = (msg, bad) => { coder.msg.textContent = msg; coder.msg.classList.toggle("is-bad", !!bad); };
     function coderStep(open) {
@@ -965,7 +973,7 @@
     function openCoder(c) {
         const it = state.byClass.get(c);
         if (!it) return;
-        Object.assign(coder, { it, was: it.pc || "", sureOf: "", busy: false });
+        Object.assign(coder, { it, was: it.pc || "", sureOf: "", busy: false, turn: coder.turn + 1 });
         coder.go.disabled = false;
         coder.title.textContent = (it.pc ? "Amend" : "Add") + " Product Code";
         coder.what.innerHTML = `<span class="ec-code-pic">${pic(it, "ec-img-sm")}</span><span><strong>${esc(nameOf(it))}</strong><span class="ec-code-now">Class ${esc(it.c)} · ${it.pc ? "code now: " + esc(it.pc) : "no code yet"}</span></span>`;
@@ -988,13 +996,17 @@
             if (Array.isArray(x[1])) it.pm = x[1]; else it.pc = x[1];
             if (x[2]) it.pe = 1;
         }
-        state.data.checkedAt = Math.max(state.data.checkedAt, res.checkedAt);
+        /* Only the codes came, not the furni: this page has that whole copy only
+           if the save was the one step since its own. Otherwise its own time
+           stays, so the next ask brings the rest (22 Dec 2026, the bug scan). */
+        codesAt = Math.max(codesAt, res.checkedAt);
+        if (res.checkedAt === state.data.checkedAt + 1) state.data.checkedAt = res.checkedAt;
         useData(state.data);
     }
     coder.form.addEventListener("submit", async e => {
         e.preventDefault();
         if (coder.busy) return;
-        const it = coder.it, code = coder.input.value.trim();
+        const it = coder.it, turn = coder.turn, code = coder.input.value.trim();
         const name = coder.name.value.trim();
         if (coder.open && !code) { coderSay("Type the product code.", true); coder.input.focus(); return; }
         coder.busy = coder.go.disabled = true;
@@ -1004,7 +1016,7 @@
         try {
             const r = await fetch(CODES, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
             const res = await r.json().catch(() => ({}));
-            if (coder.it !== it) {      // shut meanwhile: a save still counts
+            if (coder.turn !== turn) {      // shut meanwhile: a save still counts
                 if (res.saved && res.codes) takeCodes(res);
                 return;
             }
@@ -1026,12 +1038,11 @@
                 coder.el.close();
                 if (res.codes) takeCodes(res);
                 toast(res.later ? `Saved ${code}. It will show here within the hour.` : `Product code saved: ${code}`);
-                if (viewer.el.open && viewer.it === it) showCode(it);
             }
         } catch (err) {
-            if (coder.it === it) coderSay(err instanceof TypeError ? "Couldn't reach the site. Nothing was saved." : err.message, true);
+            if (coder.turn === turn) coderSay(err instanceof TypeError ? "Couldn't reach the site. Nothing was saved." : err.message, true);
         } finally {
-            if (coder.it === it || !coder.it) coder.busy = coder.go.disabled = false;
+            if (coder.turn === turn || !coder.it) coder.busy = coder.go.disabled = false;
         }
     });
     coder.input.addEventListener("input", () => {
@@ -1042,7 +1053,7 @@
         if (m) { coder.input.value = m.dataset.maybe; coder.input.dispatchEvent(new Event("input")); coder.input.focus(); }
     });
     coder.el.addEventListener("click", e => { if (e.target.closest("[data-code-close]")) coder.el.close(); });
-    coder.el.addEventListener("close", () => { coder.it = null; coder.pass.value = ""; });
+    coder.el.addEventListener("close", () => { coder.it = null; coder.turn++; coder.pass.value = ""; });
     document.addEventListener("click", e => {
         const b = e.target.closest && e.target.closest("[data-code-edit]");
         if (b) openCoder(b.dataset.codeEdit);
@@ -1101,6 +1112,7 @@
 
     // True when there is something to copy or save; says why when there isn't.
     function hasLines() {
+        drawHeld();        // an update waiting for the quantity box: its codes are the ones to copy
         if (els.csv.value) return true;
         toast(state.cart.length ? "Nothing on your list has a known product code." : "Your list is empty.");
         return false;

@@ -50,6 +50,7 @@ const { accountBans } = require("./_bans");
 const { SECURITY_HEADERS } = require("./_headers");
 const { figuresFor } = require("./player-profile");
 const { originsProfileFor, cachedOriginsProfiles, creatorMatcher, lookupOriginsName } = require("./habbo");
+const { NOT_HIDDEN } = require("./_hidden");
 const { mottoHit } = require("./player-nick");
 const { guessFor } = require("./_habbo-guess");
 const { petsOf } = require("./_pets");
@@ -483,7 +484,8 @@ async function profile(db, id, self) {
    the name as one whole entry in the list, ignoring case. Against the Habbo
    name OriginsBot vouched for, never a nickname or Discord name, for the
    reason onContributorsList gives. Any maze or event in the archive counts,
-   closed ones included: it is credit for having built it. A hallway is not a
+   closed ones included: it is credit for having built it. Not a hidden
+   event, while it is hidden (_hidden.js). A hallway is not a
    maze (4 Nov 2026, the owner's; isHallway in _daily.js), so being credited
    only on one earns nothing. Fails closed. */
 async function archiveCredits(db, habboName) {
@@ -491,7 +493,7 @@ async function archiveCredits(db, habboName) {
         const match = creatorMatcher(String(habboName).trim());
         const [room, ev] = await Promise.all([
             db.collection("rooms").findOne({ creator: match, tags: { $not: /^\s*hallway\s*$/i } }, { projection: { _id: 0, id: 1 } }),
-            db.collection("events").findOne({ host: match }, { projection: { _id: 0, id: 1 } })
+            db.collection("events").findOne({ host: match, ...NOT_HIDDEN }, { projection: { _id: 0, id: 1 } })
         ]);
         return { mazeOwner: !!room, eventHost: !!ev };
     } catch (e) {

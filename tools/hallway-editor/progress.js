@@ -25,11 +25,28 @@
     const listeners = new Set(), tell = () => { for (const f of listeners) { try { f(state); } catch (e) { console.error(e); } } };
     /* what another tab finds shows here too, as a guest (signed in, the account has it) */
     if (typeof addEventListener === "function") addEventListener("storage", e => { if (e.key !== KEY || !e.newValue || signedIn) return; const was = JSON.stringify(state); state = merge(state, readLocal()); if (JSON.stringify(state) !== was) tell(); });
+    /* WHO'S HERE CAN CHANGE WHILE THE HALLWAY IS OPEN (22 Dec 2026 scan): the header's Sign out, in this tab or another, or a session that
+       ran out. The page went on as the account: its saves were refused over and over, nothing found after that was kept anywhere, and if
+       somebody else then signed in, the next save put the first account's shelf and scraps on theirs. Now the account's progress leaves
+       the page and it's a guest's, with what the browser has. `who` is the account's public id, as the server says it with each answer;
+       `gen` goes up at each change, so an answer still on its way for the old account is dropped. */
+    let who = null, gen = 0;
+    function leaveAccount() {
+        if (!signedIn) return; gen++; signedIn = false; who = null; ready = null; fresh = null;
+        clearTimeout(catchTimer); clearTimeout(retryTimer); owed = false; retries = 0; idle = 0;
+        state = readLocal(); tell();
+    }
+    /* an answer for a different account than the one the page holds: that one's, from the start */
+    function otherAccount(v) { if (!signedIn || !v || !v.who || !who || v.who === who) return false; leaveAccount(); signedIn = true; who = v.who; state = merge(blank(), v); tell(); return true; }
     async function post(part) {
+        const asked = gen;
         const adminHeader = () => { try { const t = localStorage.getItem("mazerats_admin_token"); return t ? { "x-admin-token": t } : {}; } catch (e) { return {}; } };      // an admin walking it before it opens still saves (10 Nov scan, server finding 7)
         const r = await fetch(FN, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json", ...adminHeader() }, body: JSON.stringify(part) });
+        if (asked !== gen) throw new Error("hallway progress: signed out since");
+        if (r.status === 401) leaveAccount();
         if (!r.ok) throw new Error("hallway progress: " + r.status);
-        return r.json();
+        const v = await r.json(); if (asked !== gen || otherAccount(v)) throw new Error("hallway progress: another account since");
+        return v;
     }
     /* who's here: 401 is a guest, and anything else going wrong leaves what's in the browser, untouched */
     /* (16 Dec 2026 scan) A dropped answer or a 5xx is asked again after 5, 15 and 45 s: since 16 Dec the server says 401 to a guest before it
@@ -46,7 +63,7 @@
             let online; try { online = await r.json(); } catch (e) { if (unsure) loadAgain(); return state; }
             setClock(online);
             if (!r.ok) { if (unsure) loadAgain(); return state; }
-            signedIn = true;
+            signedIn = true; who = online.who || null;
             /* the lift key isn't carried over from a guest's browser (29 Nov 2026, his: they find it again): the server only takes it from the
                spot it lies on now, so a carried one was refused and then lost on the next visit, kept for this one only. Signed in, it's the account's */
             const had = { ...state, key: false }, both = merge(online, had);
@@ -99,6 +116,7 @@
        the next save, and when the tab comes back into view. */
     let owed = false, retryTimer = 0, retries = 0;
     function unsaved() {
+        if (!signedIn) return;      // signed out since: not the next person's to send
         owed = true; clearTimeout(retryTimer); if (retries >= 6) return;
         retryTimer = setTimeout(() => { retryTimer = 0; if (owed) { retries++; flush(); } }, Math.min(120000, 10000 * 2 ** retries));
     }
@@ -132,9 +150,15 @@
     let fresh = null;
     function refresh() {
         if (!signedIn) return Promise.resolve(state); if (fresh) return fresh;
-        fresh = Promise.race([(async () => { try { const r = await fetch(FN, { credentials: "same-origin", headers: { Accept: "application/json" } }); if (!r.ok) return state; const v = await r.json(); setClock(v); state = merge(state, v); tell(); } catch (e) { /* what's here will do */ } return state; })(), new Promise(res => setTimeout(() => res(state), 4000))]).finally(() => { fresh = null; });
-        return fresh;
+        const asked = gen, mine = fresh = Promise.race([(async () => { try { const r = await fetch(FN, { credentials: "same-origin", headers: { Accept: "application/json" } }); if (asked !== gen) return state; if (r.status === 401) leaveAccount(); if (!r.ok) return state; const v = await r.json(); if (asked !== gen) return state; setClock(v); if (otherAccount(v)) return state; state = merge(state, v); tell(); } catch (e) { /* what's here will do */ } return state; })(), new Promise(res => setTimeout(() => res(state), 4000))]).finally(() => { if (fresh === mine) fresh = null; });
+        return mine;
     }
-    if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (!document.hidden && signedIn) { if (owed) { retries = 0; flush(); } refresh(); } });
+    if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (!document.hidden && signedIn) refresh().then(() => { if (signedIn && owed) { retries = 0; flush(); } }); });      // who's here first, then what's owed (22 Dec 2026 scan)
+    /* js/account.js says so to every tab when somebody signs out or the account changes, this page among them (22 Dec 2026 scan) */
+    const heard = () => { if (signedIn) { fresh = null; refresh(); } };      // asked now, not an answer from before it
+    try {
+        if (typeof BroadcastChannel === "function") new BroadcastChannel("mazerats-account").onmessage = e => { if (e && e.data && (e.data.type === "signout" || e.data.type === "change")) heard(); };
+        else if (typeof addEventListener === "function") addEventListener("storage", e => { if (e.key === "mazerats_signed_out" || e.key === "mazerats_account_who") heard(); });
+    } catch (e) { /* the next save finds out */ }
     window.HallwayProgress = { load, save, takeKey, refresh, get clockOffset() { return clockOffset; }, get: () => state, get signedIn() { return signedIn; }, onChange(f) { listeners.add(f); return () => listeners.delete(f); }, _merge: merge, _blank: blank };
 })();

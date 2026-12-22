@@ -6,7 +6,8 @@
 
    GET   { scraps: [id, ...], key: bool, lost: { day, streak, shelf: [...], points, best, missed, coins: { class: n }, told }, hunts: { id: { found: [...], done } }, now }
          now: the server's Date.now(), for the lift key's clock (29 Nov 2026). A POST answers the same, plus keyRefused: true when it
-         claimed the key and the spot or time was wrong.
+         claimed the key and the spot or time was wrong. Both also say `who`, the player's own public id (22 Dec 2026), so a page left
+         open while somebody else signs in can tell the account has changed.
    POST  the same shape, or any part of it. It only ever adds: scraps and found
          clues are added to, the key can't be lost, a hunt can't be un-finished,
          and an older Lost Property day can't overwrite a newer one. So two
@@ -45,6 +46,7 @@ const { playerFrom, sessionRevoked } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 const { writeRefusal } = require("./_bans");
 const { publishedMap } = require("./_hallway-map");
+const { publicIdOf } = require("./_publicid");
 /* the lift key's clock (29 Nov 2026): the page's own file, so the two can't disagree on where the key is */
 const { keyThereAt } = require("../../tools/hallway-editor/live-key.js");
 
@@ -258,11 +260,12 @@ async function handler(event) {
     }
     if (sessionRevoked(player, row)) return json(401, { error: "Not signed in" });
 
+    let who = ""; try { who = publicIdOf(player.id) || ""; } catch (e) { /* the page goes without */ }
     const col = db.collection(COLLECTION);
     if (event.httpMethod === "GET") {
         try {
             /* `now`: the server's clock (29 Nov launch scan), so the page puts the lift key where this file checks for it, whatever the device's clock says */
-            return json(200, { ...view(await col.findOne({ playerId: player.id }, { projection: { _id: 0 } })), now: Date.now() });
+            return json(200, { ...view(await col.findOne({ playerId: player.id }, { projection: { _id: 0 } })), now: Date.now(), ...(who ? { who } : {}) });
         } catch (e) {
             console.error("hallway-progress: read failed", e);
             return json(500, { error: "Couldn't read your progress" });
@@ -306,7 +309,7 @@ async function handler(event) {
             const set = { ...next, rev: rev + 1, updatedAt: new Date().toISOString() };
             try {
                 const r = await col.updateOne(doc ? { playerId: player.id, rev } : { playerId: player.id, rev: { $exists: false } }, { $set: set }, { upsert: !doc });
-                if (r.matchedCount || r.upsertedCount) return json(200, { ...view(next), now: Date.now(), ...(keyRefused ? { keyRefused: true } : {}) });
+                if (r.matchedCount || r.upsertedCount) return json(200, { ...view(next), now: Date.now(), ...(who ? { who } : {}), ...(keyRefused ? { keyRefused: true } : {}) });
             } catch (e) {
                 if (!(e && e.code === 11000)) throw e;
             }

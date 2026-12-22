@@ -133,9 +133,13 @@ async function save(db, event, body, name) {
 
     const at = new Date();
     try {
-        await edits.updateOne({ _id: it.c }, { $set: { code, at, by: name } }, { upsert: true });
+        // Only over the code read above, so two changes to one furni at once don't both go in.
+        const put = mine
+            ? await edits.updateOne({ _id: it.c, code: mine.code }, { $set: { code, at, by: name } })
+            : await edits.insertOne({ _id: it.c, code, at, by: name });
+        if (mine && !put.matchedCount) return json(409, { error: "Its code was changed just now. Reload the page to see it." });
     } catch (e) {
-        if (e && e.code === 11000) return json(409, { error: "Another furni was given that code just now." });
+        if (e && e.code === 11000) return json(409, { error: "This furni was changed, or another was given that code, just now. Reload the page to see it." });
         throw e;
     }
     await log(db, event, { type: from ? "amend" : "add", c: it.c, n: it.n || "", from, to: code, by: name, ...(other ? { took: other.c } : {}) });
@@ -219,8 +223,10 @@ exports.handler = async (event) => {
             if (!row) return json(404, { error: "That code has been put back already." });
             const state = await loadOrWarm().catch(() => null);
             const it = state && state.items.find(i => i.c === row._id);
-            const a = autoOf(state)[row._id];
-            await log(db, event, { type: "put-back", c: row._id, n: (it && it.n) || "", from: row.code, to: typeof a === "string" ? a : "", by: usernameFromToken(event), admin: true });
+            const was = autoOf(state)[row._id];
+            // Not when another furni has since been given it by hand: this one is then left with none.
+            const a = typeof was === "string" && !(await db.collection(EDITS).findOne({ code: was })) ? was : "";
+            await log(db, event, { type: "put-back", c: row._id, n: (it && it.n) || "", from: row.code, to: a, by: usernameFromToken(event), admin: true });
             await applyCodesNow().catch(e => console.warn("ecshop-codes: put back, but the list couldn't be redrawn -", e.message));
             return json(200, { ...(await warren(db)), owner: await isOwner(event) });
         }

@@ -356,13 +356,14 @@
            not sent under the next one's token. */
         if (mine !== sessionNo || busy) return;
         busy = true;
+        const sent = draft;
         renderCompose();
         say("Sending…");
         try {
             await Api.sendNotification(token(), Object.assign({ text, audience, to: audience === "players" ? chosen.map(c => c.id) : [] },
                 audience === "all" ? { activeDays: opt.days, who: opt.who, quiet: opt.quiet, ...(startAt ? { startAt } : {}) } : {}));
             if (mine !== sessionNo) return;
-            draft = "";
+            if (draft === sent) draft = "";   // the next one, begun while this was going, stays (22 Dec 2026 scan)
             chosen = [];
             results = [];
             optBase = Object.assign({}, opt);

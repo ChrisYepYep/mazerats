@@ -47,4 +47,7 @@ function applyEdits(items, auto, edits) {
     }
 }
 
-module.exports = { EDITS, readEdits, autoOf, snapshot, editsOn, applyEdits };
+// Whether the items leave out a hand-made code, or carry one since changed or put back.
+const behind = (items, edits) => items.some(i => (edits.get(i.c) || "") !== (i.pe ? i.pc : ""));
+
+module.exports = { EDITS, readEdits, autoOf, snapshot, editsOn, applyEdits, behind };

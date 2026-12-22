@@ -3,6 +3,8 @@
    finding 4). Nothing here reaches the real database. node tools/test-hallway-progress-client.js */
 const Module = require("module"), path = require("path"), fs = require("fs"), vm = require("vm"), assert = require("assert");
 let clock = Date.UTC(2026, 10, 9, 12); const realNow = Date.now; Date.now = () => clock;
+process.env.SESSION_SECRET = "test only";      // the public ids are keyed on it
+let who = "p1";      // whose session the browser holds: null once signed out
 const docs = new Map(), MAP = { levels: [{ id: "g", k: 0 }], hunts: [{ id: "keys", clues: [{}, {}, {}] }] };
 const col = {
     async countDocuments(q) { const k = Object.keys(q)[0].split(".")[1]; let n = 0; for (const d of docs.values()) if (d.hunts && d.hunts[k] && d.hunts[k].done) n++; return n; },
@@ -12,7 +14,7 @@ const col = {
 };
 const fakes = {
     "./_db": { getDb: async () => ({ collection: n => n === "players" ? { findOne: async () => ({}) } : n === "settings" ? { findOne: async () => ({ hallwayState: "live" }) } : col }), ensureUniqueIndex: async () => {} },
-    "./_player": { playerFrom: () => ({ id: "p1" }), sessionRevoked: () => false },
+    "./_player": { playerFrom: () => who && { id: who }, sessionRevoked: () => false },
     "./_bans": { writeRefusal: async () => null },
     "./_hallway-map": { publishedMap: async () => MAP },
     "./_errors": { withErrorReporting: (n, f) => f },
@@ -95,5 +97,29 @@ const runTimers = async () => { const due = timers.filter(t => t.f && t.at <= cl
     const g2 = { ...win, fetch: guestFetch, localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
     g2.window = g2; vm.createContext(g2); vm.runInContext(fs.readFileSync(path.join(__dirname, "hallway-editor", "progress.js"), "utf8"), g2);
     await g2.HallwayProgress.load(); clock += 100000; await runTimers(); assert.equal(gets, 1, "a guest is asked once");
+    /* (22 Dec scan) signed out from the header with the Hallway still open: the account's progress leaves the page, what's found next is a
+       guest's and kept in the browser, and none of the account's goes with it, nor into the next account to sign in */
+    const page = () => { const store = new Map(), chans = [];
+        class BroadcastChannel { constructor(n) { this.name = n; chans.push(this); } }
+        const doc = { hidden: false, on: null, addEventListener(t, f) { if (t === "visibilitychange") this.on = f; } };
+        const w = { ...win, fetch, BroadcastChannel, document: doc, addEventListener() {}, localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) } };
+        w.window = w; vm.createContext(w); vm.runInContext(fs.readFileSync(path.join(__dirname, "hallway-editor", "progress.js"), "utf8"), w);
+        return { P: w.HallwayProgress, store, doc, say: async type => { for (const c of chans) if (c.name === "mazerats-account" && c.onmessage) c.onmessage({ data: { type } }); for (let i = 0; i < 20; i++) await settle(); } }; };
+    const wait = async () => { for (let i = 0; i < 20; i++) await settle(); };
+    who = "ann"; docs.set("ann", { playerId: "ann", rev: 1, scraps: ["a1"], key: true, lost: { day: "2026-11-08", streak: 3, shelf: ["duck"], points: 900, best: 400 }, hunts: {} });
+    const out = page(); await out.P.load(); await wait(); assert.ok(out.P.signedIn && out.P.get().key, "ann's in the Hallway");
+    await out.say("change"); assert.ok(out.P.signedIn && out.P.get().scraps.includes("a1"), "a message that changes nothing about who's here changes nothing");
+    who = null; await out.say("signout");
+    assert.equal(out.P.signedIn, false, "signed out: a guest now"); assert.deepStrictEqual([...out.P.get().scraps, ...out.P.get().lost.shelf, out.P.get().key], [false], "and nothing of ann's is left on the page");
+    out.P.save({ scraps: ["g5"] }); assert.deepStrictEqual(JSON.parse(out.store.get("hallway-progress")).scraps, ["g5"], "what's found next is kept in the browser, and only that");
+    /* no message (a session ended elsewhere): the first refused save says so */
+    who = "ann"; const late2 = page(); await late2.P.load(); await wait(); who = null; late2.P.save({ scraps: ["a1", "a2"] }); await wait();
+    assert.equal(late2.P.signedIn, false, "a 401 to a save is being signed out"); n2 = posts; clock += 200000; await runTimers(); assert.equal(posts, n2, "and it isn't sent again and again");
+    /* the tab slept through a sign-out and another sign-in: coming back, it's the new account's, with nothing of the old one's */
+    who = "ann"; const slept = page(); await slept.P.load(); await wait(); failPosts = true; slept.P.save({ scraps: ["a1", "a3"] }); await wait(); failPosts = false;
+    who = "bob"; docs.set("bob", { playerId: "bob", rev: 1, scraps: ["b1"], hunts: {} }); slept.doc.on(); await wait(); clock += 200000; await runTimers();
+    assert.deepStrictEqual([...slept.P.get().scraps], ["b1"], "bob sees his own"); assert.ok(!slept.P.get().key, "not ann's key");
+    slept.P.save({ scraps: ["b1", "b2"], lost: { ...slept.P.get().lost, day: "2026-11-09" } }); await wait();
+    assert.deepStrictEqual(docs.get("bob").scraps, ["b1", "b2"], "ann's unsent scrap never reaches bob"); assert.deepStrictEqual(docs.get("bob").lost.shelf, [], "nor her shelf");
     Date.now = realNow; console.log("hallway progress (page): all good");
 })().catch(e => { console.error(e); process.exit(1); });

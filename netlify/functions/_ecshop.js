@@ -32,7 +32,7 @@
 
 const { blobStore } = require("./_blobs.js");
 const { parseProducts, giveCodes } = require("./_ecshop-codes.js");
-const { readEdits, autoOf, snapshot, editsOn, applyEdits } = require("./_ecshop-edits.js");
+const { readEdits, autoOf, snapshot, editsOn, applyEdits, behind } = require("./_ecshop-edits.js");
 
 const TEXTS = "https://origins-gamedata.habbo.com/external_texts/1";
 const FURNIDATA = "https://origins.habbo.com/gamedata/furnidata_json/1";
@@ -389,6 +389,11 @@ async function refresh(opts) {
     if (store) {
         await store.setJSON(KEY, next);
         warm = next;
+        // A hand-made code saved between the build's read of them and this write.
+        if (next.sources.products) {
+            const edits = await readEdits().catch(() => null);
+            if (edits && behind(next.items, edits)) return applyCodesNow().catch(() => next);
+        }
     }
     return next;
 }
@@ -396,17 +401,23 @@ async function refresh(opts) {
 /* A hand-made code saved or undone (ecshop-codes.js): put on the stored list
    now rather than at the next hour. checkedAt moves by a millisecond, as open
    pages take a copy whose checkedAt is newer and the list itself wasn't
-   re-read. A copy with no codes yet is built afresh, edits and all. */
+   re-read. A copy with no codes yet is built afresh, edits and all.
+   The codes are read again after the write: with two saves at once, the slower
+   one's list could otherwise leave out the other's code until the next hour. */
 async function applyCodesNow() {
     const store = openStore();
-    const state = await loadFrom(store);
-    if (!state || !(state.sources && state.sources.products)) return refresh({ timeoutMs: 7000 });
-    const auto = autoOf(state);
-    applyEdits(state.items, auto, await readEdits());
-    state.autoCodes = auto;
-    state.checkedAt += 1;
-    if (store) await store.setJSON(KEY, state);
-    return state;
+    let edits = await readEdits();
+    for (let go = 1; ; go++) {
+        const state = await loadFrom(store);
+        if (!state || !(state.sources && state.sources.products)) return refresh({ timeoutMs: 7000 });
+        const auto = autoOf(state);
+        applyEdits(state.items, auto, edits);
+        state.autoCodes = auto;
+        state.checkedAt += 1;
+        if (store) await store.setJSON(KEY, state);
+        edits = await readEdits();
+        if (go === 4 || !behind(state.items, edits)) return state;
+    }
 }
 
 /* Every code Habbo publishes, to catch a mistyped one; remembered an hour per

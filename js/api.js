@@ -272,6 +272,9 @@ const Api = {
         if (typeof AbortController === "undefined") return fetch(url, opts);
         const controller = new AbortController();
         setTimeout(() => controller.abort(), ms || this._TIMEOUT_READ);
+        /* Read here, not in the closures below (22 Dec 2026, the bug scan): the timer
+           holds those until it fires, and every sent picture was held with them. */
+        const reading = String((opts && opts.method) || "GET").toUpperCase() === "GET";
         const mapAbort = e => {
             if (e && e.name === "AbortError") throw this._timeoutError();
             throw e;
@@ -287,8 +290,7 @@ const Api = {
            fails after the headers is left as it was. */
         const mapNetwork = e => {
             if (e && e.name === "TypeError") {
-                const method = String((opts && opts.method) || "GET").toUpperCase();
-                const err = new Error(method === "GET"
+                const err = new Error(reading
                     ? "That couldn't be reached. Check your connection and try again."
                     : "That didn't send. Check your connection and try again.");
                 err.network = true;

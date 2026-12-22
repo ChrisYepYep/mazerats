@@ -21,7 +21,7 @@
 
    An event that closes while an album is on its way still takes it: it was
    open when the sending started. A draft never finished is deleted, pictures
-   and all, once it is two hours old (album-sweep.js).
+   and all, once nothing has come for two hours (album-sweep.js).
 
    SEEING
    GET ?mine=1      The signed-in player's own albums, newest first.
@@ -47,6 +47,9 @@ const json = (statusCode, data) => ({
 
 const SMALL_MAX = 120 * 1024;
 const DRAFT_MS = 2 * 60 * 60 * 1000;
+// Counted from its last picture (22 Dec 2026, the bug scan): a slow send was
+// dropped while still arriving. This is the most from its start.
+const DRAFT_LONGEST_MS = 12 * 60 * 60 * 1000;
 // Albums one sender, and one network, may have on the way at once.
 const DRAFTS_MINE = 4;
 const DRAFTS_NET = 12;
@@ -213,8 +216,10 @@ async function draftOf(db, body) {
        finished, as it ran lost them after the entry had its link. A minute
        short of that, the send starts again (the console does so by itself);
        a finished one still answers with its link. */
-    const age = Date.now() - new Date(draft.createdAt).getTime();
-    if (!draft.done && !(age < DRAFT_MS - 60 * 1000)) return null;
+    const now = Date.now();
+    const quiet = now - new Date(draft.touchedAt || draft.createdAt).getTime();
+    const age = now - new Date(draft.createdAt).getTime();
+    if (!draft.done && !(quiet < DRAFT_MS - 60 * 1000 && age < DRAFT_LONGEST_MS - 60 * 1000)) return null;
     return draft;
 }
 
@@ -251,7 +256,7 @@ async function picture(event, db, body) {
        out again, while only its growth was counted, so one slot could be sent
        over and over for free. The console itself tries a picture 3 times. */
     const sends = draft.pictures && draft.pictures[n] ? (Number(draft.pictures[n].sends) || 1) : 0;
-    if (sends >= MAX_SENDS) return json(429, { error: `Picture ${n} has been sent too many times. Start the submission again.`, n });
+    if (sends >= MAX_SENDS) return json(429, { error: `Picture ${n} has been sent too many times. Start the submission again.`, n, restart: true });
     const charge = Math.max(0, clean.length - before);
     const quota = charge ? await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, charge, quotaFor(draft)) : () => Promise.resolve();
     if (typeof quota !== "function") {
@@ -457,3 +462,4 @@ exports.handler = async (event) => {
    _errors.js. Last, so it wraps the handler as finally defined above. */
 exports.handler = require("./_errors").withErrorReporting("event-albums", exports.handler);
 exports.DRAFT_MS = DRAFT_MS;
+exports.DRAFT_LONGEST_MS = DRAFT_LONGEST_MS;

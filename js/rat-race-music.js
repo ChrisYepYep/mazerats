@@ -1913,26 +1913,34 @@
 
     /* A browser starts no sound until the page has been clicked or a key
        pressed; a context made before that waits for the first press
-       anywhere on the page and starts then. */
+       anywhere on the page and starts then. A finger's pointerdown is not
+       a press a phone lets start sound, its pointerup and touchend are, so
+       those are listened for too, until the context is running (22 Dec
+       2026, as js/pura-music.js). */
+    const WAKE_ON = ["pointerdown", "pointerup", "touchend", "keydown"];
     let waiting = false, hushed = false;   // (hushed: see HUSHED)
+    let wokenAt = 0;   // (`pauses` at the last wake: paused since, a press wakes nothing)
     function wake() {
         if (hushed) return;
         // (31 Oct 2026) a pause's suspend still on its way: woken once it lands, unless paused again since (see pause)
         if (suspending) { const n = pauses; suspending.then(() => { if (n === pauses) wake(); }); return; }
         if (!ctx || ctx.state === "running" || ctx.state === "closed") return;
+        wokenAt = pauses;
         try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* not yet */ }
         if (waiting || typeof document === "undefined") return;
         waiting = true;
-        const go = () => {
+        const done = () => {
             waiting = false;
-            document.removeEventListener("pointerdown", go, true);
-            document.removeEventListener("keydown", go, true);
-            if (ctx && playing && !hushed && ctx.state !== "running" && ctx.state !== "closed") {
-                try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* still not */ }
-            }
+            WAKE_ON.forEach(ev => document.removeEventListener(ev, go, true));
         };
-        document.addEventListener("pointerdown", go, true);
-        document.addEventListener("keydown", go, true);
+        const go = () => {
+            if (!ctx || !playing || hushed || wokenAt !== pauses || ctx.state === "running" || ctx.state === "closed") { done(); return; }
+            try {
+                const p = ctx.resume();
+                if (p && p.then) p.then(() => { if (ctx && ctx.state === "running") done(); }, () => {});
+            } catch (e) { /* still not */ }
+        };
+        WAKE_ON.forEach(ev => document.addEventListener(ev, go, true));
     }
 
     function stop() {

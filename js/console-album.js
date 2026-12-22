@@ -43,6 +43,9 @@
     // ------------------------------------------------------- choosing them
 
     async function makeSmall(file) {
+        // By its first bytes, as the server does: a WebP named .png is said now, not mid-send.
+        const b = new Uint8Array(await new Response(file.slice(0, 4)).arrayBuffer());
+        if (!(b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) && !(b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)) throw new Error("Not a PNG or JPG.");
         const url = URL.createObjectURL(file);
         try {
             const img = new Image();
@@ -148,7 +151,7 @@
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             credentials: "same-origin",
             body: payload
-        }, Api.uploadTimeout(payload.length));
+        }, Api.uploadTimeout(payload.length * AT_ONCE));     // they share the connection
         const data = await Api._body(res, {});
         if (res.ok) return data;
         const err = new Error(data.error || "That didn't send. Try again in a minute.");
@@ -162,6 +165,11 @@
             try {
                 return await post(body);
             } catch (e) {
+                // The site-wide limit (_ratelimit.js) says when to ask again.
+                if (e.status === 429 && e.data && e.data.reason === "rate-limit" && go < TRIES && !(stopped && stopped())) {
+                    await wait(Math.min(60000, Number(e.data.retryInMs) || 5000) + Math.random() * 2000);
+                    continue;
+                }
                 if ((e.status && e.status < 500) || go >= TRIES || (stopped && stopped())) throw e;
                 await wait(go * 1500);
             }
@@ -178,12 +186,28 @@
     // Leaving the page would lose what is on its way.
     const hold = e => { e.preventDefault(); e.returnValue = ""; };
 
+    /* The screen stays on while pictures go up: a phone that locks itself
+       stops sending. Let go by the browser when the tab is hidden, so asked
+       for again when it is back. */
+    let awake = null;
+    async function stayAwake() {
+        if (!sending || awake || document.hidden || !navigator.wakeLock) return;
+        try {
+            const lock = await navigator.wakeLock.request("screen");
+            if (!sending) { lock.release().catch(() => {}); return; }
+            awake = lock;
+            lock.addEventListener("release", () => { if (awake === lock) awake = null; });
+        } catch (e) { /* refused: the screen dims as usual */ }
+    }
+    document.addEventListener("visibilitychange", stayAwake);
+
     /* `read` is js/console.js's: a picture as a data: URL, shrunk if it is over
        4MB. `say` puts the progress on the Sending... screen. */
     async function send({ habboName, website, read, say }) {
         sending = true;
         paint();
         window.addEventListener("beforeunload", hold);
+        stayAwake();
         try {
             for (let round = 1; ; round++) {
                 try {
@@ -198,6 +222,7 @@
         } finally {
             window.removeEventListener("beforeunload", hold);
             sending = false;
+            if (awake) { awake.release().catch(() => {}); awake = null; }
             paint();
         }
     }
@@ -209,7 +234,7 @@
     function final(e) {
         const data = (e && e.data) || {};
         if (!e || !e.status || e.status >= 500 || e.status === 401 || e.status === 408) return false;
-        if (e.status === 429) return data.eventFull === true;
+        if (e.status === 429) return data.eventFull === true || data.restart === true;
         return !data.nickRequired && !Array.isArray(data.missing);
     }
 
@@ -236,6 +261,7 @@
             }
             await postAgain({ op: "picture", id: mine.id, secret: mine.secret, n, dataUrl, small }, stopped);
             mine.sent.add(n);
+            mine.at = Date.now();
             tell();
         }
         async function sendAll(list) {

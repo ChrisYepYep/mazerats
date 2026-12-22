@@ -167,6 +167,43 @@ async function checks() {
     applyEdits(fresh, kept.autoCodes, editsOn(kept));
     assert.deepEqual(fresh.map(i => [i.c, i.pc, i.pm, i.pe]), kept.items.map(i => [i.c, i.pc, i.pm, i.pe]));
 
+    /* Two saves at once: the first one's write of the list held back until the
+       second has saved and written. Both codes must be on the list after. */
+    const put0 = store.setJSON;
+    let held = null, free;
+    store.setJSON = async (k, v) => {
+        if (k === "catalogue.json" && !held) { held = new Promise(r => { free = r; }); await held; }
+        return put0(k, v);
+    };
+    const first = ask("POST", { action: "save", ...P, c: "heart", code: "spare_code", was: "a2 heart" });
+    while (!held) await tick();
+    r = await ask("POST", { action: "save", ...P, c: "bush", code: "filler_3", was: "poster 51" });
+    assert.ok(r.saved); free(); assert.ok((await first).saved);
+    store.setJSON = put0;
+    assert.equal((await item("heart")).pc, "spare_code"); assert.equal((await item("bush")).pc, "filler_3", "the slower save doesn't undo the other");
+
+    // Two codes for one furni at once: one is kept, the other is told.
+    const both = await Promise.all(["filler_1", "filler_2"].map(code => ask("POST", { action: "save", ...P, c: "tree", code, was: "new_code" })));
+    assert.deepEqual(both.map(x => x.status).sort(), [200, 409]);
+
+    // The record of a put back says none when the matched code has gone to another furni.
+    assert.ok((await ask("POST", { action: "save", ...P, c: "heart5", code: "a2 heart", was: "ff_c25_heart5" })).saved);
+    await ask("POST", { action: "put-back", id: "heart" }, "helper");
+    assert.equal((await item("heart")).pc, undefined);
+    assert.equal((await ask("GET", null, "helper")).log[0].to, "");
+
+    // One saved while the hourly build is writing its list.
+    const fetch1 = global.fetch;
+    global.fetch = async (u, o) => (/external_texts/.test(u) ? { ok: true, status: 200, text: async () => "furni_tree_name=Tree\nfurni_bush_name=Bush\n" + Array.from({ length: 600 }, (_, i) => `furni_x${i}_name=X${i}`).join("\n") } : fetch1(u, o));
+    let once = 0;
+    store.setJSON = async (k, v) => {
+        if (k === "catalogue.json" && !once++) await db.collection("ecshop_code_edits").updateOne({ _id: "bush" }, { $set: { code: "filler_4" } });
+        return put0(k, v);
+    };
+    const built = await require(path.join(fnDir, "_ecshop.js")).refresh();
+    store.setJSON = put0; global.fetch = fetch1;
+    assert.equal(built.items.find(i => i.c === "bush").pc, "filler_4"); assert.equal((await item("bush")).pc, "filler_4", "the build doesn't leave it out");
+
     assert.equal((await ask("POST", { action: "remove-password" }, "helper")).status, 403);
     assert.equal((await ask("POST", { action: "remove-password" }, "ChrisYepYep")).set, false);
     assert.equal((await ask("POST", { action: "check", ...P })).status, 409);

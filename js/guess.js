@@ -563,30 +563,32 @@
        counts base points now, as this does: every number on the card is in
        the units the card scores the day in, as on Odd One Out's. The boards
        and the Profile still rank by, and show, the total. */
-    function countDay() {
-        const solved = state.results.filter(r => r.won).length;
-        const scored = dayPoints();
+    function countDay(late) {
+        /* `late` ({ day, solved, scored }): an earlier day only now filed, whose
+           figures come from the server's answer (22 Dec 2026; see refreshDay). */
+        const { day, solved, scored } = late ||
+            { day: state.day, solved: state.results.filter(r => r.won).length, scored: dayPoints() };
         const count = s => {
             /* Never a day older than the last one banked, as bankDay in
                js/oddoneout.js has it (30 Sept 2026): a day begun before
                midnight and finished in the grace, after the new day was
                already played in another tab, moved lastDay backwards and
                restarted the streak at 1. ISO days compare as strings. */
-            if (s.lastDay && s.lastDay >= state.day) return;
-            s.streak = s.lastDay === yesterdayOf(state.day) ? s.streak + 1 : 1;
+            if (s.lastDay && s.lastDay >= day) return;
+            s.streak = s.lastDay === yesterdayOf(day) ? s.streak + 1 : 1;
             s.best = Math.max(s.best, s.streak);
             s.days += 1;
             s.rounds += ROUNDS;
             s.solved += solved;
             s.points += scored;
             s.bestDay = Math.max(s.bestDay, scored);
-            s.lastDay = state.day;
+            s.lastDay = day;
             // And the day's square on the streak strip (2 Nov 2026).
-            if (Daily.noteRecent) Daily.noteRecent(s, state.day, solved, ROUNDS);
+            if (Daily.noteRecent) Daily.noteRecent(s, day, solved, ROUNDS);
         };
         count(localStats);
         saveStats();
-        if (accountStats && accountStats.lastDay !== state.day) count(accountStats);
+        if (accountStats && accountStats.lastDay !== day) count(accountStats);
         shownStats();
 
         /* The day is sent by bankDay, straight after this, for the same
@@ -2259,15 +2261,29 @@
            00:05 was replaced here by today's and never sent again; the
            server still files it for a while if its guesses were recorded in
            time (LATE FILING in netlify/functions/guess-scores.js, and
-           Daily.fileable). Its answer changes nothing here: that day is
-           over on this device either way. */
-        const owed = own.find(s => s.v === STATE_VERSION && s.day !== reply.day && s.done && !s.posted);
+           Daily.fileable). That day is over on this device either
+           way, but its answer is counted: a Guest Rat's streak is kept in
+           this browser alone, so a day filed here and not counted broke it
+           (22 Dec 2026, the bug scan).
+
+           And a day one room short here: the last answer can have reached
+           the server with its reply lost, so the server has the whole day
+           and this device does not know. A day really unfinished is refused
+           and changes nothing. */
+        const nearlyDone = s => s.done || (Array.isArray(s.results) && s.results.length === ROUNDS &&
+            s.results.slice(0, -1).every(r => r.done));
+        const owed = own.find(s => s.v === STATE_VERSION && s.day !== reply.day && nearlyDone(s) && !s.posted && !s.practice);
         if (owed && signedIn() && Daily.fileable && Daily.fileable(owed.day)) {
-            await Daily.request(BOARDS_URL, {
+            const sent = await Daily.request(BOARDS_URL, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ day: owed.day })
             });
+            const row = sent.body;
+            if (Daily.filed(sent.status, row, owed.day).ok && row && Number.isFinite(row.points) && Number.isFinite(row.solved)) {
+                localStats = loadStats();
+                countDay({ day: owed.day, solved: row.solved, scored: row.points });
+            }
         }
 
         const previous = ours(state) ? deal : null;

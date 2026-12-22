@@ -1066,6 +1066,7 @@
         btn.disabled = true;
         saving = true;
         showError("");
+        const mine = session, sent = JSON.stringify(editing), sentAddress = addressPayload();
         try {
             let saved;
             if (stored) {
@@ -1076,9 +1077,17 @@
                 saved = await call(URL_, "POST", body);
             }
             tellControls();
-            const keep = keysIn(saved);
-            forget([...new Set([...keysIn(stored), ...uploaded])].filter(k => !keep.has(k)));
-            uploaded.clear();
+            if (mine !== session || !editing) return;   // logged out meanwhile: not the next account's to open
+            readInto();
+            const typedOn = uploading > 0 || JSON.stringify(editing) !== sent || addressPayload() !== sentAddress;
+            const keep = keysIn(saved), wanted = typedOn ? keysIn(editing) : new Set();
+            forget([...new Set([...keysIn(stored), ...uploaded])].filter(k => !keep.has(k) && !wanted.has(k)));
+            [...uploaded].forEach(k => { if (keep.has(k) || !wanted.has(k)) uploaded.delete(k); });
+            if (typedOn) {
+                keepTyped(saved, sent, sentAddress);
+                await load(true);
+                return;
+            }
             if (closing) {
                 closeEditor(true);
                 await load();
@@ -1118,6 +1127,21 @@
             saving = false;
         }
     });
+
+    /* Typed on while the save was out (22 Dec 2026 scan): the boxes stay open
+       then, and drawing the saved copy threw those words away. The form keeps
+       them, counted as unsaved against what the save sent. */
+    function keepTyped(saved, sent, sentAddress) {
+        const sameAddress = addressPayload() === sentAddress;
+        stored = saved;
+        editing.id = saved.id;
+        if (sameAddress) addressState = {};
+        redraw();
+        snapshot = JSON.stringify({ ...JSON.parse(sent), id: saved.id });
+        addressSnapshot = sameAddress ? addressPayload() : sentAddress;
+        const said = formEl.querySelector(".art-saved");
+        if (said) said.textContent = "Saved, but not what you changed since. Press Save again for that.";
+    }
 
     /* After a Save that stays: the form is the saved article now (a new one
        becomes an edit, with its rev for the next save), drawn again where it

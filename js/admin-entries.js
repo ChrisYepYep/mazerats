@@ -1991,7 +1991,7 @@
     window.AdminEntries = {
         reset, closeViewer,
         // Unsaved Opens/Closes times, or results typing (20 Dec 2026, the bug scan).
-        isDirty: () => resultsDirty || !!kindEl.querySelector("[data-times][data-dirty]"),
+        isDirty: () => resultsDirty || !!kindEl.querySelector("[data-times][data-dirty], [data-max][data-dirty]"),
         draws: {
             async events() {
                 if (!events.length) await loadEvents();

@@ -23,11 +23,14 @@
         try { return localStorage.getItem("mazerats_admin_token") || ""; } catch (e) { return ""; }
     };
     async function call(method, q, body) {
+        const tok = token();
         const res = await fetch(URL_ + (q || ""), {
-            method, headers: { "Content-Type": "application/json", "x-admin-token": token() },
+            method, headers: { "Content-Type": "application/json", "x-admin-token": tok },
             body: body !== undefined ? JSON.stringify(body) : undefined
         });
         const data = await res.json().catch(() => ({}));
+        // The session ran out: the sign-in box, as every other section (22 Dec 2026 scan).
+        if (res.status === 401 && tok === token() && typeof window.AdminLockOut === "function") window.AdminLockOut();
         if (!res.ok) { const e = new Error(data.error || "Request failed: " + res.status); e.status = res.status; throw e; }
         return data;
     }
@@ -43,12 +46,14 @@
        to send every picture there was and stop silently at 5,000. */
     let folders = [], images = [], counts = {}, here = "", status = "", busy = false, loaded = false;
     let more = false, warn = "", loading = 0, shared = new Set();
+    let failed = false, queue = [];
 
     async function load() {
         const ask_ = ++loading, at = here;
         try {
             const d = await call("GET", "?full=1&path=" + encodeURIComponent(at));
             if (ask_ !== loading) return;          // a later folder was opened meanwhile
+            failed = false;
             folders = d.folders || []; shared = new Set(d.shared || []); images = d.images || []; counts = d.counts || {}; more = Boolean(d.more);
             warn = [d.foldersCut ? "Only the first 2,000 folders are listed." : "",
                 d.countsCut ? "Only the first 300 folders here show how much is in them." : ""].filter(Boolean).join(" ");
@@ -57,6 +62,7 @@
         } catch (e) {
             if (ask_ !== loading) return;
             if (e.status === 404 && at) { here = ""; status = "That folder has gone."; return load(); }
+            failed = true;
             app.innerHTML = `<p class="admin-empty" role="alert">${esc(e.message)}</p>`;
         }
     }
@@ -168,13 +174,17 @@
     }
     async function upload(files) {
         files = [...files].filter(f => f && /^image\//.test(f.type || "image/"));
-        if (!files.length || busy) return;
+        if (!files.length) return;
+        const add = files.map(f => ({ f, folder: here }));
+        // Dropped or pasted while others are going up: they follow on (22 Dec 2026 scan; they were ignored without a word).
+        if (busy) { queue.push(...add); return; }
         busy = true;
-        const folder = here;
+        queue = add;
         let done = 0, last = null;
         const errors = [];
-        for (const f of files) {
-            say(`Uploading ${done + 1} of ${files.length}…`);
+        for (let i = 0; i < queue.length; i++) {
+            const { f, folder } = queue[i];
+            say(`Uploading ${i + 1} of ${queue.length}…`);
             if (f.size > MAX_BYTES) { errors.push(`${f.name}: over 4MB`); continue; }
             try {
                 const [dataUrl, small] = await Promise.all([readAsDataUrl(f), makeSmall(f)]);
@@ -195,7 +205,7 @@
             } catch (e) { errors.push(`${f.name}: ${e.message}`); }
         }
         busy = false;
-        if (files.length === 1 && last && !errors.length) {
+        if (queue.length === 1 && last && !errors.length) {
             const copied = await copy(last.url);
             say(copied ? `Uploaded and copied: ${full(last.url)}` : `Uploaded: ${full(last.url)}`);
         } else say(`${done} uploaded${errors.length ? ". Not uploaded: " + errors.join("; ") : "."}`);
@@ -285,5 +295,9 @@
 
     app.innerHTML = `<p class="admin-empty">Loading…</p>`;
     load();
+    // A list that couldn't be read (an expired session, a dropped connection) is asked for again when the section is next shown.
+    new MutationObserver(() => {
+        if (!panel.hidden && failed && token()) { failed = false; load(); }
+    }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     window.AdminHostingReload = load;
 })();

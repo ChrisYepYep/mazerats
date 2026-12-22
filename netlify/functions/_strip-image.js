@@ -5,7 +5,7 @@
 
    JPEG: the APP1 (Exif, XMP), APP13 and comment sections go. A photo's "turn
    me this way up" is in its Exif, so when there is one it is written back,
-   alone. PNG: the eXIf, text and time chunks go.
+   alone. Anything after the picture's end goes too. PNG: the eXIf, text and time chunks go.
 
    A file that doesn't read as its own format is answered null. */
 
@@ -33,6 +33,27 @@ function orientationSection(v) {
     return Buffer.concat([head, body]);
 }
 
+/* Where the picture ends, from the start of its data (22 Dec 2026, the bug
+   scan): a phone's "motion" photo has a video after the picture, and some
+   have a second picture, each with notes of its own. A 0xff in the data is
+   followed by 0 or a restart mark; any other mark is a section to step over
+   (a progressive JPEG has several). One with no end mark is kept whole. */
+function endOfJpeg(b, at) {
+    while (at + 1 < b.length) {
+        const ff = b.indexOf(0xff, at);
+        if (ff < 0 || ff + 1 >= b.length) return b.length;
+        const m = b[ff + 1];
+        if (m === 0xd9) return ff + 2;
+        if (m === 0xff) at = ff + 1;
+        else if (m === 0 || m === 1 || (m >= 0xd0 && m <= 0xd7)) at = ff + 2;
+        else {
+            if (ff + 4 > b.length) return b.length;
+            at = ff + 2 + Math.max(2, b.readUInt16BE(ff + 2));
+        }
+    }
+    return b.length;
+}
+
 function stripJpeg(b) {
     const keep = [];
     let turn = 1;
@@ -43,9 +64,9 @@ function stripJpeg(b) {
         while (b[at] === 0xff) at++;
         const marker = b[at++];
         if (marker === undefined) return null;
-        if (marker === 0xda) {      // the picture itself, to the end
+        if (marker === 0xda) {      // the picture itself, to its end mark
             const head = turn > 1 ? [orientationSection(turn)] : [];
-            return Buffer.concat([b.subarray(0, 2), ...head, ...keep, Buffer.from([0xff, 0xda]), b.subarray(at)]);
+            return Buffer.concat([b.subarray(0, 2), ...head, ...keep, Buffer.from([0xff, 0xda]), b.subarray(at, endOfJpeg(b, at))]);
         }
         if (at + 2 > b.length) return null;
         const size = b.readUInt16BE(at);

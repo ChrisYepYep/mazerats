@@ -56,7 +56,7 @@
         if (d && Festive.KINDS.includes(asked) && Date.now() - d.at < 864e5) { drafting = asked; conf = Festive.merge(d.festive); }
     } catch (e) { /* none */ }
     const take = (s) => { if (s && !s.fromCache && !drafting) conf = Festive.merge(s.festive); };
-    let askedAt = Date.now();
+    let askedAt = Date.now() - performance.now();      // as old as the page: these came with it (22 Dec 2026, the bug scan)
     const ready = typeof Api !== "undefined" && Api.getSiteSettings ? Promise.race([Api.getSiteSettings().then(take, () => {}), new Promise((ok) => setTimeout(ok, 6000))]) : Promise.resolve();
     const reduceMq = matchMedia("(prefers-reduced-motion: reduce)");
     /* "Play the light show anyway" (20 Dec 2026, the owner's yes to idea 34):
@@ -143,6 +143,8 @@
         });
     }
 
+    // What Escape does in the show while it is up: { el, press }, for the site's front-window rule (below).
+    let showEscape = null;
     function onKey(e) {
         if (!ui) return;
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); return; }
@@ -1477,6 +1479,7 @@ void main() {
             if (!done) { bringBack(); if (song) song.pause(); }
             done = true;
             if (air) { if (bangs) bangs.close(); else air.close(); }
+            showEscape = null;
             if (session) try { session.type = was || "auto"; } catch (e) { /* as it was */ }
             if (awake && awake.release) awake.release().catch(() => {});
             awake = null;
@@ -1491,10 +1494,11 @@ void main() {
             if (back && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
         }
         // The arrow keys still step through it.
+        // Escape shuts the menu first, if it is out.
+        const escape = () => { if (ctl.classList.contains("is-open")) { fold(false); opener.focus({ preventScroll: true }); } else finish(); };
         function key(e) {
             if (e.target === bar && /^(Arrow|Home|End|Page)/.test(e.key)) { e.stopPropagation(); return; }
-            // Escape shuts the menu first, if it is out.
-            const act = { Escape: () => { if (ctl.classList.contains("is-open")) { fold(false); opener.focus({ preventScroll: true }); } else finish(); }, ArrowRight: () => go(at + 1), ArrowLeft: () => go(at - 1) }[e.key];
+            const act = { Escape: escape, ArrowRight: () => go(at + 1), ArrowLeft: () => go(at - 1) }[e.key];
             if (act) { e.preventDefault(); e.stopPropagation(); act(); return; }
             if (e.key !== "Tab") return;
             // Kept count of here: the site's own windows may already have moved the focus by now.
@@ -1516,6 +1520,7 @@ void main() {
            countdown, before the music starts, was not (20 Dec 2026, the bug scan; Safari 16.4 on). */
         const session = navigator.audioSession, was = session && session.type;
         if (session) try { session.type = "playback"; } catch (e) { /* as it was */ }
+        showEscape = { el: stage, press: escape };
         document.addEventListener("keydown", key, true); document.addEventListener("visibilitychange", sing);
         stage.focus({ preventScroll: true });
         fetchPic(RAT); if (more) fetchPic(EC);
@@ -1883,6 +1888,9 @@ void main() {
         const m = conf.messages[kind], on = (s) => Festive.queue(conf, new Date(2026, s.slice(0, 2) - 1, +s.slice(3), 12)).includes("review");
         if (kind !== "review" && (on(m.from) || on(m.to))) whenUp("review");
     }
+    /* In the site's own front-window rule (22 Dec 2026, the bug scan): with the console open behind, Escape shut that, unseen,
+       and left the window or the show in front up. */
+    if (window.EscapeLayers) EscapeLayers.register({ elements: () => (showEscape ? [showEscape.el] : ui ? [ui.overlay] : []), close: () => (showEscape ? showEscape.press() : shut()) });
     window.XmasPopup = { open, close: shut, fireworks, review: celebrate, look, arrive: arriveByLink };
     const begin = () => { if (drafting) whenUp(drafting); else ready.then(() => { waiting = setTimeout(look, Math.max(900, conf.wait * 1000)); }); };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin, { once: true }); else begin();

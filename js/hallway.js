@@ -214,6 +214,9 @@
         /* The tab's name with it (1 Dec 2026, the bug scan): it stayed the archive's while the Hallway was open, and the Hallway's after
            leaving one arrived at directly. */
         titleBefore = /Hallway/.test(document.title) ? ARCHIVE_TITLE : document.title;
+        /* held as the site's windows hold theirs (site.js PageMeta; 22 Dec 2026, the bug scan): having arrived straight at /hallway, an event
+           opened from its placard and closed again put the archive's title back on the tab with the Hallway still open */
+        if (window.PageMeta) PageMeta.set("hallway", HALLWAY_TITLE, "https://mazerats.net/hallway");
         document.title = HALLWAY_TITLE;
         if (!arrived && !PATH.test(location.pathname)) { try { history.pushState({ hallway: 1 }, "", "/hallway"); pushed = true; } catch (e) { /* no address, still opens */ } }
         else if (history.state && history.state.hallway) pushed = true;      // come back to by Forward: the entry behind it is still the archive
@@ -230,7 +233,8 @@
             if (pushed) { pushed = false; try { history.back(); } catch (e) { /* stays */ } }
             else if (PATH.test(location.pathname)) { try { history.replaceState(history.state, "", "/home" + location.search + location.hash); } catch (e) { /* stays */ } }
         } else pushed = false;
-        document.title = titleBefore || ARCHIVE_TITLE;
+        if (window.PageMeta) PageMeta.restore("hallway");
+        if (!window.PageMeta || /Hallway/.test(document.title)) document.title = titleBefore || ARCHIVE_TITLE;
         root.classList.remove("hallway-instant", "hallway-open");
         for (const e of document.querySelectorAll(".hallway-dev-pill")) e.remove();
         /* a closed screen's note on its way out counts as shut for the site's focus trap, or it made the page inert again behind it and

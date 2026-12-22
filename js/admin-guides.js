@@ -1027,6 +1027,7 @@
         delete body.link;
         const wasOpen = body.sections.map(s => openSecs.has(s));
         if (address) Object.assign(body, address.payload());
+        const mine = session, sent = JSON.stringify(editing), sentAddress = addressPayload();
         try {
             let saved;
             if (stored) {
@@ -1045,9 +1046,17 @@
             tellControls();
             // Pictures the guide no longer uses: the ones it had before and
             // the ones uploaded this time, less whatever the saved copy keeps.
-            const keep = keysIn(saved);
-            forget([...new Set([...keysIn(stored), ...uploaded])].filter(k => !keep.has(k)));
-            uploaded.clear();
+            if (mine !== session || !editing) return;   // logged out meanwhile: not the next account's to open
+            readSpotlight();
+            const typedOn = uploading > 0 || JSON.stringify(editing) !== sent || addressPayload() !== sentAddress;
+            const keep = keysIn(saved), wanted = typedOn ? keysIn(editing) : new Set();
+            forget([...new Set([...keysIn(stored), ...uploaded])].filter(k => !keep.has(k) && !wanted.has(k)));
+            [...uploaded].forEach(k => { if (keep.has(k) || !wanted.has(k)) uploaded.delete(k); });
+            if (typedOn) {
+                keepTyped(saved, sent, sentAddress);
+                await load();
+                return;
+            }
             if (closing) {
                 closeEditor(true);
                 await load();
@@ -1215,6 +1224,21 @@
     window.addEventListener("drop", e => {
         if (editing && !panel.hidden && hasFiles(e) && !formEl.contains(e.target)) e.preventDefault();
     });
+
+    /* Typed on while the save was out (22 Dec 2026 scan): the boxes stay open
+       then, and drawing the saved copy threw those words away. The form keeps
+       them, counted as unsaved against what the save sent. */
+    function keepTyped(saved, sent, sentAddress) {
+        const sameAddress = addressPayload() === sentAddress;
+        stored = saved;
+        editing.id = saved.id;
+        if (sameAddress) addressState = {};
+        redrawKeepingScroll();
+        snapshot = JSON.stringify({ ...JSON.parse(sent), id: saved.id });
+        addressSnapshot = sameAddress ? addressPayload() : sentAddress;
+        const said = formEl.querySelector(".guides-saved");
+        if (said) said.textContent = "Saved, but not what you changed since. Press Save again for that.";
+    }
 
     /* After a Save that stays: the form is the saved guide now (a new one
        becomes an edit, with its rev for the next save), drawn again where it

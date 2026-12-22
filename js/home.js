@@ -245,6 +245,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const atLoad = viewAtLoad;
         if (atLoad) {
             showOpening = false;
+            // Refreshed on a view: Back off it is onto /home, which opens on
+            // the opening view (22 Dec 2026, the bug scan).
+            viewOverOpening = true;
             showWhatsNew = atLoad === "news";
             showTimeline = atLoad === "timeline";
             showArticles = atLoad === "articles";
@@ -2068,7 +2071,12 @@ document.addEventListener("DOMContentLoaded", () => {
             // Signed out there is no account to tell, and nothing of the
             // account's is on this browser to take back (dropAccountTicks
             // has already taken it), so only a signed-in un-tick is booked.
+            // Before the account has answered nobody knows which this is
+            // (22 Dec 2026, the bug scan): booked with no name on it, so the
+            // sync sends it rather than putting the tick back, and dropped
+            // by dropAccountTicks if the answer is nobody.
             if (me) pendingForget[list].set(id, me);
+            else if (window.Account && (!Account.known || Account.unsure)) pendingForget[list].set(id, null);
         }
         persistBooks(list);
         if (me) {
@@ -2225,6 +2233,10 @@ document.addEventListener("DOMContentLoaded", () => {
     function dropAccountTicks() {
         let anyChange = false;
         TICK_LISTS.forEach(list => {
+            // Un-ticks made before this answer: there is no account to tell.
+            let unnamed = false;
+            pendingForget[list].forEach((who, id) => { if (!who) { pendingForget[list].delete(id); unnamed = true; } });
+            if (unnamed) persistBooks(list);
             if (!accountTicks[list].size) return;
             const local = tickSet(list);
             accountTicks[list].forEach(id => local.delete(id));
@@ -10485,6 +10497,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (asked.trim() === query.trim()) return;
         }
         const backToOpening = !sameView && key === null && viewOverOpening;
+        // Forward onto a view: what it went over this time, for the next Back.
+        if (key !== null && currentViewKey() === null) viewOverOpening = showOpening;
         showFeatured = false;
         showWhatsNew = key === "news";
         showTimeline = key === "timeline";
@@ -12544,10 +12558,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!reviewLoading) {
             reviewLoading = new Promise((resolve, reject) => {
                 const link = document.createElement("link");
-                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=8";
+                link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=9";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=6")).then(() => loadPuraScript("/js/xmas-popup.js?v=18")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=6")).then(() => loadPuraScript("/js/xmas-popup.js?v=19")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
@@ -12585,7 +12599,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!ratLoading) {
             // The art, the lettering and the maps, then the game (12 Oct 2026: the platform game);
             // the other zones' art and drawing (js/rat-race-zones.js) with them (13 Oct 2026).
-            ratLoading = loadPuraScript("js/rat-race-music.js?v=30").catch(() => {})
+            ratLoading = loadPuraScript("js/rat-race-music.js?v=31").catch(() => {})
                 .then(() => Promise.all(["js/rat-race-art.js?v=18", "js/rat-race-font.js?v=3", "js/rat-race-levels.js?v=20", "js/rat-race-zones.js?v=24"].map(loadPuraScript)))
                 .then(() => loadPuraScript("js/rat-race.js?v=101"))
                 .catch(err => { ratLoading = null; throw err; });

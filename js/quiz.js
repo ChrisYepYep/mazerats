@@ -1539,6 +1539,9 @@
     function requestWakeLock() {
         if (!('wakeLock' in navigator) || wakeLock || document.hidden) { return; }
         navigator.wakeLock.request('screen').then(function (lock) {
+            /* Granted after the quiz was left or the switch went off: let go
+               at once, or the screen would stay on over the setup card. */
+            if (!state || state.keepAwake === false || el.play.hidden) { lock.release().catch(function () {}); return; }
             wakeLock = lock;
             lock.addEventListener('release', function () { wakeLock = null; });
         }).catch(function () {

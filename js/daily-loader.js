@@ -75,7 +75,7 @@
                would open onto rounds it has no pictures for.
                v=5 (2 Nov 2026): the streak strip, which needs daily.js's
                Daily.streakStrip; both games and daily.js moved together. */
-            src: "js/guess.js?v=11",
+            src: "js/guess.js?v=12",
             open: "openGuessGame",
             overlay: "guess-overlay",
             win: "guess-window",
@@ -86,7 +86,7 @@
             body: "guess-deck"
         },
         odd: {
-            src: "js/oddoneout.js?v=10",
+            src: "js/oddoneout.js?v=11",
             open: "openOddOneOut",
             overlay: "odd-overlay",
             win: "odd-window",
@@ -193,7 +193,8 @@
         const closeBtn = document.getElementById(GAMES[name].close);
         const shut = () => {
             overlay.classList.remove("open");
-            document.body.classList.remove("modal-open");
+            // Not while another window is still up under it, as the games' own closes do.
+            if (!document.querySelector(".modal-overlay.open")) document.body.classList.remove("modal-open");
             openers[name] = null;
         };
         const onBackdrop = e => { if (e.target === overlay) shut(); };
