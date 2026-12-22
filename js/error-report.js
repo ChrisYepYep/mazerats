@@ -870,6 +870,8 @@
         // Failed background polls in a row, per function (see A BACKGROUND POLL).
         var backgroundFails = {};
         var BACKGROUND_RUN = 3;
+        // Failures closer together than this are one moment, not a run (22 Dec 2026).
+        var BACKGROUND_APART_MS = 5000, backgroundFailedAt = {};
         if (origFetch) {
             window.fetch = function (input, init) {
                 var started = sinceLoad();
@@ -937,8 +939,19 @@
                                    visitor saw and nothing to fix, so it stays a
                                    crumb and is never filed. */
                                 if (fn === "track") return;
-                                // A background poll: only a run of failures (above).
+                                /* A background poll: only a run of failures (above).
+                                   And none of them from a tab nobody is looking
+                                   at (22 Dec 2026): a phone cuts the network of an
+                                   app in the background while still saying it is
+                                   online, so three check-ins in a row failed there
+                                   and filed "Network failure on presence". A real
+                                   outage still shows on the tabs in view, and an
+                                   error ANSWER counts from any tab. */
                                 if (background && fn) {
+                                    if (document.visibilityState === "hidden") return;
+                                    var failedAt = Date.now();
+                                    if (backgroundFails[fn] && failedAt - (backgroundFailedAt[fn] || 0) < BACKGROUND_APART_MS) return;
+                                    backgroundFailedAt[fn] = failedAt;
                                     backgroundFails[fn] = (backgroundFails[fn] || 0) + 1;
                                     if (backgroundFails[fn] < BACKGROUND_RUN) return;
                                     backgroundFails[fn] = 0;
