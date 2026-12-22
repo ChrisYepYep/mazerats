@@ -121,6 +121,10 @@
         if (ctx) return true;
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
+        /* Silent when the phone is (22 Dec 2026, the owner's: every game follows an
+           iPhone's silent switch). Said outright, as something else on the page (the
+           radio) may have asked to be heard whatever the switch says. */
+        try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (e) { /* not Safari */ }
         ctx = new AC();
         master = ctx.createGain();
         master.gain.value = loudness();
@@ -344,6 +348,7 @@
         // (31 Oct 2026) a pause's suspend still on its way: woken once it lands, unless paused again since (see pause)
         if (suspending) { const n = pauses; suspending.then(() => { if (n === pauses) wake(); }); return; }
         if (!ctx || ctx.state === "running" || ctx.state === "closed") return;
+        try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (e) { /* as in setup */ }
         if (mayStart()) ctx.resume().catch(() => {});
         if (waiting) return;
         waiting = true;

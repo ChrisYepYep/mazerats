@@ -200,7 +200,11 @@ async function changeSpotlights(settings, mutate) {
     return { error: "The spotlights were being changed somewhere else at the same moment. Try again.", status: 409 };
 }
 
-// Save one: a new one without an id (the server names it), or an edit.
+/* Save one: a new one without an id (the server names it), or an edit. An
+   edit from the form says which copy it opened (base, that one's updatedAt;
+   22 Dec 2026): saved since by somebody else, it is refused with the one that
+   stands (`current`), where the last save used to win without a word. The
+   on/off switch sends no base: it changes only itself. */
 function saveSpotlight(settings, body) {
     const id = body && typeof body.id === "string" && body.id ? body.id : "";
     if (id && !ID_RX.test(id)) return Promise.resolve({ error: "That isn't a spotlight's id.", status: 400 });
@@ -208,6 +212,9 @@ function saveSpotlight(settings, body) {
         const at = id ? list.findIndex(s => s.id === id) : -1;
         if (id && at < 0) return { error: "That spotlight has been deleted since this page read it. Reload the Warren.", status: 404 };
         if (!id && list.length >= MAX_CUSTOM_SPOTLIGHTS) return { error: `There can be at most ${MAX_CUSTOM_SPOTLIGHTS} custom spotlights. Delete one first.`, status: 400 };
+        if (at >= 0 && typeof body.base === "string" && body.base !== (list[at].updatedAt || "")) {
+            return { error: "Someone else has changed this spotlight since you opened it.", status: 409, current: publicSpotlights({ spotlights: [list[at]] })[0] };
+        }
         const { item, error } = cleanItem(body, at >= 0 ? list[at] : null);
         if (error) return { error, status: 400 };
         if (!id) {

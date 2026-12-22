@@ -377,7 +377,7 @@
     /* a room that isn't a maze's: one of the layouts, behind any door you link to it */
     function special(map, size, n) { const list = layouts(map)[size]; if (!list) return null; const b = list[n] || list[0], [w, h] = size.split("x").map(Number); return { room: { w, h, floor: b.floor, walls: b.walls, items: b.items, exitAt: b.exitAt }, facts: { name: b.walls === "staff" ? "Staff only" : "", m: { creator: "" }, slots: [], pictures: [] } }; }
     function roomFor(map, maze) {
-        const facts = mazeFacts(maze), slug = maze.slug || facts.name, a = map && map.rooms && map.rooms.assign && map.rooms.assign[slug], L = layouts(map);
+        const facts = mazeFacts(maze), slug = maze.slug || facts.name, a = map && map.rooms && map.rooms.assign && (map.rooms.assign[slug] || map.rooms.assign[maze.id])/* its first address, once renamed */, L = layouts(map);
         /* a chosen size or layout that isn't there (a hand-edited file) falls back, rather than throwing with the walker left busy in the doorway (29 Nov scan, rooms) */
         const size = a && a.size && L[a.size] ? a.size : window.RoomStarter.sizeFor(facts.pictures.length), list = L[size], own = a && Number.isInteger(a.layout) && list[a.layout] ? a.layout : null, n = own !== null ? own : hash(hashText(slug), 7) % list.length;
         const [w, h] = size.split("x").map(Number), base = list[n] || list[0];
@@ -386,6 +386,21 @@
     const hashText = s => { let h = 0; for (const ch of String(s)) h = Math.imul(h, 31) + ch.charCodeAt(0) | 0; return h >>> 0; };
     let archive = null;
     /* given up at 8 seconds, so a slow archive ends in the same "Couldn't reach" as a dead one (15 Nov scan, rooms 7) */
+    /* The maze a door is for (22 Dec 2026). By its name; or, the maze renamed since, by its id, which is made from its first name and never
+       changes, or its address. A door is only given a name, so this is what keeps it on its maze */
+    const slugOf = s => window.FurniParts.mazeName(s).toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    function mazeFor(list, name) {
+        const clean = window.FurniParts.mazeName, n = clean(name), s = slugOf(name); if (!n) return null;
+        return list.find(m => clean(m.name) === n) || (s && (list.find(m => m.id === s) || list.find(m => m.slug === s))) || null;
+    }
+    /* and one made an event since (the Warren's Convert): its room is hung with the event's pictures. A hidden event isn't on this list */
+    async function eventFor(name) {
+        const ab = window.AbortController ? new AbortController() : null, t = ab ? setTimeout(() => ab.abort(), 8000) : 0;
+        try {
+            const r = await fetch("/.netlify/functions/events", ab ? { signal: ab.signal } : undefined), j = r.ok ? await r.json() : null, list = j && (j.rooms || j);
+            return Array.isArray(list) ? mazeFor(list.map(e => ({ ...e, name: e.title, creator: e.host, added: e.date })), name) : null;
+        } catch (e) { return null; } finally { clearTimeout(t); }
+    }
     const mazes = () => archive || (archive = (() => {
         const ab = window.AbortController ? new AbortController() : null, t = ab ? setTimeout(() => ab.abort(), 8000) : 0;
         return fetch((window.HALLWAY_PLAY || window.HALLWAY_EDIT) ? "/.netlify/functions/rooms?rooms=1" : "/api/archive", ab ? { signal: ab.signal } : undefined)
@@ -802,5 +817,5 @@
             test: { go, useIt, toPx }
         };
     }
-    const RoomView = window.RoomView = { special, route, load, layouts, roomFor, mazes, mazeFacts, enter, paintRoom, sizeOf, scr, tileAt, itemAt, footprint, exitTiles, arrowTiles, solidSet, isWall, isRug, floorPixel, FURNI, ghost, drawnBox, onArrow, hallImg, hiddenShare, framePic, indexOf: () => index, onArt: null, regs: null };
+    const RoomView = window.RoomView = { special, route, load, layouts, roomFor, mazes, mazeFor, eventFor, slugOf, mazeFacts, enter, paintRoom, sizeOf, scr, tileAt, itemAt, footprint, exitTiles, arrowTiles, solidSet, isWall, isRug, floorPixel, FURNI, ghost, drawnBox, onArrow, hallImg, hiddenShare, framePic, indexOf: () => index, onArt: null, regs: null };
 })();

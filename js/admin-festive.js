@@ -107,6 +107,15 @@
         day.addEventListener("change", set); month.addEventListener("change", set);
         return el("span", { class: "fe-date" }, day, month);
     }
+    // The Year in Review's year: this one and the next few, and whichever is set.
+    function yearBox(m, card) {
+        const pick = el("select", { class: "ctl-input", disabled: locked() }), now = new Date().getFullYear();
+        pick.setAttribute("aria-label", "The year it opens by itself");
+        for (const y of [...new Set([2026, m.year, now, now + 1, now + 2])].filter((y) => y >= 2026).sort((a, b) => a - b)) pick.append(el("option", { value: y, text: y }));
+        pick.value = m.year;
+        pick.addEventListener("change", () => { m.year = Number(pick.value); touched(card); });
+        return pick;
+    }
     const sayDay = (s) => `${+s.slice(3)} ${MONTHS[s.slice(0, 2) - 1]}`;
     const sayDays = (m) => (m.from === m.to ? sayDay(m.from) : `${sayDay(m.from)} to ${sayDay(m.to)}`);
     function picture(m, kind, card) {
@@ -146,7 +155,8 @@
         return el("div", { class: "fe-form" },
             row(review ? "Opens by itself" : "This message", review ? "On, it opens for visitors on these dates, menu row or not. If there's a Christmas message that day too, that comes first and this follows once it's closed." : "", onOff(m, "on", card, after)),
             review ? row("How often", "For each visitor. Watching the show counts as having seen it.", seg(m, "again", [["once", "Once"], ["daily", "Once a day"], ["always", "Every page load"]], card)) : null,
-            row("Dates", "Every year, both days included, by each visitor's own calendar.", el("div", { class: "fe-row-of" }, date(m, "from", card, "From"), el("span", { class: "fe-to", text: "to" }), date(m, "to", card, "To"))),
+            review ? row("Year", "It opens by itself in this year only. The show itself is 2026's, so change this once the next one is built.", yearBox(m, card)) : null,
+            row("Dates", (review ? "In that year" : "Every year") + ", both days included, by each visitor's own calendar.", el("div", { class: "fe-row-of" }, date(m, "from", card, "From"), el("span", { class: "fe-to", text: "to" }), date(m, "to", card, "To"))),
             row("Window title", "", ...words(m, "title", card)),
             row("Headline", "", ...words(m, "head", card)),
             row("Message", "Leave an empty line between paragraphs. One long block is split into short ones for you.", ...words(m, "text", card, true)),
@@ -243,7 +253,7 @@
         $("festive-now").textContent = !saved.on ? "Off" : !on.length ? "All four are off"
             : (today.length ? `Showing today: ${today.map((k) => NAMES[k]).join(", then ")} · ` : "") + on.map((k) => `${NAMES[k]} ${sayDays(saved.messages[k])}`).join(", ");
         const how = window.AdminMenu && AdminMenu.seenNow ? AdminMenu.seenNow("review") : "";
-        $("review-now").textContent = (how ? `Menu row: ${{ shown: "Shown", admins: "Admins only", hidden: "Hidden" }[how]} · ` : "") + (m.on ? `Opens by itself ${sayDays(m)}` : "Doesn't open by itself");
+        $("review-now").textContent = (how ? `Menu row: ${{ shown: "Shown", admins: "Admins only", hidden: "Hidden" }[how]} · ` : "") + (m.on ? `Opens by itself ${sayDays(m)} ${m.year}` : "Doesn't open by itself");
     }
     function bars() {
         for (const card of ["xmas", "review"]) {

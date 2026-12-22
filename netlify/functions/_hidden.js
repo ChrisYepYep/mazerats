@@ -54,16 +54,37 @@ async function hiddenEvents(db) {
     return new Map(rows.map(r => [r.id, r.title || r.id]));
 }
 
+/* Every address a hidden event answers to: its id, its slug and its old ones.
+   Worked out over all of them, as events.js does, since one saved before
+   addresses were kept has only the one its name gives. */
+async function hiddenAddresses(db) {
+    const rows = await db.collection("events").find({ [FIELD]: true }, { projection: { _id: 0, id: 1 } }).toArray();
+    if (!rows.length) return new Set();
+    const { assignSlugs, loadRetired, PROJECTION } = require("./_slugs");
+    const all = await db.collection("events").find({}, { projection: { ...PROJECTION, [FIELD]: 1 } }).toArray();
+    const slugs = assignSlugs(all, "event", await loadRetired(db, "event"));
+    return new Set(all.filter(isHidden).flatMap(e => [e.id, slugs.get(e.id), e.slug, ...(Array.isArray(e.slugAliases) ? e.slugAliases : [])]).filter(Boolean).map(a => String(a).toLowerCase()));
+}
+
 /* A link in written text ([words](event:id), js/guide-text.js) to a hidden
    event: just its words (20 Dec 2026, the owner's). It went to the 404. */
 const LINK = /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
-const unlinkHidden = (text, hidden) => (typeof text !== "string" || !text.includes("](event:") ? text
-    : text.replace(LINK, (all, words, to) => { const m = /^event:(.+)$/.exec(to); return m && hidden.has(m[1]) ? words : all; }));
+/* And the same event by its full address, https://mazerats.net/event/<slug>
+   (22 Dec 2026), which guide-text.js reads as the site's own: by its slug, an
+   old one or its id, all of which open it. */
+const NAMES_EVENT = /\]\((?:event:|https?:\/\/(?:www\.)?mazerats\.net\/event\/)/i;
+const eventOf = to => {
+    const m = /^(?:event:|https?:\/\/(?:www\.)?mazerats\.net\/event\/)([^/?#]+)/i.exec(to);
+    if (!m) return "";
+    try { return decodeURIComponent(m[1]).toLowerCase(); } catch (e) { return ""; }
+};
+const unlinkHidden = (text, hidden) => (typeof text !== "string" || !NAMES_EVENT.test(text) ? text
+    : text.replace(LINK, (all, words, to) => { const e = eventOf(to); return e && hidden.has(e) ? words : all; }));
 // Every text in a list that may hold such links, through unlinkHidden. A failed read takes every event link out.
 async function unlinkAll(db, list, texts, put) {
-    if (!list.some(x => texts(x).some(t => typeof t === "string" && t.includes("](event:")))) return list;
+    if (!list.some(x => texts(x).some(t => typeof t === "string" && NAMES_EVENT.test(t)))) return list;
     let hidden;
-    try { hidden = await hiddenEvents(db); } catch (e) { console.error("hidden: events unreadable", e); hidden = { has: () => true, size: 1 }; }
+    try { hidden = await hiddenAddresses(db); } catch (e) { console.error("hidden: events unreadable", e); hidden = { has: () => true, size: 1 }; }
     return hidden.size ? list.map(x => put(x, (t) => unlinkHidden(t, hidden))) : list;
 }
 

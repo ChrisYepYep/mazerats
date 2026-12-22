@@ -41,7 +41,7 @@
     const write = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
 
     // ---- the engines, fetched when first needed
-    const ENGINE_SRC = { ff: "/js/ff-audio.js?v=1", rat: "/js/rat-race-music.js?v=31", tune: "/js/gta-tunes.js?v=2" };
+    const ENGINE_SRC = { ff: "/js/ff-audio.js?v=2", rat: "/js/rat-race-music.js?v=32", tune: "/js/gta-tunes.js?v=3" };
     const engineOf = (kind) => (kind === "ff" ? window.FFAudio : kind === "rat" ? window.RatMusic : window.GtaTunes);
     const engineReady = {};
     function engine(kind) {

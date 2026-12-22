@@ -109,6 +109,15 @@ const good = { name: "The Hallway", link: "/hallway", thumb: PIC, spotlight: tru
     assert.strictEqual(r.body.spotlight.link, "/hallway", "an edit keeps what it didn't send");
     r = await call(settings, "PUT", { spotlightSave: { id, spotlight: true, link: "/hallway?from=spot" } });
     assert.strictEqual(r.body.spotlight.link, "/hallway?from=spot");
+    /* two admins, one spotlight (22 Dec 2026): the second is told, with the one that stands, and may save over it */
+    const openedAt = r.body.spotlight.updatedAt;
+    await new Promise(res => setTimeout(res, 5));
+    r = await call(settings, "PUT", { spotlightSave: { id, name: "Theirs", base: openedAt } });
+    assert.strictEqual(r.status, 200); const theirs = r.body.spotlight.updatedAt;
+    r = await call(settings, "PUT", { spotlightSave: { id, name: "Mine", base: openedAt } });
+    assert.strictEqual(r.status, 409); assert.strictEqual(r.body.current.name, "Theirs"); assert.strictEqual(r.body.current.updatedAt, theirs);
+    r = await call(settings, "PUT", { spotlightSave: { id, name: "The Hallway", base: theirs } });
+    assert.strictEqual(r.status, 200); assert.strictEqual(r.body.spotlight.base, undefined);
     await refuse({ spotlightSave: { id: "nosuchone1", name: "x" } }, "an edit of one that isn't there", 404);
     await refuse({ spotlightSave: { id: "../../etc" } }, "a made-up id");
 

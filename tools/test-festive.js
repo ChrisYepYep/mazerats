@@ -34,11 +34,17 @@ const on = (m, d, f = F.DEFAULTS) => F.which(f, new Date(2026, m - 1, d, 12));
     const f = F.merge({ messages: { review: { on: true, from: "12-20", to: "01-05" } } });
     assert.deepStrictEqual([on(12, 20, f), on(12, 25, f), on(1, 5, f), on(1, 6, f)], [null, "day", null, null]);
     // The Year in Review never stands in for a Christmas message: it comes after it.
-    const q = (m, d, g = f) => F.queue(g, new Date(2026, m - 1, d, 12));
+    const q = (m, d, g = f) => F.queue(g, new Date(m === 1 ? 2027 : 2026, m - 1, d, 12));
     assert.deepStrictEqual([q(12, 19), q(12, 20), q(12, 25), q(1, 5), q(12, 25, F.DEFAULTS)], [[], ["review"], ["day", "review"], ["review"], ["day"]]);
     for (const k of F.XMAS) assert.strictEqual(F.merge({ messages: { [k]: { does: "review" } } }).messages[k].does, "fireworks", "a button set to the show before 20 Dec 2026");
     const daily = F.merge({ again: "daily" }), on25 = new Date(2026, 11, 25), on26 = new Date(2026, 11, 26);
     assert.notStrictEqual(F.stamp(daily, "box", on25), F.stamp(daily, "box", on26)); assert.strictEqual(F.stamp(daily, "review", on25), F.stamp(daily, "review", on26), "its own how often");
+    // The Year in Review opens in its own year and no other; the Christmas messages every year (22 Dec 2026).
+    const inYear = (y, m, d, g = f) => F.queue(g, new Date(y, m - 1, d, 12)), f27 = F.merge({ messages: { review: { on: true, year: 2027, from: "12-20", to: "01-05" } } });
+    assert.deepStrictEqual([inYear(2026, 12, 25), inYear(2027, 1, 5), inYear(2027, 12, 25), inYear(2026, 1, 5)], [["day", "review"], ["review"], ["day"], []]);
+    assert.deepStrictEqual([inYear(2026, 12, 25, f27), inYear(2027, 12, 25, f27), inYear(2028, 1, 5, f27)], [["day"], ["day", "review"], ["review"]]);
+    assert.deepStrictEqual(F.days(f).map(x => x.length), [2, 2, 2, 2, 3]); assert.strictEqual(typeof F.clean(F.merge({ messages: { review: { year: 2027 } } })), "object");
+    for (const year of [2025, 2100, "2026", 2026.5]) { const w = F.merge(null); w.messages.review.year = year; assert.strictEqual(typeof F.clean(w), "string", "year " + year); }
     // Paragraphs: as written, and one long block broken up without losing a word.
     for (const k of F.KINDS) { const ps = F.paragraphs(F.DEFAULTS.messages[k].text), one = F.paragraphs(ps.join(" ")); assert.ok(ps.length > 1 && ps.every(p => p.length < 240), k); assert.strictEqual(one.join(" "), ps.join(" ")); if (k !== "review") assert.deepStrictEqual(one, ps, k); }
     assert.deepStrictEqual(F.paragraphs("Short. And sweet."), ["Short. And sweet."]); assert.strictEqual(F.paragraphs("no stops at all ".repeat(40)).length, 1);

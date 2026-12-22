@@ -223,8 +223,9 @@ const FRESH_LIST_MS = 1000;
 // And its words' links to one are only words (20 Dec 2026).
 const unnamed = async (db, list) => unlinkAll(db,
     await withoutHidden(db, list, g => (g.linkKind === "event" ? g.linkId : ""), g => ({ ...g, linkKind: "", linkId: "", linkTitle: "" })),
-    g => (Array.isArray(g.sections) ? g.sections.map(x => x && x.body) : []),
-    (g, un) => ({ ...g, sections: g.sections.map(x => (x && typeof x.body === "string" ? { ...x, body: un(x.body) } : x)) }));
+    // Its summary too, shown on the guide with its links (22 Dec 2026).
+    g => [g.summary, ...(Array.isArray(g.sections) ? g.sections.map(x => x && x.body) : [])],
+    (g, un) => ({ ...g, summary: un(g.summary), sections: (Array.isArray(g.sections) ? g.sections : []).map(x => (x && typeof x.body === "string" ? { ...x, body: un(x.body) } : x)) }));
 let publicMemo = null;
 
 exports.handler = async (event) => {

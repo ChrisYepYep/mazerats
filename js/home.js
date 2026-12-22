@@ -1134,6 +1134,24 @@ document.addEventListener("DOMContentLoaded", () => {
        the record lives in, so the one you came from is in the list you
        land on. */
     function applyFilterChip(key, value, n) {
+        /* An event opened from a placard in the Hallway (22 Dec 2026): the list
+           is behind it, so pressing one seemed to do nothing. The window is
+           shut, then the Hallway, each stepping back off its own address, and
+           the filter goes on once the archive's is back. */
+        if (window.Hallway && Hallway.isOpen && !arguments[3]) {
+            closeModal({ handOff: true });
+            const on = () => applyFilterChip(key, value, n, true);
+            const inHallway = () => /^\/hallway\/?$/.test(location.pathname);
+            let tries = 0;
+            (function leave() {
+                // The window's own step back first, or two at once would leave the site's page.
+                if (pendingBack && tries++ < 40) { setTimeout(leave, 25); return; }
+                Hallway.close();
+                tries = 0;
+                (function wait() { if (inHallway() && tries++ < 40) setTimeout(wait, 25); else on(); })();
+            })();
+            return;
+        }
         const next = withFilter(query.trim(), key, value);
         closeModal({ handOff: true });
         /* Your Profile, if the maze was opened from it, would otherwise sit
@@ -12431,7 +12449,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!puraLoading) {
             puraLoading = loadPuraScript("js/pura-engine.js?v=15")
                 // The soundtrack is a nicety: a failed load plays on in silence.
-                .then(() => loadPuraScript("js/pura-music.js?v=6").catch(() => {}))
+                .then(() => loadPuraScript("js/pura-music.js?v=7").catch(() => {}))
                 .then(() => loadPuraScript("js/pura-panic.js?v=58"))
                 // A failed load forgets itself, so the next press asks again.
                 .catch(err => { puraLoading = null; throw err; });
@@ -12494,8 +12512,8 @@ document.addEventListener("DOMContentLoaded", () => {
             if (old && old.state !== "closed") { if (old.state !== "running") old.resume().catch(() => {}); return; }
             const AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return;
-            // Plays with the ring/silent switch on silent (see setup in js/ff-audio.js).
-            if (navigator.audioSession) navigator.audioSession.type = "playback";
+            // Silent when the ring/silent switch is (see setup in js/ff-audio.js).
+            if (navigator.audioSession) navigator.audioSession.type = "ambient";
             const ctx = new AC();
             const hush = ctx.createBuffer(1, 1, ctx.sampleRate);
             const src = ctx.createBufferSource();
@@ -12561,7 +12579,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=9";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=6")).then(() => loadPuraScript("/js/xmas-popup.js?v=19")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=7")).then(() => loadPuraScript("/js/xmas-popup.js?v=20")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
@@ -12599,7 +12617,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!ratLoading) {
             // The art, the lettering and the maps, then the game (12 Oct 2026: the platform game);
             // the other zones' art and drawing (js/rat-race-zones.js) with them (13 Oct 2026).
-            ratLoading = loadPuraScript("js/rat-race-music.js?v=31").catch(() => {})
+            ratLoading = loadPuraScript("js/rat-race-music.js?v=32").catch(() => {})
                 .then(() => Promise.all(["js/rat-race-art.js?v=18", "js/rat-race-font.js?v=3", "js/rat-race-levels.js?v=20", "js/rat-race-zones.js?v=24"].map(loadPuraScript)))
                 .then(() => loadPuraScript("js/rat-race.js?v=101"))
                 .catch(err => { ratLoading = null; throw err; });

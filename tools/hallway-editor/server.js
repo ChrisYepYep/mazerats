@@ -58,6 +58,7 @@ for (const f of [LAMP_ART, WALL_ART, BACK_ART, SCONCE_ART, TABLE_ART]) fs.watchF
 
 let names = W.H.names2();
 let namesFrom = "cached list";
+let byId = {};                  // a maze's id -> its name now, for a door given it under an older one
 let difficulty = {};            // a maze's name -> easy, medium, hard, very-hard, extreme
 /* The live list, if the site will give it. Failure is fine: the cached list stands. */
 https.get("https://mazerats.net/.netlify/functions/rooms", { timeout: 8000 }, res => {
@@ -68,7 +69,7 @@ https.get("https://mazerats.net/.netlify/functions/rooms", { timeout: 8000 }, re
             if (!rooms || !rooms.length) return;
             /* every maze in the archive gets a door, closed ones too: it's an archive */
             const list = rooms.filter(r => r && r.name).map(r => W.H.clean(String(r.name))).filter(Boolean);
-            if (list.length > 10) { names = list.sort((a, c) => a.replace(/[^A-Za-z0-9]/g, "").toLowerCase().localeCompare(c.replace(/[^A-Za-z0-9]/g, "").toLowerCase())); namesFrom = "live archive"; for (const r of rooms) if (r && r.name && r.difficulty) difficulty[W.H.clean(String(r.name))] = String(r.difficulty).toLowerCase().trim().replace(/\s+/g, "-"); }
+            if (list.length > 10) { names = list.sort((a, c) => a.replace(/[^A-Za-z0-9]/g, "").toLowerCase().localeCompare(c.replace(/[^A-Za-z0-9]/g, "").toLowerCase())); namesFrom = "live archive"; for (const r of rooms) if (r && r.name && r.id) byId[r.id] = W.H.clean(String(r.name)); for (const r of rooms) if (r && r.name && r.difficulty) difficulty[W.H.clean(String(r.name))] = String(r.difficulty).toLowerCase().trim().replace(/\s+/g, "-"); }
         } catch (e) { /* the cached list stands */ }
     });
 }).on("error", () => {});
@@ -307,7 +308,7 @@ http.createServer(async (req, res) => {
             fs.writeFileSync(path.join(dir, (name || "preview") + ".wav"), Buffer.concat(c));
             return json(res, 200, { saved: name });
         }
-        if (url.pathname === "/api/names") { const font = {}; for (const ch in W.H.VOL.vb) font[ch] = W.H.VOL.vb[ch].w; return json(res, 200, { names, from: namesFrom, font, difficulty }); }
+        if (url.pathname === "/api/names") { const font = {}; for (const ch in W.H.VOL.vb) font[ch] = W.H.VOL.vb[ch].w; return json(res, 200, { names, from: namesFrom, font, difficulty, byId }); }
         const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "");
         const file = path.resolve(__dirname, rel);
         if (!file.startsWith(__dirname + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end("Not found"); }

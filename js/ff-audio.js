@@ -922,16 +922,13 @@
         if (A) return true;
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
-        /* HEARD ON AN IPHONE (28 Oct 2026, the owner's: no sound on his
-           phone). Safari plays a page's Web Audio as "ambient" sound, which
-           the ring/silent switch mutes, so with the switch on silent the
-           game made no sound at all. A game is "playback", as a video is:
-           it plays whatever the switch says, at the phone's volume. Safari
-           16.4 and later; nothing elsewhere. Said in the frame's parent too,
-           where the homepage window is, since the session is the tab's. */
-        [window, window.parent].forEach(w => {
-            try { if (w.navigator.audioSession) w.navigator.audioSession.type = "playback"; } catch (e) { /* not ours, or not Safari */ }
-        });
+        /* SILENT WHEN THE PHONE IS (22 Dec 2026, the owner's: every game
+           follows an iPhone's silent switch). It had asked to be heard
+           whatever the switch says since 28 Oct 2026. Said outright rather
+           than left alone, as something else on the page (the radio, the
+           Year in Review) may have asked for that. In the frame's parent
+           too, where the homepage window is, since the session is the tab's. */
+        quietSwitch();
         /* THE HOMEPAGE'S, IF IT MADE ONE (28 Oct 2026; primeFFAudio in
            js/home.js): on a phone the press on the Games row started an
            audio context for this game, and that one plays without waiting
@@ -1673,11 +1670,17 @@
             return Boolean(up && up.hasBeenActive);
         } catch (e) { return true; }
     }
+    function quietSwitch() {
+        [window, window.parent].forEach(w => {
+            try { if (w.navigator.audioSession) w.navigator.audioSession.type = "ambient"; } catch (e) { /* not ours, or not Safari */ }
+        });
+    }
     function wake() {
         if (document.hidden || held) return;
         // (31 Oct 2026) a pause's suspend still on its way: woken once it lands, unless paused again since (see pause)
         if (suspending) { const n = pauses; suspending.then(() => { if (n === pauses) wake(); }); return; }
         if (!A || A.ctx.state === "running" || A.ctx.state === "closed") return;
+        quietSwitch();
         if (mayStart()) A.ctx.resume().catch(() => {});
         if (waiting) return;
         waiting = true;

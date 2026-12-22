@@ -45,7 +45,7 @@
     const POOL = Math.max(1, Math.min(12, (navigator.hardwareConcurrency || 4) - 2)), workers = [], waiting = new Map();
     /* Each time of day draws in about 650MB, so a small machine does them fewer at a time */
     const AT_ONCE = Math.max(1, Math.min(POOL, Math.floor((navigator.deviceMemory || 8) / 2)));
-    let nextId = 1, names = [], font = {}, difficulty = {}, started = null, namesFailed = false;
+    let nextId = 1, names = [], font = {}, difficulty = {}, byId = {}, started = null, namesFailed = false;
     const ask = (w, job) => new Promise((res, rej) => {
         const id = nextId++; waiting.set(id, { res, rej, w }); w.busy++; w.postMessage({ ...job, id });
     });
@@ -66,6 +66,7 @@
             try {
                 const r = await realFetch("/.netlify/functions/rooms"), j = await r.json(), rooms = j.rooms || (Array.isArray(j) ? j : []);
                 const clean = window.FurniParts.mazeName; names = rooms.filter(q => q && q.name).map(q => clean(q.name)).sort((a, c) => a.replace(/[^A-Za-z0-9]/g, "").toLowerCase().localeCompare(c.replace(/[^A-Za-z0-9]/g, "").toLowerCase()));
+                for (const q of rooms) if (q && q.name && q.id) byId[q.id] = clean(q.name);      // its name now, for a door given it under an older one
                 for (const q of rooms) if (q && q.name && q.difficulty) difficulty[clean(q.name)] = String(q.difficulty).toLowerCase().replace(/\s+/g, "-");
             } catch (e) { names = []; namesFailed = true; }
             const base = new URL(".", location.href).href;
@@ -118,7 +119,7 @@
             if (r.ok) { savedText = opts.body; baseText = null; }
             return r;
         }
-        if (p === "/api/names") { await startWorkers(); return json({ names, from: namesFailed ? "archive, which isn't answering" : "live list", font, difficulty }); }
+        if (p === "/api/names") { await startWorkers(); return json({ names, from: namesFailed ? "archive, which isn't answering" : "live list", font, difficulty, byId }); }
         if (p === "/api/art") return json({ at: 0 });
         if (p === "/api/version") {
             await startWorkers();

@@ -1885,7 +1885,7 @@ void main() {
     }
     // A Christmas message's Preview goes on to the Year in Review's window where visitors' would: on one of its days, and it is on.
     function followDraft(kind) {
-        const m = conf.messages[kind], on = (s) => Festive.queue(conf, new Date(2026, s.slice(0, 2) - 1, +s.slice(3), 12)).includes("review");
+        const m = conf.messages[kind], on = (s) => Festive.queue(conf, new Date(conf.messages.review.year, s.slice(0, 2) - 1, +s.slice(3), 12)).includes("review");
         if (kind !== "review" && (on(m.from) || on(m.to))) whenUp("review");
     }
     /* In the site's own front-window rule (22 Dec 2026, the bug scan): with the console open behind, Escape shut that, unseen,

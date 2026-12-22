@@ -591,6 +591,15 @@ exports.handler = async (event) => {
    of KB, so the cap only ever meets something that is not one. */
 const ARTICLE_TEXT_MAX = 500;
 const ARTICLE_BODY_MAX = 300 * 1024;
+/* One article's link to this site put right (22 Dec 2026, the owner's, for
+   this one only): Habbo published The Great Holiday Duck-Out's "Submit your
+   entry here" going to a Google search for the address it shows. Here, so the
+   stored copy needs no edit and reading the article in again keeps it. */
+const LINK_FIXES = { 5592: ["https://www.google.com/search?q=https://mazerats.net/home%23submit-entry", "https://mazerats.net/home#submit-entry"] };
+function fixLinks(body, url) {
+    const m = ARTICLE_URL.exec(url || ""), fix = m && LINK_FIXES[m[1]];
+    return fix ? body.split(`href="${fix[0]}"`).join(`href="${fix[1]}"`) : body;
+}
 function cleanArticle(article) {
     if (!article || typeof article !== "object" || Array.isArray(article)) return null;
     const str = (v) => (typeof v === "string" ? v : "").slice(0, ARTICLE_TEXT_MAX);
@@ -605,7 +614,7 @@ function cleanArticle(article) {
         category: str(article.category),
         summary: str(article.summary),
         image: safeUrl(typeof article.image === "string" ? article.image : "", base),
-        body: sanitiseHtml(typeof article.body === "string" ? article.body.slice(0, ARTICLE_BODY_MAX) : "", base),
+        body: fixLinks(sanitiseHtml(typeof article.body === "string" ? article.body.slice(0, ARTICLE_BODY_MAX) : "", base), url),
         fetchedAt: str(article.fetchedAt)
     };
 }

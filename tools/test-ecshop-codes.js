@@ -186,8 +186,29 @@ async function checks() {
     const both = await Promise.all(["filler_1", "filler_2"].map(code => ask("POST", { action: "save", ...P, c: "tree", code, was: "new_code" })));
     assert.deepEqual(both.map(x => x.status).sort(), [200, 409]);
 
+    // Sent again after its answer was lost: told it went in, not that somebody else changed it.
+    const now = (await item("tree")).pc;
+    assert.match((await ask("POST", { action: "save", ...P, c: "tree", code: now, was: "new_code" })).error, /already its product code/);
+
+    // A code held by a furni that has left the list moves, once asked.
+    await db.collection("ecshop_code_edits").insertOne({ _id: "left_the_list", code: "filler_5", at: new Date(), by: "Tester" });
+    r = await ask("POST", { action: "save", ...P, c: "heart5", code: "filler_5", was: "ff_c25_heart5" });
+    assert.ok(!r.saved); assert.match(r.confirm, /left_the_list, which isn't on Habbo's list/);
+    r = await ask("POST", { action: "save", ...P, c: "heart5", code: "filler_5", was: "ff_c25_heart5", sure: true });
+    assert.ok(r.saved); assert.equal((await item("heart5")).pc, "filler_5");
+    assert.equal(await db.collection("ecshop_code_edits").findOne({ _id: "left_the_list" }), null);
+    assert.equal((await ask("GET", null, "helper")).log[0].took, "left_the_list");
+    // And stays where it was when the save then fails.
+    const col0 = db.collection("ecshop_code_edits").constructor && rows.ecshop_code_edits;
+    col0.push({ _id: "also_left", code: "filler_6" });
+    const lost = await Promise.all(["filler_6", "filler_7"].map(code => ask("POST", { action: "save", ...P, c: "heart5", code, was: "filler_5", sure: true })));
+    assert.deepEqual(lost.map(x => x.status).sort(), [200, 409]);
+    assert.equal(rows.ecshop_code_edits.filter(x => x.code === "filler_6").length, 1, "the code is held once, by one or the other");
+    await ask("POST", { action: "put-back", id: "heart5" }, "helper");
+
     // The record of a put back says none when the matched code has gone to another furni.
     assert.ok((await ask("POST", { action: "save", ...P, c: "heart5", code: "a2 heart", was: "ff_c25_heart5" })).saved);
+    await new Promise(res => setTimeout(res, 5));      // the record is newest first, by the millisecond
     await ask("POST", { action: "put-back", id: "heart" }, "helper");
     assert.equal((await item("heart")).pc, undefined);
     assert.equal((await ask("GET", null, "helper")).log[0].to, "");

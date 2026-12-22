@@ -7123,18 +7123,25 @@
        rather than that the game is not open — which the player, having just
        played it, knows to be false. */
     let runCountsFrom = null;
+    const RUN_START_MS = 25000;
 
     function requestRunToken() {
         runCountsFrom = null;
+        /* Given up on after RUN_START_MS (22 Dec 2026): unanswered, the results
+           waited on it without a word. Without a token the run isn't scored, so
+           it is far longer than an answer takes. */
+        const stop = window.AbortController ? new AbortController() : null;
+        const timer = stop ? setTimeout(() => stop.abort(), RUN_START_MS) : 0;
         return fetch("/.netlify/functions/ff-scores?action=start", {
-            method: "POST", credentials: "same-origin"
+            method: "POST", credentials: "same-origin", signal: stop ? stop.signal : undefined
         })
             .then(r => (r.ok ? r.json() : null))
             .then(d => {
                 if (d && typeof d.countsFrom === "string") runCountsFrom = d.countsFrom;
                 return d && typeof d.token === "string" ? d.token : null;
             })
-            .catch(() => null);
+            .catch(() => null)
+            .then(t => { clearTimeout(timer); return t; });
     }
 
     /* The launch as the player's own clock reads it: a moment, not a day,
@@ -7230,6 +7237,10 @@
         /* Unloading, nothing may be awaited before the request is made: the
            page can be gone before an await's turn comes round. The token is
            long back by then in practice, so the settled copy is used. */
+        // Said if there is a wait at all, and taken off if nothing below says how it went.
+        const SENDING = "Sending this run…";
+        const waiting = x.unloading ? 0 : setTimeout(() => { if (runToken === tokenFor && !boardLine) boardSays(SENDING, false); }, 600);
+        const sent = () => { clearTimeout(waiting); if (runToken === tokenFor && boardLine && boardLine.text === SENDING) boardSays("", false); };
         const token = x.unloading ? runTokenNow : (tokenFor ? await tokenFor : null);
         /* The log first, bounded: the board looks the log up by token and
            refuses a score whose log disagrees, so sending the score ahead of
@@ -7239,7 +7250,7 @@
             await Promise.race([x.log.done, new Promise(r => setTimeout(r, LOG_WAIT_MS))]);
         }
         // The tab began closing during the wait, and pagehide sent it.
-        if (pending.sent) return;
+        if (pending.sent) { sent(); return; }
         pending.sent = true;
         if (unsentScore === pending) unsentScore = null;
         // Kept until the board answers for good, and sent again if it has to be (KEPT UNTIL THE BOARD ANSWERS).
@@ -7385,6 +7396,7 @@
         }
         // Without a token the board can never take it, so there is nothing to send again.
         await sendHeld(held, say, Boolean(token));
+        sent();
     }
 
     /* ---- between rounds

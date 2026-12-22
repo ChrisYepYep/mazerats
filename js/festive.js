@@ -33,8 +33,10 @@
             box: christmas("12-26", "12-26", "Happy Boxing Day!", "The fire's still glowing, the leftovers are calling, and we're pretty sure Santa left a few crumbs in the hallway." + REST),
             /* The Year in Review's own: always at /review2026, and by itself on its dates only once switched on. A
                window of its own that comes after the day's Christmas message, never instead of it (20 Dec 2026, the
-               owner's), with its own "how often". Its button plays the show; no Christmas message's does. */
-            review: { on: false, from: "12-27", to: "12-31", title: "Year in Review", head: "Our 2026 in lights", text: "Turn your sound up, dim the lights and get comfy.\n\nHere's our year of mazes and events, written across the night sky.", sign: "The Maze Rats Team", button: "Start the show", again: "once", picture: "" }
+               owner's), with its own "how often". Its button plays the show; no Christmas message's does.
+               year (22 Dec 2026, the owner's): the one year it opens by itself, where a Christmas message comes round every
+               year. The show is that year's, so the next one is a new show and a new year here. */
+            review: { on: false, year: 2026, from: "12-27", to: "12-31", title: "Year in Review", head: "Our 2026 in lights", text: "Turn your sound up, dim the lights and get comfy.\n\nHere's our year of mazes and events, written across the night sky.", sign: "The Maze Rats Team", button: "Start the show", again: "once", picture: "" }
         },
         show: {
             volume: 80,        // where the music starts, 5 to 100 (80 since 20 Dec 2026, the owner's)
@@ -101,7 +103,7 @@
         if (key === "does" && v === "review") v = "fireworks";      // what a Christmas button could do until 20 Dec 2026
         const list = { pages: PAGES, again: AGAIN, does: DOES }[key];
         if (list) return list.includes(v) ? v : bad(`${key} must be one of: ${list.join(", ")}`);
-        const span = { round: [1, 9999], wait: [0, 60], volume: [5, 100], stay: [0, 60] }[key];
+        const span = { year: [2026, 2099], round: [1, 9999], wait: [0, 60], volume: [5, 100], stay: [0, 60] }[key];
         if (span) return Number.isInteger(v) && v >= span[0] && v <= span[1] ? v : bad(`${key} must be a whole number from ${span[0]} to ${span[1]}.`);
         if (key === "hide") {
             if (!Array.isArray(v)) return bad("hide must be a list.");
@@ -146,19 +148,21 @@
     const covers = (from, to, day) => (from <= to ? day >= from && day <= to : day >= from || day <= to);
     const length = (m) => { const n = (s) => DAYS.slice(0, s.slice(0, 2) - 1).reduce((a, b) => a + b, 0) + +s.slice(3); return (n(m.to) - n(m.from) + 366) % 366; };
     const isOn = (F, kind) => F.messages[kind].on && (kind === "review" || F.on);
-    const covered = (F, kind, d) => isOn(F, kind) && covers(F.messages[kind].from, F.messages[kind].to, dayOf(d));
+    // The year the run a day is in began: days over the new year belong to the old one.
+    const runYear = (m, d) => d.getFullYear() - (m.from > m.to && dayOf(d) <= m.to ? 1 : 0);
+    const covered = (F, kind, d) => { const m = F.messages[kind]; return isOn(F, kind) && covers(m.from, m.to, dayOf(d)) && (!m.year || m.year === runYear(m, d)); };
     // Which Christmas message a day gets, or null. Where two cover it, the one with the fewest days, as the more particular.
     function which(F, d) {
         return XMAS.filter((k) => covered(F, k, d)).sort((a, b) => length(F.messages[a]) - length(F.messages[b]))[0] || null;
     }
     // Everything a day opens by itself, in order: its Christmas message, then the Year in Review's.
     const queue = (F, d) => [which(F, d), covered(F, "review", d) ? "review" : null].filter(Boolean);
-    // The days anything opens by itself, for js/skin-wear.js to know whether to fetch the pop-up at all.
-    const days = (F) => KINDS.filter((k) => isOn(F, k)).map((k) => [F.messages[k].from, F.messages[k].to]);
+    // The days anything opens by itself, and the year if it has only the one, for js/skin-wear.js to know whether to fetch the pop-up at all.
+    const days = (F) => KINDS.filter((k) => isOn(F, k)).map((k) => { const m = F.messages[k]; return m.year ? [m.from, m.to, m.year] : [m.from, m.to]; });
     // What a browser remembers having seen: this message, this year's run of it, this round (and this day, if it is daily).
     function stamp(F, kind, d) {
-        const m = F.messages[kind], day = dayOf(d), year = d.getFullYear() - (m.from > m.to && day <= m.to ? 1 : 0);
-        return [year, F.round, againOf(F, kind) === "daily" ? day : ""].join("/");
+        const m = F.messages[kind], day = dayOf(d);
+        return [runYear(m, d), F.round, againOf(F, kind) === "daily" ? day : ""].join("/");
     }
     const againOf = (F, kind) => F.messages[kind].again || F.again;
 

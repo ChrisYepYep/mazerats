@@ -108,12 +108,16 @@ async function save(db, event, body, name) {
     const edits = db.collection(EDITS);
     const [mine, holder] = await Promise.all([edits.findOne({ _id: it.c }), edits.findOne({ code, _id: { $ne: it.c } })]);
     const from = mine ? mine.code : (it.pe ? "" : it.pc) || "";
+    // First, so a save sent again after its answer was lost hears that it went in.
+    if (code === from) return json(400, { error: "That's already its product code." });
     if (typeof body.was === "string" && body.was !== (it.pc || "") && body.was !== from) {
         return json(409, { error: `Its code was changed to ${from || "none"} since you opened this. Reload the page to see it.` });
     }
-    if (code === from) return json(400, { error: "That's already its product code." });
     const nameOf = c => { const x = state.items.find(i => i.c === c); return x ? `${x.n || x.c} (${x.c})` : c; };
-    if (holder) return json(409, { error: `${nameOf(holder._id)} was given that code by hand. Amend that one first.` });
+    /* Held by a furni no longer on the list (22 Dec 2026): nobody can amend that
+       one, so it is moved here instead, once they have said so. */
+    const gone = holder && !state.items.some(i => i.c === holder._id) ? holder : null;
+    if (holder && !gone) return json(409, { error: `${nameOf(holder._id)} was given that code by hand. Amend that one first.` });
 
     const published = await publishedCodes();
     const other = state.items.find(i => i.pc === code && i.c !== it.c && !i.pe);
@@ -128,21 +132,29 @@ async function save(db, event, body, name) {
             ? `Habbo's public list spells it “${near}”. Capitals, spaces and underscores all count, so check which is right.`
             : "This code isn't on Habbo's public list. That list leaves some codes out, so if staff gave you this one it's fine: check the spelling, then save.");
     }
+    if (gone) doubts.push(`That code was given by hand to ${gone._id}, which isn't on Habbo's list any more. Saving moves it to this furni.`);
     if (other) doubts.push(`${nameOf(other.c)} has that code now, and will be left without one.`);
     if (doubts.length && body.sure !== true) return json(200, { confirm: doubts.join(" ") });
 
     const at = new Date();
+    // Let go of first, as no two rows may have one code; given back if the save then fails.
+    const freed = gone && (await edits.deleteOne({ _id: gone._id, code })).deletedCount ? gone : null;
+    const giveBack = () => (freed ? edits.insertOne(freed).catch(e => console.warn("ecshop-codes: a code let go of couldn't be given back -", e && e.message)) : null);
     try {
         // Only over the code read above, so two changes to one furni at once don't both go in.
         const put = mine
             ? await edits.updateOne({ _id: it.c, code: mine.code }, { $set: { code, at, by: name } })
             : await edits.insertOne({ _id: it.c, code, at, by: name });
-        if (mine && !put.matchedCount) return json(409, { error: "Its code was changed just now. Reload the page to see it." });
+        if (mine && !put.matchedCount) {
+            await giveBack();
+            return json(409, { error: "Its code was changed just now. Reload the page to see it." });
+        }
     } catch (e) {
+        await giveBack();
         if (e && e.code === 11000) return json(409, { error: "This furni was changed, or another was given that code, just now. Reload the page to see it." });
         throw e;
     }
-    await log(db, event, { type: from ? "amend" : "add", c: it.c, n: it.n || "", from, to: code, by: name, ...(other ? { took: other.c } : {}) });
+    await log(db, event, { type: from ? "amend" : "add", c: it.c, n: it.n || "", from, to: code, by: name, ...(other ? { took: other.c } : gone ? { took: gone._id } : {}) });
     return applied({ saved: true });
 }
 

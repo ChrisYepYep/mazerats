@@ -85,9 +85,9 @@
     function context() {
         if (!AC) { return null; }
         if (!ctx) {
-            /* An iPhone with its silent switch on mutes Web Audio unless the
-               page says it is playing media, as js/gta-tunes.js does. */
-            try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; } } catch (err) { /* not Safari */ }
+            /* Silent when an iPhone's silent switch is on (22 Dec 2026, the
+               owner's, for every game); it had asked to be heard. */
+            try { if (navigator.audioSession) { navigator.audioSession.type = 'ambient'; } } catch (err) { /* not Safari */ }
             try { ctx = new AC(); } catch (err) { return null; }
             out = ctx.createGain();
             out.gain.value = 0.95;

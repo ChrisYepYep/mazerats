@@ -385,7 +385,13 @@
     // (atOwnAddress in either; 10 Oct 2026).
     const deepLinked = Object.keys(GAMES).find(name => location.pathname.replace(/\/$/, "") === GAMES[name].path);
     if (deepLinked) {
-        load(deepLinked).catch(() => {});
+        /* Not loaded: its window with the line and Try again (22 Dec 2026), as
+           from the menu. It is the game's own file that opens it here, so
+           there was nothing on the page to say so. */
+        load(deepLinked).catch(() => {
+            const say = () => { openShell(deepLinked); sayFailed(deepLinked); };
+            if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", say, { once: true }); else say();
+        });
     } else if (hasPlayedBefore()) {
         /* A returning player, at idle — after the archive has painted and
            its thumbnails have landed, so this never competes with the thing

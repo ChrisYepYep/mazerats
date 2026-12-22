@@ -175,6 +175,8 @@
     async function upload(files) {
         files = [...files].filter(f => f && /^image\//.test(f.type || "image/"));
         if (!files.length) return;
+        // Its buttons are hidden for a view-only account (css/warren.css); a drop or a paste says why.
+        if (document.body.classList.contains("is-viewer")) { say("This account is view-only: it can copy links, but not upload."); return; }
         const add = files.map(f => ({ f, folder: here }));
         // Dropped or pasted while others are going up: they follow on (22 Dec 2026 scan; they were ignored without a word).
         if (busy) { queue.push(...add); return; }
@@ -300,4 +302,6 @@
         if (!panel.hidden && failed && token()) { failed = false; load(); }
     }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     window.AdminHostingReload = load;
+    // Pictures still going up: js/admin.js asks before the page is left or logged out of (22 Dec 2026).
+    window.AdminHosting = { isBusy: () => busy };
 })();

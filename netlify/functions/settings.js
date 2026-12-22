@@ -719,7 +719,7 @@ async function write(event, settings, db) {
         if (spotSave || spotDelete) {
             if (Object.keys(body).length !== 1) return json(400, { error: "Send a spotlight change on its own." });
             const out = spotSave ? await saveSpotlight(settings, body.spotlightSave) : await deleteSpotlight(settings, body.spotlightDelete);
-            if (out.error) return json(out.status || 400, { error: out.error });
+            if (out.error) return json(out.status || 400, { error: out.error, ...(out.current ? { current: out.current } : {}) });
             const doc = await settings.findOne({ _id: "site" });
             const list = publicSpotlights(doc);
             return json(200, { spotlights: list, spotlight: list.find(s => s.id === out.item.id) || publicSpotlights({ spotlights: [out.item] })[0] || null, deleted: spotDelete });

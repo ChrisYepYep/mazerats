@@ -1161,7 +1161,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const settingsDirty = () => !paletteAsked && (spotOrderChanged() || customSpotDirty() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty()) || !!(window.AdminFestive && window.AdminFestive.isDirty())
             || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty() || oneMoreDirty()
             // And an Origins draft, and an event's entry times and results (22 Dec 2026, the bug scan).
-            || !!(window.AdminOrigins && window.AdminOrigins.isDirty()) || !!(window.AdminEntries && window.AdminEntries.isDirty()));
+            || !!(window.AdminOrigins && window.AdminOrigins.isDirty()) || !!(window.AdminEntries && window.AdminEntries.isDirty())
+            // And pictures still going up in Image Hosting.
+            || !!(window.AdminHosting && window.AdminHosting.isBusy()));
         let loggedOut = false;
         try {
             /* Round again if, once the awaits are back, something is open
@@ -3465,7 +3467,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
         origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=6"],
         // Image Hosting (16 Dec 2026): pictures at /i/<folder>/<name>, with folders.
-        hosting: ["js/admin-hosting.js?v=5"],
+        hosting: ["js/admin-hosting.js?v=6"],
         // EC Shop (22 Dec 2026): the product code password, changes and record.
         ecshop: ["js/admin-ecshop.js?v=2"]
     };
@@ -8328,6 +8330,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let spotCustomEditing = null;      // null: no form; "": a new one; else the id being edited
     let spotCustomSession = 0;         // each opening of the form: an upload from an older one is dropped
     const spotCustomUploads = new Set(); // picture keys uploaded in this opening and not yet saved
+    let spotCustomStamp = "";          // the copy it was opened from (its updatedAt), sent with a save
     let spotCustomBase = "";           // the form as it opened, for "unsaved changes"
     let spotCustomBusy = false;
     let spotCustomWrites = 0;          // a settings read that set off before a write is not taken
@@ -8522,6 +8525,7 @@ document.addEventListener("DOMContentLoaded", () => {
         dropCustomUploads();
         spotCustomEditing = id || "";
         spotCustomSession++;
+        spotCustomStamp = (item && item.updatedAt) || "";
         const it = item || { spotlight: true, spotlightCaptionAt: "bottom" };
         const split = iso => {
             const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso || "");
@@ -8662,15 +8666,30 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         const fields = Object.assign({ name, link, thumb }, spot.fields);
         const editing = spotCustomEditing;
-        const before = editing ? customSpots.find(x => x.id === editing) : null;
-        if (editing) fields.id = editing;
+        let before = editing ? customSpots.find(x => x.id === editing) : null;
+        if (editing) {
+            fields.id = editing;
+            fields.base = spotCustomStamp;
+        }
         const submitBtn = spotCustomForm.querySelector('button[type="submit"]');
         spotCustomBusy = true;
         spotCustomWrites++;
         if (submitBtn) submitBtn.disabled = true;
         sayCustomFormStatus("Saving…");
         try {
-            const reply = await Api.saveCustomSpotlight(adminToken, fields);
+            let reply;
+            try { reply = await Api.saveCustomSpotlight(adminToken, fields); } catch (err) {
+                // Saved by somebody else since this form was opened (22 Dec 2026): asked, not saved over.
+                const theirs = err.status === 409 && err.data && err.data.current;
+                if (!theirs) throw err;
+                const session = spotCustomSession, token = adminToken;
+                const over = await showConfirmDialog(`Someone else has changed "${escapeHtml(theirs.name || name)}" since you opened it. Save yours over theirs? Cancel keeps your changes here, unsaved.`, { danger: true });
+                if (session !== spotCustomSession || token !== adminToken) return;
+                if (!over) { sayCustomFormStatus("Not saved: someone else has changed this one since you opened it. Cancel and open it again to see theirs.", true); return; }
+                before = theirs;
+                fields.base = theirs.updatedAt || "";
+                reply = await Api.saveCustomSpotlight(adminToken, fields);
+            }
             // The picture saved is kept; any other uploaded in this opening, and the one it replaced, go.
             dropCustomUploads(thumb);
             if (before && before.thumb && before.thumb !== thumb) {
@@ -8706,6 +8725,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const box = spotCustomForm.querySelector('input[name="spotlight"]');
                 if (box) box.checked = on;
                 spotCustomBase = customFormSnapshot();
+                spotCustomStamp = (reply && reply.spotlight && reply.spotlight.updatedAt) || spotCustomStamp;
             }
             sayCustomStatus(on ? `"${s.name}" is on. Visitors see it on their next page load.` : `"${s.name}" is off, so it isn't shown.`);
             focusCustomRow(id, "toggle");
@@ -11935,6 +11955,8 @@ document.addEventListener("DOMContentLoaded", () => {
             || maintenanceMessageDirty()
             // And the One more thing names (19 Dec 2026, the bug scan).
             || oneMoreDirty()
+            // And pictures still going up in Image Hosting (22 Dec 2026).
+            || !!(window.AdminHosting && AdminHosting.isBusy())
             // And Event Entries' unsaved times or results (20 Dec 2026, the bug scan).
             || !!(window.AdminEntries && typeof AdminEntries.isDirty === "function" && AdminEntries.isDirty());
         if (!Object.keys(COLLECTIONS).some(isFormDirty) && !isContributorFormDirty() && !whatsNewDirty && !noticeDirty && !settingsDirty) return;

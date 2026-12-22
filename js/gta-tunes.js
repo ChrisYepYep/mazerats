@@ -746,7 +746,6 @@
         if (G) return true;
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
-        try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) { /* not Safari */ }
         ctx = new AC(); G = graph(ctx);
         return true;
     }
@@ -762,7 +761,10 @@
     function clockOn() { if (!timer && playing && !held && !document.hidden) timer = setInterval(tick, 25); }
     function clockOff() { clearInterval(timer); timer = 0; }
     // play(id, { loops, onEnd }): loops times through the form (default: for ever), then onEnd().
+    // Heard whatever an iPhone's silent switch says; asked again each time, as the games ask not to be (22 Dec 2026).
+    const aloud = () => { try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) { /* not Safari */ } };
     function play(id, opts) {
+        aloud();
         if (!setup()) return;
         clearTimeout(fadeTimer);
         if (ctx.state !== "running") { try { ctx.resume(); } catch (e) { /* the first press will */ } }
@@ -787,7 +789,7 @@
         G.master.gain.cancelScheduledValues(t); G.master.gain.setValueAtTime(G.master.gain.value, t); G.master.gain.linearRampToValueAtTime(0.0001, t + f);
     }
     function pause() { held = true; clockOff(); if (ctx && ctx.state === "running") { try { ctx.suspend(); } catch (e) { /* fine */ } } }
-    function resume() { held = false; if (ctx && ctx.state !== "running" && playing) { try { ctx.resume(); } catch (e) { /* fine */ } } if (playing) { if (ctx) nextAt = Math.max(nextAt, ctx.currentTime + 0.05); clockOn(); } }
+    function resume() { held = false; if (playing) aloud(); if (ctx && ctx.state !== "running" && playing) { try { ctx.resume(); } catch (e) { /* fine */ } } if (playing) { if (ctx) nextAt = Math.max(nextAt, ctx.currentTime + 0.05); clockOn(); } }
     document.addEventListener("visibilitychange", () => { if (document.hidden) clockOff(); else if (playing && !held) { if (ctx) nextAt = Math.max(nextAt, ctx.currentTime + 0.05); clockOn(); } });
 
     window.GtaTunes = {

@@ -67,10 +67,16 @@ const DROPPED_MAX = 40;
 /* Forty pictures at the 4MB limit is 160MB, and an entrant has two goes at an
    event. The site's own ceiling is what a whole launch night could send:
    40GB since 16 Dec 2026 (the stress test), as 500 entrants of forty
-   pictures at about 1MB is 20GB, and 10GB told half of them the site was full. */
+   pictures at about 1MB is 20GB, and 10GB told half of them the site was full.
+   An event set to take more than forty raises it with the number (22 Dec 2026,
+   the owner's): 1GB a picture, so 100GB at a hundred. */
 const QUOTA = { sender: 400 * 1024 * 1024, site: 40 * 1024 * 1024 * 1024, kind: "a" };
 // An event set to take more than forty has room for its own two goes (22 Dec 2026).
-const quotaFor = draft => ({ ...QUOTA, sender: Math.max(QUOTA.sender, 2 * draft.count * E.IMAGE_MAX_BYTES) });
+const quotaFor = draft => ({
+    ...QUOTA,
+    sender: Math.max(QUOTA.sender, 2 * draft.count * E.IMAGE_MAX_BYTES),
+    site: Math.max(QUOTA.site, (draft.most || draft.count) * 1024 * 1024 * 1024)
+});
 const MINE_MAX = 50;
 const ID = /^[0-9a-f-]{36}$/;
 const UNSAVED = "Your pictures couldn't be saved just now. Try again in a minute.";
@@ -187,6 +193,7 @@ async function start(event, db, body) {
         nameKey: caps.nameKey,
         ev: state.ev ? { id: state.ev.id, title: state.ev.title } : null,
         count,
+        most: state.album,          // what the event took when it began, for the day's limit (quotaFor)
         pictures: {},
         from: player ? { id: player.id, name: player.name, username: player.username || null, nick: player.nick || null, verified: true } : null,
         ip, net,

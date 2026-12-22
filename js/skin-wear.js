@@ -596,7 +596,9 @@
     function christmasPopup() {
         if (passive || !/^(home|welcome)$/.test((document.body && document.body.dataset.page) || "")) return;
         const d = today(), two = (n) => String(n).padStart(2, "0"), day = two(d.getMonth() + 1) + "-" + two(d.getDate());
-        const on = popDays.some(([from, to]) => (from <= to ? day >= from && day <= to : day >= from || day <= to));
+        // With a year of its own (the Year in Review's), only in the run that began in it, as js/festive.js has it.
+        const on = popDays.some(([from, to, year]) => (from <= to ? day >= from && day <= to : day >= from || day <= to)
+            && (!year || year === d.getFullYear() - (from > to && day <= to ? 1 : 0)));
         if (!on && !window.__festivePreview) return;
         if (window.XmasPopup) { window.XmasPopup.look(); return; }
         if (popAsked) return;
@@ -604,7 +606,7 @@
         const link = document.createElement("link");
         link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=9";
         // Its window is laid out by its sheet: without it, no pop-up. The two scripts run in this order.
-        link.onload = () => ["/js/festive.js?v=6", "/js/xmas-popup.js?v=19"].forEach((src) => { const s = document.createElement("script"); s.async = false; s.src = src; document.head.appendChild(s); });
+        link.onload = () => ["/js/festive.js?v=7", "/js/xmas-popup.js?v=20"].forEach((src) => { const s = document.createElement("script"); s.async = false; s.src = src; document.head.appendChild(s); });
         document.head.appendChild(link);
     }
     document.addEventListener("mazerats:skin-changed", christmasPopup);

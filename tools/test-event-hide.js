@@ -9,10 +9,10 @@ const soon = new Date(Date.now() - 36e5).toISOString(), later = new Date(Date.no
 const TOKEN = "a".repeat(16);
 const store = {
     rooms: [{ id: "a-maze", name: "A Maze", slug: "a-maze" }],
-    events: [{ id: "secret-ball", title: "Secret Ball", slug: "secret-ball", date: soon, endDate: later, status: "upcoming", updatedAt: "2026-12-01T00:00:00.000Z", spotlight: true },
+    events: [{ id: "secret-ball", title: "Secret Ball", slug: "secret-ball", slugAliases: ["old-ball"], date: soon, endDate: later, status: "upcoming", updatedAt: "2026-12-01T00:00:00.000Z", spotlight: true },
         { id: "open-day", title: "Open Day", slug: "open-day", date: "2026-01-01T08:00:00Z", status: "past" }],
     guides: [{ id: "g1", title: "Guide One", status: "published", draftKey: "a".repeat(24), sections: [], linkKind: "event", linkId: "secret-ball", linkTitle: "Secret Ball" },
-        { id: "g2", title: "Guide Two", status: "published", draftKey: "b".repeat(24), sections: [], linkKind: "maze", linkId: "a-maze", linkTitle: "A Maze" }],
+        { id: "g2", title: "Guide Two", status: "published", draftKey: "b".repeat(24), summary: "See [the ball](https://mazerats.net/event/secret-ball) and [the day](https://mazerats.net/event/open-day).", sections: [{ heading: "One", body: "[a](event:secret-ball) [b](https://www.mazerats.net/event/Secret-Ball/) [c](https://mazerats.net/event/old-ball?x=1) [d](event:open-day) [e](https://example.com/event/ball)" }], linkKind: "maze", linkId: "a-maze", linkTitle: "A Maze" }],
     articles: [{ id: "a1", title: "Article One", status: "published", draftKey: "c".repeat(24), eventId: "secret-ball", publishedAt: soon },
         { id: "a2", title: "Article Two", status: "published", draftKey: "d".repeat(24), eventId: "", publishedAt: soon, embedData: { w1: { names: ["Rat"], event: "Secret Ball" }, w2: { names: ["Rat"], event: "Open Day" } } }],
     whats_new: [{ id: "o:event:secret-ball", type: "override", target: "event:secret-ball", text: "x" }, { id: "p-1", type: "post", kind: "note", day: "2026-12-01", target: "event:secret-ball", text: "Bring a lamp" }, { id: "o:event:open-day", type: "override", target: "event:open-day", text: "y" }],
@@ -104,6 +104,9 @@ const named = t => /secret-ball|Secret Ball/i.test(t);
     assert.deepStrictEqual(JSON.parse(r.text), { id: "secret-ball", hidden: true });
     assert.deepStrictEqual(store.events[0], { ...before, hidden: true }, "nothing else on it moves");
     await everywhere(false, "hidden");
+    const g2 = JSON.parse((await ask("guides", "GET")).text), two = (g2.guides || g2).find(g => g.id === "g2");
+    assert.strictEqual(two.summary, "See the ball and [the day](https://mazerats.net/event/open-day).", "a guide's summary");
+    assert.strictEqual(two.sections[0].body, "a b c [d](event:open-day) [e](https://example.com/event/ball)", "full addresses, an old one too");
     assert.match((await ask("articles", "GET")).text, /"event":"Open Day"/, "another event's wheel keeps its title");
     assert.match((await ask("whats-new", "GET")).text, /open-day/);
     assert.match((await ask("contributors", "GET")).text, /open-day/);

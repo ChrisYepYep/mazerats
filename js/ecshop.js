@@ -1040,7 +1040,10 @@
                 toast(res.later ? `Saved ${code}. It will show here within the hour.` : `Product code saved: ${code}`);
             }
         } catch (err) {
-            if (coder.turn === turn) coderSay(err instanceof TypeError ? "Couldn't reach the site. Nothing was saved." : err.message, true);
+            if (coder.turn === turn) coderSay(!(err instanceof TypeError) ? err.message
+                // The answer may be what was lost, after the code was saved (22 Dec 2026).
+                : coder.open ? "The connection dropped, so this may or may not have saved. Press it again: if it did, you'll be told that's already its code."
+                : "Couldn't reach the site. Check your connection and try again.", true);
         } finally {
             if (coder.turn === turn || !coder.it) coder.busy = coder.go.disabled = false;
         }

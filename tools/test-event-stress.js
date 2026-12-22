@@ -493,13 +493,16 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         album.bytes = 40 * GB;
         const albumFull = await call(A, "POST", {}, { op: "picture", id: s.body.id, secret: s.body.secret, n: 2, dataUrl: url(jpeg()) }, { ip: "10.251.0.3" });
         out.album40 = albumFull.status;
+        // An event taking a hundred has 100GB (22 Dec 2026).
+        S("event_album_drafts").find(d => d.id === s.body.id).most = 100;
+        out.hundred40 = (await call(A, "POST", {}, { op: "picture", id: s.body.id, secret: s.body.secret, n: 2, dataUrl: url(jpeg()) }, { ip: "10.251.0.3" })).status;
         rows.event_entries_config = rows.event_entries_config.filter(r => r._id !== "albums");
         [single.bytes, album.bytes] = was;
         S("event_entries").filter(x => !x.album && /^Bytes/.test(x.habboName)).forEach(x => blobs.delete(x.image.key));
         rows.event_entries = S("event_entries").filter(x => x.album || !/^Bytes/.test(x.habboName));
         rows.event_album_drafts = S("event_album_drafts").filter(x => x.habboName !== "Bytes3");
         [...blobs.keys()].filter(k => k.startsWith(`entries/albums/${s.body.id}/`)).forEach(k => blobs.delete(k));
-        assert.deepStrictEqual(out, { single19: 201, single20: 429, album20: 200, album40: 429 }, JSON.stringify(out));
+        assert.deepStrictEqual(out, { single19: 201, single20: 429, album20: 200, album40: 429, hundred40: 200 }, JSON.stringify(out));
         assert.ok(/full up/.test(full.body.error) && /full up/.test(albumFull.body.error), "said as the site being full");
         return JSON.stringify(out);
     });

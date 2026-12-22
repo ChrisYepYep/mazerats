@@ -79,7 +79,9 @@ const unavailable = cause => ({
 
 exports.handler = async (event) => {
     // Through refuse, so this answer carries the security headers too.
-    if (event.httpMethod !== "GET") return refuse(405, "Method not allowed");
+    // HEAD too (22 Dec 2026): some link checkers ask that way, and read the refusal as a dead link.
+    const head = event.httpMethod === "HEAD";
+    if (event.httpMethod !== "GET" && !head) return refuse(405, "Method not allowed");
 
     let key = (event.queryStringParameters || {}).key;
     /* An Image Hosting address (/i/<path>, netlify.toml) that came with a
@@ -163,9 +165,12 @@ exports.handler = async (event) => {
        in netlify.toml does not reach function responses — checked against
        production — so it has to be said here. */
     const contentType = (result.metadata && result.metadata.contentType) || "application/octet-stream";
+    const caching = isPrivate ? PRIVATE_HEADERS : key.startsWith("hosted/") ? HOSTED_IMAGE_HEADERS : PUBLIC_IMAGE_HEADERS;
+    // The same headers with its size and no body, as video.js answers; kept by no edge, so it is never given for the picture.
+    if (head) return { statusCode: 200, headers: headersFor(contentType, { "Cache-Control": "no-store", "Content-Length": String(result.data.byteLength) }), body: "" };
     return {
         statusCode: 200,
-        headers: headersFor(contentType, isPrivate ? PRIVATE_HEADERS : key.startsWith("hosted/") ? HOSTED_IMAGE_HEADERS : PUBLIC_IMAGE_HEADERS),
+        headers: headersFor(contentType, caching),
         body: Buffer.from(result.data).toString("base64"),
         isBase64Encoded: true
     };

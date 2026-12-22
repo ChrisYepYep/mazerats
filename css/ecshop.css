@@ -253,6 +253,7 @@
 .ec-change .ec-label { display: inline; margin-right: 4px; }
 .ec-linkish { background: none; border: 0; padding: 0; color: var(--amber-bright); font: inherit; text-decoration: underline; cursor: var(--cursor-pointer); }
 .ec-foot { font-size: 0.74rem; margin: 12px 2px 0; }
+.ec-privacy { font-size: 0.68rem; margin-top: 8px; }
 
 .ec-toast {
     position: fixed;
