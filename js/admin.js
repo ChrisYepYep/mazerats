@@ -986,6 +986,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // And the Christmas messages' and the Year in Review's (js/admin-festive.js, 19 Dec 2026).
         if (window.AdminFestive) window.AdminFestive.reset();
         // And an Origins News draft left open (js/admin-origins.js, 16 Dec 2026 scan).
+        if (window.AdminEcshopReset) window.AdminEcshopReset();
         if (window.AdminOrigins && typeof window.AdminOrigins.reset === "function") window.AdminOrigins.reset();
     }
 
@@ -3344,6 +3345,7 @@ document.addEventListener("DOMContentLoaded", () => {
         notifications: () => openFilesPanel("notifications"),
         origins: () => openFilesPanel("origins"),
         hosting: () => openFilesPanel("hosting"),
+        ecshop: () => { if (window.AdminEcshopReload) window.AdminEcshopReload(); else openFilesPanel("ecshop"); },
         // Flowcharts (16 Dec 2026): its own page in a frame, signed in through
         // this page's Api and AdminToken (flowcharts.html, js/flowcharts.js).
         flowcharts: () => {
@@ -3461,7 +3463,9 @@ document.addEventListener("DOMContentLoaded", () => {
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
         origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=5"],
         // Image Hosting (16 Dec 2026): pictures at /i/<folder>/<name>, with folders.
-        hosting: ["js/admin-hosting.js?v=4"]
+        hosting: ["js/admin-hosting.js?v=4"],
+        // EC Shop (22 Dec 2026): the product code password, changes and record.
+        ecshop: ["js/admin-ecshop.js?v=1"]
     };
     // A section's files without opening it (12 Dec 2026: Controls' Recently added reads What's New's records).
     window.AdminLoadPanelFiles = name => (PANEL_FILES[name] ? loadFiles(PANEL_FILES[name]) : Promise.resolve());

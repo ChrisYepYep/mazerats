@@ -3,7 +3,8 @@
 
    Staff's form takes PRODUCT codes (21 Dec 2026): "a2 heart", not heart. Each
    furni has its code in pc, or in pm the few it could be, or neither (see
-   netlify/functions/_ecshop-codes.js). Only a known code goes in the copied
+   netlify/functions/_ecshop-codes.js); pe marks one put in by hand (ADDING AND
+   AMENDING CODES, below). Only a known code goes in the copied
    list; the rest stay on the list being built and are named under it. The list
    itself is still kept by class name, so lists saved before this still work.
 
@@ -458,7 +459,9 @@
     // The code line of a furni: its code, or why there isn't one.
     const NO_CODE = "Habbo Origins publishes no product code for this furni that we can find. It can stay on your list, but it is left out of what you copy: ask staff for its code.";
     const MAYBE_CODE = "Several furni share this name and Habbo doesn't say which code is which, so it is left out of what you copy: ask staff which one it is.";
-    function codeHtml(it) {
+    const editBtn = it => `<button type="button" class="ec-code-edit" data-code-edit="${esc(it.c)}" aria-label="${it.pc ? "Amend" : "Add"} the product code of ${esc(nameOf(it))}">${it.pc ? "Amend" : "Add"} Product Code</button>`;
+    const codeHtml = it => `<div class="ec-codeline">${codeText(it)}${editBtn(it)}</div>`;
+    function codeText(it) {
         if (it.pc) return `<button type="button" class="ec-class" data-copy="${esc(it.pc)}" title="Copy the product code">${esc(it.pc)}</button>`;
         if (it.pm) return `<div class="ec-nocode" title="${esc(MAYBE_CODE)}">Code not certain: ${it.pm.length > 1 ? "one of" : "maybe"} ${it.pm.map(esc).join(", ")}</div>`;
         return `<div class="ec-nocode" title="${esc(NO_CODE)}">No product code found</div>`;
@@ -477,6 +480,7 @@
         if (it.x) facts.push(`${it.x}×${it.y}`);
         if (it.rd && it.rd.length) facts.push("Released " + it.rd.map(d => esc(fmtDate(d))).join(", "));
         if (it.pc !== it.c) facts.push("Class " + esc(it.c));
+        if (it.pe) facts.push('<span title="Put in on this page, not matched from Habbo\'s data">Code added by hand</span>');
         const pop = state.popular && state.popular.get(it.c);
         if (pop) facts.push(`<span class="ec-pop">On ${pop.lists.toLocaleString()} list${pop.lists === 1 ? "" : "s"}</span>`);
         if (it.u) facts.push(`<a href="${esc(it.u)}" target="_blank" rel="noopener">FurniIndex ↗</a>`);
@@ -857,6 +861,11 @@
     viewer.img.addEventListener("load", () => { viewer.wait.hidden = true; sizeImg(); });
     viewer.img.addEventListener("error", () => { viewer.wait.hidden = false; viewer.wait.textContent = "FurniIndex has no picture for this one."; viewer.dims.textContent = ""; });
 
+    function showCode(it) {
+        viewer.cls.textContent = it.pc || "No product code found";
+        viewer.cls.disabled = !it.pc;
+        $("ec-v-code-edit").innerHTML = editBtn(it);
+    }
     async function openViewer(c) {
         const it = state.byClass.get(c);
         if (!it || !it.p) return;
@@ -864,8 +873,7 @@
         viewer.zoom = 1;
         viewer.shadow.checked = false;
         viewer.name.textContent = nameOf(it);
-        viewer.cls.textContent = it.pc || "No product code found";
-        viewer.cls.disabled = !it.pc;
+        showCode(it);
         viewer.fi.hidden = !it.u;
         if (it.u) viewer.fi.href = it.u;
         viewer.note.hidden = true;
@@ -913,7 +921,7 @@
     $("ec-v-close").addEventListener("click", () => viewer.el.close());
     // On the page, not the dialog: Safari gives a clicked button no focus, so the keys would miss it (18 Dec 2026).
     document.addEventListener("keydown", e => {
-        if (!viewer.el.open) return;
+        if (!viewer.el.open || coder.el.open) return;
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         const n = viewsFor(viewer.size).length;
         if (n < 2) return;
@@ -932,6 +940,113 @@
         e.stopPropagation();
         openViewer(z.dataset.zoom);
     }, true);
+
+    /* ---------- ADDING AND AMENDING CODES (22 Dec 2026, the owner's) ----------
+       The button on every furni. It asks for a name and the password set in
+       the Warren (EC Shop), the server says whether that is right, and only
+       then does the code box show. The password goes with the save as well,
+       so nothing stays unlocked: it is asked for each time. The server keeps
+       a record of every change for the Warren. See ecshop-codes.js. */
+    const CODES = "/.netlify/functions/ecshop-codes";
+    const NAME_KEY = "mazerats_ecshop_name";
+    const coder = {
+        el: $("ec-code"), form: $("ec-code-form"), title: $("ec-code-title"), what: $("ec-code-what"),
+        lock: $("ec-code-lock"), name: $("ec-code-name"), pass: $("ec-code-pass"),
+        edit: $("ec-code-edit"), input: $("ec-code-input"), maybe: $("ec-code-maybe"),
+        msg: $("ec-code-msg"), go: $("ec-code-go"), it: null, was: "", open: false, sureOf: "", busy: false
+    };
+    const coderSay = (msg, bad) => { coder.msg.textContent = msg; coder.msg.classList.toggle("is-bad", !!bad); };
+    function coderStep(open) {
+        coder.open = open;
+        coder.lock.hidden = open;
+        coder.edit.hidden = !open;
+        coder.go.textContent = open ? "Save code" : "Continue";
+    }
+    function openCoder(c) {
+        const it = state.byClass.get(c);
+        if (!it) return;
+        Object.assign(coder, { it, was: it.pc || "", sureOf: "", busy: false });
+        coder.go.disabled = false;
+        coder.title.textContent = (it.pc ? "Amend" : "Add") + " Product Code";
+        coder.what.innerHTML = `<span class="ec-code-pic">${pic(it, "ec-img-sm")}</span><span><strong>${esc(nameOf(it))}</strong><span class="ec-code-now">Class ${esc(it.c)} · ${it.pc ? "code now: " + esc(it.pc) : "no code yet"}</span></span>`;
+        coder.input.value = it.pc || "";
+        coder.maybe.innerHTML = it.pm ? `<span class="ec-label">It may be</span>${it.pm.map(m => `<button type="button" class="ec-chip" data-maybe="${esc(m)}">${esc(m)}</button>`).join("")}` : "";
+        coder.pass.value = "";
+        try { coder.name.value = localStorage.getItem(NAME_KEY) || ""; } catch (e) { /* typed each time */ }
+        coderSay("");
+        coderStep(false);
+        coder.el.showModal();
+        (coder.name.value ? coder.pass : coder.name).focus();
+    }
+    // The codes as the server now has them: [class, code or codes it may be, 1 if by hand].
+    function takeCodes(res) {
+        const now = new Map(res.codes.map(x => [x[0], x]));
+        for (const it of state.data.items) {
+            const x = now.get(it.c);
+            delete it.pc; delete it.pm; delete it.pe; delete it._h;
+            if (!x) continue;
+            if (Array.isArray(x[1])) it.pm = x[1]; else it.pc = x[1];
+            if (x[2]) it.pe = 1;
+        }
+        state.data.checkedAt = Math.max(state.data.checkedAt, res.checkedAt);
+        useData(state.data);
+    }
+    coder.form.addEventListener("submit", async e => {
+        e.preventDefault();
+        if (coder.busy) return;
+        const it = coder.it, code = coder.input.value.trim();
+        const name = coder.name.value.trim();
+        if (coder.open && !code) { coderSay("Type the product code.", true); coder.input.focus(); return; }
+        coder.busy = coder.go.disabled = true;
+        coderSay(coder.open ? "Saving…" : "Checking…");
+        const body = { action: coder.open ? "save" : "check", name, password: coder.pass.value, c: it.c };
+        if (coder.open) Object.assign(body, { code, was: coder.was, sure: coder.sureOf === code });
+        try {
+            const r = await fetch(CODES, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+            const res = await r.json().catch(() => ({}));
+            if (coder.it !== it) {      // shut meanwhile: a save still counts
+                if (res.saved && res.codes) takeCodes(res);
+                return;
+            }
+            if (!r.ok) {
+                if (res.wrong) { coderStep(false); coder.pass.value = ""; coder.pass.focus(); }
+                throw new Error(res.error || "That didn't work. Try again in a minute.");
+            }
+            if (!coder.open) {
+                try { localStorage.setItem(NAME_KEY, name); } catch (err) { /* typed each time */ }
+                coderStep(true);
+                coderSay("");
+                coder.input.focus();
+                coder.input.select();
+            } else if (res.confirm) {
+                coder.sureOf = code;
+                coder.go.textContent = "Save anyway";
+                coderSay(res.confirm);
+            } else {
+                coder.el.close();
+                if (res.codes) takeCodes(res);
+                toast(res.later ? `Saved ${code}. It will show here within the hour.` : `Product code saved: ${code}`);
+                if (viewer.el.open && viewer.it === it) showCode(it);
+            }
+        } catch (err) {
+            if (coder.it === it) coderSay(err instanceof TypeError ? "Couldn't reach the site. Nothing was saved." : err.message, true);
+        } finally {
+            if (coder.it === it || !coder.it) coder.busy = coder.go.disabled = false;
+        }
+    });
+    coder.input.addEventListener("input", () => {
+        if (coder.sureOf) { coder.sureOf = ""; coder.go.textContent = "Save code"; coderSay(""); }
+    });
+    coder.maybe.addEventListener("click", e => {
+        const m = e.target.closest("[data-maybe]");
+        if (m) { coder.input.value = m.dataset.maybe; coder.input.dispatchEvent(new Event("input")); coder.input.focus(); }
+    });
+    coder.el.addEventListener("click", e => { if (e.target.closest("[data-code-close]")) coder.el.close(); });
+    coder.el.addEventListener("close", () => { coder.it = null; coder.pass.value = ""; });
+    document.addEventListener("click", e => {
+        const b = e.target.closest && e.target.closest("[data-code-edit]");
+        if (b) openCoder(b.dataset.codeEdit);
+    });
 
     els.list.addEventListener("click", e => {
         const copy = e.target.closest("[data-copy]");

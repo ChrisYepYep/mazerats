@@ -33,7 +33,7 @@
     <link rel="icon" href="/assets/icons/favicon.ico" sizes="32x32">
     <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png">
     <link rel="stylesheet" href="css/style.css?v=31">
-    <link rel="stylesheet" href="css/ecshop.css?v=10">
+    <link rel="stylesheet" href="css/ecshop.css?v=11">
     <!-- Always classic dark (17 Dec 2026, the owner's): the classic palette
          with the dark layer over it, whatever the site's own switch says, so
          no switch script here; html carries data-dark from the start. -->
@@ -154,7 +154,7 @@
                     <summary>What changed in Origins' list</summary>
                     <div id="ec-changes-body"></div>
                 </details>
-                <p class="ec-foot">Names and product codes come from Habbo Origins' own game data, checked every hour; this page picks up a new copy by itself. Pictures, release dates and links are from <a href="https://furniindex.com" target="_blank" rel="noopener">FurniIndex</a>, which doesn't list every furni yet. Habbo doesn't say which furni a code belongs to, so they are matched here; a furni without a certain match says so and is left out of the copied list.</p>
+                <p class="ec-foot">Names and product codes come from Habbo Origins' own game data, checked every hour; this page picks up a new copy by itself. Pictures, release dates and links are from <a href="https://furniindex.com" target="_blank" rel="noopener">FurniIndex</a>, which doesn't list every furni yet. Habbo doesn't say which furni a code belongs to, so they are matched here or added by hand; a furni without a certain match says so and is left out of the copied list.</p>
             </div>
         </div>
     </main>
@@ -174,6 +174,7 @@
                     <div>
                         <div class="ec-v-name" id="ec-v-name"></div>
                         <button type="button" class="ec-class" id="ec-v-class" title="Copy the product code"></button>
+                        <span id="ec-v-code-edit"></span>
                     </div>
                     <a class="ec-btn ec-btn-sm ec-v-fi" id="ec-v-fi" target="_blank" rel="noopener" hidden>FurniIndex ↗</a>
                 </div>
@@ -196,6 +197,38 @@
             </div>
         </div>
     </dialog>
-    <script src="js/ecshop.js?v=17"></script>
+    <!-- Add / Amend Product Code (22 Dec 2026, the owner's): a name and the
+         password set in the Warren first, then the code. js/ecshop.js (ADDING
+         AND AMENDING CODES), netlify/functions/ecshop-codes.js. -->
+    <dialog class="ec-viewer ec-code" id="ec-code" aria-labelledby="ec-code-title">
+        <div class="chrome-window ec-viewer-window">
+            <div class="chrome-titlebar ec-viewer-bar">
+                <h2 id="ec-code-title">Add Product Code</h2>
+                <button type="button" class="ec-viewer-x" data-code-close aria-label="Close">×</button>
+            </div>
+            <form class="chrome-frame ec-viewer-frame ec-code-form" id="ec-code-form">
+                <div class="ec-code-what" id="ec-code-what"></div>
+                <div class="ec-code-step" id="ec-code-lock">
+                    <label><span class="ec-label">Your Habbo name</span>
+                        <input type="text" id="ec-code-name" maxlength="40" autocomplete="username" spellcheck="false"></label>
+                    <label><span class="ec-label">Password</span>
+                        <input type="password" id="ec-code-pass" maxlength="72" autocomplete="current-password"></label>
+                    <p class="ec-code-hint">Your name is kept with the change.</p>
+                </div>
+                <div class="ec-code-step" id="ec-code-edit" hidden>
+                    <label><span class="ec-label">Product code</span>
+                        <input type="text" id="ec-code-input" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a2 heart"></label>
+                    <div class="ec-code-maybe" id="ec-code-maybe"></div>
+                    <p class="ec-code-hint">Exactly as staff's form takes it, capitals and spaces included, with no quantity.</p>
+                </div>
+                <p class="ec-code-msg" id="ec-code-msg" role="status" aria-live="polite"></p>
+                <div class="ec-cart-actions">
+                    <button type="submit" class="ec-btn ec-btn-go" id="ec-code-go">Continue</button>
+                    <button type="button" class="ec-btn" data-code-close>Cancel</button>
+                </div>
+            </form>
+        </div>
+    </dialog>
+    <script src="js/ecshop.js?v=19"></script>
 </body>
 </html>

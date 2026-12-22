@@ -2323,3 +2323,15 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
     #wr-app .wr-ui .fe-row { grid-template-columns: minmax(0, 1fr); }
     #wr-app .wr-ui .fe-name { padding-top: 0; }
 }
+
+/* EC Shop (22 Dec 2026; js/admin-ecshop.js), over Image Hosting's rows. */
+#wr-app .wr-ui .es-lock { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 0 0 10px; padding: 12px; background: var(--wr-panel); border: 1px solid var(--wr-line); border-radius: var(--wr-radius); }
+#wr-app .wr-ui .es-lock-now { flex: 1 1 100%; margin: 0; color: var(--wr-text-2); font: 13px/1.4 var(--wr-font); }
+#wr-app .wr-ui .es-lock-now b { color: var(--wr-text); }
+#wr-app .wr-ui .es-lock label { display: flex; flex-direction: column; gap: 4px; flex: 0 1 260px; }
+#wr-app .wr-ui .es-h { margin: 18px 0 8px; }
+#wr-app .wr-ui .es-row .ih-meta, #wr-app .wr-ui .es-row .ih-name { white-space: normal; overflow-wrap: anywhere; }
+#wr-app .wr-ui .es-row code { font: 12.5px/1.4 ui-monospace, Consolas, monospace; color: var(--wr-gold); white-space: pre-wrap; }
+#wr-app .wr-ui .es-when { flex: none; color: var(--wr-dim); font: 12px/1.3 var(--wr-font); }
+#wr-app .wr-ui .es-older { margin: 10px 0 0; }
+#wr-app .wr-ui .es-row.is-wrong .ih-name { color: var(--wr-text-2); }

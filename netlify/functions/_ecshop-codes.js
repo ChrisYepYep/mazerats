@@ -27,6 +27,7 @@
       there.
    3. For furni newer than that file: the one product with the same name and
       description, when no other furni has that name.
+   Codes put in by hand on the page win over all of this: _ecshop-edits.js.
    A code is only ever given to one furni, and never one productdata has
    stopped listing. */
 
@@ -76,13 +77,4 @@ function giveCodes(items, products) {
     }
 }
 
-// productdata couldn't be read: the codes from the last copy.
-function keepCodes(items, prevByClass) {
-    for (const it of items) {
-        const old = prevByClass.get(it.c);
-        if (old && old.pc) it.pc = old.pc;
-        else if (old && old.pm) it.pm = old.pm;
-    }
-}
-
-module.exports = { parseProducts, giveCodes, keepCodes };
+module.exports = { parseProducts, giveCodes };

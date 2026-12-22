@@ -124,7 +124,7 @@ async function handleViews(cls) {
 }
 
 function publicCopy(s) {
-    const { firstSeen, originsNamed, ...rest } = s;
+    const { firstSeen, originsNamed, autoCodes, ...rest } = s;
     return rest;
 }
 

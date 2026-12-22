@@ -31,7 +31,8 @@
    sizes) every FURNIDATA_EVERY_MS, its last answer carried between. */
 
 const { blobStore } = require("./_blobs.js");
-const { parseProducts, giveCodes, keepCodes } = require("./_ecshop-codes.js");
+const { parseProducts, giveCodes } = require("./_ecshop-codes.js");
+const { readEdits, autoOf, snapshot, editsOn, applyEdits } = require("./_ecshop-edits.js");
 
 const TEXTS = "https://origins-gamedata.habbo.com/external_texts/1";
 const FURNIDATA = "https://origins.habbo.com/gamedata/furnidata_json/1";
@@ -292,8 +293,16 @@ async function build(prev, { timeoutMs = 8000, fresh = false, catalogue = "", ma
         console.warn(`ecshop: productdata named only ${products.size} products; keeping the old codes`);
         products = null;
     }
-    if (products) giveCodes(items, products);
-    else keepCodes(items, prevByClass);
+    let autoCodes;
+    if (products) { giveCodes(items, products); autoCodes = snapshot(items); }
+    else autoCodes = autoOf(prev);
+    // Then the ones put in by hand, which win (_ecshop-edits.js). Read last, so one saved while this ran is in.
+    let edits;
+    try { edits = await readEdits(); } catch (e) {
+        console.warn("ecshop: the hand-made codes couldn't be read, keeping the last copy's -", e.message);
+        edits = editsOn(prev);
+    }
+    applyEdits(items, autoCodes, edits);
     const hadCodes = !!(prev && prev.sources && prev.sources.products);
 
     // What changed since the stored copy, for the page's "What changed" list.
@@ -327,6 +336,7 @@ async function build(prev, { timeoutMs = 8000, fresh = false, catalogue = "", ma
         },
         firstSeen,
         originsNamed,
+        autoCodes,
         changes: changes.slice(0, KEEP_CHANGES),
         items
     };
@@ -383,4 +393,33 @@ async function refresh(opts) {
     return next;
 }
 
-module.exports = { build, load, loadOrWarm, refresh, parseTexts, isPlaceholder, DAY_MS };
+/* A hand-made code saved or undone (ecshop-codes.js): put on the stored list
+   now rather than at the next hour. checkedAt moves by a millisecond, as open
+   pages take a copy whose checkedAt is newer and the list itself wasn't
+   re-read. A copy with no codes yet is built afresh, edits and all. */
+async function applyCodesNow() {
+    const store = openStore();
+    const state = await loadFrom(store);
+    if (!state || !(state.sources && state.sources.products)) return refresh({ timeoutMs: 7000 });
+    const auto = autoOf(state);
+    applyEdits(state.items, auto, await readEdits());
+    state.autoCodes = auto;
+    state.checkedAt += 1;
+    if (store) await store.setJSON(KEY, state);
+    return state;
+}
+
+/* Every code Habbo publishes, to catch a mistyped one; remembered an hour per
+   instance. null when it can't be had. */
+let codesHeld = null;
+async function publishedCodes() {
+    if (codesHeld && Date.now() - codesHeld.at < 60 * 60 * 1000) return codesHeld.map;
+    try {
+        const map = parseProducts(await fetchWith(PRODUCTS, 5000, "json"));
+        if (map.size < 5000) return null;
+        codesHeld = { at: Date.now(), map };
+        return map;
+    } catch (e) { return null; }
+}
+
+module.exports = { applyCodesNow, publishedCodes, build, load, loadOrWarm, refresh, parseTexts, isPlaceholder, DAY_MS };
