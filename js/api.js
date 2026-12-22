@@ -849,8 +849,8 @@ const Api = {
         return this._write("/.netlify/functions/event-entries?action=open", "PUT", token, body);
     },
     // Whether an event's entries are albums ("none": those under no event).
-    setEventEntryAlbum(token, eventId, album) {
-        return this._write(`/.netlify/functions/event-entries?action=album&event=${encodeURIComponent(eventId)}`, "PUT", token, { album });
+    setEventEntryAlbum(token, eventId, album, max) {
+        return this._write(`/.netlify/functions/event-entries?action=album&event=${encodeURIComponent(eventId)}`, "PUT", token, max === undefined ? { album } : { album, max });
     },
 
     /* ---------- the player's nickname (28 Sept 2026) ----------

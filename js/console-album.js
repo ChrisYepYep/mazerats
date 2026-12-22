@@ -1,5 +1,5 @@
-/* AN ALBUM IN THE CONSOLE'S EVENT SUBMISSION (11 Dec 2026, the owner's): up to
-   forty pictures for the events the Warren sets to take them, and the links of
+/* AN ALBUM IN THE CONSOLE'S EVENT SUBMISSION (11 Dec 2026, the owner's): many
+   pictures for the events the Warren sets to take them, and the links of
    the albums sent before. js/console.js owns the form and calls this for its
    picture part; netlify/functions/event-albums.js takes them, one a request.
 
@@ -353,7 +353,9 @@
         take(n) {
             max = n;
             box.hidden = !n;
-            if (pictures.length > max) clear();
+            /* Lowered in the Warren while they were choosing: theirs are kept,
+               and problem() says how many to take out (22 Dec 2026). */
+            if (!max) clear();
             paint();
         },
         lock(shut) { closed = shut; paint(); },
@@ -361,6 +363,9 @@
         // What's wrong with it as it stands, in words, or "".
         problem() {
             if (!pictures.length) return "Choose some pictures of your entry.";
+            // One already on its way is still taken, however many it has.
+            const over = draft ? 0 : pictures.length - max;
+            if (over > 0) return `You can send up to ${max} pictures. Remove ${over} and send again.`;
             const bad = pictures.findIndex(p => p.bad);
             return bad < 0 ? "" : `Picture ${bad + 1} (${pictures[bad].file.name}) couldn't be read. Remove it and send again.`;
         },

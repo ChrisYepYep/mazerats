@@ -169,7 +169,21 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
 
     // ---- sending one
     const start = (o, w) => call(A, "POST", {}, { op: "start", habboName: "Rat", count: 3, ...o }, w);
-    assert.strictEqual((await start({ count: 41 })).status, 400);
+    r = await start({ count: 41 });
+    assert.strictEqual(r.status, 409); assert.strictEqual(r.body.album, true);
+    // ---- how many, set in the Warren (22 Dec 2026)
+    const most = (body, w = { admin: true }) => call(E, "PUT", { action: "album", event: "ev1" }, body, w);
+    for (const max of [1, 0, 101, 2.5, "50", null]) assert.strictEqual((await most({ album: true, max })).status, 400, "max " + max);
+    assert.strictEqual((await most({ album: true, max: 50 }, {})).status, 403, "admins only");
+    assert.deepStrictEqual((await most({ album: true, max: 100 })).body, { albumEvents: ["ev1"], albumMax: { ev1: 100 } });
+    assert.strictEqual((await call(E, "GET", { action: "open" })).body.album, 100);
+    assert.strictEqual((await start({ count: 101 })).status, 409);
+    assert.deepStrictEqual((await most({ album: false })).body.albumEvents, []);
+    assert.strictEqual((await most({ album: true })).body.albumMax.ev1, 100, "kept while it was off");
+    assert.strictEqual((await most({ album: true, max: 2 })).body.albumMax.ev1, 2);
+    r = await start({ count: 3 });
+    assert.strictEqual(r.status, 409); assert.ok(/up to 2 pictures/.test(r.body.error));
+    assert.strictEqual((await most({ album: true, max: 40 })).body.albumMax.ev1, 40);
     assert.strictEqual((await start({ count: 0 })).status, 400);
     assert.strictEqual((await start({ count: "3" })).status, 400);
     assert.strictEqual((await start({ habboName: "two words" })).status, 400);
@@ -232,6 +246,19 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
     };
     r = await whole("Rat"); assert.strictEqual(r.status, 201); assert.strictEqual(r.body.correction, true);
     r = await whole("rat"); assert.strictEqual(r.status, 429); assert.strictEqual(r.body.eventFull, true);
+
+    // ---- a hundred, the most that can be set: sent, seen to the last, and all deleted (22 Dec 2026)
+    await most({ album: true, max: 100 });
+    r = await whole("Hundred", { ip: "203.0.113.100" }, 100);
+    assert.strictEqual(r.status, 201); assert.strictEqual(r.body.count, 100);
+    const hundred = r.body.token, hundredRow = rows.event_entries.find(x => x.album && x.album.token === hundred);
+    assert.strictEqual((await call(A, "GET", { a: hundred, n: "100" })).status, 200);
+    assert.strictEqual((await call(A, "GET", { a: hundred, n: "101" })).status, 404);
+    await most({ album: true, max: 5 });
+    assert.strictEqual((await call(A, "GET", { a: hundred, n: "100" })).status, 200, "a lower limit leaves what was sent alone");
+    assert.strictEqual((await call(E, "DELETE", { id: hundredRow.id }, undefined, { admin: true })).status, 200);
+    assert.ok(![...blobs.keys()].some(k => k.includes(hundredRow.id)), "every one goes with it");
+    await most({ album: true, max: 40 });
 
     // ---- signed in: found again, and only by them
     rows.players = [{ id: "77" }, { id: "88" }];

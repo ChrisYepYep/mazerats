@@ -23687,6 +23687,7 @@ body.is-viewer #bans-add { display: none !important; }
 /* An event's own opening and closing times, under "Each entry for". */
 .ee-times { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex-basis: 100%; }
 .ee-times .ctl-label { margin: 0; }
+.ee-max .ctl-input { flex: none; width: 76px; min-width: 0; }
 .ctl-input.ee-time { flex: none; width: auto; min-width: 190px; color-scheme: dark; }
 .ee-album { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; }
 .ee-album .de-lead-who { margin: 0; }

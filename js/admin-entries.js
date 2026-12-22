@@ -62,6 +62,10 @@
     let eventFilter = "";           // "" all, "none", or an event id
     let find = "";
     let albumEvents = [];           // the events set to take albums; "none" for no event
+    // The most pictures each of those takes, and what may be set (_albums.js; 22 Dec 2026).
+    let albumMax = {};
+    const MAX_USUAL = 40, MAX_LEAST = 2, MAX_CEILING = 100;
+    const maxOf = id => albumMax[id] || MAX_USUAL;
     /* The viewed event's results (16 Dec 2026): { places, wheelWinners,
        wheelLabel, placed: [{ place, name, entryId }], wheelSaved }, read with
        the list while one event is picked; resultsFor is which. */
@@ -280,6 +284,7 @@
             config = (data && data.config) || config;
             open = (data && data.open) || null;
             albumEvents = (data && data.albumEvents) || [];
+            albumMax = (data && data.albumMax) || {};
             entryTimes = (data && data.entryTimes) || {};
             loadedAt = Date.now();
             pruneImages();
@@ -427,12 +432,16 @@
         // The event picked at the top, once one is (16 Dec 2026, layout B).
         const id = kindPick || eventFilter || (open && open.id) || (events[0] && events[0].id) || "none";
         const album = albumEvents.includes(id);
-        const titled = albumEvents.map(x => (x === "none" ? "entries under no event" : eventTitle(x))).join(", ");
+        const titled = albumEvents.map(x => `${x === "none" ? "entries under no event" : eventTitle(x)} (up to ${maxOf(x)})`).join(", ");
         /* Times typed and not saved yet stay through a redraw (an approve, the
            minute's refresh) for the same event (20 Dec 2026, the bug scan). */
         const was = kindEl.querySelector("[data-times]");
         const typed = was && was.hasAttribute("data-dirty") && was.getAttribute("data-times") === id
             ? [was.querySelector("#entries-opens").value, was.querySelector("#entries-closes").value] : null;
+        // A number typed and not saved, the same.
+        const wasMax = kindEl.querySelector("[data-max]");
+        const typedMax = wasMax && wasMax.hasAttribute("data-dirty") && wasMax.getAttribute("data-max") === id ? wasMax.querySelector("input").value : null;
+        const off = canWrite() ? "" : " disabled";
         kindEl.innerHTML = `
             <label class="ctl-label" for="entries-kind-event">Each entry for</label>
             <div class="sort-box">
@@ -445,11 +454,19 @@
             <div class="sort-box">
                 <select id="entries-kind-what"${canWrite() ? "" : " disabled"}>
                     <option value="one"${album ? "" : " selected"}>One picture</option>
-                    <option value="album"${album ? " selected" : ""}>A submission of up to 40 pictures</option>
+                    <option value="album"${album ? " selected" : ""}>A submission of several pictures</option>
                 </select>
             </div>
-            <span class="admin-hint ee-open-now">${escapeHtml(titled ? `Taking up to 40 pictures: ${titled}.` : "Every event is taking one picture.")}</span>
+            ${album ? `<div class="ee-times ee-max" data-max="${escapeHtml(id)}">
+                <label class="ctl-label" for="entries-max">Most pictures</label>
+                <input type="number" class="ctl-input" id="entries-max" min="${MAX_LEAST}" max="${MAX_CEILING}" step="1" inputmode="numeric" value="${maxOf(id)}"${off}>
+                <button type="button" class="admin-action-pill" data-max-save${off}>Save limit</button>
+                <span class="admin-hint ee-open-now">${MAX_LEAST} to ${MAX_CEILING}. Submissions already sent stay as they are.</span>
+            </div>` : ""}
+            <span class="admin-hint ee-open-now">${escapeHtml(titled ? `Taking several pictures: ${titled}.` : "Every event is taking one picture.")}</span>
             ${id === "none" ? "" : timesRow(id)}`;
+        const maxNow = typedMax !== null && kindEl.querySelector("[data-max]");
+        if (maxNow) { maxNow.setAttribute("data-dirty", ""); maxNow.querySelector("input").value = typedMax; }
         const now = typed && kindEl.querySelector("[data-times]");
         if (now) {
             now.setAttribute("data-dirty", "");
@@ -458,7 +475,7 @@
         }
     }
     kindEl.addEventListener("input", e => {
-        const row = e.target.closest && e.target.closest("[data-times]");
+        const row = e.target.closest && e.target.closest("[data-times], [data-max]");
         if (row) row.setAttribute("data-dirty", "");
     });
 
@@ -490,7 +507,40 @@
                 <span class="admin-hint ee-open-now">${escapeHtml(own.opensAt || own.closesAt ? "Set here, and not shown to entrants." : `None set: ${fallback}.`)}</span>
             </div>`;
     }
+    /* The most pictures a submission may have, for the event shown (22 Dec 2026, the owner's). */
+    async function saveMax() {
+        const row = kindEl.querySelector("[data-max]");
+        if (!row || !canWrite() || row.querySelector("button").disabled) return;
+        const id = row.getAttribute("data-max"), box = row.querySelector("input");
+        const max = /^\d+$/.test(box.value.trim()) ? Number(box.value) : NaN;
+        if (!(max >= MAX_LEAST && max <= MAX_CEILING)) { flash(`Pick a whole number from ${MAX_LEAST} to ${MAX_CEILING}.`, true); box.focus(); return; }
+        const mine = sessionNo;
+        const dropped = loadsOut > 0;       // as the choice above it does
+        loadGen++;
+        kindSaving++;
+        kindPick = id;
+        row.removeAttribute("data-dirty");
+        row.querySelectorAll("button, input").forEach(x => { x.disabled = true; });
+        try {
+            const out = await Api.setEventEntryAlbum(token(), id, true, max);
+            if (mine !== sessionNo) return;
+            albumEvents = (out && out.albumEvents) || albumEvents;
+            albumMax = (out && out.albumMax) || albumMax;
+            flash(`${id === "none" ? "Entries under no event" : `Entries for ${eventTitle(id)}`} can now have up to ${maxOf(id)} pictures.`);
+        } catch (err) {
+            if (mine !== sessionNo) return;
+            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
+            row.setAttribute("data-dirty", "");
+        } finally {
+            kindSaving--;
+        }
+        if (mine !== sessionNo) return;
+        renderKind();
+        if (dropped && token()) load({ auto: true });
+    }
+    kindEl.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "entries-max") { e.preventDefault(); saveMax(); } });
     kindEl.addEventListener("click", async e => {
+        if (e.target.closest("[data-max-save]")) { saveMax(); return; }
         const btn = e.target.closest("[data-times-save], [data-times-clear]");
         if (!btn || !canWrite()) return;
         const row = btn.closest("[data-times]");
@@ -541,7 +591,8 @@
             const out = await Api.setEventEntryAlbum(token(), id, album);
             if (mine !== sessionNo) return;
             albumEvents = (out && out.albumEvents) || albumEvents;
-            flash(`${id === "none" ? "Entries under no event" : `Entries for ${eventTitle(id)}`} are now ${album ? "submissions of up to 40 pictures" : "one picture each"}.`);
+            albumMax = (out && out.albumMax) || albumMax;
+            flash(`${id === "none" ? "Entries under no event" : `Entries for ${eventTitle(id)}`} are now ${album ? `submissions of up to ${maxOf(id)} pictures` : "one picture each"}.`);
         } catch (err) {
             if (mine !== sessionNo) return;
             if (!sessionGone(err)) flash(`Not changed: ${(err && err.message) || "something went wrong"}`, true);
@@ -1877,6 +1928,7 @@
         find = "";
         if (findEl) findEl.value = "";
         albumEvents = [];
+        albumMax = {};
         kindPick = "";
         kindEl.innerHTML = "";
         selectedId = "";

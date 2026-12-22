@@ -66,6 +66,8 @@ const DROPPED_MAX = 40;
    40GB since 16 Dec 2026 (the stress test), as 500 entrants of forty
    pictures at about 1MB is 20GB, and 10GB told half of them the site was full. */
 const QUOTA = { sender: 400 * 1024 * 1024, site: 40 * 1024 * 1024 * 1024, kind: "a" };
+// An event set to take more than forty has room for its own two goes (22 Dec 2026).
+const quotaFor = draft => ({ ...QUOTA, sender: Math.max(QUOTA.sender, 2 * draft.count * E.IMAGE_MAX_BYTES) });
 const MINE_MAX = 50;
 const ID = /^[0-9a-f-]{36}$/;
 const UNSAVED = "Your pictures couldn't be saved just now. Try again in a minute.";
@@ -139,7 +141,8 @@ async function start(event, db, body) {
     if (named.error) return json(400, { error: named.error });
     const count = body.count;
     if (!Number.isInteger(count) || count < 1) return json(400, { error: "Add some pictures of your entry." });
-    if (count > A.ALBUM_MAX) return json(400, { error: `You can send up to ${A.ALBUM_MAX} pictures.` });
+    // `album` has the form ask again how many it may be: the Warren may have just lowered it.
+    if (count > state.album) return json(409, { error: `You can send up to ${state.album} pictures. Remove some and send again.`, album: true });
 
     const player = playerFrom(event);
     const refusal = await writeRefusal(db, event, player ? player.id : null, { game: true });
@@ -250,7 +253,7 @@ async function picture(event, db, body) {
     const sends = draft.pictures && draft.pictures[n] ? (Number(draft.pictures[n].sends) || 1) : 0;
     if (sends >= MAX_SENDS) return json(429, { error: `Picture ${n} has been sent too many times. Start the submission again.`, n });
     const charge = Math.max(0, clean.length - before);
-    const quota = charge ? await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, charge, QUOTA) : () => Promise.resolve();
+    const quota = charge ? await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, charge, quotaFor(draft)) : () => Promise.resolve();
     if (typeof quota !== "function") {
         return json(429, { error: quota.over === "site" ? "Lots of pictures have arrived today, so the site is full up for now. Try again later."
             : "That's as many pictures as can be sent today. Try again tomorrow." });
@@ -406,7 +409,7 @@ async function see(db, q) {
             ...(row.status === "rejected" && row.reason ? { reason: String(row.reason) } : {})
         });
     }
-    const n = /^\d{1,2}$/.test(q.n) ? Number(q.n) : 0;
+    const n = /^\d{1,3}$/.test(q.n) ? Number(q.n) : 0;
     if (n < 1 || n > row.album.count) return no();
     const small = q.small === "1" && (row.album.small || []).includes(n);
     const read = () => imagesStore().getWithMetadata(A.pictureKey(row.id, n, small), { type: "arrayBuffer" });

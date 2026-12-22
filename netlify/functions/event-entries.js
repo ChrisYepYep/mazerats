@@ -49,7 +49,7 @@
         account is recorded from the session, never from the body.
 
    ALBUMS (11 Dec 2026, the owner's): an event the Warren sets to take them is
-   entered with up to forty pictures instead, sent through event-albums.js,
+   entered with many pictures instead, sent through event-albums.js,
    and the POST here answers 409 { album: true }. ?action=open says so too:
    `album` is how many pictures there may be, 0 for an ordinary entry. The
    rows are the same; see _albums.js.
@@ -66,7 +66,9 @@
         REJECTED pill on its submission link. Up to 200 characters; it goes
         when the entry stops being rejected.
    PUT  ?action=open  { mode: auto|none|event|closed, eventId }   canWrite
-   PUT  ?action=album&event=<id>|none  { album: true|false }       canWrite
+   PUT  ?action=album&event=<id>|none  { album: true|false, max? }  canWrite
+        max (22 Dec 2026): the most pictures it may have, 2 to 100. Left
+        out, it stays as it was (40 until one is set).
    PUT  ?action=times&event=<id>  { opensAt, closesAt }  canWrite (16 Dec
         2026): when an event's entries open and close, ISO times or "" for
         the event's own dates in the archive. See ENTRY TIMES below.
@@ -522,16 +524,17 @@ function recentEvents(db, known, now) {
     return known.recent;
 }
 
-/* Whether an entry can be made now, under which event, and whether it takes
-   an album: { ev, album, closed, message }. Closed by the Warren, or a
+/* Whether an entry can be made now, under which event, and how many
+   pictures an album of it may have (0: it takes one picture, not an album):
+   { ev, album, closed, message }. Closed by the Warren, or a
    picked event that hasn't started or has ended (see currentEvent), whose
    words say which. */
 async function entryState(db) {
     const [config, times] = await Promise.all([readConfig(db), entryTimes(db)]);
-    if (config.mode === "closed") return { ev: null, album: false, closed: true, message: CLOSED };
+    if (config.mode === "closed") return { ev: null, album: 0, closed: true, message: CLOSED };
     const known = { config, times };
     const ev = await currentEvent(db, known);
-    if (ev && ev.shut === "hidden") return { ev: null, album: false, closed: true, message: CLOSED };
+    if (ev && ev.shut === "hidden") return { ev: null, album: 0, closed: true, message: CLOSED };
     const album = await Albums.takesAlbums(db, ev);
     if (ev && ev.shut === "before") {
         return { ev, album, closed: true, message: ev.quiet ? `Entries for ${ev.title} aren't open yet.` : `Entries for ${ev.title} open at ${utcWhen(Date.parse(ev.opensAt))}.` };
@@ -803,7 +806,7 @@ async function handlePost(event, db) {
     if (!sameOrigin(event)) return json(403, { error: "Not from this site" });
     const state = await entryState(db);
     if (state.closed) return (await savedBeforeClose(event, db)) || json(403, { error: state.message, closed: true });
-    if (state.album) return json(409, { error: "This event takes a submission of up to 40 pictures. Choose them and send again.", album: true });
+    if (state.album) return json(409, { error: `This event takes a submission of up to ${state.album} pictures. Choose them and send again.`, album: true });
 
     let raw = event.body || "";
     if (event.isBase64Encoded) raw = Buffer.from(raw, "base64").toString("utf8");
@@ -1017,6 +1020,7 @@ async function handleList(event, db, q) {
     const counts = {};
     STATUSES.forEach((s, i) => { counts[s] = byStatus[i]; });
     const [config, open, albumEvents, times] = await Promise.all([readConfig(db), currentEvent(db), Albums.albumEvents(db), entryTimes(db)]);
+    const albumMax = await Albums.albumMaxes(db, albumEvents);
     // When each album's pictures go (_albums.js).
     const albums = list.filter(x => x.album && !x.album.gone);
     if (albums.length) {
@@ -1024,7 +1028,7 @@ async function handleList(event, db, q) {
         const events = ids.length ? await db.collection("events").find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, date: 1, endDate: 1 } }).toArray() : [];
         albums.forEach(x => { x.album.deletesAt = Albums.deletesAt(x, events.find(ev => ev.id === x.eventId)); });
     }
-    return json(200, { entries: list, total, page, pageSize: PAGE_SIZE, counts, newTotal, config, open, albumEvents, entryTimes: times });
+    return json(200, { entries: list, total, page, pageSize: PAGE_SIZE, counts, newTotal, config, open, albumEvents, albumMax, entryTimes: times });
 }
 
 // ------------------------------------------------------------------- PUT
@@ -1056,12 +1060,15 @@ async function handleAlbum(event, db, q) {
     if (eventId === undefined) return json(400, { error: "Which event?" });
     const body = bodyOf(event);
     if (!body || typeof body.album !== "boolean") return json(400, { error: "Invalid request body" });
+    if (body.max !== undefined && !Albums.fairMax(body.max)) return json(400, { error: `Pick a whole number from ${Albums.ALBUM_LEAST} to ${Albums.ALBUM_CEILING}.` });
     if (eventId !== null && !(await db.collection("events").findOne({ id: eventId }, { projection: { _id: 0, id: 1 } }))) {
         return json(404, { error: "That event is not in the archive" });
     }
     const id = eventId === null ? "none" : eventId;
     await db.collection(CONFIG).updateOne({ _id: "albums" }, body.album ? { $addToSet: { events: id } } : { $pull: { events: id } }, { upsert: true });
-    return json(200, { albumEvents: await Albums.albumEvents(db) });
+    if (body.max !== undefined) await db.collection(CONFIG).updateOne({ _id: Albums.maxRow(id) }, { $set: { max: body.max } }, { upsert: true });
+    const albumEvents = await Albums.albumEvents(db);
+    return json(200, { albumEvents, albumMax: await Albums.albumMaxes(db, albumEvents) });
 }
 
 async function handleReview(event, db, id) {
@@ -1738,7 +1745,7 @@ exports.handler = async (event) => {
                 return json(200, {
                     event: state.ev ? { id: state.ev.id, title: state.ev.title } : null,
                     closed: state.closed,
-                    album: state.album ? Albums.ALBUM_MAX : 0,
+                    album: state.album,
                     ...(state.closed ? { message: state.message } : {}),
                     // When the answer next changes by itself, so an open form can ask again then.
                     ...(changesAt ? { changesAt } : {})

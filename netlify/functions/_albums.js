@@ -1,4 +1,4 @@
-/* EVENT ALBUMS (11 Dec 2026, the owner's): an event entry of up to forty
+/* EVENT ALBUMS (11 Dec 2026, the owner's): an event entry of many
    pictures instead of one, for the events the Warren sets to take them, seen
    by anybody with its link, /submission/<token>.
    People are told "submission", never "album" (the owner's, 11 Dec 2026).
@@ -22,7 +22,12 @@
    Warren) and album-sweep.js (the clean-up) all need. */
 const crypto = require("crypto");
 
+/* How many pictures an event's submission may have: the Warren's number for
+   that event (22 Dec 2026, the owner's), or ALBUM_MAX when none is set.
+   ALBUM_CEILING is the most that can be set, and so the most any row has. */
 const ALBUM_MAX = 40;
+const ALBUM_LEAST = 2;
+const ALBUM_CEILING = 100;
 const KEEP_DAYS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // How long an event with no usable end date runs: js/event-status.js's rule.
@@ -45,7 +50,7 @@ function newToken() {
 const pictureKey = (id, n, small) => `${KEY_PREFIX}${id}/${String(n).padStart(2, "0")}${small ? "t" : ""}`;
 function pictureKeys(id, count) {
     const keys = [];
-    for (let n = 1; n <= Math.min(ALBUM_MAX, count); n++) keys.push(pictureKey(id, n, false), pictureKey(id, n, true));
+    for (let n = 1; n <= Math.min(ALBUM_CEILING, count); n++) keys.push(pictureKey(id, n, false), pictureKey(id, n, true));
     return keys;
 }
 
@@ -82,9 +87,23 @@ async function albumEvents(db) {
     const row = await db.collection(CONFIG).findOne({ _id: "albums" });
     return row && Array.isArray(row.events) ? row.events.filter(x => typeof x === "string") : [];
 }
-const takesAlbums = async (db, ev) => (await albumEvents(db)).includes(ev ? ev.id : "none");
+/* The most pictures for each of these events, { id: number }. A row each, so
+   two saved at once can't undo one another; kept while an event takes one
+   picture, so switching it back finds the number again. */
+const maxRow = id => `album-max:${id}`;
+const fairMax = n => Number.isInteger(n) && n >= ALBUM_LEAST && n <= ALBUM_CEILING;
+async function albumMaxes(db, ids) {
+    const rows = ids.length ? await db.collection(CONFIG).find({ _id: { $in: ids.map(maxRow) } }).toArray() : [];
+    const set = new Map(rows.map(r => [r._id, r.max]));
+    return Object.fromEntries(ids.map(id => [id, fairMax(set.get(maxRow(id))) ? set.get(maxRow(id)) : ALBUM_MAX]));
+}
+// How many pictures this event takes; 0 when it takes one, as an ordinary entry.
+async function takesAlbums(db, ev) {
+    const id = ev ? ev.id : "none";
+    return (await albumEvents(db)).includes(id) ? (await albumMaxes(db, [id]))[id] : 0;
+}
 
 module.exports = {
-    ALBUM_MAX, KEEP_DAYS, DAY_MS, CONFIG, DRAFTS, TOKEN,
-    newToken, pictureKey, pictureKeys, deletePictures, spanOf, deletesAt, albumEvents, takesAlbums
+    ALBUM_MAX, ALBUM_LEAST, ALBUM_CEILING, KEEP_DAYS, DAY_MS, CONFIG, DRAFTS, TOKEN,
+    newToken, pictureKey, pictureKeys, deletePictures, spanOf, deletesAt, albumEvents, albumMaxes, maxRow, fairMax, takesAlbums
 };
