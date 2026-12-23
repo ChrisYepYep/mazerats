@@ -12,7 +12,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#050607">
     <meta name="robots" content="noindex, nofollow">
-    <meta name="description" content="A multiple-choice quiz for a host to read aloud, with lifelines, scores kept as you go and a Christmas round.">
+    <meta name="description" content="A quiz for a host to read aloud, with multiple choice when you want it, lifelines, scores kept as you go and a Christmas round.">
     <!-- Added to the home screen it should open like an app rather than a
          tab, because a host holding this for an hour does not want browser
          chrome eating the screen. -->
@@ -51,10 +51,7 @@
         <header class="qz-hero">
             <h1>Quiz</h1>
             <p class="qz-hero-sub">
-                You read the question and the four answers. Tap the one they
-                go for: green if it is right, red if it is not. Even you do
-                not know until you tap.
-            </p>
+                You read out the question. Reveal the answer, or bring in four choices and tap the one they go for: green if it is right, red if it is not.</p>
         </header>
 
         <!-- A session already saved on this device. Shown only when there is
@@ -201,18 +198,24 @@
              from arm's length rather than looked at. -->
         <p class="qz-question" id="qz-question"></p>
 
-        <!-- The four answers. Nothing on this screen says which is right,
+        <!-- Always here and always in this order, so neither button moves
+             when the answers come in below or go away again. -->
+        <div class="qz-ask-row">
+            <button type="button" class="qz-reveal-btn" id="qz-reveal">Reveal Answer</button>
+            <button type="button" class="qz-mc-btn" id="qz-mc" aria-pressed="false">Multiple Choice</button>
+        </div>
+
+        <!-- The four answers, when Multiple Choice is on; when it is off,
+             the right answer alone once revealed. Nothing on this screen says which is right,
              the host included: the app only tells when one is tapped, green
              or red. That is what lets "Ask the Host" be an honest guess. -->
         <div class="qz-opts" id="qz-opts"></div>
 
         <!-- The wait. With Lock in first on, a tap only locks the answer in,
-             amber; Reveal is what turns it green or red. It makes no sound:
+             amber; Reveal Answer is what turns it green or red. It makes no sound:
              the music for the wait is on the soundboard below. -->
-        <div class="qz-reveal-row">
+        <div class="qz-reveal-row" id="qz-lock-row" hidden>
             <button type="button" class="qz-chip" id="qz-suspense" aria-pressed="false">Lock in first</button>
-            <button type="button" class="qz-reveal-btn" id="qz-reveal" hidden>Reveal</button>
-            <button type="button" class="qz-linkbtn" id="qz-show">Nobody knows? Show it</button>
         </div>
 
         <p class="qz-banner" id="qz-banner" hidden></p>
@@ -220,9 +223,9 @@
         <section class="qz-award">
             <p class="qz-award-label">Players</p>
             <div class="qz-award-grid" id="qz-award-grid"></div>
-            <p class="qz-award-hint">Tap a name to give the point, and again to take it back. The three buttons beside it are that player's lifelines.</p>
+            <p class="qz-award-hint">Tap a name to give the point, and again to take it back. The three buttons beside it are that player's lifelines; 50:50 and Rule Out need Multiple Choice on.</p>
             <!-- Only where there is a keyboard and a mouse (css/quiz.css). -->
-            <p class="qz-keys-hint">Keys: A–D pick an answer, Enter reveals, ← → Back and Next.</p>
+            <p class="qz-keys-hint">Keys: M multiple choice, A–D pick an answer, Enter reveals, ← → Back and Next.</p>
         </section>
     </div>
 

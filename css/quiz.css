@@ -917,38 +917,52 @@ input, button { font-family: inherit; }
     box-shadow: 0 0 8px rgba(235, 205, 93, 0.7);
 }
 
-.qz-reveal-btn {
-    flex: 1 1 auto;
-    background: var(--lock);
-    border: none;
+/* Reveal Answer and Multiple Choice, side by side under the question and
+   the same size, whatever each is showing. */
+.qz-ask-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.qz-reveal-btn, .qz-mc-btn {
+    min-height: 48px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--parchment);
     border-radius: 999px;
-    color: var(--on-amber);
     font-family: 'Montserrat', sans-serif;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 800;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    padding: 12px 16px;
-    cursor: pointer;
-    box-shadow: 0 0 18px rgba(235, 205, 93, 0.25);
-}
-
-.qz-reveal-btn[hidden], .qz-linkbtn[hidden], .qz-banner[hidden] { display: none !important; }
-
-.qz-linkbtn {
-    margin-left: auto;
-    background: none;
-    border: none;
-    color: var(--parchment-dim);
-    font-size: 13px;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    padding: 10px 2px;
+    line-height: 1.15;
+    padding: 8px 10px;
     cursor: pointer;
 }
 
-/* With Reveal showing there is no room beside it, and no call for it. */
-.qz-reveal-btn:not([hidden]) ~ .qz-linkbtn { display: none; }
+/* An answer is locked in and the room is waiting on this. */
+.qz-reveal-btn.is-waiting { border-color: var(--lock); box-shadow: 0 0 18px rgba(235, 205, 93, 0.45); }
+.qz-reveal-btn:disabled { opacity: 0.4; cursor: default; }
+
+.qz-mc-btn[aria-pressed="true"] {
+    background: #3a3214;
+    border-color: var(--lock);
+    color: #fbf3cf;
+}
+
+/* Nothing revealed and no choices up: no gap where they would be. */
+.qz-opts:empty { margin-bottom: 0; }
+
+/* The answer by itself, with no letter beside it. */
+.qz-lone {
+    margin: 0;
+    padding-left: 16px;
+    cursor: default;
+    justify-content: center;
+    text-align: center;
+}
+
+.qz-reveal-row[hidden], .qz-banner[hidden] { display: none !important; }
 
 .qz-banner {
     margin: 0 0 16px;
@@ -1474,10 +1488,10 @@ input, button { font-family: inherit; }
         max-width: none;
         display: grid;
         grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-        /* Five auto rows for the left-hand column, then a flexible one that
+        /* Six auto rows for the left-hand column, then a flexible one that
            takes whatever height the players column needs beyond them, so
            a long list of players never spreads the answers apart. */
-        grid-template-rows: auto auto auto auto auto 1fr;
+        grid-template-rows: auto auto auto auto auto auto 1fr;
         column-gap: 22px;
         align-content: start;
         padding: 8px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
@@ -1499,6 +1513,8 @@ input, button { font-family: inherit; }
     .qz-opt { min-height: 42px; font-size: 16px; padding-top: 5px; padding-bottom: 5px; }
     .qz-opt-letter { width: 32px; height: 32px; }
     .qz-reveal-row { margin-bottom: 10px; }
+    .qz-ask-row { margin-bottom: 8px; }
+    .qz-reveal-btn, .qz-mc-btn { min-height: 40px; font-size: 13px; padding: 5px 8px; }
     .qz-award-btn { min-height: 44px; padding: 8px 10px; }
     .qz-life { min-width: 44px; padding: 0 6px; }
 }

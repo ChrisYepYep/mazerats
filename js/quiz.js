@@ -3,7 +3,13 @@
  * One person holds this phone and runs a quiz out loud for a room. That single
  * fact decides nearly every choice below:
  *
- *   - every question is multiple choice, A to D, and NOTHING on the screen
+ *   - a question comes up on its own, with two buttons under it (23 Dec
+ *     2026): Reveal Answer, and Multiple Choice, which brings the four
+ *     answers in or puts them away, at any moment and as often as wanted.
+ *     The few questions that make no sense without their answers ("Which of
+ *     these...") come up with them showing.
+ *
+ *   - with the choices up they are A to D, and NOTHING on the screen
  *     says which is right — not even to the host (16 Nov 2026, replacing the
  *     old answer-under-the-question layout). The host taps the answer the
  *     room goes for and it turns green or red. That is what makes "Ask the
@@ -18,6 +24,8 @@
  *     answers away for 50:50, and for Rule Out says whether the answer the
  *     player names is a wrong one. Ask the Host is between the host and the
  *     room. No lifeline changes the score: a right answer is one point.
+ *     50:50 and Rule Out act on the four answers, so they are greyed out
+ *     while the choices are away.
  *
  *   - scoring is one tap on a name, and it is a TOGGLE. A host mis-taps, or
  *     the room argues and a point gets taken back. Awards are stored per
@@ -84,7 +92,8 @@
         opts: $('qz-opts'),
         suspense: $('qz-suspense'),
         reveal: $('qz-reveal'),
-        show: $('qz-show'),
+        mc: $('qz-mc'),
+        lockRow: $('qz-lock-row'),
         banner: $('qz-banner'),
         optTest: $('qz-opt-test'),
         optXmas: $('qz-opt-xmas'),
@@ -163,6 +172,8 @@
             shuf: {},           /* -> [four bank places], top to bottom       */
             picks: {},          /* -> [bank places tapped], in order          */
             shown: {},          /* -> true: the host asked to be shown it     */
+            mc: {},             /* -> true or false once Multiple Choice has
+                                        been pressed; see choicesOn          */
             lock: {},           /* -> bank place locked in, awaiting Reveal   */
             fifty: {},          /* -> [two wrong places taken away by 50:50]  */
             rule: {},           /* -> { playerId: place named, or null while
@@ -238,7 +249,7 @@
         if (!Array.isArray(got.order) || !got.order.length) { return null; }
         if (!Array.isArray(got.players) || !got.players.length) { return null; }
 
-        ['awards', 'adjust', 'shuf', 'picks', 'shown', 'lock', 'fifty', 'rule', 'life'].forEach(function (k) {
+        ['awards', 'adjust', 'shuf', 'picks', 'shown', 'mc', 'lock', 'fifty', 'rule', 'life'].forEach(function (k) {
             if (!got[k] || typeof got[k] !== 'object') { got[k] = {}; }
         });
         /* A locked-in answer is a moment, with music under it. Coming back
@@ -903,10 +914,57 @@
         return Object.keys(r).some(function (pid) { return r[pid] === 0; });
     }
 
+    /* Are the four answers on screen for this question? Off until the host
+       brings them in, except for a question that cannot be answered without
+       them. */
+    function choicesOn(i) {
+        if (typeof state.mc[i] === 'boolean') { return state.mc[i]; }
+        var item = questionAt(i);
+        return !!item && /\bof (these|the following)\b/i.test(item.q);
+    }
+
+    /* The two buttons under the question, and the lock-in row, which only
+       means anything with answers to tap. */
+    function renderChoices(i) {
+        var on = choicesOn(i);
+        var shown = !!state.shown[i];
+        var hadFocus = document.activeElement === el.reveal;
+
+        el.mc.setAttribute('aria-pressed', on ? 'true' : 'false');
+        el.suspense.setAttribute('aria-pressed', state.suspense ? 'true' : 'false');
+        el.lockRow.hidden = !on;
+
+        el.reveal.textContent = shown ? 'Hide Answer' : 'Reveal Answer';
+        el.reveal.classList.toggle('is-waiting', on && state.lock[i] !== undefined && !solved(i));
+        /* Found by a tap, or lost to a Rule Out: nothing left to reveal, and
+           nothing the button could take back. */
+        el.reveal.disabled = solved(i) && !shown;
+        if (hadFocus && el.reveal.disabled && !el.next.disabled) { el.next.focus({ preventScroll: true }); }
+    }
+
+    /* The right answer by itself, for a question asked without choices. */
+    function renderLoneAnswer(i, item) {
+        el.opts.innerHTML = '';
+        if (!solved(i)) { return; }
+        var lost = lostAt(i);
+        var card = document.createElement('p');
+        card.className = 'qz-opt qz-lone ' + (lost ? 'is-lost' : 'is-right');
+        card.setAttribute('role', 'status');
+        var text = document.createElement('span');
+        text.className = 'qz-opt-text';
+        text.textContent = item.opts[0];
+        card.appendChild(text);
+        el.opts.appendChild(card);
+    }
+
     function renderOptions() {
         var i = state.idx;
         var item = questionAt(i);
         if (!item) { return; }
+
+        renderChoices(i);
+        renderBanner();
+        if (!choicesOn(i)) { renderLoneAnswer(i, item); return; }
 
         var picks = state.picks[i] || [];
         var gone = goneAt(i);
@@ -949,10 +1007,6 @@
             el.opts.appendChild(btn);
         });
 
-        el.suspense.setAttribute('aria-pressed', state.suspense ? 'true' : 'false');
-        el.reveal.hidden = locked === undefined || done;
-        el.show.hidden = done;
-        renderBanner();
         /* Once the answer is showing every option is off; Next is where the
            host is going. */
         restoreFocus(el.opts, fk, el.next);
@@ -960,7 +1014,7 @@
 
     function tapOption(place) {
         var i = state.idx;
-        if (solved(i)) { return; }
+        if (solved(i) || !choicesOn(i)) { return; }
         if ((state.picks[i] || []).indexOf(place) !== -1) { return; }
         if (goneAt(i).indexOf(place) !== -1) { return; }
 
@@ -982,7 +1036,7 @@
         }
 
         /* Lock in first: the first tap only locks the answer in, amber, and
-           makes no sound. Tapping the locked answer again, or Reveal, shows it;
+           makes no sound. Tapping the locked answer again, or Reveal Answer, shows it;
            tapping a different one moves the lock, for when the room changes
            its mind before the host has let go. */
         if (state.suspense && state.lock[i] !== place) {
@@ -1013,19 +1067,31 @@
         if (navigator.vibrate) { navigator.vibrate(place === 0 ? 30 : [20, 60, 20]); }
     }
 
+    /* One button, two jobs. With an answer locked in on screen it turns that
+       answer green or red. Otherwise it shows the right answer without it
+       being anybody's pick, and pressed again it hides it, for a mis-tap. */
     el.reveal.addEventListener('click', function () {
-        var place = state.lock[state.idx];
-        if (place !== undefined) { revealPick(place); }
+        var i = state.idx;
+        if (state.shown[i]) {
+            delete state.shown[i];
+        } else {
+            if (solved(i)) { return; }
+            var place = state.lock[i];
+            if (place !== undefined && choicesOn(i)) { revealPick(place); return; }
+            delete state.lock[i];
+            state.shown[i] = true;
+        }
+        save();
+        renderOptions();
+        renderAwards();
     });
 
-    /* Nobody in the room knows, or they have had enough guesses. Shows the
-       right answer without it being anybody's pick, and without a sting:
-       nobody got anything right. */
-    el.show.addEventListener('click', function () {
+    /* Brings the four answers in, or puts them away. It changes only what is
+       on screen: the order, wrong guesses, a locked-in answer and a lifeline
+       in play are all still there when they come back. */
+    el.mc.addEventListener('click', function () {
         var i = state.idx;
-        if (solved(i)) { return; }
-        delete state.lock[i];
-        state.shown[i] = true;
+        state.mc[i] = !choicesOn(i);
         save();
         renderOptions();
         renderAwards();
@@ -1080,19 +1146,23 @@
        the host is running a room and should not have to remember it. */
     function renderBanner() {
         var i = state.idx;
+        var on = choicesOn(i);
         var lines = [];
         state.players.forEach(function (p) {
             var mine = lifeOf(p.id);
             LIFELINES.forEach(function (l) {
                 if (mine[l.id] !== i) { return; }
+                /* With the choices away these two have nothing on screen to
+                   speak of, unless the question was lost to one. */
+                if (!on && l.id !== 'host' && !(l.id === 'rule' && (state.rule[i] || {})[p.id] === 0)) { return; }
                 if (l.id === 'fifty') { lines.push(p.name + ' played 50:50. Two wrong answers are gone.'); }
-                if (l.id === 'host') { lines.push(p.name + ' asks the host. Say which one you would pick.'); }
+                if (l.id === 'host') { lines.push(p.name + ' asks the host. ' + (on ? 'Say which one you would pick.' : 'Say what you would answer.')); }
                 if (l.id === 'rule') {
                     var named = (state.rule[i] || {})[p.id];
                     if (named === null || named === undefined) {
                         lines.push(p.name + ' plays Rule Out. Tap the answer ' + p.name + ' thinks is wrong.');
                     } else if (named === 0) {
-                        lines.push(p.name + ' ruled out ' + letterOf(i, named) + ', the right answer. Question lost: nobody scores.');
+                        lines.push(p.name + ' ruled out ' + (on ? letterOf(i, named) + ', ' : '') + 'the right answer. Question lost: nobody scores.');
                     } else {
                         lines.push(p.name + ' ruled out ' + letterOf(i, named) + '. It was wrong.');
                     }
@@ -1111,6 +1181,8 @@
         var i = state.idx;
         var mine = state.life[playerId] ? Object.assign({}, state.life[playerId]) : {};
         var usedOn = mine[id];
+
+        if (id !== 'host' && !choicesOn(i)) { return; }
 
         if (usedOn === undefined) {
             /* Nothing to be helped with once the answer is showing. */
@@ -1211,6 +1283,11 @@
                 if (usedOn === i) { lb.classList.add('is-live'); word = 'in use on this question'; }
                 else if (usedOn !== undefined) { lb.classList.add('is-spent'); lb.disabled = true; word = 'used'; }
                 else if (done) { lb.disabled = true; }
+                /* 50:50 and Rule Out work on the four answers. */
+                if (l.id !== 'host' && !choicesOn(i) && !lb.disabled) {
+                    lb.disabled = true;
+                    word += ', needs multiple choice on';
+                }
                 lb.setAttribute('aria-label', l.name + ' for ' + p.name + ', ' + word);
                 lb.addEventListener('click', function () { tapLifeline(p.id, l.id); });
                 row.appendChild(lb);
@@ -1407,8 +1484,8 @@
 
     /* Keys for a host on a laptop (scan 18 Nov evening): A to D (or 1 to
        4) tap that answer, the arrow keys are Back and Next (N is Next too;
-       B is an answer, so Back has no letter), and Enter reveals a locked-in
-       answer. Each goes through the button's own click, so it does exactly
+       B is an answer, so Back has no letter), M is Multiple Choice, and
+       Enter is Reveal Answer. Each goes through the button's own click, so it does exactly
        what a tap does. Not while typing, not with a sheet open, not with a
        modifier held, and Enter only when focus is not already on a button
        (where Enter presses that button). */
@@ -1421,10 +1498,11 @@
         var row = 'abcd'.indexOf(k);
         if (row === -1 && k >= '1' && k <= '4') { row = +k - 1; }
         var hit = null;
-        if (row !== -1 && k.length === 1) { hit = el.opts.children[row] || null; }
+        if (row !== -1 && k.length === 1) { hit = choicesOn(state.idx) ? (el.opts.children[row] || null) : null; }
         else if (k === 'ArrowRight' || k === 'n') { hit = el.next; }
         else if (k === 'ArrowLeft') { hit = el.prev; }
-        else if (k === 'Enter' && !(t && t.closest && t.closest('button'))) { hit = el.reveal.hidden ? null : el.reveal; }
+        else if (k === 'm' && !e.repeat) { hit = el.mc; }
+        else if (k === 'Enter' && !e.repeat && !(t && t.closest && t.closest('button'))) { hit = el.reveal; }
         if (!hit || hit.disabled) { return; }
         e.preventDefault();
         hit.click();
