@@ -75,6 +75,13 @@
         stack.style.removeProperty("--style-top");
     }
     if (spot && "MutationObserver" in window) new MutationObserver(place).observe(spot, { attributes: true, attributeFilter: ["hidden"] });
+    /* And when a window goes between a phone's width and a desktop's (24 Dec
+       2026): the spotlight's tab changes shape there, and the phone's short one,
+       measured, left this tab over most of the desktop's. */
+    const wide = window.matchMedia ? matchMedia("(min-width: 901px)") : null;
+    if (wide && wide.addEventListener) wide.addEventListener("change", place);
+    const spotSpine = document.getElementById("spotlight-spine");
+    if (spotSpine && "ResizeObserver" in window) new ResizeObserver(place).observe(spotSpine);
     // The spine's word is drawn in a web font: measured again once it has loaded.
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(place, () => {});
 

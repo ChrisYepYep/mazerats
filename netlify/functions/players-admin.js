@@ -96,7 +96,9 @@
    it reads every other panel — but not Discord ids: those are shown only to
    the "site" roles anywhere in the Warren (see standIn in daily-games.js),
    so a viewer gets a stand-in `ref` in place of `id` and asks for the
-   detail by that. An atlas-only account has no business with the player
+   detail by that. Nor Discord names (24 Dec 2026): `name` and `username`
+   are null for a viewer, whose search and sort leave them out as well, or
+   a name could be confirmed by asking for it. An atlas-only account has no business with the player
    list and is refused (403). The write check is canWrite's rule made by
    hand, as player-forget.js and site-errors.js make it, so the audit row
    can name the player and what was done to them (the plain canWrite takes
@@ -252,12 +254,13 @@ function rejectionOf(row) {
    where none was read — the row then says `ban: null`. */
 function shape(row, seesIds, act, bans) {
     const nick = str(row.nick);
-    const name = str(row.name);
+    // Discord names only for the roles that see ids (WHO MAY in the header).
+    const name = seesIds ? str(row.name) : null;
     return {
         id: seesIds ? String(row.id) : null,
         ref: seesIds ? String(row.id) : standIn(row.id),
         name,
-        username: str(row.username),
+        username: seesIds ? str(row.username) : null,
         // A Discord avatar address carries the Discord id in its path, so a
         // view-only account that is given a stand-in `ref` gets no avatar.
         avatar: seesIds ? avatarOf(row) : null,
@@ -374,14 +377,16 @@ function listFilter(filter, q, seesIds, bans) {
         const bare = q.replace(/^@/, "").trim();
         if (bare) {
             const rx = { $regex: escapeRegex(bare), $options: "i" };
-            const or = [{ name: rx }, { username: rx }, { nick: rx }];
+            // Discord names, like ids, only for the roles that are shown them.
+            const or = seesIds ? [{ name: rx }, { username: rx }, { nick: rx }] : [{ nick: rx }];
             /* Through the keys as well, so "Chris R" finds "chris.r" and
                "Zoe" finds "Zoë" — the same folding that decides whether a
                nickname is taken. */
             const key = nameKey(bare);
             if (key) {
                 const krx = { $regex: escapeRegex(key) };
-                or.push({ nameKey: krx }, { usernameKey: krx }, { nickKey: krx });
+                if (seesIds) or.push({ nameKey: krx }, { usernameKey: krx });
+                or.push({ nickKey: krx });
             }
             // The start of a Discord id — only for the roles that see ids.
             if (seesIds && /^\d{3,25}$/.test(bare)) or.push({ id: { $regex: "^" + bare } });
@@ -554,7 +559,8 @@ async function list(event, db, seesIds) {
     const q = String(p.q || "").trim();
     if (q.length > QUERY_MAX) return json(400, { error: `Search for at most ${QUERY_MAX} characters.` });
     const filter = FILTERS.includes(p.filter) ? p.filter : "all";
-    const sort = SORTS.includes(p.sort) ? p.sort : "seen";
+    // Not by Discord name for a viewer: the order would give the names away.
+    const sort = SORTS.includes(p.sort) && (seesIds || p.sort !== "name") ? p.sort : "seen";
     const limit = Math.min(LIMIT_MAX, Math.max(1, parseInt(p.limit, 10) || LIMIT_DEFAULT));
     const skip = Math.min(SKIP_MAX, Math.max(0, parseInt(p.skip, 10) || 0));
 
@@ -1004,8 +1010,8 @@ async function habboLinkSet(event, db, body) {
      approve  linked as theirs (linkHabbo), as a verified motto links it:
               the Habbo-name badges come with it. `seen` must be the name
               the admin was shown; a different guess since is a 409.
-     reject   taken off their profile, and not guessed again for this
-              nickname. */
+     reject   taken off their profile, and that Habbo is never guessed for
+              them again (habboGuess.not; NOT GUESSED in _habbo-guess.js). */
 async function habboGuessReview(event, db, body) {
     const players = db.collection("players");
     const row = await players.findOne({ id: body.id }, { projection: { _id: 0 } });
@@ -1038,7 +1044,11 @@ async function habboGuessReview(event, db, body) {
     if (body.habboGuess === "approve") {
         const lost = await linkUnlessTaken(db, row, g.name, g.hotel, `admin:${who}`);
         if (lost) return taken(lost);
-    } else await players.updateOne({ id: body.id }, { $set: { "habboGuess.state": "rejected", "habboGuess.rejectedBy": `admin:${who}` }, $unset: { habboVerify: "" } });
+    } else {
+        const turned = { name: g.name, hotel: g.hotel };
+        const not = notList(g).filter(x => !sameHabbo(x, turned)).concat([turned]).slice(-NOT_MAX);
+        await players.updateOne({ id: body.id }, { $set: { "habboGuess.state": "rejected", "habboGuess.rejectedBy": `admin:${who}`, "habboGuess.not": not }, $unset: { habboVerify: "" } });
+    }
     const after = await players.findOne({ id: body.id }, { projection: { _id: 0 } });
     return json(200, { player: detailShape(after || row, true, null, await bansOr(db)), changed: [did] });
 }

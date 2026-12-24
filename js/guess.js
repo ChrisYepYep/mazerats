@@ -1657,6 +1657,7 @@
 
         const share = document.getElementById("guess-share");
         if (share) share.addEventListener("click", () => copyResult(share));
+        drawUnfiled();
         tickCountdown();
         renderBoards();
     }
@@ -1855,6 +1856,7 @@
         const forDay = state.day;
         if (postedDay === forDay) return;
         postedDay = forDay;
+        clearUnfiled();
         const { status, body } = await Daily.request(BOARDS_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1896,6 +1898,8 @@
             state.posted = true;
             saveState();
         }
+        // Not on the board, and worth sending again.
+        if (outcome.retry && state && state.day === forDay && state.done && !state.posted) sayUnfiled(forDay);
         /* The server has fewer rooms recorded than this page finished (see
            applyRecorded): read the day again, which brings the missing rooms
            back up to be played. (A day "carried on unlisted" was settled
@@ -1928,7 +1932,59 @@
             accountStats = fromAccount(remote.stats);
             renderSummary();
         }
+        // Filed with the results already up: the day's square is still to be
+        // stamped, as goTo does when they are reached with it on file.
+        if (view === "results" && streakStrip && el.overlay.classList.contains("open")) streakStrip.play();
         loadBoards(true);
+    }
+
+    /* A finished day the server could not be given (no connection, a 503):
+       said under the points, with a button that sends it again, and sent
+       again once by itself (24 Dec 2026), as Odd One Out does (sayUnfiled in
+       js/oddoneout.js). It used to say nothing. A day can't be filed twice
+       by it: submitDay sends one at a time, and the server answers a day
+       already on file with "already". */
+    const UNFILED_RETRY_MS = 5000;
+    let unfiledDay = "";
+    let unfiledTimer = 0;
+    let unfiledAuto = "";              // the day already retried by itself once
+    function clearUnfiled() {
+        clearTimeout(unfiledTimer);
+        unfiledTimer = 0;
+        unfiledDay = "";
+        drawUnfiled();
+    }
+    function sayUnfiled(forDay) {
+        unfiledDay = forDay;
+        drawUnfiled();
+        if (unfiledAuto === forDay) return;
+        clearTimeout(unfiledTimer);
+        unfiledTimer = setTimeout(() => {
+            unfiledTimer = 0;
+            // Used up only now: reaching the results sends the day too, and
+            // stops a retry still waiting (clearUnfiled).
+            unfiledAuto = forDay;
+            if (state && state.day === forDay && unfiledDay === forDay) submitIfOwed();
+        }, UNFILED_RETRY_MS);
+    }
+    // Drawn with the card too (renderSummary), which is rewritten whole.
+    function drawUnfiled() {
+        const old = document.getElementById("guess-unfiled");
+        if (old) old.remove();
+        const host = document.getElementById("guess-bonus");
+        if (!host || !unfiledDay || !state || state.day !== unfiledDay || !state.done || state.posted) return;
+        const note = document.createElement("p");
+        note.id = "guess-unfiled";
+        note.className = "guess-board-note odd-unfiled";
+        note.setAttribute("role", "status");
+        note.textContent = "Your day hasn't reached the board yet. ";
+        const again = document.createElement("button");
+        again.type = "button";
+        again.className = "guess-btn";
+        again.textContent = "Send it again";
+        again.addEventListener("click", () => { clearUnfiled(); submitIfOwed(); });
+        note.appendChild(again);
+        host.insertAdjacentElement("afterend", note);
     }
 
     /* The four spans a board can cover. Today first, because that is the

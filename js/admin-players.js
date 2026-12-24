@@ -57,8 +57,9 @@
                   Admins-tab "Forget a player" section, moved here.
 
    Owners and admins write; a view-only account reads and is shown none of
-   the buttons (the server refuses regardless) and never a Discord id — the
-   server sends it a stand-in `ref` instead (see players-admin.js).
+   the buttons (the server refuses regardless) and never a Discord id,
+   name or @username — the server sends it a stand-in `ref` and leaves the
+   names out (see players-admin.js).
 
    Every name here came from Discord or from a player typing, and is
    escaped on the way in (escapeHtml below) or set as text. The CSV guards
@@ -572,6 +573,12 @@
     const refOf = p => String((p && (p.ref || p.id)) || "");
     const shownOf = p => (p && (p.displayName || p.nick || p.name || p.username)) || "Someone";
 
+    /* A view-only account is sent no Discord id, name or @username
+       (players-admin.js, 24 Dec 2026), so nothing here may read as though
+       the player simply has none. */
+    const namesHidden = p => !(p && p.id);
+    const HIDDEN = "Hidden from view-only accounts";
+
     // Only a Discord CDN picture goes in an <img>; the server says the same.
     function faceHtml(p, cls) {
         const a = p && typeof p.avatar === "string" && /^https:\/\/cdn\.discordapp\.com\//.test(p.avatar) ? p.avatar : "";
@@ -743,6 +750,11 @@
 
     function renderFilters() {
         buildFilters();
+        // A viewer is shown no Discord names, so can't search or sort by them.
+        const full = canWrite();
+        filtersEl.querySelector('[data-f="q"]').placeholder = full ? "Search nicknames, Discord names, @usernames and ids" : "Search nicknames";
+        const byName = filtersEl.querySelector('[data-f="sort"] option[value="name"]');
+        byName.hidden = byName.disabled = !full;
         const c = counts || {};
         const n = { all: c.all, nick: c.nick, locked: c.locked, flagged: c.flagged, clash: c.clash, motto: c.motto, habbo: c.habbo, banned: c.banned, beta: c.beta, nonick: has(c.all) && has(c.nick) ? Number(c.all) - Number(c.nick) : null };
         filtersEl.querySelector('[data-f="filter"]').innerHTML = FILTERS.map(([k, label]) =>
@@ -802,8 +814,8 @@
                 </div>
                 <p class="row-creator pl-who">
                     <span title="Nickname">${p.nick ? `Nickname <strong>${escapeHtml(p.nick)}</strong>` : "No nickname"}</span>
-                    <span class="se-sep">·</span>
-                    <span title="Discord display name">Discord ${escapeHtml(dash(p.name))}</span>
+                    ${namesHidden(p) ? "" : `<span class="se-sep">·</span>
+                    <span title="Discord display name">Discord ${escapeHtml(dash(p.name))}</span>`}
                     ${p.username ? `<span class="se-sep">·</span> <span title="Discord username">@${escapeHtml(p.username)}</span>` : ""}
                     ${idLine ? `<span class="se-sep">·</span> ${idLine}` : ""}
                 </p>
@@ -939,12 +951,12 @@
 
     function factsHtml(p) {
         const f = [
-            ["Shown on the boards as", escapeHtml(shownOf(p))],
+            ["Shown on the boards as", namesHidden(p) && !p.nick ? "—" : escapeHtml(shownOf(p))],
             ["Nickname", p.nick ? escapeHtml(p.nick) : "None, so they're not on the boards"],
             ["Nickname last changed", p.nickAt ? `${escapeHtml(fmtUtc(p.nickAt))}` : "—"],
-            ["Discord display name", escapeHtml(dash(p.name))],
-            ["Discord username", p.username ? "@" + escapeHtml(p.username) : "—"],
-            ["Discord ID", p.id ? `<span class="se-mono">${escapeHtml(p.id)}</span> <button type="button" class="pl-copy" data-copy-id="${escapeHtml(p.id)}">Copy</button>` : "Hidden from view-only accounts"],
+            ["Discord display name", namesHidden(p) ? HIDDEN : escapeHtml(dash(p.name))],
+            ["Discord username", namesHidden(p) ? HIDDEN : p.username ? "@" + escapeHtml(p.username) : "—"],
+            ["Discord ID", p.id ? `<span class="se-mono">${escapeHtml(p.id)}</span> <button type="button" class="pl-copy" data-copy-id="${escapeHtml(p.id)}">Copy</button>` : HIDDEN],
             ["First signed in", `${escapeHtml(fmtUtc(p.joinedAt))}`],
             ["Last signed in", `${escapeHtml(fmtUtc(p.seenAt))}`],
             ["Nickname prompt", p.nickAsked ? "Seen" : "Not yet — it opens on their next visit"],
@@ -1188,7 +1200,7 @@
                 <p class="admin-hint">Habbo guessed from their nickname: <strong>${escapeHtml(g.name)}</strong> (${hotel}). It shows on their profile, unverified, and they have no Maze Rats badges until it's verified. ${g.state === "declined" ? "They chose not to verify it, so it waits for you." : "They have been offered to verify it."}</p>
                 <div class="ctl-actions">
                     <button type="button" class="ctl-btn pl-write" data-a="habbo-approve"${off} title="Link this Habbo to them, as OriginsBot would: it counts for the Maze Owner, Event Host and Contributor badges">Approve Habbo</button>
-                    <button type="button" class="ctl-btn pl-write" data-a="habbo-reject"${off} title="Take it off their profile; it is not guessed again for this nickname">Reject</button>
+                    <button type="button" class="ctl-btn pl-write" data-a="habbo-reject"${off} title="Take it off their profile; it is not guessed for them again">Reject</button>
                 </div>
             </div>`;
     }
@@ -1499,7 +1511,7 @@
                 ${faceHtml(p, "pl-face pl-face-big")}
                 <div>
                     <p class="pl-detail-name">${escapeHtml(shownOf(p))}</p>
-                    <p class="admin-hint">${p.username ? "@" + escapeHtml(p.username) : escapeHtml(dash(p.name))}</p>
+                    ${namesHidden(p) ? (p.nick ? "" : `<p class="admin-hint">No nickname</p>`) : `<p class="admin-hint">${p.username ? "@" + escapeHtml(p.username) : escapeHtml(dash(p.name))}</p>`}
                 </div>
             </div>
             ${failed ? `<p class="admin-empty admin-form-error">Couldn't load the rest: ${escapeHtml(failed)} <button type="button" class="ctl-btn" data-a="retry-detail">Try again</button></p>` : ""}
@@ -2105,8 +2117,11 @@
         const cols = [
             ["Shown as", p => shownOf(p)],
             ["Nickname", p => p.nick || ""],
-            ["Discord display name", p => p.name || ""],
-            ["Discord username", p => p.username || ""],
+            // No empty Discord columns for a viewer, who is sent none of it.
+            ...(list.every(namesHidden) ? [] : [
+                ["Discord display name", p => p.name || ""],
+                ["Discord username", p => p.username || ""]
+            ]),
             [list.some(p => p.id) ? "Discord ID" : "Reference", p => p.id || p.ref || ""],
             ["First signed in (UTC)", p => p.joinedAt || ""],
             ["Last signed in (UTC)", p => p.seenAt || ""],

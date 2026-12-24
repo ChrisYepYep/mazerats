@@ -76,6 +76,23 @@ function coll(name) {
             };
             return api;
         },
+        // The entries list's pipeline (event-entries.js handleList), stage by stage.
+        aggregate(stages) {
+            return { async toArray() {
+                let r = S().map(clone);
+                for (const st of stages) {
+                    const [op, v] = Object.entries(st)[0];
+                    if (op === "$match") r = r.filter(d => matches(d, v));
+                    else if (op === "$addFields") r.forEach(d => Object.entries(v).forEach(([k, x]) => { d[k] = x.$ifNull.map(f => get(d, f.slice(1))).find(y => y !== null && y !== undefined); }));
+                    else if (op === "$sort") { const at = y => (y instanceof Date ? y.getTime() : typeof y === "string" && !isNaN(Date.parse(y)) ? Date.parse(y) : y); r.sort((a, b) => { for (const [k, dir] of Object.entries(v)) { const x = at(get(a, k)), y = at(get(b, k)); if (x !== y) return (x > y ? 1 : -1) * dir; } return 0; }); }
+                    else if (op === "$skip") r = r.slice(v);
+                    else if (op === "$limit") r = r.slice(0, v);
+                    else if (op === "$project") r.forEach(d => Object.keys(v).forEach(k => { const p = k.split("."), last = p.pop(), o = p.reduce((y, q) => (y == null ? y : y[q]), d); if (o) delete o[last]; }));
+                    else throw new Error("the stand-in has no " + op);
+                }
+                return r;
+            } };
+        },
         async findOne(q, o = {}) { return cut(S().find(d => matches(d, q)) || null, o.projection); },
         async countDocuments(q) { return S().filter(d => matches(d, q)).length; },
         async insertOne(d) {
@@ -368,6 +385,72 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
     assert.ok(q1 > q0);
     assert.strictEqual((await call(A, "POST", {}, again, { ip: "203.0.113.70" })).status, 200);
     assert.strictEqual(quotaAll(), q1, "the retry isn't counted again");
+
+    // ---- sent when Send was pressed, by this server's clock (24 Dec 2026)
+    await call(E, "PUT", { action: "open" }, { mode: "event", eventId: "ev1" }, { admin: true });
+    {
+        const pause = () => new Promise(done => setTimeout(done, 15));
+        const pressed = async (name, ip, count, extra) => {
+            const from = Date.now();
+            const s = await start({ habboName: name, count, ...extra }, { ip });
+            assert.strictEqual(s.status, 201, JSON.stringify(s.body));
+            return { ...s.body, from, to: Date.now(), ip };
+        };
+        const put = (x, n, b) => call(A, "POST", {}, { op: "picture", id: x.id, secret: x.secret, n, dataUrl: url(b) }, { ip: x.ip });
+        const end = x => call(A, "POST", {}, { op: "finish", id: x.id, secret: x.secret }, { ip: x.ip });
+        const rowOf = x => rows.event_entries.find(e => e.id === x.id);
+        const at = x => rowOf(x).startedAt.getTime();
+        const ref = k => String(k).repeat(32);
+
+        // the slow phone pressed first, the quick one arrived first; a time in the body is not read
+        const slow = await pressed("Slow", "203.0.113.120", 2, { ref: ref("a"), pressedAt: "2020-01-01T00:00:00Z", startedAt: "2020-01-01T00:00:00Z" });
+        await pause();
+        const quick = await pressed("Quick", "203.0.113.121", 1);
+        await put(quick, 1, jpeg(1)); assert.strictEqual((await end(quick)).status, 201);
+        // the answer to its start was lost: the same press, the same draft, the same time
+        const back = await start({ habboName: "Slow", count: 2, ref: ref("a") }, { ip: slow.ip });
+        assert.deepStrictEqual([back.status, back.body.id, back.body.secret], [201, slow.id, slow.secret]);
+        await put(slow, 1, jpeg(1)); await pause();
+        await put(slow, 1, jpeg(1)); await put(slow, 2, jpeg(1, "second")); assert.strictEqual((await end(slow)).status, 201);
+        assert.ok(at(slow) >= slow.from && at(slow) <= slow.to, "the press, through a retry");
+        assert.ok(at(slow) < at(quick) && rowOf(slow).createdAt > rowOf(quick).createdAt, "first pressed, last in");
+        for (const [sort, want] of [["old", ["Slow", "Quick"]], ["", ["Quick", "Slow"]]]) {
+            const l = (await call(E, "GET", { event: "ev1", sort }, undefined, { admin: true })).body.entries.map(x => x.habboName).filter(x => want.includes(x));
+            assert.deepStrictEqual(l, want, "the Warren's order, sort=" + sort);
+        }
+
+        // a picture swapped for another after Send: its time is then
+        const swap = await pressed("Swap", "203.0.113.122", 1);
+        await put(swap, 1, jpeg(1, "blank")); await pause();
+        const later = Date.now();
+        await put(swap, 1, jpeg(1, "the real one")); await end(swap);
+        assert.ok(at(swap) >= later, "a swapped picture is a new press");
+
+        // the correction has its own time, and is the one sent second even if it arrives first
+        const first = await pressed("Fixer", "203.0.113.123", 1); await pause();
+        const fix = await pressed("Fixer", "203.0.113.123", 1);
+        await put(fix, 1, jpeg(1)); await end(fix); await put(first, 1, jpeg(1)); await end(first);
+        assert.ok(at(fix) > at(first)); assert.strictEqual(rowOf(fix).correction, true); assert.ok(!rowOf(first).correction);
+
+        // a lost start answers after the close too; another count, name or sender with that ref doesn't get in
+        const held = await pressed("Held", "203.0.113.124", 1, { ref: ref("b") });
+        await call(E, "PUT", { action: "open" }, { mode: "closed" }, { admin: true });
+        assert.strictEqual((await start({ habboName: "Held", count: 1, ref: ref("b") }, { ip: held.ip })).body.id, held.id);
+        assert.strictEqual((await start({ habboName: "Held", count: 1, ref: ref("c") }, { ip: held.ip })).status, 403);
+        for (const o of [{ habboName: "Held", count: 2 }, { habboName: "Other", count: 1 }]) {
+            const no = await start({ ...o, ref: ref("b") }, { ip: held.ip });
+            assert.deepStrictEqual([no.status, no.body.restart, no.body.secret], [410, true, undefined]);
+        }
+        await call(E, "PUT", { action: "open" }, { mode: "event", eventId: "ev1" }, { admin: true });
+        const both = await Promise.all([1, 2, 3].map(() => start({ habboName: "Both", count: 1, ref: ref("d") }, { ip: "203.0.113.125" })));
+        assert.strictEqual(new Set(both.map(x => x.body.id)).size, 1, "asked three times at once, one draft: " + JSON.stringify(both.map(x => x.body)));
+        assert.strictEqual(rows.event_album_drafts.filter(x => x.habboName === "Both").length, 1);
+
+        // the link says when it was sent
+        const seen = await call(A, "GET", { a: rowOf(slow).album.token });
+        assert.strictEqual(Date.parse(seen.body.sentAt), at(slow));
+        rows.event_entries = rows.event_entries.filter(x => !["Slow", "Quick", "Swap", "Fixer"].includes(x.habboName));
+    }
 
     // ---- ten drafts started at once by one sender: no more than four open (16 Dec 2026)
     const tenAt = await Promise.all(Array.from({ length: 10 }, () => start({ habboName: "Burst", count: 1 }, { ip: "203.0.113.80" })));

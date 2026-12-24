@@ -223,7 +223,13 @@ async function handle(event) {
 exports.handler = async (event) => {
     try {
         /* HEAD is GET without the body (15 Nov scan, finding 11: it was a 405) */
-        if (event && event.httpMethod === "HEAD") { const r = await handle({ ...event, httpMethod: "GET" }); return { ...r, body: "", isBase64Encoded: false }; }
+        if (event && event.httpMethod === "HEAD") {
+            const r = await handle({ ...event, httpMethod: "GET" });
+            /* Kept by no edge (24 Dec 2026, the bug scan), so its empty body is never given for the picture or the map; its size said, as image.js does */
+            const headers = { ...r.headers, "Cache-Control": "no-store", "Content-Length": String(Buffer.byteLength(r.body || "", r.isBase64Encoded ? "base64" : "utf8")) };
+            delete headers["Netlify-CDN-Cache-Control"]; delete headers["Netlify-Vary"];
+            return { ...r, headers, body: "", isBase64Encoded: false };
+        }
         return await handle(event);
     } catch (e) {
         if (auth.isAuthUnavailable && auth.isAuthUnavailable(e)) return auth.AUTH_UNAVAILABLE;

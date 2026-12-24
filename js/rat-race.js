@@ -154,7 +154,7 @@
     const touchy = () => { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
 
     function ensureStyles() {
-        for (const href of ["css/pura-panic.css?v=33", "css/rat-race.css?v=5"]) {
+        for (const href of ["css/pura-panic.css?v=33", "css/rat-race.css?v=6"]) {
             const name = href.split("?")[0];
             if ([...document.querySelectorAll("link[rel=stylesheet]")].some(l => (l.getAttribute("href") || "").split("?")[0].replace(/^\//, "") === name)) continue;
             const l = document.createElement("link");
@@ -6478,6 +6478,8 @@
         hero.face = 1; hero.hurt = 90; hero.safeSet = true; hero.room = roomOf(hero);
         // Crates go back where they began, so one pushed into a corner never strands him.
         for (const c of act.crates) { c.x = c.hx; c.y = c.hy; c.vy = 0; c.vx = 0; c.hang = c.hang0; c.cutY = null; c.tail = 0; }
+        // And the mine carts (24 Dec 2026): one off its rails stayed a wreck he could not get into.
+        act.nx.carts = act.nx.carts.map(c => newCart(c.obj));
         for (const ic of act.icicles) { ic.state = "hang"; ic.y = ic.hy; ic.vy = 0; ic.t = 0; }
         for (const c of act.crumbles.values()) { c.state = "ok"; c.t = 0; act.tiles[c.ty][c.tx] = "c"; }
         act.air = 1;
@@ -6720,6 +6722,8 @@
     const newBag = () => ({ swings: [], zips: [], screes: [], sands: [], carts: [], rails: [], pools: [], sluices: [], brackets: [], gates: [], carry: null });
     const NEW_FOES = new Set(["mummy", "snake"]);
     const TORCH_LIFE = 40 * 60;
+    // a mine cart where the level puts it, unridden: at build, and again after a lost life (respawn)
+    const newCart = o => ({ x: o.x, y: o.y, w: 24, h: 13, vx: 0, vy: 0, dir: o.dir === -1 ? -1 : 1, speed: (o.speed > 0 ? o.speed : 2.4) * CART_PACE, ride: false, ground: false, spin: 0, cartBody: true, tiltA: 0, tiltB: 0, obj: o });
     // the objects' parts at build (false: not one of these)
     function buildNew(a, o, tx, ty) {
         const N = a.nx, t = o.type;
@@ -6731,7 +6735,7 @@
             N.zips.push({ x0: o.x + 8, y0: o.y + 4, x1: o.x + 8 + dx, y1: o.y + 4 + dy, len, ux: dx / len, uy: dy / len });
         } else if (t === "scree") N.screes.push({ x: o.x, y: o.y, w: Math.max(16, o.w || 64), h: Math.max(8, o.h || 64), dir: o.dir === -1 ? -1 : 1, art: null });
         else if (t === "quicksand") N.sands.push({ x: o.x, y: o.y, w: Math.max(16, o.w || 64), h: Math.max(16, o.h || 32), t: (tx * 13) % 97 });
-        else if (t === "minecart") N.carts.push({ x: o.x, y: o.y, w: 24, h: 13, vx: 0, vy: 0, dir: o.dir === -1 ? -1 : 1, speed: (o.speed > 0 ? o.speed : 2.4) * CART_PACE, ride: false, ground: false, spin: 0, cartBody: true, tiltA: 0, tiltB: 0 });
+        else if (t === "minecart") N.carts.push(newCart(o));
         else if (t === "rails") {
             N.rails.push({ x: o.x, y: o.y, w: Math.max(16, o.w || 64) });
             // (23 Oct 2026) the rails before they were a layer: made rail tiles along their span

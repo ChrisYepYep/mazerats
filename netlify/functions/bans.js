@@ -278,14 +278,15 @@ function rowOf(doc, names, full, now = Date.now()) {
     return out;
 }
 
-// Each named player's current display name, in one read. Never fails the list.
-async function namesFor(db, ids) {
+// Each named player's current display name, in one read. Never fails the list. The Discord name
+// only for the roles that see it (24 Dec 2026), as players-admin.js: a viewer gets the nickname.
+async function namesFor(db, ids, full) {
     const want = [...new Set(ids.filter(Boolean))];
     const names = new Map();
     if (!want.length) return names;
     try {
         const rows = await db.collection("players").find({ id: { $in: want } }, { projection: { _id: 0, id: 1, nick: 1, name: 1 } }).toArray();
-        rows.forEach(r => names.set(String(r.id), (typeof r.nick === "string" && r.nick) || r.name || null));
+        rows.forEach(r => names.set(String(r.id), (typeof r.nick === "string" && r.nick) || (full && r.name) || null));
     } catch (e) {
         console.warn("bans: could not read player names for the list", e.message);
     }
@@ -294,7 +295,7 @@ async function namesFor(db, ids) {
 
 async function rowsFor(db, docs, full) {
     const ids = docs.map(d => (d.kind === "player" ? d.value : d.kind === "nethash" ? d.playerId : null)).filter(x => typeof x === "string");
-    const names = await namesFor(db, ids);
+    const names = await namesFor(db, ids, full);
     const now = Date.now();
     return docs.map(d => rowOf(d, names, full, now));
 }

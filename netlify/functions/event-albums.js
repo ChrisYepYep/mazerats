@@ -6,9 +6,11 @@
    SENDING, from the console's Event Submission (js/console-album.js). Each is
    a POST of JSON with an `op`:
 
-     start    { habboName, count, website }  ->  201 { id, secret }
+     start    { habboName, count, website, ref }  ->  201 { id, secret }
               Every check an entry has: entries open, not banned, the caps,
               two entries an event. Nothing is an entry yet, only a draft.
+              `ref` (24 Dec 2026): 32 hex digits, new at each press of Send.
+              Asked again with it (the answer was lost), the same draft.
      picture  { id, secret, n, dataUrl, small }  ->  200 { n }
               Picture n of count, PNG or JPG, 4MB at most, as event-entries
               takes; `small` is the page's own little copy for the grid, left
@@ -23,9 +25,18 @@
    open when the sending started. A draft never finished is deleted, pictures
    and all, once nothing has come for two hours (album-sweep.js).
 
+   WHEN IT WAS SENT (24 Dec 2026, the owner's): places for the fastest go by
+   when Send was pressed, not by when the last picture arrived. That is
+   `pressedAt` on the draft and `startedAt` on the entry: this server's clock
+   as `start` came in, never a time the page gives. It stays through a dropped
+   connection and Send again. A changed form is a new `start` (js/console-album.js),
+   and a picture sent again as a different one moves it to then, so a time
+   can't be taken first and the pictures swapped after. `createdAt` is still
+   when the last arrived: the limits and the deletion dates count from it.
+
    SEEING
    GET ?mine=1      The signed-in player's own albums, newest first.
-   GET ?a=<token>   { name, event, count, createdAt, deletesAt }
+   GET ?a=<token>   { name, event, count, createdAt, sentAt, deletesAt }
    GET ?a=<token>&n=<n>[&small=1]   One picture. */
 const crypto = require("crypto");
 const { isHidden } = require("./_hidden");
@@ -79,6 +90,9 @@ const quotaFor = draft => ({
 });
 const MINE_MAX = 50;
 const ID = /^[0-9a-f-]{36}$/;
+const REF = /^[0-9a-f]{32}$/;
+// A press's draft id, the same each time it is asked, so the unique index keeps it to one.
+const idOf = ref => crypto.createHash("sha256").update("event-album:" + ref).digest("hex").slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 const UNSAVED = "Your pictures couldn't be saved just now. Try again in a minute.";
 const LOST = "That took too long, so it has to be sent again from the start.";
 
@@ -139,7 +153,20 @@ async function drop(db, d) {
     return true;
 }
 
-async function start(event, db, body) {
+async function start(event, db, body, pressedAt) {
+    const ref = typeof body.ref === "string" && REF.test(body.ref) ? body.ref : null;
+    const player = playerFrom(event);
+    /* The same press, its answer lost on the way: its draft as it was begun,
+       even if entries have closed since. */
+    const already = async () => {
+        const d = ref && await db.collection(A.DRAFTS).findOne({ id: idOf(ref) });
+        if (!d) return null;
+        const theirs = d.count === body.count && d.habboName === E.habboNameOf(body.habboName).name && (d.from ? d.from.id : null) === (player ? player.id : null);
+        return theirs && await draftOf(db, { id: d.id, secret: d.secret }) ? json(201, { id: d.id, secret: d.secret }) : json(410, { error: LOST, restart: true });
+    };
+    const prior = await already();
+    if (prior) return prior;
+
     const state = await E.entryState(db);
     if (state.closed) return json(403, { error: state.message, closed: true });
     if (!state.album) return json(409, { error: "This event takes one picture now. Choose it and send again.", album: false });
@@ -153,7 +180,6 @@ async function start(event, db, body) {
     // `album` has the form ask again how many it may be: the Warren may have just lowered it.
     if (count > state.album) return json(409, { error: `You can send up to ${state.album} pictures. Remove some and send again.`, album: true });
 
-    const player = playerFrom(event);
     const refusal = await writeRefusal(db, event, player ? player.id : null, { game: true });
     if (refusal) return refusal;
 
@@ -187,7 +213,7 @@ async function start(event, db, body) {
     }
 
     const draft = {
-        id: crypto.randomUUID(),
+        id: ref ? idOf(ref) : crypto.randomUUID(),
         secret: crypto.randomBytes(24).toString("hex"),
         habboName: named.name,
         nameKey: caps.nameKey,
@@ -197,9 +223,17 @@ async function start(event, db, body) {
         pictures: {},
         from: player ? { id: player.id, name: player.name, username: player.username || null, nick: player.nick || null, verified: true } : null,
         ip, net,
+        pressedAt,
         createdAt: new Date()
     };
-    await drafts.insertOne(draft);
+    try {
+        await drafts.insertOne(draft);
+    } catch (e) {
+        // Asked twice at once: the other one began it.
+        const other = e && e.code === 11000 ? await already() : null;
+        if (!other) throw e;
+        return other;
+    }
     /* Counted again now it's in (16 Dec 2026, the stress test): ten started at
        once all counted none before them and opened 5 to 9. The earliest keep
        theirs (event-entries.js keepsPlace); the rest are taken back. */
@@ -281,8 +315,12 @@ async function picture(event, db, body) {
         console.error("event-albums: picture store failed", e && e.message);
         return json(503, { error: UNSAVED });
     }
+    // Another picture in the place of one already here: it wasn't chosen when Send was pressed.
+    const sum = crypto.createHash("sha256").update(clean).digest("hex");
+    const was = draft.pictures && draft.pictures[n];
+    const swapped = !!(was && was.sum && was.sum !== sum);
     await db.collection(A.DRAFTS).updateOne({ id: draft.id }, {
-        $set: { [`pictures.${n}`]: { type: kind.mime, bytes: clean.length, small: Boolean(littleKind), sends: sends + 1 }, touchedAt: new Date() }
+        $set: { [`pictures.${n}`]: { type: kind.mime, bytes: clean.length, small: Boolean(littleKind), sends: sends + 1, sum }, touchedAt: new Date(), ...(swapped ? { pressedAt: new Date() } : {}) }
     });
     return json(200, { n });
 }
@@ -335,8 +373,8 @@ async function finish(event, db, body) {
         net: draft.net,
         status: "new",
         note: "",
-        // When they pressed Send (16 Dec 2026): forty pictures take a while to arrive.
-        startedAt: draft.createdAt || null,
+        // When they pressed Send (WHEN IT WAS SENT, above): forty pictures take a while to arrive.
+        startedAt: draft.pressedAt || draft.createdAt || null,
         createdAt: new Date()
     };
     try {
@@ -376,13 +414,13 @@ async function mine(event, db) {
     const player = await livePlayerFrom(db, event);
     if (!player) return json(200, { albums: [], signedIn: false });
     const rows = await db.collection(E.COLLECTION)
-        .find({ "from.id": player.id, "album.token": { $exists: true }, "album.gone": { $ne: true } }, { projection: { _id: 0, eventId: 1, eventTitle: 1, album: 1, createdAt: 1 } })
+        .find({ "from.id": player.id, "album.token": { $exists: true }, "album.gone": { $ne: true } }, { projection: { _id: 0, eventId: 1, eventTitle: 1, album: 1, createdAt: 1, startedAt: 1 } })
         .sort({ createdAt: -1 }).limit(MINE_MAX).toArray();
     const events = await eventsById(db, [...new Set(rows.map(r => r.eventId).filter(Boolean))]);
     return json(200, {
         signedIn: true,
         albums: rows.map(r => ({
-            token: r.album.token, count: r.album.count, createdAt: r.createdAt,
+            token: r.album.token, count: r.album.count, createdAt: r.createdAt, sentAt: E.sentAt(r),
             event: titleOf(r, events.get(r.eventId)), deletesAt: A.deletesAt(r, events.get(r.eventId))
         }))
     });
@@ -403,7 +441,7 @@ async function see(db, q) {
     const no = () => (wantsPicture ? noPicture(404, "Not found") : json(404, { error: "There's no submission here." }));
     if (!A.TOKEN.test(String(q.a))) return no();
     const row = await db.collection(E.COLLECTION).findOne({ "album.token": q.a },
-        { projection: { _id: 0, id: 1, habboName: 1, eventId: 1, eventTitle: 1, album: 1, createdAt: 1, status: 1, place: 1, reason: 1, "from.id": 1 } });
+        { projection: { _id: 0, id: 1, habboName: 1, eventId: 1, eventTitle: 1, album: 1, createdAt: 1, startedAt: 1, status: 1, place: 1, reason: 1, "from.id": 1 } });
     if (!row || !row.album) return no();
     if (row.album.gone) return wantsPicture ? no() : json(410, { error: "This submission's pictures have been deleted.", gone: true });
 
@@ -414,7 +452,7 @@ async function see(db, q) {
         ]);
         return json(200, {
             name: row.habboName, event: titleOf(row, ev), count: row.album.count,
-            createdAt: row.createdAt, deletesAt: A.deletesAt(row, ev),
+            createdAt: row.createdAt, sentAt: E.sentAt(row), deletesAt: A.deletesAt(row, ev),
             // ENTRY PENDING, ENTRY APPROVED, 1ST PLACE... (16 Dec 2026; "" for none).
             standing: results,
             // A rejected entry's comment, said under the pill.
@@ -441,6 +479,8 @@ exports.handler = async (event) => {
     const method = event.httpMethod;
     if (method !== "GET" && method !== "POST") return json(405, { error: "Method not allowed" });
     const q = event.queryStringParameters || {};
+    // Before anything is waited for: a busy database is no part of how fast they were.
+    const now = new Date();
     try {
         const db = await getDb();
         if (method === "GET") {
@@ -456,7 +496,7 @@ exports.handler = async (event) => {
         if (!body || typeof body !== "object" || Array.isArray(body)) return json(400, { error: "Invalid request body" });
         if (body.op === "picture") return await picture(event, db, body);
         await Promise.all([ensureIndexes(db), E.ensureIndexes(db)]);
-        if (body.op === "start") return await start(event, db, body);
+        if (body.op === "start") return await start(event, db, body, now);
         if (body.op === "finish") return await finish(event, db, body);
         return json(400, { error: "Invalid request body" });
     } catch (e) {

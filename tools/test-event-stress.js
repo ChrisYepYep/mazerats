@@ -145,6 +145,23 @@ function coll(name) {
             };
             return api;
         },
+        // The entries list's pipeline (event-entries.js handleList), stage by stage.
+        aggregate(stages) {
+            return { async toArray() {
+                let r = (op("aggregate"), await yieldNow(), S(name).map(clone));
+                for (const st of stages) {
+                    const [op, v] = Object.entries(st)[0];
+                    if (op === "$match") r = r.filter(d => matches(d, v));
+                    else if (op === "$addFields") r.forEach(d => Object.entries(v).forEach(([k, x]) => { d[k] = x.$ifNull.map(f => get(d, f.slice(1))).find(y => y !== null && y !== undefined); }));
+                    else if (op === "$sort") { const at = y => (y instanceof Date ? y.getTime() : typeof y === "string" && !isNaN(Date.parse(y)) ? Date.parse(y) : y); r.sort((a, b) => { for (const [k, dir] of Object.entries(v)) { const x = at(get(a, k)), y = at(get(b, k)); if (x !== y) return (x > y ? 1 : -1) * dir; } return 0; }); }
+                    else if (op === "$skip") r = r.slice(v);
+                    else if (op === "$limit") r = r.slice(0, v);
+                    else if (op === "$project") r.forEach(d => Object.keys(v).forEach(k => { const p = k.split("."), last = p.pop(), o = p.reduce((y, q) => (y == null ? y : y[q]), d); if (o) delete o[last]; }));
+                    else throw new Error("the stand-in has no " + op);
+                }
+                return r;
+            } };
+        },
         async findOne(q, o = {}) { op("findOne"); await yieldNow(); return cut(S(name).find(d => matches(d, q)) || null, o.projection); },
         async countDocuments(q, o = {}) { op("count"); await yieldNow(); const n = S(name).filter(d => matches(d, q)).length; return o.limit ? Math.min(n, o.limit) : n; },
         async insertOne(d) {
@@ -368,8 +385,8 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         // ...and marked again after the take-backs: one entry and one correction each.
         const twoFixes = Array.from({ length: 10 }, (_, k) => rowsOf(base + k).filter(x => x.correction).length).filter(n => n !== 1).length;
         assert.strictEqual(twoFixes, 0, "one correction each");
-        const earliestIsEntry = Array.from({ length: 10 }, (_, k) => rowsOf(base + k).sort((a, b) => num(a.createdAt) - num(b.createdAt) || (a.id < b.id ? -1 : 1))[0]).every(x => !x.correction);
-        assert.ok(earliestIsEntry, "the earliest is the entry");
+        const earliestIsEntry = Array.from({ length: 10 }, (_, k) => rowsOf(base + k).sort((a, b) => num(a.startedAt) - num(b.startedAt) || (a.id < b.id ? -1 : 1))[0]).every(x => !x.correction);
+        assert.ok(earliestIsEntry, "the one sent first is the entry");
         return `kept per entrant ${JSON.stringify(kept)} (limit 2); entrants not marked one entry + one correction: ${twoFixes}`;
     });
     await step("   ten drafts started at once by one entrant (limit 4 open)", async () => {

@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1383 rules, 2291 declarations, hues 288 (surfaces) / 330 (accents).
+   1385 rules, 2293 declarations, hues 288 (surfaces) / 330 (accents).
 */
 :root[data-theme="vice"] {
     --bg-black: #080209;
@@ -1067,7 +1067,11 @@ html[data-theme="vice"] body a.header-badge.header-home-link:focus-visible:where
 }
 
 [data-theme="vice"] .furni-strip-empty:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
-    color: rgba(226, 209, 217, 0.45);
+    color: rgba(226, 209, 217, 0.64);
+}
+
+html[data-theme="vice"][data-light] .furni-strip .furni-strip-empty:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    color: #142136;
 }
 
 [data-theme="vice"] .furni-strip-arrow:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
@@ -2509,6 +2513,12 @@ html[data-theme="vice"][data-theme="vice"][data-gta-loader] .site-loader .site-l
 [data-theme="vice"] .modal.is-ec:where(:not(.console-frame,.console-frame *,.is-console,.is-console *))::before {
     background-image: url('../assets/img/vice/ec/jade-bow.png?v=dbabbe1e');
     background-repeat: no-repeat;
+}
+
+@media (max-width: 359px) {
+    [data-theme="vice"] .modal.is-ec:where(:not(.console-frame,.console-frame *,.is-console,.is-console *))::before {
+        background-size: 100% 100%;
+    }
 }
 
 [data-theme="vice"] .modal-article:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {

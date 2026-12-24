@@ -48,11 +48,13 @@
     const STUCK = "Nobody can pick a thing up there: no free tile next to it can be reached.";
     const smallOnly = s => { const b = bigKs(), sk = new Set(s.skip || []); return b.length > 0 && b.every(k => sk.has(k)); };
 
-    /* how much of each thing shows at a spot: worked out once a spot is picked */
+    /* how much of each thing shows at a spot: worked out once a spot is picked. Without Christmas, unless a tree or a garland hides it then */
     async function measure(s) {
         const sp = spotOf(s); if (!sp.l) return new Map(); const out = new Map(), th = things();
         for (const t of th) LOST().thingImg(t.f);
-        for (let tries = 0; tries < 20; tries++) { let missing = 0; for (const t of th) { const f = LOST().showsAt(sp, t); if (f === null) missing++; else out.set(t.k, f); } if (!missing) break; await new Promise(r => setTimeout(r, 150)); }
+        /* asked once and thrown away, then a wait till no more pictures arrive: a tree not fetched yet hides nothing, so its place read as clear */
+        for (let n = -1, i = 0, got = null; th.length && i < 20 && (got === null || n !== LIVE.pieceLoads || i < 3); i++) { n = LIVE.pieceLoads; got = LOST().showsAt(sp, th[0], true); LOST().showsAt(sp, th[0], false); await new Promise(r => setTimeout(r, 200)); }
+        for (let tries = 0; tries < 20; tries++) { let missing = 0; for (const t of th) { const f = LOST().showsAt(sp, t, false), x = LOST().showsAt(sp, t, true); if (f === null || x === null) missing++; else out.set(t.k, x < LO ? Math.min(f, x) : f); } if (!missing) break; await new Promise(r => setTimeout(r, 150)); }
         return out;
     }
     /* the ticks for a place, worked out BEFORE the edit that uses them, so the spot and its ticks are one undo step and land in the map that's

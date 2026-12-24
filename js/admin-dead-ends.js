@@ -312,6 +312,7 @@
     }
 
     function renderLeads() {
+        const held = document.activeElement && leadsEl.contains(document.activeElement) ? document.activeElement : null;
         leadsEl.innerHTML = "";
         if (!leads.length) {
             const empty = document.createElement("p");
@@ -322,8 +323,24 @@
             leadsEl.appendChild(empty);
             return;
         }
-        leads.forEach(lead => leadsEl.appendChild(leadRow(lead)));
+        // An Accept form left half filled in goes back under its lead (24 Dec 2026, the bug scan).
+        leads.forEach(lead => {
+            const row = leadRow(lead), open = acceptForms.get(lead.id);
+            if (open && open.status === lead.status) row.querySelector(".row-info").appendChild(open.form);
+            else if (open) acceptForms.delete(lead.id);
+            leadsEl.appendChild(row);
+        });
+        if (held && held.isConnected) held.focus({ preventScroll: true });
+        // The server sends the newest 300: said, not left to look like all of them.
+        const total = leadStatus === "all" ? counts.new + counts.accepted + counts.rejected : counts[leadStatus];
+        if (total > leads.length) {
+            const more = document.createElement("p");
+            more.className = "admin-hint de-more";
+            more.textContent = `Showing the newest ${leads.length} of ${total}.`;
+            leadsEl.appendChild(more);
+        }
     }
+    const acceptForms = new Map();   // lead id -> { form, status }, while open
 
     /* Built from DOM nodes, not markup: every word in a lead came from an
        anonymous visitor, exactly like the contact messages. */
@@ -426,7 +443,7 @@
         if (lead.reviewedBy) {
             const rv = document.createElement("p");
             rv.className = "de-lead-who";
-            rv.textContent = `${lead.status === "accepted" ? "Accepted" : lead.status === "rejected" ? "Rejected" : "Reopened"} by ${lead.reviewedBy}${lead.reviewNote ? `: ${lead.reviewNote}` : ""}`;
+            rv.textContent = `${lead.status === "accepted" ? "Accepted" : lead.status === "rejected" ? "Rejected" : "Reopened"} by ${lead.reviewedBy}${lead.reviewNote ? `${lead.status === "new" ? ". Note from before" : ""}: ${lead.reviewNote}` : ""}`;
             info.appendChild(rv);
         }
 
@@ -525,7 +542,7 @@
        they said they were answering, credit the name they gave. */
     function toggleAccept(row, lead) {
         const existing = row.querySelector(".de-accept");
-        if (existing) { existing.remove(); return; }
+        if (existing) { existing.remove(); acceptForms.delete(lead.id); return; }
 
         const flag = lead.type === "new" ? null : flags.get(keyOf(lead.type, lead.recordId));
         const marked = flag ? flag.pieces : [];
@@ -561,7 +578,7 @@
             ${marked.length ? `<div class="de-resolve"><span class="ctl-label">This answers</span>${marked.map(k => `<label class="de-check"><input type="checkbox" data-resolve="${escapeHtml(k)}"${answered.has(k) ? " checked" : ""}> ${escapeHtml(pieceLabel(k))}</label>`).join("")}</div>` : ""}
             <label class="de-check"><input type="checkbox" data-f="credit"${creditName && !alreadyCredited ? " checked" : ""}> Credit as a contributor${alreadyCredited ? ` — already credited as ${escapeHtml(alreadyCredited)}` : ""}</label>
             <input type="text" class="ctl-input" data-f="creditName" maxlength="60" placeholder="Name to credit" value="${escapeHtml(creditName)}">
-            <input type="text" class="ctl-input" data-f="note" maxlength="500" placeholder="Note (optional, admins only)">
+            <input type="text" class="ctl-input" data-f="note" maxlength="500" placeholder="Note (optional, admins only)" value="${escapeHtml(lead.reviewNote || "")}">
             <div class="ctl-actions"><button type="button" class="ctl-btn de-write" data-f="go">Accept</button></div>`;
         const go = form.querySelector('[data-f="go"]');
         go.addEventListener("click", async () => {
@@ -583,12 +600,14 @@
             controls.forEach(el => { el.disabled = true; });
             go.textContent = "Accepting…";
             const ok = await review(lead, body);
-            if (!ok && form.isConnected) {
+            if (ok) acceptForms.delete(lead.id);
+            else {
                 controls.forEach(el => { el.disabled = false; });
                 go.textContent = "Accept";
             }
         });
         row.querySelector(".row-info").appendChild(form);
+        acceptForms.set(lead.id, { form, status: lead.status });
     }
 
     // Resolves true when the review was saved, false when it was not — the
@@ -611,8 +630,14 @@
     async function review(lead, body) {
         let out;
         try {
-            out = await call(LEADS_URL, "PATCH", { id: lead.id, ...body });
+            out = await call(LEADS_URL, "PATCH", { id: lead.id, seen: lead.status, ...body });
         } catch (err) {
+            // Somebody else dealt with it first (24 Dec 2026): said, and the list read again.
+            if (err && err.status === 409 && err.data && err.data.moved) {
+                await tell(`${err.message} Nothing was changed. The list is up to date now.`);
+                await refreshAfterWrite();
+                return false;
+            }
             if (!sessionGone(err)) await tell(`Couldn't save that: ${err.message}`);
             return false;
         }
@@ -627,7 +652,7 @@
             document.dispatchEvent(new CustomEvent("mazerats:contributors-changed"));
         }
         if (out && out.creditNeedsName) {
-            await tell("Accepted, but nobody was credited: this lead has no Habbo name and its sender has no nickname. Type a name in the credit box and accept it again to credit them.");
+            await tell("Accepted, but nobody was credited: this lead has no Habbo name and its sender has no nickname. To credit them, find it under Accepted, press Reopen, then accept it again with a name in the credit box.");
         }
         if (out && out.promoted && out.promoted.length && leadStatus === "new") {
             flash("Accepted. The copied screenshots are listed under Accepted.");
@@ -659,7 +684,7 @@
         const hasShots = lead.images && lead.images.length;
         // Red when it deletes the screenshots: that part cannot be undone.
         const note = await askText(`Reject this lead?${hasShots ? " Its screenshots will be deleted." : ""}`,
-            { label: "Note (optional, admins only)", maxlength: 500, danger: !!hasShots });
+            { label: "Note (optional, admins only)", value: lead.reviewNote || "", maxlength: 500, danger: !!hasShots });
         if (note === null) return;
         review(lead, { status: "rejected", note: note.trim() });
     }
@@ -921,9 +946,15 @@
             status.textContent = "Saving…";
             status.classList.remove("is-bad");
             saveBtn.disabled = true;
+            remember();
+            const sent = { pieces: editorDraft.pieces.slice().sort(), note: editorDraft.note };
+            const gen = loadGen;
+            let stored;
+            editorSaving = true;
             try {
-                await call(FLAGS_URL, "PUT", body);
+                stored = await call(FLAGS_URL, "PUT", body);
             } catch (err) {
+                editorSaving = false;
                 saveBtn.disabled = false;
                 /* Changed underneath (3 Oct 2026) — see reconcileEditor. The
                    flag is read again, the editor rebuilt on it with the
@@ -953,10 +984,22 @@
                 status.classList.add("is-bad");
                 return;
             }
+            editorSaving = false;
+            // Signed out, or somebody else signed in, while it was out.
+            if (gen !== loadGen && !(openEditor === k && editorBase)) return;
             // Saved. The re-read is separate, so its failure cannot be
             // reported as this save failing — see refreshAfterWrite.
-            openEditor = null;
-            editorDraft = editorBase = null;
+            /* What was ticked or typed while it was out keeps the editor open,
+               still to save (24 Dec 2026, the bug scan). */
+            const since = openEditor === k && editorDraft && editorDraft.key === k &&
+                (editorDraft.pieces.slice().sort().join(",") !== sent.pieces.join(",") || editorDraft.note !== sent.note);
+            if (since) {
+                editorBase = { key: k, pieces: sent.pieces, note: sent.note, updatedAt: stored && !stored.cleared ? (stored.updatedAt || "") : null,
+                    notice: "Saved, but not what you changed since. Press Save again for that." };
+            } else if (openEditor === k) {
+                openEditor = null;
+                editorDraft = editorBase = null;
+            }
             try {
                 await reloadFlags();
             } catch (err) {
@@ -979,7 +1022,9 @@
         const now = editorDraft.pieces.slice().sort();
         return now.join(",") !== editorBase.pieces.join(",") || (editorDraft.note || "") !== editorBase.note;
     }
+    let editorSaving = false;
     async function mayDropEditor() {
+        if (editorSaving) { await tell("Still saving. Try again in a moment."); return false; }
         if (!isEditorDirty()) return true;
         return ask("Discard your unsaved changes to this record's missing pieces? Anything you have added or edited since opening it will be lost.", { danger: true });
     }
@@ -1037,6 +1082,7 @@
         records = [];
         openEditor = null;
         editorDraft = editorBase = null;
+        acceptForms.clear();
         const urls = Array.from(imageUrls.values());
         imageUrls.clear();
         urls.forEach(p => p.then(u => URL.revokeObjectURL(u)).catch(() => {}));
@@ -1050,7 +1096,7 @@
     }
     // isDirty for admin.js's log out, which asks before it drops the editor,
     // and dropEditor for once it has been told Yes.
-    const dropEditor = () => { openEditor = null; editorDraft = editorBase = null; };
+    const dropEditor = () => { acceptForms.clear(); openEditor = null; editorDraft = editorBase = null; };
     window.AdminDeadEnds = { reset, isDirty: isEditorDirty, dropEditor };
 
     /* The nav badge wants the number of new leads before anybody opens the

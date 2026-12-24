@@ -41,5 +41,23 @@ const up = p => post({ action: "tile", hash: h(p), png: p.toString("base64") });
     /* a picture from before tiles were timed (no metadata) is tidied as it always was */
     mem.set("tile/" + "f".repeat(20), Buffer.from("x")); meta.set("tile/" + "f".repeat(20), {});
     r = await post({ action: "publish", map: { levels: [{ id: "9" }] }, manifest: { tiles: { t: h(d) }, lift: {} } }); assert.ok(!mem.has("tile/" + "f".repeat(20)), "untimed old pictures still go");
+    /* HEAD (24 Dec 2026): GET's status, type and size, and never cached, so its empty body can't be served as the file; GET keeps its year */
+    const ask = (method, qs) => handler({ httpMethod: method, headers: {}, queryStringParameters: qs });
+    for (const qs of [{ tile: h(d) }, { what: "map", v: r.body.version }]) {
+        const g = await ask("GET", qs), hd = await ask("HEAD", qs), size = Buffer.from(g.body, g.isBase64Encoded ? "base64" : "utf8").length;
+        assert.equal(g.statusCode, 200, JSON.stringify(qs)); assert.ok(size); assert.match(g.headers["Netlify-CDN-Cache-Control"], /max-age=31536000/); assert.match(g.headers["Cache-Control"], /max-age=31536000/);
+        assert.deepEqual([hd.statusCode, hd.body, hd.headers["Cache-Control"], hd.headers["Content-Length"], hd.headers["Content-Type"]], [200, "", "no-store", String(size), g.headers["Content-Type"]]);
+        assert.ok(!("Netlify-CDN-Cache-Control" in hd.headers) && !("Netlify-Vary" in hd.headers), "no edge keeps it");
+    }
+    /* and video.js's, whole and by range */
+    const V = require(path.join(F, "_videos.js")), vkey = "videos/x.mp4", bytes = crypto.randomBytes(100);
+    V.isVideoKey = () => true; V.videoStore = () => ({ get: async () => bytes }); V.readRecord = async () => ({ done: true, size: 100, chunkSize: 100, type: "video/mp4" });
+    const video = require(path.join(F, "video.js")).handler;
+    for (const [range, status, len] of [["", 200, 100], ["bytes=10-19", 206, 10]]) {
+        const [g, hd] = await Promise.all(["GET", "HEAD"].map(m => video({ httpMethod: m, headers: range ? { range } : {}, queryStringParameters: { key: vkey } })));
+        assert.equal(g.statusCode, status); assert.equal(Buffer.from(g.body, "base64").length, len); assert.match(g.headers["Netlify-CDN-Cache-Control"], /s-maxage=3600/); assert.match(g.headers["Netlify-Vary"], /Range/);
+        assert.deepEqual([hd.statusCode, hd.body, hd.headers["Cache-Control"], hd.headers["Content-Length"], hd.headers["Content-Range"], hd.headers["Accept-Ranges"]], [status, "", "no-store", String(len), g.headers["Content-Range"], "bytes"]);
+        assert.ok(!("Netlify-CDN-Cache-Control" in hd.headers) && !("Netlify-Vary" in hd.headers), "no edge keeps it");
+    }
     Date.now = realNow; console.log("hallway publish: all good");
 })().catch(e => { console.error(e); process.exit(1); });

@@ -720,9 +720,9 @@
 
          Wrapped in try/catch: localStorage throws outright in some privacy modes,
          and a colour scheme is not worth a blank page. -->
-    <link rel="stylesheet" href="css/style.css?v=32">
+    <link rel="stylesheet" href="css/style.css?v=33">
     <link rel="stylesheet" href="css/hallway.css?v=2">
-    <link rel="stylesheet" href="css/streak.css?v=1">
+    <link rel="stylesheet" href="css/streak.css?v=2">
     <link rel="stylesheet" href="css/maintenance-warn.css?v=3">
     <link id="theme-css" rel="stylesheet" blocking="render">
     <script>(function(){try{var t=localStorage.getItem("mazerats_theme"),k=JSON.parse(localStorage.getItem("mazerats_skin_theme")||"null"),p;if(k&&k.theme&&Date.now()<k.until)t=k.theme;else if(window.__mrSkinPaletteAt&&(p=window.__mrSkinPaletteAt(JSON.parse(localStorage.getItem("mazerats_skin_cache")||"null"),Date.now())))t=p;if(!t||t==="classic"||!/^[a-z]+$/.test(t))return;document.documentElement.setAttribute("data-theme",t);document.getElementById("theme-css").href="css/theme-"+t+".css";if(t==="vice"&&k&&k.skin==="gta"&&Date.now()<k.until&&/^\/(home\/?)?$/.test(location.pathname)&&!sessionStorage.getItem("mazerats_gta_seen")){var g=JSON.parse(localStorage.getItem("mazerats_gta_prefs")||"null");if(!g||g.loading!==false)document.documentElement.setAttribute("data-gta-loader","");}}catch(e){}})();</script>
@@ -2124,13 +2124,13 @@
         </div>
     </div>
 
-    <script src="js/rooms-data.js?v=2"></script>
-    <script src="js/events-data.js?v=2"></script>
+    <script src="js/rooms-data.js?v=3"></script>
+    <script src="js/events-data.js?v=3"></script>
     <script src="js/api.js?v=12"></script>
     <script src="js/event-status.js?v=2"></script>
     <script src="js/privacy-content.js?v=18"></script>
     <script src="js/palette-wear.js?v=2"></script>
-    <script src="js/skin-wear.js?v=17"></script>
+    <script src="js/skin-wear.js?v=18"></script>
     <script src="js/site.js?v=6"></script>
     <!-- Dropdowns open the site's own list, not the browser's. After site.js,
          whose EscapeLayers it registers with. -->
@@ -2152,26 +2152,26 @@
     <script src="js/guide-text.js?v=12"></script>
     <!-- Pets on profiles (11 Dec 2026), before home.js, which draws the Profiles window with it. -->
     <script src="js/profile-pets.js?v=1"></script>
-    <script src="js/home.js?v=45"></script>
-    <script src="js/style-tab.js?v=1"></script>
-    <script src="js/custom-scrollbar.js?v=4"></script>
+    <script src="js/home.js?v=46"></script>
+    <script src="js/style-tab.js?v=2"></script>
+    <script src="js/custom-scrollbar.js?v=5"></script>
     <script src="js/letter-jump.js?v=3"></script>
-    <script src="js/console-album.js?v=6"></script>
-    <script src="js/console.js?v=20"></script>
+    <script src="js/console-album.js?v=7"></script>
+    <script src="js/console.js?v=21"></script>
     <!-- The console's Add Maze Info form and Missing Pieces list. After
          console.js, whose page switching it uses (window.MazeConsole). -->
     <script src="js/console-info.js?v=4"></script>
     <script src="js/console-profile.js?v=4"></script>
-    <script src="js/mazer-card.js?v=2"></script>
+    <script src="js/mazer-card.js?v=3"></script>
     <!-- The Guides window. guide-text.js is loaded above, before home.js. -->
     <script src="js/guides.js?v=16"></script>
     <!-- The Articles window (2 Nov 2026): article-text.js reads an article's
          text (the guides' format and its own blocks), articles.js is the window. -->
-    <script src="js/article-text.js?v=13"></script>
+    <script src="js/article-text.js?v=14"></script>
     <script src="js/articles.js?v=17"></script>
     <script src="js/hallway.js?v=3"></script>
     <!-- The Alt Codes window. Needs nothing but site.js's EscapeLayers. -->
-    <script src="js/glyphs.js?v=3"></script>
+    <script src="js/glyphs.js?v=4"></script>
     <!-- The two daily games, and the day rules they share (after site.js,
          which is where imgCdn and compareNames live). daily.js is the
          shared day/seed/leaderboard layer both games sit on, and the side
@@ -2188,12 +2188,12 @@
     <!-- Before daily.js, which reads the table it defines. The pairing is
          asserted by tools/check-daily-parity.js so a page cannot quietly
          load one without the other. -->
-    <script src="js/featured-days.js?v=2"></script>
-    <script src="js/daily.js?v=9"></script>
-    <script src="js/daily-loader.js?v=12"></script>
+    <script src="js/featured-days.js?v=3"></script>
+    <script src="js/daily.js?v=10"></script>
+    <script src="js/daily-loader.js?v=13"></script>
     <!-- After daily.js: the window draws its rows with Daily.ranks and the
          same row markup the games' own boards use. -->
-    <script src="js/leaderboards.js?v=4"></script>
+    <script src="js/leaderboards.js?v=5"></script>
     <script src="js/track.js?v=3"></script>
     <!-- The two-minute warning before Maintenance moves an open page to the landing page (30 Oct 2026). -->
     <script src="js/maintenance-warn.js?v=8"></script>

@@ -12,15 +12,16 @@
      "decline"  Not now: the guess stays on their profile, unverified, and
                 waits in the Warren's Players tab for an admin to approve.
                 The answer says nothing of that (the owner's call).
-     "notme"    Not their Habbo: the guess goes, and is not made again for
-                this nickname. */
+     "notme"    Not their Habbo: the guess goes, and that Habbo is never
+                guessed for them again, whatever their nickname (it goes on
+                habboGuess.not; NOT GUESSED in _habbo-guess.js). */
 const crypto = require("crypto");
 const { getDb } = require("./_db");
 const { livePlayerFrom } = require("./_player");
 const { writeRefusal } = require("./_bans");
 const { SECURITY_HEADERS } = require("./_headers");
 const { fetchOriginsProfile, ORIGINS_HOSTS } = require("./habbo");
-const { linkHabbo, linked, barred, notList } = require("./_habbo-guess");
+const { linkHabbo, linked, barred, notList, sameHabbo, NOT_MAX } = require("./_habbo-guess");
 
 const CODE_TTL_MS = 30 * 60 * 1000;
 /* Between two looks at their motto (the owner's: Origins can take a few
@@ -102,7 +103,11 @@ exports.handler = async (event) => {
         return json(200, { ok: true });
     }
     if (action === "notme") {
-        await players.updateOne(who, { $set: { "habboGuess.state": "rejected", "habboGuess.rejectedBy": "player" }, $unset: { habboVerify: "" } });
+        // On `not` too (24 Dec 2026): "rejected" holds only while the
+        // nickname is letter for letter the same.
+        const theirs = { name: g.name, hotel: g.hotel };
+        const not = notList(g).filter(x => !sameHabbo(x, theirs)).concat([theirs]).slice(-NOT_MAX);
+        await players.updateOne(who, { $set: { "habboGuess.state": "rejected", "habboGuess.rejectedBy": "player", "habboGuess.not": not }, $unset: { habboVerify: "" } });
         return json(200, { ok: true });
     }
 

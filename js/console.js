@@ -1061,7 +1061,11 @@ document.addEventListener("DOMContentLoaded", () => {
             entryEventEl.textContent = title ? `Entering: ${title}` : "";
         }
         // Not under a send: its pictures are the ones the form had.
-        if (answer && !entrySending && !entryMoved) setEntryAlbum(answer.album);
+        /* Nor when entries are closed for now (the Warren's Closed, or the event
+           hidden: no album is named then) with pictures picked (24 Dec 2026, the
+           bug scan): it emptied the form, and opening again didn't bring them back. */
+        const paused = answer && answer.closed && !(answer.album > 0) && entryAlbum && EntryAlbum.count() > 0;
+        if (answer && !entrySending && !entryMoved && !paused) setEntryAlbum(answer.album);
         // Couldn't ask: the ordinary form, as ever, and the server says if not.
         else if (!answer && entrySingle && !entryAlbum) entrySingle.hidden = false;
         if (answer) setEntryClosed(answer.closed, answer.message);

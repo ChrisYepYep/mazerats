@@ -107,8 +107,10 @@ function wheelData(v) {
 }
 
 const EMBED_DATA_MAX = 20;
-// Room for a 2,000-name draw (16 Dec 2026); 657 real names are about 9 KB.
-const EMBED_DATA_BYTES = 140 * 1024;
+/* Room for a 2,000-name draw (16 Dec 2026), or twenty of 700 (24 Dec 2026, the
+   bug scan: about 230 KB with eleven-letter names). With the longest text it
+   stays inside a save's own limit (MAX_REQUEST in articles.js). */
+const EMBED_DATA_BYTES = 264 * 1024;
 
 /* Every embed in a body checked against EMBEDS, and embedData cleaned
    against them. `blocks` is ArticleText.embeds(body). Returns
@@ -147,7 +149,7 @@ function checkEmbeds(blocks, embedData, article) {
         if (cleaned.error) return { error: String(cleaned.error) };
         out[ref] = cleaned;
     }
-    if (JSON.stringify(out).length > EMBED_DATA_BYTES) return { error: "The article's blocks carry too much data." };
+    if (JSON.stringify(out).length > EMBED_DATA_BYTES) return { error: "That's more wheel draws than one article can hold. Take one out, or put some in a second article." };
     return { embedData: out };
 }
 

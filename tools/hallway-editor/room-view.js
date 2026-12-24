@@ -377,7 +377,7 @@
     /* a room that isn't a maze's: one of the layouts, behind any door you link to it */
     function special(map, size, n) { const list = layouts(map)[size]; if (!list) return null; const b = list[n] || list[0], [w, h] = size.split("x").map(Number); return { room: { w, h, floor: b.floor, walls: b.walls, items: b.items, exitAt: b.exitAt }, facts: { name: b.walls === "staff" ? "Staff only" : "", m: { creator: "" }, slots: [], pictures: [] } }; }
     function roomFor(map, maze) {
-        const facts = mazeFacts(maze), slug = maze.slug || facts.name, a = map && map.rooms && map.rooms.assign && (map.rooms.assign[slug] || map.rooms.assign[maze.id])/* its first address, once renamed */, L = layouts(map);
+        const facts = mazeFacts(maze), slug = maze.slug || facts.name, a = map && map.rooms && map.rooms.assign && (map.rooms.assign[maze.id] || map.rooms.assign[slug])/* by its id, which a rename leaves alone; by its address, as they were kept before 24 Dec 2026 */, L = layouts(map);
         /* a chosen size or layout that isn't there (a hand-edited file) falls back, rather than throwing with the walker left busy in the doorway (29 Nov scan, rooms) */
         const size = a && a.size && L[a.size] ? a.size : window.RoomStarter.sizeFor(facts.pictures.length), list = L[size], own = a && Number.isInteger(a.layout) && list[a.layout] ? a.layout : null, n = own !== null ? own : hash(hashText(slug), 7) % list.length;
         const [w, h] = size.split("x").map(Number), base = list[n] || list[0];
@@ -389,17 +389,19 @@
     /* The maze a door is for (22 Dec 2026). By its name; or, the maze renamed since, by its id, which is made from its first name and never
        changes, or its address. A door is only given a name, so this is what keeps it on its maze */
     const slugOf = s => window.FurniParts.mazeName(s).toLowerCase().replace(/'/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    function mazeFor(list, name) {
+    /* id: the maze's own, where the door has one (24 Dec 2026, editor.js doorMaze). The name alone only found a maze renamed once */
+    function mazeFor(list, name, id) {
         const clean = window.FurniParts.mazeName, n = clean(name), s = slugOf(name); if (!n) return null;
-        return list.find(m => clean(m.name) === n) || (s && (list.find(m => m.id === s) || list.find(m => m.slug === s))) || null;
+        return (id && list.find(m => m.id === id)) || list.find(m => clean(m.name) === n) || (s && (list.find(m => m.id === s) || list.find(m => m.slug === s))) || null;
     }
-    /* and one made an event since (the Warren's Convert): its room is hung with the event's pictures. A hidden event isn't on this list */
-    async function eventFor(name) {
+    /* and one made an event since (the Warren's Convert): its room is hung with the event's pictures. A hidden event isn't on this list.
+       null: no such event. undefined: the list couldn't be read, so it isn't known (24 Dec 2026) */
+    async function eventFor(name, id) {
         const ab = window.AbortController ? new AbortController() : null, t = ab ? setTimeout(() => ab.abort(), 8000) : 0;
         try {
             const r = await fetch("/.netlify/functions/events", ab ? { signal: ab.signal } : undefined), j = r.ok ? await r.json() : null, list = j && (j.rooms || j);
-            return Array.isArray(list) ? mazeFor(list.map(e => ({ ...e, name: e.title, creator: e.host, added: e.date })), name) : null;
-        } catch (e) { return null; } finally { clearTimeout(t); }
+            return Array.isArray(list) ? mazeFor(list.map(e => ({ ...e, name: e.title, creator: e.host, added: e.date })), name, id) : undefined;
+        } catch (e) { return undefined; } finally { clearTimeout(t); }
     }
     const mazes = () => archive || (archive = (() => {
         const ab = window.AbortController ? new AbortController() : null, t = ab ? setTimeout(() => ab.abort(), 8000) : 0;

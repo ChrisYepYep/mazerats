@@ -57,7 +57,8 @@
    ----------------------------------------------------------------- ADMIN
 
    GET  ?status=new|reviewed|winner|rejected|all&event=<id>|none&page=N&find=<name>
-        Any Warren account. Newest first, PAGE_SIZE a page, with counts by
+        Any Warren account. Newest first by when Send was pressed (sentAt;
+        &sort=old the other way), PAGE_SIZE a page, with counts by
         status (the nav badge is `counts.new`). Only the site roles are sent
         where an entry came from (its address and Discord id), as with the
         contact messages and Missing Pieces leads.
@@ -730,8 +731,8 @@ function capsFor(db, { player, net, ev, habboName }) {
         async remark() {
             const out = new Map();
             if (!ev || !mineForEvent) return out;
-            const mineRows = await entries.find(mineForEvent, { projection: { _id: 0, id: 1, createdAt: 1, correction: 1 } })
-                .sort({ createdAt: 1, id: 1 }).limit(EVENT_ENTRIES + 4).toArray();
+            const mineRows = (await entries.find(mineForEvent, { projection: { _id: 0, id: 1, createdAt: 1, startedAt: 1, correction: 1 } })
+                .sort({ createdAt: 1, id: 1 }).limit(EVENT_ENTRIES + 4).toArray()).sort(bySent);
             for (let i = 0; i < mineRows.length; i++) {
                 const r = mineRows[i], correction = i > 0;
                 out.set(r.id, correction);
@@ -744,6 +745,15 @@ function capsFor(db, { player, net, ev, habboName }) {
     };
     return caps;
 }
+
+/* WHEN AN ENTRY WAS SENT (24 Dec 2026, the owner's: the fastest go by when
+   Send was pressed): startedAt, this server's clock as a submission's Send
+   came in (event-albums.js), else createdAt: an entry of one picture, or one
+   from before there was a startedAt. The Warren's order, the wheel's and the
+   correction go by it; the limits, clean-up and deletion by createdAt. The
+   same rule is in handleList's $ifNull and js/admin-entries.js's sentAt. */
+const sentAt = row => row.startedAt || row.createdAt;
+const bySent = (a, b) => new Date(sentAt(a)) - new Date(sentAt(b)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /* WHO KEEPS THEIR PLACE when one entrant sends several at once (16 Dec 2026,
    the stress test). Counting after the insert held the limit, but every row
@@ -1004,15 +1014,21 @@ async function handleList(event, db, q) {
     const entries = db.collection(COLLECTION);
     // Oldest first on asking (16 Dec 2026), for judging in the order they came.
     const order = q.sort === "old" ? 1 : -1;
-    let cursor = entries.find(filter, { projection }).sort({ createdAt: order, id: order });
-    if (page && typeof cursor.skip === "function") cursor = cursor.skip(page * PAGE_SIZE);
+    const cursor = entries.aggregate([
+        { $match: filter },
+        { $addFields: { sentAt: { $ifNull: ["$startedAt", "$createdAt"] } } },
+        { $sort: { sentAt: order, id: order } },
+        { $skip: page * PAGE_SIZE },
+        { $limit: PAGE_SIZE },
+        { $project: projection }
+    ]);
     /* The tabs' numbers are the event (and name) being viewed, not every
        event's (16 Dec 2026, the owner's bug: they kept Vermin's Vault's).
        newTotal is every event's new entries, for the rail's badge. */
     const base = { ...filter };
     delete base.status;
     const [list, total, newTotal, ...byStatus] = await Promise.all([
-        cursor.limit(PAGE_SIZE).toArray(),
+        cursor.toArray(),
         entries.countDocuments(filter),
         entries.countDocuments({ status: "new" }),
         ...STATUSES.map(s => entries.countDocuments({ ...base, status: s }))
@@ -1341,11 +1357,12 @@ function entrantsOf(rows) {
     return g => g.rows.some(x => names.has(nameFold(text(x.habboName))) || !!(x.from && x.from.id && accounts.has(String(x.from.id))));
 }
 const hasPlace = x => Number.isInteger(x.place) && x.place > 0;
-function approvedRows(db, eventId) {
-    return db.collection(COLLECTION).find(
+async function approvedRows(db, eventId) {
+    const rows = await db.collection(COLLECTION).find(
         { eventId, status: { $in: APPROVED_ST } },
-        { projection: { _id: 0, id: 1, habboName: 1, status: 1, place: 1, "from.id": 1 } }
+        { projection: { _id: 0, id: 1, habboName: 1, status: 1, place: 1, "from.id": 1, createdAt: 1, startedAt: 1 } }
     ).sort({ createdAt: 1 }).limit(NAMES_MAX).toArray();
+    return rows.sort(bySent);
 }
 // The event's approved entries with a place.
 function placedRows(db, eventId) {
@@ -1823,4 +1840,4 @@ exports.standingOf = standingOf;
 exports.standingFor = standingFor;
 exports.resultsOf = resultsOf;
 // For event-albums.js and album-sweep.js.
-Object.assign(exports, { COLLECTION, IMAGE_MAX_BYTES, BODY_MAX_CHARS, text, sniff, sameOrigin, ensureIndexes, entryState, withinByteQuota, habboNameOf, capsFor, keepsPlace });
+Object.assign(exports, { COLLECTION, IMAGE_MAX_BYTES, BODY_MAX_CHARS, text, sniff, sameOrigin, ensureIndexes, entryState, withinByteQuota, habboNameOf, capsFor, keepsPlace, sentAt });

@@ -75,7 +75,7 @@
                would open onto rounds it has no pictures for.
                v=5 (2 Nov 2026): the streak strip, which needs daily.js's
                Daily.streakStrip; both games and daily.js moved together. */
-            src: "js/guess.js?v=12",
+            src: "js/guess.js?v=13",
             open: "openGuessGame",
             overlay: "guess-overlay",
             win: "guess-window",

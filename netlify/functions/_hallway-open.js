@@ -8,12 +8,14 @@ let memo = null;
 async function stateOf(db) {
     if (memo && Date.now() - memo.at < 60e3) return memo.state;
     try {
-        const doc = await db.collection("settings").findOne({ _id: "site" }, { projection: { _id: 0, hallwayState: 1 } });
+        const doc = await db.collection("settings").findOne({ _id: "site" }, { projection: { _id: 0, hallwayState: 1, hallwayXmas: 1 } });
         const state = doc && ["hidden", "coming-soon", "maintenance", "live"].includes(doc.hallwayState) ? doc.hallwayState : "hidden";      // settings.js's default
-        memo = { at: Date.now(), state };
+        memo = { at: Date.now(), state, xmas: !!doc && doc.hallwayXmas === true };
         return state;
     } catch (e) { console.error("hallway: couldn't read the Hallway's state", e); return null; }
 }
+/* the Warren's Christmas switch for the Hallway, read with the state (24 Dec 2026). Off when it can't be read */
+async function hallwayXmas(db) { await stateOf(db); return !!(memo && memo.xmas); }
 async function hallwayOpen(db, event) {
     const state = await stateOf(db);
     if (state === "live") return true;
@@ -22,4 +24,4 @@ async function hallwayOpen(db, event) {
     try { return await require("./_auth.js").hasLiveSession({ ...event, headers: { ...h, [ADMIN_HEADER]: h[ADMIN_HEADER] || h["X-Admin-Token"] } }); }
     catch (e) { console.error("hallway: couldn't check the admin session", e); return null; }
 }
-module.exports = { hallwayOpen, _reset: () => { memo = null; } };
+module.exports = { hallwayOpen, hallwayXmas, _reset: () => { memo = null; } };

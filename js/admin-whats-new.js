@@ -737,13 +737,25 @@
         formError("");
         const saveBtn = formEl.querySelector('[data-wn="save-post"]');
         if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Saving…"; }
+        const sent = JSON.stringify(p);
         try {
             const before = p.id ? posts.find(x => x.id === p.id) : null;
             const saved = await call(URL_, p.id ? "PUT" : "POST", body);
             posts = posts.filter(x => x.id !== saved.id).concat(saved);
             // The picture this post had before, if the save replaced it.
             const old = before && keyOf(before.image);
-            closePost(keyOf(saved.image));
+            /* What was typed while it was out is kept, the form still open; and
+               a form opened since is not this save's to close (24 Dec 2026, the
+               bug scan). */
+            if (editing === p) readForm();
+            if (editing === p && JSON.stringify(p) !== sent) {
+                const was = Object.assign(JSON.parse(sent), { id: saved.id, updatedAt: saved.updatedAt });
+                Object.assign(p, { id: saved.id, updatedAt: saved.updatedAt });
+                editingBase = saved.updatedAt || null;
+                opened = JSON.stringify(was);
+                if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save"; }
+                formError("Saved, but not what you changed since. Press Save again for that.");
+            } else if (editing === p) closePost(keyOf(saved.image));
             if (old && old !== keyOf(saved.image)) forget([old]);
             render();
         } catch (err) {

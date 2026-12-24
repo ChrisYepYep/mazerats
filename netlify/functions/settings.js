@@ -17,6 +17,7 @@ const { maintenanceKickAt } = require("./_maintenance");
 const { publicSpotlights, showingSpotlights, saveSpotlight, deleteSpotlight } = require("./_custom-spotlights");
 // The Christmas pop-ups' and the Year in Review's words, dates and options (19 Dec 2026), as the pages read them.
 const Festive = require("../../js/festive.js");
+const { hiddenAmong } = require("./_hidden");
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -492,6 +493,21 @@ const recentOf = doc => {
         skipAbove: r.skipAbove !== false, kinds: Array.isArray(r.kinds) ? r.kinds : RECENT_KINDS.slice() };
 };
 const recentStampOf = doc => (doc && typeof doc.recentAddedAt === "string") ? doc.recentAddedAt : "";
+/* What a visitor is given of it (24 Dec 2026, the bug scan): a hidden event's key was in the public answer, and a key
+   is the event's name. `away` is the hidden events it names (recentAway, asked as the document is read). With one taken
+   out the stamp goes too: a Warren page given this answer (its account lookup failed) then has its next save refused
+   with the whole lists, and can't save the short ones over them. */
+const recentEventId = key => (String(key).startsWith("event:") ? String(key).slice(6) : "");
+const recentAway = (db, doc) => {
+    const r = recentOf(doc);
+    return hiddenAmong(db, [...r.pins.map(p => p && p.key), ...r.hidden, ...r.shown].map(recentEventId));
+};
+const recentReply = (doc, away) => {
+    const r = recentOf(doc);
+    if (!away.size) return { recentAdded: r, recentAddedAt: recentStampOf(doc) };
+    const open = key => !away.has(recentEventId(key));
+    return { recentAdded: { ...r, pins: r.pins.filter(p => open(p && p.key)), hidden: r.hidden.filter(open), shown: r.shown.filter(open) }, recentAddedAt: "" };
+};
 const recentConflict = doc => json(409, {
     error: "Someone else has changed Recently added since this page read it.",
     conflict: true,
@@ -523,7 +539,7 @@ const skinConflict = doc => json(409, {
 const SETTINGS_MEMO_MS = 3000;
 let settingsMemo = null;
 
-function settingsReply(event, doc, admin = false) {
+function settingsReply(event, doc, away, admin = false) {
     /* Through the edge, on the short gate policy — see GATE_CDN_CACHE in
        _cache.js for why this one is twenty seconds and not sixty. This
        is the most-requested endpoint on the site by a wide margin (every
@@ -567,9 +583,8 @@ function settingsReply(event, doc, admin = false) {
         menuLayout: menuLayoutOf(doc),
         // When it was last saved (31 Oct 2026): the Warren's card sends it back as menuLayoutBase.
         menuLayoutAt: menuStampOf(doc),
-        // Recently added's pins and hidden (12 Dec 2026), and when last saved.
-        recentAdded: recentOf(doc),
-        recentAddedAt: recentStampOf(doc),
+        // Recently added's pins and hidden (12 Dec 2026), and when last saved: whole to the Warren only.
+        ...recentReply(doc, admin ? new Set() : away),
         ...festiveReply(doc),
         /* The landing page's custom spotlights (29 Nov 2026; _custom-spotlights.js): to a visitor only the ones showing now
            (30 Nov 2026, the bug scan), to the Warren every one, on or off (asked with its token, see allSpotlightsFor). */
@@ -597,7 +612,7 @@ async function allSpotlightsFor(event) {
 exports.handler = async (event) => {
     const admin = event.httpMethod === "GET" ? await allSpotlightsFor(event) : false;
     if (event.httpMethod === "GET" && settingsMemo && Date.now() - settingsMemo.at < SETTINGS_MEMO_MS) {
-        return settingsReply(event, settingsMemo.doc, admin);
+        return settingsReply(event, settingsMemo.doc, settingsMemo.away, admin);
     }
     let db;
     try {
@@ -618,8 +633,9 @@ exports.handler = async (event) => {
             console.error("settings: read failed", e);
             return json(503, { error: "Settings couldn't be read just now." });
         }
-        settingsMemo = { at: Date.now(), doc };
-        return settingsReply(event, doc, admin);
+        const away = await recentAway(db, doc);
+        settingsMemo = { at: Date.now(), doc, away };
+        return settingsReply(event, doc, away, admin);
     }
 
     /* The write half inside one try, as the GET above already is. The save

@@ -1289,14 +1289,17 @@
         try {
             const res = await Api.updateSiteError(token(), { id, note: String(text).trim() });
             if (mine !== sessionNo) return;
-            noteDrafts.delete(id);
+            // Typed on while it was out: kept, still to save (24 Dec 2026, the bug scan).
+            const since = noteDrafts.has(id) && noteDrafts.get(id) !== text;
+            if (!since) noteDrafts.delete(id);
             const prev = details.get(id) || {};
             const g = res && res.group ? res.group : Object.assign({}, prev, { note: String(text).trim() });
             g.id = String(g.id != null ? g.id : id);
             details.set(id, Object.assign({}, prev, g));
             const row = groups.find(x => x.id === id);
             if (row) row.note = g.note;
-            flash(String(text).trim() ? "Note saved." : "Note cleared.");
+            if (since) flash("Note saved, but not what you typed since. Press Save note again for that.", true);
+            else flash(String(text).trim() ? "Note saved." : "Note cleared.");
         } catch (err) {
             if (mine !== sessionNo) return;
             setBusy(false);

@@ -1147,6 +1147,7 @@ async function route(event, wizard, db) {
             "grayscale", "sepia", "brightness", "contrast", "saturate", "blur", "ink",
             "fromZoom", "toZoom"];
         const writes = [];
+        const at = new Date().toISOString();
         for (const item of items) {
             /* A STRING, checked per item. `{"id":{"$ne":""}}` is truthy, and
                as a filter it is a Mongo operator — "any id but the empty
@@ -1157,7 +1158,7 @@ async function route(event, wizard, db) {
             if (!item || typeof item.id !== "string" || !item.id || !["layer", "room", "path"].includes(item.kind)) {
                 return json(400, { error: "Every record in a bulk save needs an id and a kind (picture, room or trail)" });
             }
-            const $set = { updatedAt: new Date().toISOString() };
+            const $set = { updatedAt: at };
             for (const field of MOVABLE) {
                 if (item[field] !== undefined && FIELDS[item.kind].includes(field)) {
                     $set[field] = item[field];
@@ -1188,6 +1189,20 @@ async function route(event, wizard, db) {
                 updateOne: { filter: { id: item.id, kind: item.kind }, update: { $set } }
             });
         }
+        /* Which of them somebody else had saved since the editor read them
+           (24 Dec 2026, the bug scan). The moves still go in, last one wins,
+           as ever; the editor is told so it doesn't take the new stamp for a
+           copy it hasn't seen, and undo their change with its next save. */
+        const based = items.filter(i => typeof i._baseUpdatedAt === "string");
+        let stale = [];
+        if (based.length) {
+            const stamps = new Map((await wizard.find(
+                { $or: based.map(i => ({ id: i.id, kind: i.kind })) },
+                { projection: { _id: 0, id: 1, kind: 1, updatedAt: 1 } }
+            ).toArray()).map(d => [d.kind + ":" + d.id, d.updatedAt || ""]));
+            stale = based.filter(i => stamps.get(i.kind + ":" + i.id) !== i._baseUpdatedAt)
+                .map(i => ({ id: i.id, kind: i.kind }));
+        }
         const result = await wizard.bulkWrite(writes, { ordered: false });
         /* And which ids matched nothing (30 Nov 2026): a record deleted in
            another tab was counted as saved, and the editor said so. Only
@@ -1201,7 +1216,7 @@ async function route(event, wizard, db) {
             const there = new Set(found.map(d => d.kind + ":" + d.id));
             missing = items.filter(i => !there.has(i.kind + ":" + i.id)).map(i => ({ id: i.id, kind: i.kind }));
         }
-        return json(200, { updated: result.modifiedCount, missing });
+        return json(200, { updated: result.modifiedCount, missing, at, stale });
     }
 
     const kind = body.kind || (event.queryStringParameters || {}).kind;
@@ -1274,7 +1289,23 @@ async function route(event, wizard, db) {
     }
 
     if (event.httpMethod === "PUT") {
+        /* SAVED BY SOMEBODY ELSE SINCE (24 Dec 2026, the bug scan). The editor
+           sends whole records, so a save from an older copy put back everything
+           anybody had changed meanwhile: a room added to a secret dropped out
+           of it, back onto the public map. `_baseUpdatedAt` is the stamp of the
+           copy the save was made from ("" for a record never saved over); if
+           the stored one has moved on, 409 with what is stored now. A page
+           running an older script sends none, and is saved as before. */
+        const based = typeof body._baseUpdatedAt === "string";
+        const unmoved = based ? { updatedAt: body._baseUpdatedAt || { $in: [null, ""] } } : {};
+        const CHANGED = "Someone else saved this since you opened it, so yours was not saved.";
         if (kind === "map") {
+            if (based) {
+                const now = await wizard.findOne({ kind: "map" }, { projection: { _id: 0 } });
+                if (now && (now.updatedAt || "") !== body._baseUpdatedAt) {
+                    return json(409, { error: CHANGED, current: { ...MAP_DEFAULTS, ...now } });
+                }
+            }
             const update = { ...pick("map", body), kind: "map", id: MAP_ID, updatedAt: new Date().toISOString() };
             await wizard.updateOne({ kind: "map" }, { $set: update }, { upsert: true });
             const doc = await wizard.findOne({ kind: "map" }, { projection: { _id: 0 } });
@@ -1288,11 +1319,14 @@ async function route(event, wizard, db) {
         // write the clock backwards. Same as rooms.js.
         const update = { ...pick(kind, body), updatedAt: new Date().toISOString() };
         const result = await wizard.findOneAndUpdate(
-            { id: body.id, kind },
+            { id: body.id, kind, ...unmoved },
             { $set: update },
             { returnDocument: "after", projection: { _id: 0 } }
         );
-        if (!result) return json(404, { error: "Not found" });
+        if (!result) {
+            const now = based ? await wizard.findOne({ id: body.id, kind }, { projection: { _id: 0 } }) : null;
+            return now ? json(409, { error: CHANGED, current: now }) : json(404, { error: "Not found" });
+        }
         return json(200, result);
     }
 

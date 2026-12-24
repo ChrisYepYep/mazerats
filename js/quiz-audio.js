@@ -104,21 +104,36 @@
         return c;
     }
 
+    /* A request that hangs is given up on after this long, so its button
+       lets go and a later press tries again (24 Dec 2026). Long, because on
+       a slow phone all ten files arrive together. */
+    var FETCH_LIMIT_MS = 60000;
+
     function fetchCue(id) {
         if (loading[id]) { return loading[id]; }
         var c = context();
         if (!c) { return Promise.reject(new Error('no audio')); }
-        loading[id] = fetch(BASE + id + '.mp3')
+        var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        var limit = ctl ? setTimeout(function () { ctl.abort(); }, FETCH_LIMIT_MS) : 0;
+        loading[id] = fetch(BASE + id + '.mp3', ctl ? { signal: ctl.signal } : {})
             .then(function (res) {
                 if (!res.ok) { throw new Error(id + ' ' + res.status); }
                 return res.arrayBuffer();
             })
             .then(function (data) {
-                /* The callback form, for the Safaris that have no promise. */
-                return new Promise(function (ok, bad) { c.decodeAudioData(data, ok, bad); });
+                clearTimeout(limit);
+                /* The callback form, for the Safaris that have no promise.
+                   Browsers that do return one too, and a damaged file's
+                   went uncaught and was filed as a site error (24 Dec 2026);
+                   `bad` has already dealt with it. */
+                return new Promise(function (ok, bad) {
+                    var p = c.decodeAudioData(data, ok, bad);
+                    if (p && p.catch) { p.catch(function () {}); }
+                });
             })
             .then(function (buf) { buffers[id] = buf; return buf; })
             .catch(function (err) {
+                clearTimeout(limit);
                 /* Forgotten, so a later press tries again: a dropped
                    connection should cost one press, not the evening. */
                 delete loading[id];

@@ -119,6 +119,7 @@
 
         final: $('qz-final'),
         again: $('qz-again'),
+        back: $('qz-back'),
         newQuiz: $('qz-newquiz')
     };
 
@@ -472,7 +473,7 @@
        evening): a Rule Out on the right answer used to delete them, so
        taking that Rule Out back restored the question but not the points
        the host had already given. */
-    function scoreOf(playerId) {
+    function rawScore(playerId) {
         var n = state.adjust[playerId] || 0;
         for (var k in state.awards) {
             if (Object.prototype.hasOwnProperty.call(state.awards, k)) {
@@ -481,6 +482,21 @@
             }
         }
         return n;
+    }
+
+    /* Never shown below zero (24 Dec 2026): a point given, taken off with −
+       in Scores and then untapped came off twice. */
+    function scoreOf(playerId) {
+        return Math.max(0, rawScore(playerId));
+    }
+
+    /* Lets go of a correction that has taken a player under zero, so the
+       next point given shows as one. */
+    function settleScore(playerId) {
+        var under = rawScore(playerId);
+        if (under >= 0) { return; }
+        var now = (state.adjust[playerId] || 0) - under;
+        if (now === 0) { delete state.adjust[playerId]; } else { state.adjust[playerId] = now; }
     }
 
     /* The keyboard's place, kept across a redraw (scan 18 Nov evening).
@@ -1067,23 +1083,50 @@
         if (navigator.vibrate) { navigator.vibrate(place === 0 ? 30 : [20, 60, 20]); }
     }
 
+    /* Brings an answer just revealed into sight (24 Dec 2026): on a small
+       phone the lower ones are below the fold, and the button is above them. */
+    function bringIntoView(node) {
+        if (!node) { return; }
+        var box = el.stage.getBoundingClientRect();
+        var at = node.getBoundingClientRect();
+        var by = at.bottom > box.bottom ? at.bottom - box.bottom + 10
+            : at.top < box.top ? at.top - box.top - 10 : 0;
+        if (by) { el.stage.scrollTop += by; }
+    }
+
+    /* A quick second tap on Reveal Answer is part of the first (24 Dec
+       2026). The button stays put, so a double tap turned a wrong answer red
+       and then gave the right one away. */
+    var REVEAL_AGAIN_MS = 700;
+    var revealedAt = 0;
+    var revealedOn = -1;
+
     /* One button, two jobs. With an answer locked in on screen it turns that
        answer green or red. Otherwise it shows the right answer without it
        being anybody's pick, and pressed again it hides it, for a mis-tap. */
     el.reveal.addEventListener('click', function () {
         var i = state.idx;
+        var now = Date.now();
+        if (revealedOn === i && Math.abs(now - revealedAt) < REVEAL_AGAIN_MS) { return; }
+        revealedOn = i;
+        revealedAt = now;
         if (state.shown[i]) {
             delete state.shown[i];
         } else {
             if (solved(i)) { return; }
             var place = state.lock[i];
-            if (place !== undefined && choicesOn(i)) { revealPick(place); return; }
+            if (place !== undefined && choicesOn(i)) {
+                revealPick(place);
+                bringIntoView(el.opts.querySelector('[data-fk="o' + place + '"]'));
+                return;
+            }
             delete state.lock[i];
             state.shown[i] = true;
         }
         save();
         renderOptions();
         renderAwards();
+        if (state.shown[i]) { bringIntoView(el.opts.querySelector('.is-right')); }
     });
 
     /* Brings the four answers in, or puts them away. It changes only what is
@@ -1304,9 +1347,11 @@
         var given = state.awards[i] ? state.awards[i].slice() : [];
         var at = given.indexOf(playerId);
 
+        settleScore(playerId);
         if (at === -1) { given.push(playerId); } else { given.splice(at, 1); }
 
         if (given.length) { state.awards[i] = given; } else { delete state.awards[i]; }
+        settleScore(playerId);
 
         save();
         renderAwards();
@@ -1405,6 +1450,14 @@
         startQuiz(state.players.slice(), state.cats.slice(), state.length, state.xmas);
     });
 
+    /* Finishing by mistake can be undone (24 Dec 2026): back to the question
+       it was finished on, with every score as it was. */
+    el.back.addEventListener('click', function () {
+        state.phase = 'play';
+        save();
+        showPlay();
+    });
+
     el.newQuiz.addEventListener('click', function () {
         abandon();
     });
@@ -1487,13 +1540,28 @@
        B is an answer, so Back has no letter), M is Multiple Choice, and
        Enter is Reveal Answer. Each goes through the button's own click, so it does exactly
        what a tap does. Not while typing, not with a sheet open, not with a
-       modifier held, and Enter only when focus is not already on a button
-       (where Enter presses that button). */
+       modifier held, and Enter only when the keyboard has not put focus on
+       a button (where Enter presses that button). A button merely clicked
+       with the mouse keeps focus too, and Enter used to press it again
+       instead of revealing, so those don't count (24 Dec 2026).
+
+       Holding a key is one press (24 Dec 2026): a held arrow ran through the
+       whole quiz and finished it, a held letter locked an answer in and then
+       revealed it, and a held Enter went on to press Next. */
+    var clickedLast = false;
+    document.addEventListener('pointerdown', function () { clickedLast = true; }, true);
+
     function playKey(e) {
+        if (e.key === 'Tab') { clickedLast = false; return; }
         if (e.ctrlKey || e.metaKey || e.altKey) { return; }
         if (!state || el.play.hidden || openSheetNode()) { return; }
         var t = e.target;
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) { return; }
+        var onButton = !!(t && t.closest && t.closest('button'));
+        if (e.repeat) {
+            if (e.key === 'Enter' && onButton) { e.preventDefault(); }
+            return;
+        }
         var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
         var row = 'abcd'.indexOf(k);
         if (row === -1 && k >= '1' && k <= '4') { row = +k - 1; }
@@ -1501,8 +1569,11 @@
         if (row !== -1 && k.length === 1) { hit = choicesOn(state.idx) ? (el.opts.children[row] || null) : null; }
         else if (k === 'ArrowRight' || k === 'n') { hit = el.next; }
         else if (k === 'ArrowLeft') { hit = el.prev; }
-        else if (k === 'm' && !e.repeat) { hit = el.mc; }
-        else if (k === 'Enter' && !e.repeat && !(t && t.closest && t.closest('button'))) { hit = el.reveal; }
+        else if (k === 'm') { hit = el.mc; }
+        else if (k === 'Enter' && (!onButton || clickedLast)) {
+            hit = el.reveal;
+            if (onButton) { e.preventDefault(); }
+        }
         if (!hit || hit.disabled) { return; }
         e.preventDefault();
         hit.click();
@@ -1574,6 +1645,7 @@
        belongs to nothing in particular. Mixing them would mean a Back-and-
        untap silently wiping a hand-made adjustment. */
     function adjust(playerId, delta) {
+        settleScore(playerId);
         var now = (state.adjust[playerId] || 0) + delta;
 
         /* Not below zero overall — a negative score is almost always a

@@ -139,6 +139,11 @@ function spotsOf(map) {
 /* worked out once per map read (publishedMap keeps one for a minute), not on every start */
 let spotMemo = { map: undefined, spots: [] };
 const liveSpots = async () => { const m = await publishedMap(); if (!m) return []; if (spotMemo.map !== m) spotMemo = { map: m, spots: spotsOf(m) }; return spotMemo.spots; };
+/* COVERED AT CHRISTMAS (24 Dec 2026, the bug scan). With the Hallway's Christmas on, these are behind a tree, presents or tinsel: nothing put
+   there shows enough to be found, and the owner's ticks were measured without them. Never dealt while it's on. Named by place, so once a spot is
+   moved its line here does nothing; a spot added since is measured both ways by the editor (lost-editor.js measure). */
+const XMAS_COVERED = [["F1", 19, 27], ["F2", 176, -19], ["F3", 133, -31]];
+const uncovered = (spots, xmas) => { if (!xmas) return spots; const open = spots.filter(s => !XMAS_COVERED.some(([l, x, y]) => s.level === l && s.x === x && s.y === y)); return open.length ? open : spots; };
 const sameSpot = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && (a.level === b.level || a.level === null || b.level === null);
 
 /* What to send them for (29 Nov 2026, his: "Only Habloon coins and ducks are hidden" and "NO coins until a player has found every duck"):
@@ -459,7 +464,7 @@ async function handler(event) {
                cancel, start re-rolled the thing, the spot and the clock as often as anyone liked) */
             if (act === "start" && live && live.k && live.spot) { if (live.cancelled) await opens.updateOne({ playerId: id, t0: live.t0 }, { $set: { cancelled: 0 } }); await log.logResume(db, id, live.t0, now); return answer(live, { resumed: true }); }
             if (act === "swap" && (live.swaps || 0) >= MAX_SWAPS) return json(409, { error: "No more swaps for this one", noSwaps: true, swapsLeft: 0 });
-            const pick = choose(await liveSpots(), seen, was && was.k, act === "swap", act === "swap" && live ? live.spot : null);
+            const pick = choose(uncovered(await liveSpots(), await require("./_hallway-open").hallwayXmas(db)), seen, was && was.k, act === "swap", act === "swap" && live ? live.spot : null);
             /* (29 Nov launch scan) a swap with nothing else to give (the last duck still out, or a coin with one spot to put it) isn't the
                server being down: it was a 503, and the page had hustle say he couldn't reach the office. Now it's "no swaps", the swap not spent */
             if (!pick && act === "swap") return json(409, { error: "Nothing else to swap it for", noSwaps: true, onlyOne: true, swapsLeft: Math.max(0, MAX_SWAPS - (live.swaps || 0)) });
@@ -537,5 +542,5 @@ async function handler(event) {
 }
 
 exports.handler = handler;
-exports._for = { pointsFor, weekOf, spotsOf, choose, visitorName, signVisitor, readVisitor, VISITOR_AUDIENCE, LIMIT_SECS, THINGS, DUCKS, COINS, COIN_WEIGHT, resetSpots: () => { resetMap(); spotMemo = { map: undefined, spots: [] }; } };
+exports._for = { pointsFor, weekOf, spotsOf, uncovered, choose, visitorName, signVisitor, readVisitor, VISITOR_AUDIENCE, LIMIT_SECS, THINGS, DUCKS, COINS, COIN_WEIGHT, resetSpots: () => { resetMap(); spotMemo = { map: undefined, spots: [] }; } };
 exports.handler = require("./_errors").withErrorReporting("hallway-lost", exports.handler);

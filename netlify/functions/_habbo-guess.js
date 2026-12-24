@@ -94,6 +94,8 @@ async function guessFor(db, row) {
         const same = g && g.forNick === nick;
         if (same && g.state === "rejected") return null;
         const not = notList(g);
+        // One turned down before 24 Dec 2026 is only marked rejected, not on the list: it goes on it here.
+        if (g && g.state === "rejected" && g.name && !not.some(x => sameHabbo(x, g))) not.push({ name: g.name, hotel: g.hotel });
         const age = same ? Date.now() - Date.parse(g.at) : Infinity;
         /* A kept guess is checked against NOT GUESSED above each time: a
            Habbo linked to somebody else since it was made is looked past,

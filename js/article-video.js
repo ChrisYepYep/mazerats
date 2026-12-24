@@ -32,7 +32,7 @@
     "use strict";
     if (!window.ArticleEmbeds) return;
 
-    const CSS = "css/article-video.css?v=2";
+    const CSS = "css/article-video.css?v=3";
     const VIDEO_URL = "/.netlify/functions/video?key=";
     const IMAGE_URL = "/.netlify/functions/image?key=";
     const UPLOAD_URL = "/.netlify/functions/upload-video";
@@ -139,7 +139,7 @@
                     <span class="vid-play-icon" aria-hidden="true"></span>
                 </button>
                 <span class="vid-len" aria-hidden="true"${len ? "" : " hidden"}>${len ? esc(clock(len)) : ""}</span>
-                <p class="vid-error" role="status" hidden></p>
+                <div class="vid-error" hidden><span role="status"></span> <button type="button" class="vid-save vid-retry">Try again</button></div>
             </div>
             <p class="vid-save-row" hidden><button type="button" class="vid-save">Download</button></p>`;
         const frame = el.querySelector(".vid-frame");
@@ -150,11 +150,14 @@
         const btn = el.querySelector(".vid-play");
         const lenEl = el.querySelector(".vid-len");
         const errEl = el.querySelector(".vid-error");
+        const errText = errEl.querySelector("span");
+        const retryBtn = errEl.querySelector(".vid-retry");
 
         const saveRow = el.querySelector(".vid-save-row");
-        const saveBtn = el.querySelector(".vid-save");
+        const saveBtn = el.querySelector(".vid-save-row .vid-save");
         saveBtn.addEventListener("click", () => saveVideo(a.key, saveBtn));
 
+        let brokeAt = 0;      // how far in it was when it failed
         function start() {
             frame.classList.add("is-started");
             saveRow.hidden = false;
@@ -170,21 +173,36 @@
         });
         video.addEventListener("error", () => {
             if (!frame.classList.contains("is-started")) return;
-            frame.classList.add("is-broken");
-            errEl.textContent = "This video couldn't be played just now. Try again in a minute.";
+            brokeAt = video.currentTime || brokeAt;
+            errText.textContent = "This video couldn't be played just now.";
+            retryBtn.hidden = false;
             errEl.hidden = false;
             /* Trying again won't help a video this browser can't decode. A
                browser gives the same code for that as for a failed fetch, so
                the server is asked: if it answers, the fault is the format. */
-            const code = video.error ? video.error.code : 0;
-            const noFormat = "This browser can't play this kind of video. You can download it to watch instead.";
-            if (code === 3) errEl.textContent = noFormat;
+            const failed = video.error, code = failed ? failed.code : 0;
+            const noFormat = () => {
+                errText.textContent = "This browser can't play this kind of video. You can download it to watch instead.";
+                retryBtn.hidden = true;
+            };
+            if (code === 3) noFormat();
             else if (code === 4) {
                 fetch(VIDEO_URL + a.key, { headers: { Range: "bytes=0-1" } })
-                    .then(res => { if (res.status === 206) errEl.textContent = noFormat; })
+                    .then(res => { if (res.status === 206 && video.error === failed) noFormat(); })
                     .catch(() => { /* the fetch failed too: the first words stand */ });
             }
         });
+        /* A video that has failed asks for nothing more until it is loaded
+           again (24 Dec 2026, the bug scan): pressing play did nothing for as
+           long as the article was open. Carries on from where it stopped. */
+        retryBtn.addEventListener("click", () => {
+            const from = brokeAt;
+            errEl.hidden = true;
+            video.load();
+            if (from > 0) video.addEventListener("loadedmetadata", () => { video.currentTime = from; }, { once: true });
+            start();
+        });
+        video.addEventListener("playing", () => { errEl.hidden = true; brokeAt = 0; });
         /* The keys a player's own would answer, once the video has focus.
            Taken here (and the browser's default stopped) so they are the
            same in every browser and never also scroll the article. */
@@ -552,7 +570,10 @@
                 if (closed) return;
                 if (err && err.status === 401) { fatal(err); return; }
                 say(`The still couldn't be uploaded: ${err.message || "try again"}.`, true);
-                buttons([["Use this still", "frame", "solid"], ["Upload a picture instead", "picture"], ["Cancel", "cancel", "danger"]]);
+                // Where the browser can't show the video there is no still to take from it (24 Dec 2026, the bug scan).
+                buttons(preview.videoWidth
+                    ? [["Use this still", "frame", "solid"], ["Upload a picture instead", "picture"], ["Cancel", "cancel", "danger"]]
+                    : [["Upload a picture instead", "picture", "solid"], ["Add without a still", "nostill"], ["Cancel", "cancel", "danger"]]);
                 return;
             }
             if (closed) return;

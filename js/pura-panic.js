@@ -586,12 +586,12 @@
     const kindsOf = (list) => (Array.isArray(list) && list.every(k => typeof k === "string" && E.KINDS.includes(k)) ? list.slice() : null);
 
     async function startRun() {
+        // The limit stays on until the body is in (24 Dec 2026): one that stalled half way left "Dealing…" up for good.
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 5000);
         try {
-            const ctl = new AbortController();
-            const timer = setTimeout(() => ctl.abort(), 5000);
             const res = await fetch(API + "?action=start", { method: "POST", credentials: "same-origin", signal: ctl.signal });
-            clearTimeout(timer);
-            const body = await res.json().catch(() => ({}));
+            const body = (await res.json().catch(() => null)) || {};
             if (res.status === 403 && window.Account && Account.writeRefused(403, body, "play")) return { refused: true };
             // The token and the first pieces, never the seed (DEALT, below).
             const deck = kindsOf(body.deal);
@@ -599,7 +599,7 @@
             return { token: null, reason: body.reason || "unavailable" };
         } catch (e) {
             return { token: null, reason: "offline" };
-        }
+        } finally { clearTimeout(timer); }
     }
 
     /* DEALT (31 Oct 2026, the bug scan; the owner's yes). A game for the
@@ -657,6 +657,10 @@
         const ctl = typeof AbortController === "function" ? new AbortController() : null;
         const timer = ctl ? setTimeout(() => ctl.abort(), 10000) : 0;
         const req = dealing = { g: game };
+        /* Kept before it is sent (24 Dec 2026, the bug scan): once the server
+           has dealt on these placements it deals on no others, so a game
+           picked up after a crash has to be at least this far on. */
+        keepGame();
         const again = (ms) => { dealRetryAt = performance.now() + ms; };
         fetch(DEAL_API, {
             method: "POST",
@@ -820,7 +824,8 @@
     let unsaved = null;    // the failed start, kept for Play anyway
 
     async function play(anyway) {
-        if (mode === "dealing") return;
+        // Nor while a game left is being picked up: it took the new one's place when it came (24 Dec 2026).
+        if (mode === "dealing" || continuing) return;
         const offline = anyway === true && unsaved ? unsaved : null;
         unsaved = null;
         if (!mayPlayNow()) return;
@@ -1880,6 +1885,8 @@
         const btn = e.target.closest("[data-go]");
         if (!btn) return;
         if (btn.tagName === "A") e.preventDefault();
+        // A game left is being picked up (24 Dec 2026): nothing else until the answer.
+        if (continuing) return;
         const go = btn.dataset.go;
         if (go === "play") play();
         else if (go === "playanyway") play(true);
@@ -2449,7 +2456,9 @@
         if (needsName()) { pendingContinue = true; showPanel("who"); return; }
         continuing = true;
         const btn = panel.querySelector('[data-go="continue"]');
-        if (btn) { btn.disabled = true; btn.textContent = "Picking up…"; }
+        // And the splash's other buttons, until the answer: each would leave the game being picked up to land on top of it.
+        panel.querySelectorAll("[data-go]").forEach(b => { b.disabled = true; });
+        if (btn) btn.textContent = "Picking up…";
         // Still open in another tab: that tab's game as it stands now, and it waits (ONE GAME, ONE TAB).
         k = await claimGame(k);
         let d = null;
@@ -2461,7 +2470,7 @@
             });
             const res = got.res;
             d = got.body;
-            if (res.status === 403 && window.Account && Account.writeRefused(403, d || {}, "play")) { continuing = false; return; }
+            if (res.status === 403 && window.Account && Account.writeRefused(403, d || {}, "play")) { continuing = false; showPanel("title"); return; }
         } catch (e) { d = null; }
         continuing = false;
         if (!d || !d.token) {
@@ -2670,7 +2679,7 @@
        once the art is in and who is signed in is known. Signed in again, it
        is sent; still signed out, it is asked about again. */
     function sendUnsent() {
-        if (!isOpen() || !ready || mode !== "idle" || sendingAgain) return;
+        if (!isOpen() || !ready || mode !== "idle" || sendingAgain || continuing) return;
         if (!window.Account || !Account.known || (Account.unsure && !me())) return;
         clearTimeout(unsentTimer);
         const mine = [unsentGame(UNSENT_KEY), unsentGame(UNSENT_GUEST_KEY)].filter(x => x && unsentIsMine(x));

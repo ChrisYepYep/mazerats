@@ -101,6 +101,8 @@
     // ---------------- the state ----------------
     let site = { skin: "auto", skinSchedule: [] };   // as saved
     let loaded = false;
+    let failed = false;     // the settings couldn't be read
+    let savingDates = false;
     let rows = {};          // per skin: { on, onAt: "MM-DDTHH:mm", offAt, theme: "default" | null | <palette>, kept: [windows a row cannot show] }
     let clock = "local";    // the zone the rows switch in
     let saved = "";         // the rows as last loaded or saved, to tell a change
@@ -199,7 +201,7 @@
     function paintNow() {
         const out = $("skin-site-now");
         if (!out) return;
-        if (!loaded) { out.textContent = "Reading the settings…"; return; }
+        if (!loaded) { out.textContent = failed ? "Couldn't read the settings. Reload to try again." : "Reading the settings…"; return; }
         const W = window.SkinWear;
         if (!W || !W.resolve) { out.textContent = ""; return; }
         const now = Date.now(), r = W.resolve(site, now);
@@ -454,8 +456,9 @@
     function paintSave() {
         const dirty = changed();
         const save = $("skin-cal-save"), discard = $("skin-cal-discard");
-        if (save) { save.hidden = !dirty; save.disabled = !editable(); }
-        if (discard) { discard.hidden = !dirty; discard.disabled = !editable(); }
+        if (save) { save.hidden = !dirty; save.disabled = !editable() || savingDates; }
+        if (discard) { discard.hidden = !dirty; discard.disabled = !editable() || savingDates; }
+        if (savingDates) return;   // its "Saving…" stays
         if (loaded && !canWrite()) { say("This account is view-only: it can see the dates, but not change them."); return; }
         const warn = overlapWarning();
         if (dirty) say(warn ? "Unsaved changes. " + warn : "Unsaved changes.");
@@ -541,6 +544,7 @@
             rowsFromSite();
             loaded = true;
         } catch (e) {
+            failed = true;
             say("Couldn't read the settings. Reload to try again.", true);
         }
         paintModes(); paintNow(); paintCal(); paintSave();
@@ -605,7 +609,7 @@
             save({ skin: b.dataset.skinSite }, "", null);
         });
         $("skin-cal-save").addEventListener("click", async () => {
-            if (!editable()) return;
+            if (!editable() || savingDates) return;
             /* A time field left empty (cleared, or half typed) was saved as
                00:00 while it showed nothing (26 Oct 2026, the bug scan). Now
                Save stops, says "Set a time" beside each empty one in a skin
@@ -628,10 +632,23 @@
             }
             const bad = SKINS.filter((s) => rows[s.name].on && rows[s.name].onAt === rows[s.name].offAt);
             if (bad.length) { say(bad[0].label + " comes on and goes off at the same moment. To keep it on all year, choose it under What visitors see instead.", true); return; }
-            if (await save({ skinSchedule: scheduleFrom(), skinScheduleBase: rowsAt }, "Dates saved.", say)) {
-                rowsFromSite();
-                paintCal(); paintSave();
-            }
+            /* One save at a time, and a date changed while it is out stays as
+               changed, still to save (24 Dec 2026, the bug scan): a second press
+               met its own first save as "someone else", and the change went back. */
+            const sent = snapshot();
+            savingDates = true;
+            paintSave();
+            let ok = false;
+            try {
+                ok = await save({ skinSchedule: scheduleFrom(), skinScheduleBase: rowsAt }, "Dates saved.", say);
+            } finally { savingDates = false; }
+            const since = snapshot() !== sent;
+            if (ok && !since) { rowsFromSite(); paintCal(); }
+            if (ok && since) { saved = sent; rowsAt = siteAt; }
+            const line = $("skin-sched-status"), words = line.textContent, wasBad = line.classList.contains("is-bad");
+            paintSave();
+            if (ok && since) say("Dates saved, but not what you changed since. Press Save again for that.", true);
+            else if (!ok) say(words, wasBad);
         });
         $("skin-cal-discard").addEventListener("click", () => {
             rowsFromSite();
@@ -672,7 +689,7 @@
             // The same arithmetic the public pages use, without wearing anything here.
             window.__skinWearPassive = true;
             const s = document.createElement("script");
-            s.src = "/js/skin-wear.js?v=17";
+            s.src = "/js/skin-wear.js?v=18";
             s.onload = paintNow;
             document.head.appendChild(s);
             load();

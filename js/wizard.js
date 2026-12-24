@@ -1546,7 +1546,8 @@ document.addEventListener("DOMContentLoaded", () => {
         return out;
     }
 
-    /* Returns { nameAt, walk }: when the name lands, in ms from now, and the
+    /* Returns { nameAt, doneAt, walk }: when the name lands and when the last
+       piece of the passage does, in ms from now, and the
        route the camera can follow — one entry per beat that has a place on
        the sheet. See followReveal.
 
@@ -1778,7 +1779,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
         stepIn(steps);
 
-        return { nameAt, walk };
+        /* And when the last piece has landed: an order can end in trails, which
+           go on walking after the last name (24 Dec 2026, the bug scan). */
+        const doneAt = steps.reduce((m, s) => Math.max(m, s.at + s.dur), nameAt);
+        return { nameAt, doneAt, walk };
     }
 
     /* ---------- trying a code ----------
@@ -1923,11 +1927,10 @@ document.addEventListener("DOMContentLoaded", () => {
                        painted once — it runs in the same tick as the render
                        above, so nothing flashes into view and then starts
                        walking. */
-                    const { nameAt, walk } = markFound(first);
-                    // The same moment markFound clears its own classes: the
-                    // passage is fully drawn and a render can no longer
-                    // cut it short.
-                    revealUntil = nameAt > 0 ? Date.now() + nameAt + 1400 : 0;
+                    const { nameAt, doneAt, walk } = markFound(first);
+                    // The passage is fully drawn by then, trails after the
+                    // last name included, and a render can no longer cut it short.
+                    revealUntil = nameAt > 0 ? Date.now() + Math.max(nameAt + 1400, doneAt + 100) : 0;
                     followReveal(first, walk, revealTarget(first));
                     // The banner arrives with the name, not before it. Saying
                     // what has opened while the footprints are still crossing

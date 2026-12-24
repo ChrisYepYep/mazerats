@@ -108,7 +108,7 @@
         if (got()) return Promise.resolve(got());
         if (!artAsked) artAsked = new Promise((ok) => {
             const s = document.createElement("script");
-            s.src = "/js/skin-xmas.js?v=1";
+            s.src = "/js/skin-xmas.js?v=2";
             s.onload = () => ok(got()); s.onerror = () => ok(null);
             document.head.appendChild(s);
         });

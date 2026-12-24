@@ -879,7 +879,7 @@ async function save1() {
     putBack();
     /* a box still being typed in has its words put in first (15 Nov scan, editor 7): its change only lands when it loses the focus */
     const f = document.activeElement; if (f && f.matches && f.matches("input, textarea") && f !== $("search")) { f.blur(); f.focus(); }
-    markNoReach();
+    markNoReach(); keepMazeIds();
     setSaveState("busy", "Saving...");
     const sent = JSON.stringify(root);
     const post = force => fetch("/api/map" + (force ? "?force=1" : ""), { method: "POST", headers: { "Content-Type": "application/json", ...(mapMark ? { "X-Map-Base": mapMark } : {}) }, body: sent });
@@ -931,7 +931,7 @@ function dirtyRegion(oldText, newText) {
     const LISTS = ["props", "wallItems", "garlands", "medals"], boxes = [];
     for (let i = 0; i < a.map.levels.length; i++) {
         const la = a.map.levels[i], lb = b.map.levels[i]; if (la.id !== lb.id) return null;
-        const strip = l => { const c = { ...l }; for (const k of LISTS) delete c[k]; return JSON.stringify(c); }; if (strip(la) !== strip(lb)) return null;
+        const strip = l => { const c = { ...l }; for (const k of LISTS) delete c[k]; if (c.doors) c.doors = c.doors.map(d => ({ ...d, maze: undefined }))/* a door's maze id isn't drawn */; return JSON.stringify(c); }; if (strip(la) !== strip(lb)) return null;
         const l = byId(lb.id); if (!l) return null; const wins = (lb.wallItems || []).filter(q => q.k === "i_window").map(q => q.axis === "x" ? [q.at, q.line] : [q.line, q.at]);
         for (const key of LISTS) {
             const A = (la[key] || []).map(o => JSON.stringify(o)), B = (lb[key] || []).map(o => JSON.stringify(o)), count = new Map();
@@ -2797,6 +2797,34 @@ function doorNames() {
     return out;
 }
 function doorName(o) { return doorNames().get(o) || null; }
+/* Which maze a door is for, whatever it's called now (24 Dec 2026, the bug scan: renamed twice, a maze lost its door, as the door had only its
+   name). door.maze is [the maze's id, the name the door had when it was given it]: once the two names differ, the door has been given another
+   maze by something that didn't know about ids (an older copy of this page), so the id is no longer its own. Doors from before have none and go
+   by name, as they did. Written as the map is saved, never on opening it. */
+const doorMaze = d => Array.isArray(d.maze) && d.maze[1] === d.name ? d.maze[0] : null;
+let mazeById = {};      // a maze's id -> its name now
+function keepMazeIds() {
+    const ids = new Map(); for (const [id, name] of Object.entries(mazeById)) if (!ids.has(name)) ids.set(name, id);
+    for (const l of doorLevels()) for (const d of (l.doors || [])) {
+        if (!d.name || d.spare) { delete d.maze; continue; }
+        const had = doorMaze(d); if (had && (mazeById[had] === d.name || !ids.has(d.name))) continue;
+        if (ids.has(d.name)) d.maze = [ids.get(d.name), d.name]; else delete d.maze;
+    }
+}
+/* a maze renamed since its door was given it: the door takes the new name, so its sign does too (22 Dec 2026). Marked as unsaved, or Save stayed
+   grey and Publish sent the old sign (24 Dec 2026). Nothing is saved until you do */
+function followRenames() {
+    if (!names.length || !window.RoomView) return;
+    const known = new Set(names), moved = [];
+    for (const l of doorLevels()) for (const d of (l.doors || [])) {
+        if (!d.name || d.spare) continue;
+        const id = doorMaze(d), now = (id && mazeById[id]) || (!known.has(d.name) && mazeById[RoomView.slugOf(d.name)]);
+        if (now && now !== d.name) { moved.push([d.name, now]); d.name = now; if (id) d.maze = [id, now]; }
+    }
+    if (!moved.length) return;
+    dirty = true; $("dirty").hidden = false; $("revert").hidden = false; rememberDraft(); syncButtons();
+    setTimeout(() => flash((moved.length === 1 ? moved[0][0] + " is called " + moved[0][1] + " now, so its door is too." : moved.length + " mazes have new names, so their doors do too.") + " Save keeps it."), 600);
+}
 /* A maze belongs to its door: it's written on the door, so moving the door takes the maze with it,
    and nothing else ever changes hands by itself. */
 function pinAllMazes() {
@@ -3848,7 +3876,10 @@ function doorAtPx(px, py) {
 /* A door leads somewhere if it has a maze the archive has. The rest stay shut unless you've said they open, and then they only open: there's nothing to walk into */
 const doorTargets = { room: to => (window.RoomView ? RoomView.special(root, to.size, to.n) : null) }; window.hallwayDoorTargets = doorTargets;
 const doorTarget = d => { const go = d.to && doorTargets[d.to.kind]; return go ? go(d.to, d) : null; };
-const doorLinked = d => d.to ? !!doorTarget(d) : !d.spare && !!d.name && (!roomFloors || !roomFloors.size || roomFloors.has(FurniParts.mazeName(d.name)));
+/* doors whose maze might be an event now, till the events' list says: not called locked meanwhile, or because the list didn't answer (24 Dec 2026).
+   Going in asks again */
+const doorUnsure = new WeakSet();
+const doorLinked = d => d.to ? !!doorTarget(d) : !d.spare && !!d.name && (!roomFloors || !roomFloors.size || roomFloors.has(FurniParts.mazeName(d.name)) || doorUnsure.has(d));
 function walkIntoDoor(d) {
     if (!walker || walker.walking || walker.busy || !doorIsOpen(d)) return false;
     const l = map.levels.find(q => (q.doors || []).includes(d)), s = walkerStart(); if (s.l !== l || !doorFront(d).some(t => t[0] === s.x && t[1] === s.y)) return false;
@@ -3929,10 +3960,10 @@ function doorFloorKind(d, ask) {
         const got = roomFloors = new Map(); roomFloorsFailed = false;
         const failed = () => { if (roomFloors === got) { roomFloors = null; roomFloorsFailed = true; } };
         RoomView.load().then(() => RoomView.mazes()).then(list => { if (!list || list.failed) return failed(); if (roomFloors !== got) return; for (const m of list) { const r = RoomView.roomFor(root, m); got.set(FurniParts.mazeName(m.name), r.room.floor); }
-            for (const l of map.levels) for (const d of (l.doors || [])) if (d.name && !d.spare && !got.has(FurniParts.mazeName(d.name))) {
+            for (const l of map.levels) for (const d of (l.doors || [])) if (d.name && !d.spare && (doorMaze(d) || !got.has(FurniParts.mazeName(d.name)))) {
                 /* renamed, or an event now: it still opens */
-                const known = m => { if (m && roomFloors === got) got.set(FurniParts.mazeName(d.name), RoomView.roomFor(root, m).room.floor); }, m = RoomView.mazeFor(list, d.name);
-                if (m) known(m); else RoomView.eventFor(d.name).then(known);
+                const known = m => { if (m && roomFloors === got) got.set(FurniParts.mazeName(d.name), RoomView.roomFor(root, m).room.floor); }, m = RoomView.mazeFor(list, d.name, doorMaze(d));
+                if (m) known(m); else { doorUnsure.add(d); RoomView.eventFor(d.name, doorMaze(d)).then(e => { known(e); if (e !== undefined) doorUnsure.delete(d); }); }
             }
             doorFrames.clear(); paint(); }).catch(failed);      // root: the rooms' layouts are kept there, not on the gallery's map (15 Nov scan, editor 15)
     }
@@ -4016,11 +4047,11 @@ async function enterDoor(low, d) {
     /* a door with d.to (staff corridor, passage, the Lounge) needs no maze: it opens at once, not after up to 8 s of archive (29 Nov scan, rooms approval 6) */
     const slow = d.to ? 0 : setTimeout(() => { if (walker === me && me.busy && !roomSession) flash("Fetching the archive..."); }, 1500);
     let list = []; try { await RoomView.load(); if (!d.to) list = await RoomView.mazes(); } catch (e) { list = []; } finally { clearTimeout(slow); const t = $("toast"); if (t && t.textContent === "Fetching the archive...") t.classList.remove("show"); }
-    let maze = d.to ? null : RoomView.mazeFor(list, d.name); const target = d.to ? doorTarget(d) : null;
-    if (!maze && !target && !d.to && list.length) maze = await RoomView.eventFor(d.name);      // made an event since
+    let maze = d.to ? null : RoomView.mazeFor(list, d.name, doorMaze(d)), unread = !!list.failed; const target = d.to ? doorTarget(d) : null;
+    if (!maze && !target && !d.to && list.length) { maze = await RoomView.eventFor(d.name, doorMaze(d)); unread = maze === undefined; }      // made an event since
     if (walker !== me) return;
     const backOut = () => { const f = doorFront(d), free = q => !(low.props || []).some(p => Parts.tiles(p).some(t => t[0] === q[0] && t[1] === q[1])), t = f.find(q => free(q) && (d.axis === "x" ? q[0] === me.x : q[1] === me.y)) || f.find(free) || f[0]; me.l = low; me.x = t[0]; me.y = t[1]; me.z = tileZ(low, t[0], t[1]); me.st = null; me.dir = d.axis === "x" ? 4 : 2; me.busy = false; };
-    if (!maze && !target) { flash(d.to ? "This door doesn't lead anywhere just now." : list.failed ? "Couldn't reach the archive. Try the door again." : "This door's maze isn't in the archive."); backOut(); setDoor(d, false); paint(); return; }
+    if (!maze && !target) { flash(d.to ? "This door doesn't lead anywhere just now." : unread ? "Couldn't reach the archive. Try the door again." : "This door's maze isn't in the archive."); backOut(); setDoor(d, false); paint(); return; }
     const { room, facts } = target || RoomView.roomFor(root, maze), stage = $("stage");      // root holds the rooms' layouts, on either map
     const dissolve = from => { const shot = document.createElement("canvas"); shot.width = from.width; shot.height = from.height; shot.getContext("2d").drawImage(from, 0, 0); shot.style.cssText = "position:absolute;left:0;top:0;z-index:24;pointer-events:none;transition:opacity .7s ease;opacity:1;width:" + from.clientWidth + "px;height:" + from.clientHeight + "px"; stage.appendChild(shot); return () => { shot.getBoundingClientRect(); shot.style.opacity = 0; setTimeout(() => shot.remove(), 750); }; };
     const go = dissolve(canvas);
@@ -5184,6 +5215,7 @@ function buildUI() {
         root = JSON.parse(text); migrateHeights(root); fixRoot(); if (!mapOf(mapNow)) mapNow = "hallway"; map = mapOf(mapNow); stairMemo = null; roomFloors = null; doorFrames.clear(); syncPlace(); syncLight();
         level = map.levels.find(l => l.k === 0) || map.levels[0];
         forgetDraft(); dirty = false; $("dirty").hidden = true; $("revert").hidden = true; setSaveState("ok", "Back to the last save");
+        followRenames();
         select(null); cellSets = new Map(); buildLevels(); showMapInfo(); runChecks(); syncButtons(); requestArt(true); paint();
     });
     /* the lists give the keys back after a pick, as the Map list does, so letters go to the tools again (15 Nov scan, editor 7) */
@@ -5365,9 +5397,7 @@ const hallwayStart = (async function start() {
     $("namesInfo").textContent = `${names.length} mazes, from the ${n.from || "cached list"}. Each one belongs to its door, and moves with it.`;
     preloadAvatar();
     /* maps from before mazes belonged to doors: lock each maze to the door it's on right now */
-    /* a maze renamed since its door was given it: the door takes the new name, so its sign does too (22 Dec 2026). Saved with your next save */
-    const byId = n.byId || {}, known = new Set(names), now = d => byId[RoomView.slugOf(d.name)];
-    if (names.length && window.RoomView) for (const d of doorLevels().flatMap(l => l.doors || [])) if (d.name && !d.spare && !known.has(d.name) && now(d)) d.name = now(d);
+    mazeById = n.byId || {}; followRenames();
     const pinned = names.length ? pinAllMazes() : 0;
     if (names.length) for (const l of map.levels) for (const d of (l.doors || [])) if (!d.name && !d.spare) d.spare = true;
     if (pinned) { if (dirty) { rememberDraft(); } else { await save(); flash(`${pinned} mazes are now locked to their doors.`); } }

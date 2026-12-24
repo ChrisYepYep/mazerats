@@ -21,7 +21,7 @@ const store = {
     retired_addresses: [{ kind: "maze", slug: "old-maze" }],
     moved_addresses: [{ kind: "maze", slug: "old-maze", toKind: "event", toId: "secret-ball" }],
     event_entries: [{ id: "e1", habboName: "Rat", eventId: "secret-ball", eventTitle: "Secret Ball", status: "pending", createdAt: soon, from: { id: "p" }, album: { token: TOKEN, count: 1 } }],
-    settings: [{ _id: "site" }]
+    settings: [{ _id: "site", recentAddedAt: "2026-12-10T00:00:00.000Z", recentAdded: { pins: [{ key: "event:secret-ball", at: "2026-12-10T00:00:00.000Z" }, { key: "maze:a-maze", at: "2026-12-10T00:00:00.000Z" }], hidden: ["event:secret-ball", "event:open-day"], shown: ["event:secret-ball", "guide:g1"] } }]
 };
 const at = (d, k) => k.split(".").reduce((o, p) => o == null ? undefined : o[p], d);
 const has = (d, k) => at(d, k) === undefined ? null : at(d, k);
@@ -41,7 +41,9 @@ const matches = (d, q) => Object.entries(q || {}).every(([k, v]) => {
 });
 const shaped = (d, o) => { const p = o && o.projection; if (!d || !p) return clone(d); const c = clone(d); if (Object.values(p).some(v => v === 1)) return Object.fromEntries(Object.entries(c).filter(([k]) => p[k] === 1)); Object.keys(p).forEach(k => delete c[k]); return c; };
 const apply = (d, u) => { Object.assign(d, clone(u.$set || {})); Object.keys(u.$unset || {}).forEach(k => delete d[k]); };
+let broken = false;                                                          // the events can't be read
 const coll = name => {
+    if (broken && name === "events") throw new Error("events down");
     const rows = store[name] = store[name] || [];
     return {
         find(q, o) { const c = { toArray: async () => rows.filter(d => matches(d, q)).map(d => shaped(d, o)), sort: () => c, limit: () => c, project: () => c }; return c; },
@@ -79,7 +81,7 @@ const named = t => /secret-ball|Secret Ball/i.test(t);
 
 
     const everywhere = async (there, when) => {
-        for (const name of ["events", "guides", "articles", "sitemap", "whats-new", "contributors", "dead-ends"]) {
+        for (const name of ["events", "guides", "articles", "sitemap", "whats-new", "contributors", "dead-ends", "settings"]) {
             const r = await ask(name, "GET");
             assert.strictEqual(r.status, 200, name);
             assert.strictEqual(named(r.text), there, `${name}, ${when}`);
@@ -100,6 +102,7 @@ const named = t => /secret-ball|Secret Ball/i.test(t);
     await everywhere(true, "as it was");
 
     const before = clone(store.events[0]);
+    const recent = clone(store.settings[0].recentAdded);
     let r = await put({ eventHidden: "secret-ball", hidden: true });
     assert.deepStrictEqual(JSON.parse(r.text), { id: "secret-ball", hidden: true });
     assert.deepStrictEqual(store.events[0], { ...before, hidden: true }, "nothing else on it moves");
@@ -111,6 +114,21 @@ const named = t => /secret-ball|Secret Ball/i.test(t);
     assert.match((await ask("whats-new", "GET")).text, /open-day/);
     assert.match((await ask("contributors", "GET")).text, /open-day/);
     assert.match((await ask("dead-ends", "GET")).text, /a-maze/);
+    /* Recently added's lists (24 Dec 2026): a visitor's without it and with no stamp to save over, the Warren's whole. The
+       Warren's answer is kept a moment for the next visitor, who still gets the short ones; events unreadable, no event is named. */
+    const lists = async token => { const s = JSON.parse((await ask("settings", "GET", { token })).text); return [s.recentAdded.pins.map(p => p.key), s.recentAdded.hidden, s.recentAdded.shown, s.recentAddedAt]; };
+    const short = [["maze:a-maze"], ["event:open-day"], ["guide:g1"], ""], full = [["event:secret-ball", "maze:a-maze"], recent.hidden, recent.shown, "2026-12-10T00:00:00.000Z"];
+    assert.deepStrictEqual(await lists(""), short, "a visitor's Recently added");
+    for (const who of ["admin", "viewer"]) assert.deepStrictEqual(await lists(who), full, "the Warren's: " + who);
+    const same = async token => JSON.parse((await fn("settings").handler({ httpMethod: "GET", headers: { "x-admin-token": token }, queryStringParameters: {} })).body).recentAdded.pins.length;
+    assert.deepStrictEqual([await same(""), await same("admin"), await same("")], [1, 2, 1], "from the kept copy");
+    r = await ask("settings", "PUT", { token: "admin", body: { recentAdded: { pins: [], hidden: [] }, recentAddedBase: "" } });
+    assert.strictEqual(r.status, 409, "the short lists can't be saved over the whole ones");
+    assert.deepStrictEqual(JSON.parse(r.text).recentAdded.pins.length, 2, "and the whole ones come back");
+    assert.deepStrictEqual(store.settings[0].recentAdded, recent);
+    broken = true;
+    assert.deepStrictEqual(await lists(""), [["maze:a-maze"], [], ["guide:g1"], ""], "events unreadable");
+    broken = false;
     const forward = await ask("share", "GET", { at: "/maze/old-maze", qs: { slug: "old-maze", kind: "maze" } });
     assert.strictEqual(forward.status, 404, "a converted maze's old address is not gone for good");
 

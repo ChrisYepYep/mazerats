@@ -78,7 +78,7 @@
         reason.hidden = !why;
         reason.textContent = why;
         document.title = `${a.name}'s submission | Maze Rats`;
-        facts.textContent = [a.event, `${a.count} picture${a.count === 1 ? "" : "s"}`, `Sent ${day(a.createdAt)}`].filter(Boolean).join(" · ");
+        facts.textContent = [a.event, `${a.count} picture${a.count === 1 ? "" : "s"}`, `Sent ${day(a.sentAt || a.createdAt)}`].filter(Boolean).join(" · ");
         until.textContent = `This submission will be deleted on ${day(a.deletesAt)}. Save anything you'd like to keep before then.`;
         until.hidden = copyBtn.hidden = false;
         tiles();

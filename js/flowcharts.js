@@ -1313,11 +1313,21 @@ async function deleteMap() {
     clearTimeout(saveT);
     await saved();
     if (id !== mapId) return;
+    /* Edits not saved yet are still not saved if the delete is refused (24 Dec
+       2026, the bug scan): they were forgotten, and never went. */
+    const unsaved = dirty;
     dirty = false;
     if (maps[id] && maps[id].rev) {
       try { await call("DELETE", "?id=" + encodeURIComponent(id)); }
-      catch (e) { if (e.status !== 404) { lockOutOn(e); setSaved(e.message || "Couldn't delete it"); return; } }
+      catch (e) {
+        if (e.status !== 404) {
+          lockOutOn(e); setSaved(e.message || "Couldn't delete it");
+          if (unsaved || dirty) { dirty = true; clearTimeout(saveT); if (!refused) saveT = setTimeout(flush, 3000); }
+          return;
+        }
+      }
     }
+    clearTimeout(saveT); dirty = false;
     delete maps[id]; map = null; mapId = null;
     render();
     const next = Object.keys(maps)[0];

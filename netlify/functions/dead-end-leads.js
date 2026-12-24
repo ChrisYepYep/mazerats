@@ -748,7 +748,21 @@ async function handleReview(event, db) {
 
     const reviewer = usernameFromToken(event);
     const out = { id, status };
-    const reviewed = { status, reviewNote: note, reviewedBy: reviewer, reviewedAt: new Date() };
+    // A review that sends no note (Reopen) leaves the one there (24 Dec 2026, the bug scan).
+    const reviewed = { status, ...(typeof body.note === "string" ? { reviewNote: note } : {}), reviewedBy: reviewer, reviewedAt: new Date() };
+
+    /* THE STATUS THE PAGE SHOWED (24 Dec 2026, the bug scan). Rejecting from an
+       old list a lead somebody else had just accepted deleted its screenshots
+       under a credit that stayed. `seen` is that status; a lead that has moved
+       on since is refused with a 409. Accepting one already accepted stays
+       allowed: that finishes a half-done accept (see below). A page running an
+       older script sends none. */
+    const seen = text(body.seen);
+    const moved = now => json(409, {
+        error: `Someone else has already ${now === "accepted" ? "accepted" : now === "rejected" ? "rejected" : "reopened"} this lead.`,
+        moved: true, status: now
+    });
+    if (seen && lead.status !== seen && !(status === "accepted" && lead.status === "accepted")) return moved(lead.status);
 
     if (status === "accepted") {
         /* ACCEPTING HAPPENS ONCE, and the status flips BEFORE anything else.
@@ -1008,6 +1022,14 @@ async function handleReview(event, db) {
         return json(200, out);
     }
 
+    /* The status first, and only from the one seen, so nothing is deleted off
+       a lead an accept has taken in the meantime. */
+    const took = await leads.updateOne(seen ? { id, status: seen } : { id }, { $set: reviewed });
+    if (seen && !took.matchedCount) {
+        const now = await leads.findOne({ id });
+        return now ? moved(now.status) : json(404, { error: "No such lead" });
+    }
+
     // Rejecting throws the screenshots away; the words stay for the record.
     if (status === "rejected" && lead.images && lead.images.length) {
         await deleteImages(db, lead.images.map(i => i.key));
@@ -1019,12 +1041,11 @@ async function handleReview(event, db) {
        item by item, keys whose files had just been deleted — broken
        pictures in the review history, and names a later accept would try
        to copy. */
-    await leads.updateOne({ id }, {
+    if (status === "rejected") await leads.updateOne({ id }, {
         $set: {
-            ...reviewed,
-            ...(status === "rejected" ? { images: [] } : {}),
+            images: [],
             // $[] refuses a document with no `items` at all, hence the guard.
-            ...(status === "rejected" && Array.isArray(lead.items) ? { "items.$[].images": [] } : {})
+            ...(Array.isArray(lead.items) ? { "items.$[].images": [] } : {})
         }
     });
     return json(200, out);

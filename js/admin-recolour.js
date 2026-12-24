@@ -971,12 +971,19 @@ window.AdminRecolour = (function () {
     /* What a successful save or create hands back becomes what is loaded:
        the "Editing:" line names it, the loader selects it, and the next
        Save is a PUT carrying ITS updatedAt for the stale-write check. */
-    function adopt(doc) {
+    /* `sent` is what the save carried (24 Dec 2026, the bug scan): colours and
+       the name stay live while it is out, and what was changed meanwhile was
+       counted as saved. It is kept, and still unsaved. */
+    const asSent = () => ({ name: state.name, palette: JSON.stringify(state.palette) });
+    const SINCE = " Not what you changed since: press Save again for that.";
+    function adopt(doc, sent) {
+        const newName = state.name !== sent.name;
         state.current = doc.id;
-        state.name = doc.name;
+        if (!newName) state.name = doc.name;
         state.origin = { kind: "saved", id: doc.id };
         state.loadedAt = doc.updatedAt || doc.at || null;
-        state.dirty = false;
+        state.dirty = newName || JSON.stringify(state.palette) !== sent.palette;
+        return state.dirty;
     }
 
     /* A saved palette that came from somewhere records it in basedOn — a
@@ -996,15 +1003,16 @@ window.AdminRecolour = (function () {
             const body = { name, palette: state.palette, baseTheme: baseThemeNow() };
             const from = basedOnOf();
             if (from) body.basedOn = from;
+            const sent = asSent();
             const made = await api("POST", body);
-            adopt(made);
+            const since = adopt(made, sent);
             // The list is only for the loader; a failed re-read must not
             // turn a save that happened into a red "failed".
             let fresh = true;
             try { await refresh(); } catch (e) { fresh = false; /* keeps the old list */ }
             announce(null, fresh);
             render();
-            say((how || "Saved") + ' "' + made.name + '". Editing it now.', "good");
+            say((how || "Saved") + ' "' + made.name + '".' + (since ? SINCE : " Editing it now."), since ? "bad" : "good");
         } catch (e) {
             if (e.status === 409) say(e.message + " Pick another name, or load that one to edit it.", "bad");
             else failed(e);
@@ -1063,13 +1071,14 @@ window.AdminRecolour = (function () {
             // made over another (the "Editing:" line warns when they differ).
             const payload = { id: state.current, name, palette: state.palette, baseTheme: baseThemeNow() };
             if (state.loadedAt) payload.expectUpdatedAt = state.loadedAt;
+            const sent = asSent();
             const saved = await api("PUT", payload);
-            adopt(saved);
+            const since = adopt(saved, sent);
             let fresh = true;
             try { await refresh(); } catch (e) { fresh = false; /* keeps the old list */ }
             announce(null, fresh);
             render();
-            say('Saved "' + saved.name + '".', "good");
+            say('Saved "' + saved.name + '".' + (since ? SINCE : ""), since ? "bad" : "good");
         } catch (e) { failed(e); }
     }
 
@@ -1700,6 +1709,8 @@ window.AdminRecolour = (function () {
             if (!f) return;
             const rd = new FileReader();
             rd.onload = async () => {
+                // Not while a save is out (24 Dec 2026, the bug scan), as loadChoice: its answer would take these colours for its own.
+                if (writing) { say("Wait for the save to finish, then import it.", "bad"); return; }
                 /* Asked first, as Load asks (18 Nov 2026, the scan): an import
                    replaced unsaved edits without a word. */
                 if (state.dirty && !await ask("Discard your unsaved changes to " + esc(describe()) + " and import this file instead? Anything you have added or edited since opening it will be lost.", { danger: true })) { render(); return; }

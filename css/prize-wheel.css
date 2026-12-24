@@ -586,7 +586,10 @@ html.pw-open, html.pw-open body { overflow: hidden; }
     box-shadow: 0 0 0 2px #0b0704, 8px 8px 0 rgba(0, 0, 0, .5);
 }
 .pw-confirm-card p { margin: 0 0 20px; font: 400 15px/1.5 'Roboto', sans-serif; color: #e6d9be; }
-.pw-confirm-row { display: flex; justify-content: flex-end; gap: 10px; }
+.pw-confirm-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.pw-confirm-row [hidden] { display: none; }
+/* Room for three answers in a row (the winner nobody saved). */
+.pw-confirm-card:has(.pw-btn:nth-child(2):not([hidden])) { width: min(620px, 92vw); }
 
 @media (prefers-reduced-motion: reduce) {
     .pw-spinning .pw-beams { animation: none; }

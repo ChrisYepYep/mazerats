@@ -1271,6 +1271,9 @@
             /* A phone's address bar showing or hiding on scroll changes only the
                height: the snow already falling carries on rather than starting over. */
             const wider = viewW() !== W;
+            /* A page laid out at no size (a hidden pane or frame) keeps the snow
+               it had: a canvas can't be drawn at nothing (24 Dec 2026, the bug scan). */
+            if (!viewW() || !innerHeight) return;
             W = cv.width = viewW(); H = cv.height = innerHeight;
             /* No more than 500 gentle flakes (1 Dec 2026, the owner's, from the bug scan): by area alone a 4K window had 1,185, and ten
                times that in its pool. A big screen now has the snow a 1920x1080 one has. */
@@ -1377,6 +1380,8 @@
                window, and no event after), and the snow then fell out of
                sight, far below the window's foot. Two numbers, every frame. */
             if (W !== viewW() || H !== innerHeight) resize();
+            // No size to draw at yet: every frame looks again, so it starts by itself once there is one.
+            if (!viewW() || !innerHeight) { last = now; return; }
             // No more than 60 a second (1 Dec 2026, the bug scan): it is time-based, so a 144Hz screen only paid 2.4 times as much for the same snow.
             if (now - last < 15) return;
             const began = performance.now();

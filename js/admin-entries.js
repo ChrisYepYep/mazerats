@@ -344,9 +344,22 @@
         pickedGone = now ? `${was.habboName || "That entry"} is ${(STATUS_WORD[st] || "New").toLowerCase()} now, so it has left this list.` : `${was.habboName || "That entry"} has been deleted.`;
         return list;
     }
+    /* WHEN AN ENTRY WAS SENT: when Send was pressed, by the server's clock (24
+       Dec 2026, the owner's), else when it arrived: a single picture's, or an
+       old one's. sentAt in event-entries.js is the same rule, and orders the
+       list. When the last picture arrived is said beside it. */
+    const sentAt = e => (e && e.startedAt && Date.parse(e.startedAt) ? e.startedAt : e && e.createdAt);
+    const arrivedLater = e => Date.parse(e.createdAt) - Date.parse(sentAt(e)) >= 1000;
+    // The time alone when it was the same day.
+    function arrivedText(e) {
+        const at = whenExact(e.createdAt);
+        const sameDay = new Date(e.createdAt).toISOString().slice(0, 10) === new Date(sentAt(e)).toISOString().slice(0, 10);
+        return sameDay ? at.replace(/^\S+ \S+ \S+ /, "") : at;
+    }
+
     // Where it belongs: ahead of this page, or after it.
     function place(list, entry) {
-        const at = e => Date.parse(e.createdAt) || 0;
+        const at = e => Date.parse(sentAt(e)) || 0;
         const before = list.length && (sort === "old" ? at(entry) < at(list[0]) : at(entry) > at(list[0]));
         return before ? [entry].concat(list) : list.concat(entry);
     }
@@ -868,9 +881,9 @@
         const bits = [];
         if (!eventFilter) bits.push(entry.eventId ? eventTitle(entry.eventId, entry.eventTitle) : "No event");
         if (liveAlbum(entry)) bits.push(`${n} picture${n === 1 ? "" : "s"}`);
-        bits.push(whenShort(entry.createdAt));
+        bits.push(whenShort(sentAt(entry)));
         sub.textContent = bits.join(" · ");
-        sub.title = whenTitle(entry.createdAt);
+        sub.title = whenTitle(sentAt(entry)) + (arrivedLater(entry) ? `. All in ${arrivedText(entry)}` : "");
         info.appendChild(sub);
         b.appendChild(info);
 
@@ -1010,18 +1023,11 @@
         const sent = document.createElement("p");
         sent.className = "ee-pv-when";
         const t = document.createElement("time");
-        t.dateTime = entry.createdAt || "";
-        t.title = whenTitle(entry.createdAt);
-        t.textContent = whenExact(entry.createdAt);
+        t.dateTime = sentAt(entry) || "";
+        t.title = whenTitle(sentAt(entry));
+        t.textContent = whenExact(sentAt(entry));
         sent.append("Sent ", t);
-        /* A submission of many pictures is in when the last arrives; when
-           they pressed Send is said too (16 Dec 2026). The date as well when
-           it was another day (16 Dec 2026, the bug scan). */
-        if (entry.startedAt && Date.parse(entry.startedAt) && Math.abs(Date.parse(entry.createdAt) - Date.parse(entry.startedAt)) >= 1000) {
-            const a = whenExact(entry.startedAt);
-            const sameDay = new Date(entry.startedAt).toISOString().slice(0, 10) === new Date(entry.createdAt).toISOString().slice(0, 10);
-            sent.append(` · started sending ${sameDay ? a.replace(/^\S+ \S+ \S+ /, "") : a}`);
-        }
+        if (arrivedLater(entry)) sent.append(` · all in ${arrivedText(entry)}`);
         sent.append(` · ${entry.eventId ? eventTitle(entry.eventId, entry.eventTitle) : "No event"}`);
         titles.appendChild(sent);
         head.appendChild(titles);

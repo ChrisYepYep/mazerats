@@ -72,7 +72,8 @@
     const kindOf = spot => kindAt(spot.l, spot.x, spot.y) || (nearSteps(spot) ? "steps" : null);
     /* how much of a thing shows at a spot, with whatever stands in front of it cut away: null until the pictures are in */
     const vis = document.createElement("canvas"); vis.width = 33; vis.height = 56; const vg = vis.getContext("2d", { willReadFrequently: true });
-    function showsAt(spot, thing) { const im = thingImg(thing.f); if (!im.complete || !im.naturalWidth) return null; const z = LIVE.nodeZ(spot.l, spot.x, spot.y) || 0, p = LIVE.mapPoint(spot.x + .5, spot.y + .5, z), x0 = Math.round(p[0]) - 16, y0 = Math.round(p[1]) - 50, count = () => { const d = vg.getImageData(0, 0, 33, 56).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 127) n++; return n; };
+    /* xmas: with Christmas on or off, whichever is showing now (24 Dec 2026, the bug scan: a tree covered a whole place, measured without it) */
+    function showsAt(spot, thing, xmas) { if (xmas !== undefined && !!window.hallwayXmas !== !!xmas) { const was = window.hallwayXmas; window.hallwayXmas = !!xmas; try { return showsAt(spot, thing); } finally { window.hallwayXmas = was; } } const im = thingImg(thing.f); if (!im.complete || !im.naturalWidth) return null; const z = LIVE.nodeZ(spot.l, spot.x, spot.y) || 0, p = LIVE.mapPoint(spot.x + .5, spot.y + .5, z), x0 = Math.round(p[0]) - 16, y0 = Math.round(p[1]) - 50, count = () => { const d = vg.getImageData(0, 0, 33, 56).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 127) n++; return n; };
         vg.clearRect(0, 0, 33, 56); vg.drawImage(im, 16 - (im.naturalWidth >> 1), 50 - im.naturalHeight + 3); const all = count(); if (!all) return null; LIVE.as({ x: spot.x, y: spot.y, z, l: spot.l, dir: 2, frame: 0, st: null, under: underFurni(spot) }, () => LIVE.cutInFront(vg, x0, y0)); return count() / all; }
     const shuffled = list => { const o = [...list]; for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
     /* per tab (10 Nov scan, server finding 13): a second Hallway tab read it and cancelled the first tab's search */
@@ -244,6 +245,7 @@
     const standingAt = d => { const w = LIVE.walker; return !!w && !w.walking && d.fronts.some(t => t[0] === Math.round(w.x) && t[1] === Math.round(w.y)) && w.l === d.l; };
     /* handing it in: the bell, the book, the points banked */
     /* the desk shut (15 Nov 2026, the owner's words): once per visit to the desk, or again when it's clicked */
+    const SEARCH_KEPT_MS = 2 * 86400e3;
     const HANDIN_MIN_MS = 60e3;     // one minute since 1 Dec 2026 (was two), the owner's
     let shutNote = null, shutShown = false, handing = false, deskDown = false;
     function deskClosed(wait) {
@@ -400,6 +402,9 @@
         /* after the server's 20 seconds' grace too, as it does (scan 18 Nov evening: "Time's up" at 15:00 while it still held the search open, so
            asking hustle in that gap gave back the same search and a second miss) */
         if (t && !carrying && t.t0 && Date.now() - t.t0 > LIMIT_MS + GRACE_MS) { const name = the(t.thing), p = prog(), st = p && p.get(), lost = (st && st.lost) || {}, first = !missCounted(t.t0); if (p && first) p.save({ lost: { ...lost, day: lost.day || today(), shelf: lost.shelf || [], missed: (lost.missed || 0) + 1 } }); round = null; saveRound(); tellTabs("missed", t.t0); if (first) window.hwTrack("hallway_lost_missed"); LIVE.wake(); flash("Time's up", "Too slow: " + name + " went missing for good. Ask hustle for another."); }
+        /* carried past the days the desk keeps a search (hallway-lost.js OPEN_TTL_DAYS): it's forgotten there, so it couldn't go on the shelf as
+           the clock promised (24 Dec 2026). Let go, and said, once you've walked in */
+        if (carrying && carryLeft() !== null && Date.now() - carryMeta.t0 > SEARCH_KEPT_MS) { if (window.hallwayArrivalGate && window.hallwayArrivalGate.held) return; const name = the(carrying); carryPts = 0; carryMeta = null; setCarry(null); saveCarryPts(); tellTabs("here"); flash("That search is over", cap(name) + " was too late to hand in, so it's gone. Ask hustle for another."); }
         const now = round, waiting = !!now && !carrying && now.t0 > Date.now(), show = !!(now || carrying) && !waiting && !document.body.classList.contains("hw-screensaver");
         /* a new search's clock starts 3 seconds after hustle names the thing (the server's START_WAIT_MS): the timer comes in then (30 Nov 2026, his) */
         if (waiting) { clearTimeout(tick.wait); tick.wait = setTimeout(tick, now.t0 - Date.now() + 30); }

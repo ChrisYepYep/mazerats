@@ -8,7 +8,13 @@
    a phone can hold.
 
    A send that fails part way keeps its draft, so Send again carries on with
-   the pictures that hadn't gone. Any change to the form starts a new one. */
+   the pictures that hadn't gone. Any change to the form starts a new one.
+
+   WHEN IT WAS SENT is the server's clock as `start` reached it (24 Dec 2026,
+   the owner's: the fastest go by when Send was pressed), so `start` goes out
+   first, before any picture is read. Send again keeps that time: the draft,
+   or the press's `ref` if even the answer to `start` was lost. A change to
+   the pictures or the name drops both, and is a new press. */
 (function () {
     "use strict";
     const box = document.getElementById("console-entry-album");
@@ -31,6 +37,8 @@
     let max = 0;
     let pictures = [];              // [{ file, small: Promise<{ blob, url }>, tile }]
     let draft = null;               // { name, id, secret, sent: Set }
+    let press = null;               // { name, ref, at }: Send pressed, `start` not answered yet
+    const anew = () => { draft = null; press = null; };
     let sending = false, closed = false;
     // The server's two hours for a draft (event-albums.js DRAFT_MS), a little short.
     const DRAFT_MS = 115 * 60 * 1000;
@@ -70,24 +78,29 @@
     let queue = Promise.resolve();
     function add(files) {
         const had = new Set(pictures.map(p => [p.file.name, p.file.size, p.file.lastModified].join("|")));
-        let wrong = 0, empty = 0, over = 0;
+        const before = pictures.length;
+        let wrong = 0, empty = 0, over = 0, again = 0;
         for (const file of files) {
             if (file.type ? !TYPES.includes(file.type) : !EXTENSION.test(file.name || "")) { wrong++; continue; }
             if (!file.size) { empty++; continue; }
-            if (had.has([file.name, file.size, file.lastModified].join("|"))) continue;
+            const key = [file.name, file.size, file.lastModified].join("|");
+            if (had.has(key)) { again++; continue; }
             if (pictures.length >= max) { over++; continue; }
             // One at a time, in the order they were chosen.
             const small = queue = queue.catch(() => {}).then(() => makeSmall(file));
             const p = { file, small, tile: tileFor(file) };
             small.then(s => { p.tile.querySelector("img").src = s.url; }, () => { p.bad = true; p.tile.classList.add("is-bad"); p.tile.title = "This one couldn't be read"; });
             pictures.push(p);
+            had.add(key);
             grid.appendChild(p.tile);
         }
-        draft = null;
+        // Nothing new taken: the one on its way is still the same.
+        if (pictures.length > before) anew();
         paint();
         changed(over ? `You can send up to ${max} pictures, so ${over === 1 ? "the last one was" : `the last ${over} were`} left out.`
             : wrong ? "Pictures only: PNG or JPG. Anything else was left out."
-            : empty ? "An empty file was left out." : "");
+            : empty ? "An empty file was left out."
+            : again ? (again === 1 ? "That picture is already in." : `${again} of those pictures are already in.`) : "");
     }
 
     function tileFor(file) {
@@ -106,7 +119,7 @@
             const [gone] = pictures.splice(at, 1);
             gone.small.then(s => URL.revokeObjectURL(s.url), () => {});
             li.remove();
-            draft = null;
+            anew();
             paint();
             changed("");
             const next = pictures[Math.min(at, pictures.length - 1)];
@@ -123,7 +136,7 @@
         input.disabled = closed || sending || full;
         /* Closed with a part-sent submission held (18 Dec 2026, the bug scan):
            any change would end it, and a new one couldn't be started. */
-        const keep = closed && !!draft;
+        const keep = closed && !!(draft || press);
         grid.querySelectorAll(".ca-remove").forEach(x => { x.disabled = keep; });
         grid.hidden = !pictures.length;
     }
@@ -138,7 +151,7 @@
         pictures.forEach(p => p.small.then(s => URL.revokeObjectURL(s.url), () => {}));
         pictures = [];
         grid.textContent = "";
-        draft = null;
+        anew();
         paint();
     }
 
@@ -214,7 +227,7 @@
                     return await sendOnce(habboName, website, read, say);
                 } catch (e) {
                     // Refused for good: there is nothing left to finish.
-                    if (final(e)) draft = null;
+                    if (final(e)) anew();
                     // The draft has been swept away (a send left for hours): from the start, once.
                     if (!(e && e.data && e.data.restart) || round > 1) throw e;
                 }
@@ -238,12 +251,16 @@
         return !data.nickRequired && !Array.isArray(data.missing);
     }
 
+    const newRef = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+
     async function sendOnce(habboName, website, read, say) {
         const all = pictures.slice();
         if (!draft || draft.name !== habboName) {
             draft = null;
-            const made = await post({ op: "start", habboName, count: all.length, website });
+            if (!press || press.name !== habboName || Date.now() - press.at >= DRAFT_MS) press = { name: habboName, ref: newRef(), at: Date.now() };
+            const made = await postAgain({ op: "start", habboName, count: all.length, website, ref: press.ref });
             draft = { name: habboName, id: made.id, secret: made.secret, sent: new Set(), at: Date.now() };
+            press = null;
         }
         const mine = draft;
         const tell = () => say(`Sending picture ${Math.min(all.length, mine.sent.size + 1)} of ${all.length}…`);
@@ -368,7 +385,7 @@
             name.textContent = a.event || "Your submission";
             const what = document.createElement("p");
             what.className = "console-note ca-mine-what";
-            what.textContent = `${plural(a.count)}, sent ${day(a.createdAt)}.${a.deletesAt ? ` Kept until ${day(a.deletesAt)}.` : ""}`;
+            what.textContent = `${plural(a.count)}, sent ${day(a.sentAt || a.createdAt)}.${a.deletesAt ? ` Kept until ${day(a.deletesAt)}.` : ""}`;
             li.append(name, what, linkBox(a.token));
             list.appendChild(li);
         });
@@ -390,7 +407,7 @@
         problem() {
             if (!pictures.length) return "Choose some pictures of your entry.";
             // One already on its way is still taken, however many it has.
-            const over = draft ? 0 : pictures.length - max;
+            const over = draft || press ? 0 : pictures.length - max;
             if (over > 0) return `You can send up to ${max} pictures. Remove ${over} and send again.`;
             const bad = pictures.findIndex(p => p.bad);
             return bad < 0 ? "" : `Picture ${bad + 1} (${pictures[bad].file.name}) couldn't be read. Remove it and send again.`;
@@ -399,7 +416,7 @@
         /* Whether Send again would carry on with a submission already started
            under this name (18 Dec 2026, the bug scan): the server takes the
            rest of it even once the event has closed. */
-        held(name) { return !!draft && draft.name === name && Date.now() - draft.at < DRAFT_MS; },
+        held(name) { const on = draft || press; return !!on && on.name === name && Date.now() - on.at < DRAFT_MS; },
         // How many are picked (the Sign in warning, js/console.js).
         count() { return pictures.length; },
         /* A single-picture entry's little copy (16 Dec 2026, the bug scan),

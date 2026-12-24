@@ -163,6 +163,12 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     r = await call("POST", { act: "start" }, { origin: "https://evil.test" }); assert.equal(r.status, 403, "other sites refused");
     r = await call("POST", { act: "nonsense" }); assert.equal(r.status, 400);
     /* (10 Nov scan, server finding 7) closed: no searches */
+    /* (24 Dec 2026) with the Hallway's Christmas on, the places a tree, presents or tinsel cover aren't dealt; off, they are; and never nothing at all */
+    { const U = fn._for.uncovered, at = (level, x, y) => ({ level, x, y, skip: [] }), list = [at("F1", 19, 27), at("F2", 176, -19), at("F3", 133, -31), at("F3", 19, 27), at("G", 5, 6)];
+      assert.equal(U(list, false).length, 5, "Christmas off: every place"); assert.deepStrictEqual(U(list, true).map(s => s.level + s.x), ["F319", "G5"], "on: the covered ones are left out, by floor too");
+      assert.equal(U(list.slice(0, 1), true).length, 1, "a covered place rather than none");
+      const O = require("../netlify/functions/_hallway-open"), db = { collection: () => ({ findOne: async () => store.settings[0] }) };
+      O._reset(); assert.equal(await O.hallwayXmas(db), false, "off unless it's switched on"); store.settings[0].hallwayXmas = true; O._reset(); assert.equal(await O.hallwayXmas(db), true); delete store.settings[0].hallwayXmas; O._reset(); }
     { store.settings[0].hallwayState = "maintenance"; require("../netlify/functions/_hallway-open")._reset(); const r2 = await call("POST", { act: "start" }); assert.equal(r2.status, 403, "closed: refused"); store.settings[0].hallwayState = "live"; require("../netlify/functions/_hallway-open")._reset(); }
     /* (29 Nov launch scan, his approvals) */
     { const prog = id => store.hallway_progress.find(x => x.playerId === id), seenOf = id => store.hallway_lost_seen.find(x => x.playerId === id);

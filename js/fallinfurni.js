@@ -2026,12 +2026,14 @@
                Tab back to the form. It goes to Play, or the name box while
                Play can't be pressed. Not in the editor, whose own panel
                keeps it. */
-            if (!Editor) {
-                const play = document.getElementById("ff-title-play");
-                const to = play && !play.disabled ? play : document.getElementById("ff-name");
-                if (to) to.focus({ preventScroll: true });
-            }
+            focusTitle();
         }
+    }
+    function focusTitle() {
+        if (Editor) return;
+        const play = document.getElementById("ff-title-play");
+        const to = play && !play.disabled ? play : document.getElementById("ff-name");
+        if (to) to.focus({ preventScroll: true });
     }
 
     /* ESCAPE OVER A ROUND'S RESULT IN A RUN DOES NOTHING (30 Oct 2026, the
@@ -8815,7 +8817,11 @@
         document.getElementById("ff-stop").addEventListener("click", stopRound);
 
         document.getElementById("ff-round-go").addEventListener("click", nextRound);
-        document.getElementById("ff-runend-close").addEventListener("click", hideRunEnd);
+        document.getElementById("ff-runend-close").addEventListener("click", () => {
+            hideRunEnd();
+            // Its button has gone from under the focus (24 Dec 2026), as at quitRun.
+            focusTitle();
+        });
         document.getElementById("ff-runend-again").addEventListener("click", () => {
             if (playLocked()) return;
             hideRunEnd();
@@ -8842,6 +8848,7 @@
             }
             hideRoundEnd();
             stopRound();
+            focusTitle();
         });
 
         const guideBox = document.getElementById("ff-guides");

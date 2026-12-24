@@ -59,6 +59,23 @@ function coll(name) {
             };
             return api;
         },
+        // The entries list's pipeline (event-entries.js handleList), stage by stage.
+        aggregate(stages) {
+            return { async toArray() {
+                let r = clone(S());
+                for (const st of stages) {
+                    const [op, v] = Object.entries(st)[0];
+                    if (op === "$match") r = r.filter(d => matches(d, v));
+                    else if (op === "$addFields") r.forEach(d => Object.entries(v).forEach(([k, x]) => { d[k] = x.$ifNull.map(f => get(d, f.slice(1))).find(y => y !== null && y !== undefined); }));
+                    else if (op === "$sort") { const at = y => (y instanceof Date ? y.getTime() : typeof y === "string" && !isNaN(Date.parse(y)) ? Date.parse(y) : y); r.sort((a, b) => { for (const [k, dir] of Object.entries(v)) { const x = at(get(a, k)), y = at(get(b, k)); if (x !== y) return (x > y ? 1 : -1) * dir; } return 0; }); }
+                    else if (op === "$skip") r = r.slice(v);
+                    else if (op === "$limit") r = r.slice(0, v);
+                    else if (op === "$project") r.forEach(d => Object.keys(v).forEach(k => { const p = k.split("."), last = p.pop(), o = p.reduce((y, q) => (y == null ? y : y[q]), d); if (o) delete o[last]; }));
+                    else throw new Error("the stand-in has no " + op);
+                }
+                return r;
+            } };
+        },
         async findOne(q) { return clone(S().find(d => matches(d, q)) || null); },
         async countDocuments(q) { return S().filter(d => matches(d, q)).length; },
         async updateOne(f, u, o = {}) {
@@ -113,6 +130,20 @@ const row = id => store.event_entries.find(x => x.id === id);
     r = await call("GET", { status: "all" });
     assert.deepStrictEqual(r.body.counts, { new: 2, reviewed: 9, winner: 0, rejected: 1 }, "every event, when none is picked");
     console.log("counts follow the event: ok");
+
+    /* the order they were sent in, over the pages (24 Dec 2026): startedAt, or createdAt without one */
+    {
+        const at = s => new Date(Date.parse("2026-12-26T19:00:00Z") + s * 1000).toISOString();
+        // Every third was pressed at n seconds and arrived in reverse; the rest have only their arrival.
+        for (let n = 0; n < 65; n++) store.event_entries.push({ id: "o" + String(n).padStart(2, "0"), eventId: "evO", habboName: "O" + n, status: "reviewed", ...(n % 3 ? { createdAt: at(n), ...(n % 2 ? { startedAt: null } : {}) } : { startedAt: at(n), createdAt: at(1000 - n) }) });
+        const all = async sort => { const out = []; for (let page = 0; page < 3; page++) out.push(...(await call("GET", { status: "all", event: "evO", page: String(page), sort })).body.entries.map(x => x.habboName)); return out; };
+        const want = Array.from({ length: 65 }, (_, n) => "O" + n);
+        assert.deepStrictEqual(await all("old"), want, "oldest first");
+        assert.deepStrictEqual(await all(""), want.slice().reverse(), "newest first");
+        assert.deepStrictEqual((await call("GET", { names: "1", event: "evO" })).body.entrants.map(x => x.name), want, "the wheel's names, the same order");
+        store.event_entries = store.event_entries.filter(x => x.eventId !== "evO");
+        console.log("sent order: ok");
+    }
 
     /* results defaults */
     r = await call("GET", { action: "results", event: "ev1" });

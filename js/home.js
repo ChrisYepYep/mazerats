@@ -11090,15 +11090,27 @@ document.addEventListener("DOMContentLoaded", () => {
     async function putFavourite(id) {
         const patch = { profile: { favourite: id } };
         if (id) patch.walked = [id];
-        const res = await fetch("/.netlify/functions/player-data", {
-            method: "PUT",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify(patch)
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw Object.assign(new Error(String(res.status)), { status: res.status });
-        return body;
+        /* 15 seconds, as the pets' save has (24 Dec 2026, the bug scan): one
+           that hung kept favBusy set, and every Favourite button dead. */
+        const abort = typeof AbortController === "function" ? new AbortController() : null;
+        const limit = abort ? setTimeout(() => abort.abort(), 15000) : 0;
+        try {
+            const res = await fetch("/.netlify/functions/player-data", {
+                method: "PUT",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                body: JSON.stringify(patch),
+                signal: abort ? abort.signal : undefined
+            });
+            const body = await res.json().catch(e => {
+                if (abort && abort.signal.aborted) throw e;
+                return {};
+            });
+            if (!res.ok) throw Object.assign(new Error(String(res.status)), { status: res.status });
+            return body;
+        } finally {
+            clearTimeout(limit);
+        }
     }
 
     async function saveFavourite(id) {
@@ -11465,7 +11477,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 face: `<span class="profile-avatar is-blank" aria-hidden="true"></span>`,
                 who: `<p class="progress-note profile-wait">${!other.failed ? "Loading…"
                     : other.habbo ? "That Habbo can't be shown just now. Try again in a moment."
-                    : "That profile can't be shown. It may be hidden, or the player may have left."}</p>`,
+                    : other.missing ? "That profile can't be shown. It may be hidden, or the player may have left."
+                    : "That profile can't be shown just now. Try again in a moment."}</p>`,
                 body: ""
             };
         }
@@ -11786,7 +11799,8 @@ document.addEventListener("DOMContentLoaded", () => {
             renderProgress();
             readProfile(`p=${encodeURIComponent(pid)}`)
                 .then(data => { v.data = data; })
-                .catch(() => { v.failed = true; })
+                // Hidden or gone is a 404; anything else is worth another go.
+                .catch(e => { v.failed = true; v.missing = !!e && e.status === 404; })
                 .finally(() => { if (viewing === v) renderProgress(); });
         }
         const scroller = document.getElementById("profile-screen-scroll");
@@ -12447,10 +12461,10 @@ document.addEventListener("DOMContentLoaded", () => {
     window.openPuraPanic = function () {
         if (window.PuraPanic) { window.PuraPanic.open(); return; }
         if (!puraLoading) {
-            puraLoading = loadPuraScript("js/pura-engine.js?v=15")
+            puraLoading = loadPuraScript("js/pura-engine.js?v=16")
                 // The soundtrack is a nicety: a failed load plays on in silence.
                 .then(() => loadPuraScript("js/pura-music.js?v=7").catch(() => {}))
-                .then(() => loadPuraScript("js/pura-panic.js?v=58"))
+                .then(() => loadPuraScript("js/pura-panic.js?v=59"))
                 // A failed load forgets itself, so the next press asks again.
                 .catch(err => { puraLoading = null; throw err; });
         }
@@ -12529,7 +12543,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!(window.FFWindow && window.FFWindow.isOpen)) countOpen("ff-open", how || "other");
         if (window.FFWindow) { window.FFWindow.open(); return; }
         if (!ffLoading) {
-            ffLoading = loadPuraScript("js/ff-window.js?v=4")
+            ffLoading = loadPuraScript("js/ff-window.js?v=5")
                 .catch(err => { ffLoading = null; throw err; });
         }
         ffLoading.then(() => { if (window.FFWindow) window.FFWindow.open(); })
@@ -12579,7 +12593,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=9";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=7")).then(() => loadPuraScript("/js/xmas-popup.js?v=20")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=7")).then(() => loadPuraScript("/js/xmas-popup.js?v=21")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
@@ -12618,8 +12632,8 @@ document.addEventListener("DOMContentLoaded", () => {
             // The art, the lettering and the maps, then the game (12 Oct 2026: the platform game);
             // the other zones' art and drawing (js/rat-race-zones.js) with them (13 Oct 2026).
             ratLoading = loadPuraScript("js/rat-race-music.js?v=32").catch(() => {})
-                .then(() => Promise.all(["js/rat-race-art.js?v=18", "js/rat-race-font.js?v=3", "js/rat-race-levels.js?v=20", "js/rat-race-zones.js?v=24"].map(loadPuraScript)))
-                .then(() => loadPuraScript("js/rat-race.js?v=101"))
+                .then(() => Promise.all(["js/rat-race-art.js?v=18", "js/rat-race-font.js?v=4", "js/rat-race-levels.js?v=20", "js/rat-race-zones.js?v=24"].map(loadPuraScript)))
+                .then(() => loadPuraScript("js/rat-race.js?v=102"))
                 .catch(err => { ratLoading = null; throw err; });
         }
         ratLoading.then(() => { if (window.RatRace) window.RatRace.open(); })

@@ -18,7 +18,7 @@ let DOCS = [];
 function fakeCollection() {
     const match = (doc, q) => Object.entries(q).every(([k, v]) => {
         if (k === "$or") return v.some(sub => match(doc, sub));
-        if (v && typeof v === "object" && "$in" in v) return v.$in.includes(doc[k]);
+        if (v && typeof v === "object" && "$in" in v) return v.$in.includes(doc[k] === undefined ? null : doc[k]);
         if (v && typeof v === "object" && "$nin" in v) return !v.$nin.includes(doc[k]);
         if (v && typeof v === "object" && "$ne" in v) return doc[k] !== v.$ne;
         return doc[k] === v;
@@ -31,9 +31,13 @@ function fakeCollection() {
         deleteMany: async () => ({}),
         deleteOne: async () => ({ deletedCount: 1 }),
         insertOne: async () => ({}),
-        updateOne: async () => ({}),
-        findOneAndUpdate: async () => null,
-        bulkWrite: async () => ({ modifiedCount: 0 })
+        updateOne: async (q, u) => { const d = DOCS.find(x => match(x, q)); if (d) Object.assign(d, u.$set); return { matchedCount: d ? 1 : 0 }; },
+        findOneAndUpdate: async (q, u) => { const d = DOCS.find(x => match(x, q)); return d ? { ...Object.assign(d, u.$set) } : null; },
+        bulkWrite: async list => {
+            let n = 0;
+            for (const { updateOne: w } of list) { const d = DOCS.find(x => match(x, w.filter)); if (d) { Object.assign(d, w.update.$set); n++; } }
+            return { modifiedCount: n, matchedCount: n };
+        }
     };
 }
 
@@ -326,6 +330,38 @@ function check(label, got, want) {
     check("a view-only account is not sent the codes", viewer.reveals.every(r => !r.code), true);
     const owner = await get({ authorization: "token" }, { fresh: "1" });
     check("the owner is", owner.reveals.some(r => r.code === "dissendium"), true);
+
+    /* Two admins at once (24 Dec 2026): a save made from an older copy is
+       refused, not laid over what somebody else saved since. */
+    console.log("\n--- two people saving ---");
+    const send = async body => {
+        const r = await wizard.handler({ httpMethod: "PUT", headers: auth, queryStringParameters: {}, body: JSON.stringify(body) });
+        return { status: r.statusCode, body: JSON.parse(r.body) };
+    };
+    DOCS = [
+        { kind: "reveal", id: "s1", name: "S", code: "lumos", hint: "h", rooms: ["r1"], paths: [], enabled: true },
+        { kind: "room", id: "r2", name: "R2", x: 1, y: 1, hidden: false, updatedAt: "2026-12-01T00:00:00.000Z" },
+        { kind: "map", id: "map", title: "T", updatedAt: "2026-12-01T00:00:00.000Z" }
+    ];
+    const s1 = () => DOCS.find(d => d.id === "s1"), r2 = () => DOCS.find(d => d.id === "r2"), base1 = "2026-12-01T00:00:00.000Z";
+    const one = await send({ ...s1(), rooms: ["r1", "r2"], _baseUpdatedAt: "" });
+    check("a record never saved over takes an empty stamp", [one.status, s1().rooms], [200, ["r1", "r2"]]);
+    const old = await send({ kind: "reveal", id: "s1", name: "S", code: "lumos", hint: "new", rooms: ["r1"], paths: [], _baseUpdatedAt: "" });
+    check("a save from the older copy is a 409", old.status, 409);
+    check("with what is stored now, and nothing changed", [old.body.current.rooms, s1().rooms, s1().hint], [["r1", "r2"], ["r1", "r2"], "h"]);
+    check("the stamp is not stored", "_baseUpdatedAt" in s1(), false);
+    const current = await send({ kind: "reveal", id: "s1", name: "S", code: "lumos", hint: "new", rooms: ["r1", "r2"], paths: [], _baseUpdatedAt: old.body.current.updatedAt });
+    check("from the current copy it saves", [current.status, s1().hint], [200, "new"]);
+    const noStamp = await send({ kind: "room", id: "r2", name: "Renamed", x: 1, y: 1 });
+    check("a page that sends no stamp saves as before", [noStamp.status, r2().name], [200, "Renamed"]);
+    check("a record that has gone is a 404", (await send({ kind: "room", id: "nope", name: "X", _baseUpdatedAt: "" })).status, 404);
+    const bulk = await send({ action: "bulk", items: [{ kind: "room", id: "r2", x: 9, _baseUpdatedAt: base1 }] });
+    check("moves still go in, and the older copy is named", [bulk.status, r2().x, bulk.body.stale], [200, 9, [{ id: "r2", kind: "room" }]]);
+    const bulk2 = await send({ action: "bulk", items: [{ kind: "room", id: "r2", x: 10, _baseUpdatedAt: bulk.body.at }] });
+    check("moves from the current copy name nobody", [bulk2.body.stale, r2().updatedAt === bulk2.body.at], [[], true]);
+    const mapOld = await send({ kind: "map", title: "Mine", _baseUpdatedAt: "2026-11-01T00:00:00.000Z" });
+    check("the map's settings are held to it too", [mapOld.status, DOCS.find(d => d.kind === "map").title], [409, "T"]);
+    check("and save from the current copy", (await send({ kind: "map", title: "Mine", _baseUpdatedAt: base1 })).status, 200);
 
     console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
     process.exit(failures ? 1 : 0);

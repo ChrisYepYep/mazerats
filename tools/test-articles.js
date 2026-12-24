@@ -90,6 +90,32 @@ const PIC = "/.netlify/functions/image?key=articles/abc/1700000000000-pic.png";
     for (const k of ["createdBy", "updatedBy", "rev", "slugAliases", "slugManual", "_id"]) assert.ok(!(k in r.body[0]), "public copy leaves out " + k);
     console.log("public list: ok");
 
+    /* TWENTY DRAWS OF 700 in one article (24 Dec 2026, the bug scan), with the longest text: saved, and read back whole */
+    {
+        const names = Array.from({ length: 700 }, (_, i) => ("Habbo" + i + "______").slice(0, 11));
+        const TAU = Math.PI * 2;
+        store.event_entry_draws = Array.from({ length: 20 }, (_, k) => {
+            const n = 700 - k, win = (k * 31) % n;
+            return { id: "draw-" + k, eventId: null, status: "saved", name: names[win], entryIds: ["e" + win], prize: "1x Silver Champion Trophy, 1x Jade Sleigh", drawnAt: "2026-12-28T20:00:00.000Z",
+                replay: { names: names.slice(0, n), colours: names.slice(0, n).map((_, i) => i % 5), win, from: 0.1234567890123456, where: (win + 0.5123456789) * TAU / n, turns: 7, decel: 9.123456789012 } };
+        });
+        const wheels = Array.from({ length: 20 }, (_, k) => `{{wheel ref=draw-${k} draw=draw-${k}}}`).join("\n\n");
+        const big = { title: "Twenty winners", status: "published", body: "x".repeat(40000 - wheels.length - 2) + "\n\n" + wheels };
+        r = await call("POST", big);
+        assert.strictEqual(r.status, 201, JSON.stringify(r.body).slice(0, 300));
+        const kept = r.body.embedData;
+        assert.strictEqual(Object.keys(kept).length, 20);
+        assert.strictEqual(kept["draw-0"].names.length, 700);
+        // Saved again from the editor, the draws in what it sends.
+        r = await call("PUT", { ...big, id: r.body.id, embedData: kept, _baseRev: r.body.rev });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body).slice(0, 300));
+        r = await call("GET", undefined, "", {});
+        assert.strictEqual(Object.keys(r.body.find(a => a.title === "Twenty winners").embedData).length, 20, "and read back");
+        store.articles = store.articles.filter(a => a.title !== "Twenty winners");
+        console.log("twenty big draws: ok");
+        r = await call("GET", undefined, "", {});
+    }
+
     /* DRAFT LINKS (12 Dec 2026): a key per article, never in the public list, opens only its own article */
     for (const a of r.body) assert.ok(!("draftKey" in a), "public copy leaves out draftKey");
     const draft = store.articles.find(a => a.title === "Draft one");

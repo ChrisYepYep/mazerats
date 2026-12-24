@@ -129,7 +129,87 @@ window.AdminWizard = (function () {
         return out;
     }
 
+    /* TWO PEOPLE AT ONCE (24 Dec 2026, the bug scan). Every save here sends
+       the whole record, so one from an older copy quietly undid whatever
+       somebody else had saved since: a room added to a secret went back on
+       the public map. `known` is each record as the server last gave it, and
+       its stamp goes with a save. If the server says the record has moved on,
+       their changes are taken in underneath and the save goes again, so both
+       people's work stands. Only the same thing changed by both is refused.
+       It also means this page's own saves can never trip over each other: a
+       stamp that is merely behind mends itself the same way. */
+    const known = new Map();
+    const copyOf = v => JSON.parse(JSON.stringify(v));
+    const keyFor = (kind, record) => kind === "map" ? "map" : `${kind}:${record.id}`;
+    function remember(kind, record) {
+        if (record && (kind === "map" || record.id)) known.set(keyFor(kind, record), copyOf(record));
+    }
+    const alike = (a, b) => {
+        const plain = v => JSON.stringify(v == null || v === "" ? null : v);
+        return plain(a) === plain(b);
+    };
+    const NOT_FIELDS = ["id", "kind", "createdAt", "updatedAt"];
+    const FIELD_WORDS = { code: "the word", hint: "the clue", hidden: "whether it's hidden", locked: "the lock", rooms: "what it holds",
+        paths: "what it holds", sequence: "what it holds", from: "its ends", to: "its ends", points: "its ends", enabled: "whether it's on",
+        floor: "the floor", image: "the picture", thumb: "the thumbnail", landing: "where it lands", name: "the name", description: "the description" };
+
+    // Their changes into `record`, or the names of what both of them changed.
+    function takeTheirs(kind, record, theirs) {
+        const base = known.get(keyFor(kind, record)) || {};
+        const mine = k => k in record && !alike(record[k], base[k]);
+        const moved = Object.keys(theirs).filter(k => !NOT_FIELDS.includes(k) && !alike(theirs[k], base[k]));
+        // Where a thing sits goes to whoever saved last, as Save positions does,
+        // unless a trail's own ends moved, when its shape goes with them.
+        const ends = kind === "path" && (moved.includes("from") || moved.includes("to"));
+        const both = moved.filter(k => mine(k) && !alike(record[k], theirs[k]) && (!CARRIED.includes(k) || (ends && k === "points")));
+        if (both.length) return both;
+        for (const k of moved) if (!mine(k)) record[k] = copyOf(theirs[k]);
+        remember(kind, theirs);
+        return [];
+    }
+
+    // One record saved. The answer is the record as stored.
+    async function putRecord(kind, record) {
+        for (let tries = 0; ; tries++) {
+            const base = known.get(keyFor(kind, record));
+            try {
+                const saved = await ctx.api.updateWizardItem(ctx.token(), kind,
+                    base ? { ...record, _baseUpdatedAt: base.updatedAt || "" } : record);
+                if (saved && saved.updatedAt) remember(kind, saved);
+                if (tries) loadSoon();
+                return saved;
+            } catch (err) {
+                const theirs = err.status === 409 && err.data && err.data.current;
+                if (!theirs || tries > 4) throw err;
+                const both = takeTheirs(kind, record, theirs);
+                if (!both.length) continue;
+                const what = [...new Set(both.map(k => FIELD_WORDS[k] || k))].join(" and ");
+                const clash = new Error(`someone else changed ${what} since you opened this.`);
+                clash.status = 409;
+                clash.clash = both;
+                loadSoon();
+                throw clash;
+            }
+        }
+    }
+
+    // The map read again once whatever is running has finished with its record.
+    let loadWaiting = null;
+    function loadSoon() {
+        if (loadWaiting) return;
+        loadWaiting = setTimeout(() => { loadWaiting = null; if (ctx.token()) load(); }, 0);
+    }
+
+    async function createItem(kind, fields) {
+        const created = await ctx.api.createWizardItem(ctx.token(), kind, fields);
+        remember(kind, created);
+        return created;
+    }
+
     async function load() {
+        // This is the read loadSoon was waiting to do: a second would redraw a form's message away.
+        clearTimeout(loadWaiting);
+        loadWaiting = null;
         // Held while something is being dragged; see runDeferredLoad.
         if (drag || marquee) {
             return new Promise(resolve => { (deferredLoad || (deferredLoad = [])).push(resolve); });
@@ -143,6 +223,11 @@ window.AdminWizard = (function () {
             return;
         }
         data = fresh;
+        known.clear();
+        remember("map", data.map);
+        for (const [kind, list] of [["room", data.rooms], ["path", data.paths], ["layer", data.layers], ["reveal", data.reveals]]) {
+            (list || []).forEach(r => remember(kind, r));
+        }
         /* Unsaved moves survive a reload.
 
            Saving a room's details, the map settings, adding a secret or
@@ -386,7 +471,15 @@ window.AdminWizard = (function () {
        accepts positions only in a bulk write, so this cannot quietly carry
        anything else along with it — see netlify/functions/wizard.js. */
     async function savePositions() {
-        if (!pending.size) return;
+        if (!pending.size || positionsInFlight) return;
+        /* In turn with these records' own saves (24 Dec 2026): a move and a
+           Hide pressed together could land in the wrong order, and the older
+           place was the one kept. Those already out finish first, and any
+           made while this is out wait for it. */
+        positionsInFlight = true;
+        els.savePositions.disabled = true;
+        for (let out; (out = [...pending.keys()].map(k => saving.get(k)).filter(Boolean)).length;) await Promise.all(out);
+        if (!pending.size) { positionsInFlight = false; updateDirty(); return; }
         /* A snapshot of exactly what is being sent, per record. The request
            takes a moment, and anything dragged while it is in flight is a
            NEW change: clearing the whole pile afterwards used to throw that
@@ -396,15 +489,25 @@ window.AdminWizard = (function () {
         const items = [...pending].map(([key, { kind, record }]) => {
             const fields = carriedOf(record);
             sent.set(key, JSON.stringify(fields));
-            return { kind, id: record.id, ...JSON.parse(JSON.stringify(fields)) };
+            const base = known.get(key);
+            return { kind, id: record.id, ...copyOf(fields), ...(base ? { _baseUpdatedAt: base.updatedAt || "" } : {}) };
         });
-        if (positionsInFlight) return;
-        positionsInFlight = true;
-        els.savePositions.disabled = true;
+        let finished;
+        const answered = new Promise(resolve => { finished = resolve; });
+        for (const key of sent.keys()) inTurn(key, () => answered);
         try {
             const answer = await ctx.api.saveWizardPositions(ctx.token(), items);
             positionsInFlight = false;
             saveCount++;
+            // The new stamp, for every one nobody else had touched (see known).
+            if (answer && answer.at) {
+                const behind = new Set([...(answer.stale || []), ...(answer.missing || [])].map(i => `${i.kind}:${i.id}`));
+                for (const item of items) {
+                    const key = `${item.kind}:${item.id}`, now = known.get(key);
+                    if (!now || behind.has(key) || (now.updatedAt || "") !== item._baseUpdatedAt) continue;
+                    Object.assign(now, copyOf(carriedOf(item)), { updatedAt: answer.at });
+                }
+            }
             for (const [key, snapshot] of sent) {
                 const entry = pending.get(key);
                 if (entry && JSON.stringify(carriedOf(entry.record)) === snapshot) pending.delete(key);
@@ -421,7 +524,7 @@ window.AdminWizard = (function () {
             updateDirty();
             if (err.status === 401) return ctx.lockOut();
             say("Couldn't save — " + (err.message || "try again."), "bad");
-        }
+        } finally { finished(); }
     }
 
     async function saveOne(kind, record) {
@@ -466,7 +569,7 @@ window.AdminWizard = (function () {
         const where = r => JSON.stringify(carriedOf(r));
         const sent = where(record);
         try {
-            await ctx.api.updateWizardItem(ctx.token(), kind, record);
+            await putRecord(kind, record);
             saveCount++;
             if (where(record) === sent) pending.delete(`${kind}:${record.id}`);
             updateDirty();
@@ -1396,7 +1499,7 @@ window.AdminWizard = (function () {
            every trail starts with somewhere to pull. */
         const mid = [round((from.x + to.x) / 2), round((from.y + to.y) / 2)];
         try {
-            const created = await ctx.api.createWizardItem(ctx.token(), "path", {
+            const created = await createItem("path", {
                 from: from.id, to: to.id,
                 points: [[from.x, from.y], mid, [to.x, to.y]]
             });
@@ -2077,7 +2180,11 @@ window.AdminWizard = (function () {
             record[field] = field === "secret" ? e.target.value === "1" : e.target.value;
             if (field === "style" || field === "secret") redrawTrail(record);
             if (field === "blend") view.redrawLayer(record);
-            if (!(await saveOne(kind, record))) {
+            const typedIn = e.target.tagName === "INPUT" ? e.target.value : "";
+            const saved = await saveOneAnswer(kind, record);
+            if (!saved.ok) {
+                // The map is about to be read again, so the words go in the message.
+                if (saved.err && saved.err.clash && typedIn) say(`Not saved: ${saved.err.message} You typed: ${typedIn}`, "bad");
                 if (had) record[field] = was; else delete record[field];
                 if (field === "style" || field === "secret") redrawTrail(record);
                 if (field === "blend") view.redrawLayer(record);
@@ -2627,7 +2734,7 @@ window.AdminWizard = (function () {
             // is visible without covering everything, and behind the names.
             const box = els.stage.getBoundingClientRect();
             const middle = view.screenToPct(box.left + box.width / 2, box.top + box.height / 2);
-            const created = await ctx.api.createWizardItem(ctx.token(), "layer", {
+            const created = await createItem("layer", {
                 name: file.name.replace(/\.[a-z0-9]+$/i, ""),
                 image: uploaded.url,
                 x: round(middle.x), y: round(middle.y),
@@ -2693,6 +2800,48 @@ window.AdminWizard = (function () {
             out.focus = { name: active.name, start, end };
         }
         return out;
+    }
+
+    /* WHAT A SAVE SENT, SO WHAT CAME AFTER IS KEPT (24 Dec 2026, the bug scan).
+       The boxes stay live while a save is out, and its answer closed the form
+       or wrote over it. formState is taken as the save sets off; settle, once
+       it lands, marks exactly that as saved, so typedChanges finds only what
+       was typed since. */
+    function formState(form) {
+        const fields = new Map();
+        for (const el of form.querySelectorAll("input, select, textarea")) {
+            if (!el.name || el.matches(".admin-wiz-hold-add")) continue;
+            fields.set(el.name, el.type === "checkbox" ? el.checked : el.type === "file" ? (el.files && el.files[0]) || null : el.value);
+        }
+        return fields;
+    }
+    function settle(form, sent) {
+        for (const el of form.querySelectorAll("input, select, textarea")) {
+            if (!sent.has(el.name) || el.closest("[data-image-field]")) continue;
+            const v = sent.get(el.name);
+            if (el.type === "checkbox") { const on = el.checked; el.defaultChecked = v; el.checked = on; }
+            else if (el.tagName === "SELECT") { const now = el.value; [...el.options].forEach(o => { o.defaultSelected = o.value === v; }); el.value = now; }
+            else { const now = el.value; el.defaultValue = v; el.value = now; }
+        }
+        for (const wrap of form.querySelectorAll("[data-image-field]")) {
+            const name = wrap.dataset.imageField, file = wrap.querySelector("input[type=file]"), kept = wrap.querySelector("input[type=hidden]");
+            const chosen = (file && file.files && file.files[0]) || null;
+            if (chosen !== (sent.get(name + "File") || null) || (kept && kept.value !== sent.get(name))) continue;
+            if (file) file.value = "";
+            delete wrap.dataset.changed;
+        }
+    }
+    const CLASH_KEPT = " What you typed is still here. Press Save again to put it over theirs.";
+    const SAVED_NOT_SINCE = "Saved, but not what you changed since. Press Save again for that.";
+
+    // The open form of a list; and whether it may be closed or swapped for another.
+    const openFormOf = list => list && list.querySelector(".admin-wiz-row.is-open .admin-wiz-row-form > form");
+    const formSaving = form => !!form && !!form.querySelector("button[type=submit]:disabled");
+    async function mayLeave(form, what) {
+        if (!form) return true;
+        if (formSaving(form)) { say("Wait for the save to finish first.", "bad"); return false; }
+        if (!hasTyped(typedChanges(form))) return true;
+        return askFirst(`Discard your unsaved changes to this ${what}?`, { danger: true });
     }
 
     const hasTyped = typed => !!typed && (typed.fields.length > 0 || typed.pictures.length > 0);
@@ -2780,8 +2929,11 @@ window.AdminWizard = (function () {
                 select("room", room.id);
                 els.stage.scrollIntoView({ behavior: "smooth", block: "center" });
             });
-            row.querySelector(".admin-edit-btn").addEventListener("click", () => {
-                openRoomId = openRoomId === room.id ? null : room.id;
+            row.querySelector(".admin-edit-btn").addEventListener("click", async () => {
+                const next = openRoomId === room.id ? null : room.id;
+                // Asked, not dropped (24 Dec 2026, the bug scan).
+                if (!await mayLeave(openFormOf(els.roomList), "room")) return;
+                openRoomId = next;
                 renderRoomList();
             });
             /* The form opens INSIDE the row it belongs to.
@@ -2874,8 +3026,10 @@ window.AdminWizard = (function () {
                 </div>
                 <div class="admin-wiz-row-form"></div>
             `;
-            row.querySelector(".admin-edit-btn").addEventListener("click", () => {
-                openSecretId = openSecretId === secret.id ? null : secret.id;
+            row.querySelector(".admin-edit-btn").addEventListener("click", async () => {
+                const next = openSecretId === secret.id ? null : secret.id;
+                if (!await mayLeave(openFormOf(els.secretList), "secret")) return;
+                openSecretId = next;
                 renderSecretList();
             });
             if (openSecretId === secret.id) {
@@ -3439,9 +3593,13 @@ window.AdminWizard = (function () {
             // the same words, rather than after a round trip.
             if (codeKey(next.code).length < 3) return say("A code needs at least three plain letters or numbers.", "bad");
             const before = copyOfSecret();
+            const sent = formState(form);
+            const btn = form.querySelector("button[type=submit]");
             Object.assign(secret, next);
-            if (await saveOrPutBack(before)) {
-                say("Saved.", "good");
+            if (btn) btn.disabled = true;
+            const ok = await saveOrPutBack(before);
+            if (btn) btn.disabled = false;
+            if (ok) {
                 // The heading, not the whole list: rebuilding it here would
                 // throw away the form that was just submitted from, along
                 // with wherever the page was scrolled to.
@@ -3451,11 +3609,18 @@ window.AdminWizard = (function () {
                 /* The value too, trimmed as saved (27 Oct 2026): a stray
                    space left in a field kept it "typed" for isDirty, and
                    Log out asked about a secret that was saved. */
+                /* Only a box still holding what was sent (24 Dec 2026, the bug
+                   scan): one typed in while the save was out was written over. */
                 for (const name of ["name", "code", "hint", "message"]) {
-                    read(name).defaultValue = next[name];
-                    read(name).value = next[name];
+                    const box = read(name), now = box.value;
+                    box.defaultValue = next[name];
+                    box.value = now === sent.get(name) ? next[name] : now;
                 }
+                const on = read("enabled").checked;
                 read("enabled").defaultChecked = next.enabled;
+                read("enabled").checked = on;
+                if (hasTyped(typedChanges(form))) say(SAVED_NOT_SINCE, "bad");
+                else say("Saved.", "good");
             }
         });
 
@@ -3473,11 +3638,12 @@ window.AdminWizard = (function () {
     // changes were two PUTs in flight at once (30 Nov 2026, the /wizard scan).
     function saveSecret(secret) {
         return inTurn(`reveal:${secret.id}`, async () => {
+            const typing = secretTyping();
             try {
-                await ctx.api.updateWizardItem(ctx.token(), "reveal", secret);
+                await putRecord("reveal", secret);
             } catch (err) {
                 if (err.status === 401) { ctx.lockOut(); return false; }
-                say("Couldn't save — " + (err.message || "try again."), "bad");
+                say("Couldn't save — " + (err.message || "try again.") + (err.clash && typing ? CLASH_KEPT : ""), "bad");
                 return false;
             }
             return true;
@@ -3493,11 +3659,13 @@ window.AdminWizard = (function () {
         if (row) row.innerHTML = secretSummaryHtml(secret);
     }
 
+    let adding = false;   // a second press while one was being made made two (24 Dec 2026)
     async function addSecret() {
-        if (!ctx.canWrite()) return;
+        if (!ctx.canWrite() || adding) return;
         let created;
+        adding = true;
         try {
-            created = await ctx.api.createWizardItem(ctx.token(), "reveal", {
+            created = await createItem("reveal", {
                 name: "A new secret",
                 // Unique on the face of it, and useless on purpose: a blank
                 // code would match the empty guesses the endpoint already
@@ -3513,6 +3681,8 @@ window.AdminWizard = (function () {
         } catch (err) {
             if (err.status === 401) return ctx.lockOut();
             return say("Couldn't add it — " + (err.message || "try again."), "bad");
+        } finally {
+            adding = false;
         }
         /* The new one opens in place of the one that was open — unless that
            one has typing in it that hasn't been saved (26 Oct 2026). Opening
@@ -3599,7 +3769,8 @@ window.AdminWizard = (function () {
 
     // Opening a room's form from the map: expand it in the list and scroll
     // the list to it, so the two halves of the panel stay in step.
-    function openRoomForm(id) {
+    async function openRoomForm(id) {
+        if (openRoomId !== id && !await mayLeave(openFormOf(els.roomList), "room")) return;
         openRoomId = id;
         renderRoomList();
         const row = els.roomList.querySelector(".admin-wiz-row.is-open");
@@ -3626,6 +3797,8 @@ window.AdminWizard = (function () {
         const fresh = [];
         let sent = false;
         const id = form.dataset.id;
+        // The form as it was when Save was pressed (24 Dec 2026).
+        const asSent = formState(form), asTyped = typedChanges(form);
         // Only the two picture fields this form writes.
         const room = find("room", id) || {};
         const before = [room.image, room.thumb].filter(v => typeof v === "string" && v);
@@ -3665,15 +3838,14 @@ window.AdminWizard = (function () {
                way. A field still holding what the form was built with says
                nothing about what the room should be now; the record as it
                stands (`existing`) speaks for it instead. */
-            const typed = new Set(typedChanges(form).fields.map(f => f.name));
+            const typed = new Set(asTyped.fields.map(f => f.name));
             const changes = { name };
             for (const key of Object.keys(everything)) {
                 if (typed.has(key)) changes[key] = everything[key];
             }
             for (const key of ["image", "thumb"]) {
-                const wrap = form.querySelector(`[data-image-field="${key}"]`);
                 const file = fd.get(key + "File");
-                if ((file && file.size) || (wrap && wrap.dataset.changed)) changes[key] = images[key];
+                if ((file && file.size) || asTyped.pictures.some(p => p.dataset.imageField === key)) changes[key] = images[key];
             }
             /* A zoom band that ends before it starts is refused here too, and
                a typed one is held to the map's range (see bandValue). */
@@ -3698,7 +3870,7 @@ window.AdminWizard = (function () {
             const outgoing = { ...existing, id, ...changes };
             const sentCarried = JSON.stringify(carriedOf(outgoing));
             sent = true;
-            await ctx.api.updateWizardItem(ctx.token(), "room", outgoing);
+            await inTurn(`room:${id}`, () => putRecord("room", outgoing));
             saveCount++;
             /* Written onto the loaded record as well. load() below carries
                unsaved moves across the reload from the record the pile
@@ -3716,7 +3888,15 @@ window.AdminWizard = (function () {
                 pending.delete(`room:${id}`);
                 updateDirty();
             }
-            openRoomId = null;
+            /* Closed only if it still says what was saved, and only if it is
+               still the one open (24 Dec 2026, the bug scan): typing done
+               while the save was out went with the form, or another room's
+               form was the one that shut. */
+            settle(form, asSent);
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Save";
+            const typedSince = hasTyped(typedChanges(form));
+            if (openRoomId === id && !typedSince) openRoomId = null;
             await load();
             /* The pictures this save replaced or removed, out of storage
                (30 Sept 2026) — they used to stay for good. After the reload,
@@ -3725,7 +3905,8 @@ window.AdminWizard = (function () {
             // left alone is not in `changes` at all.
             before.filter(url => ("image" in changes || "thumb" in changes)
                 && url !== outgoing.image && url !== outgoing.thumb).forEach(dropUpload);
-            say("Saved.", "good");
+            if (typedSince) say(SAVED_NOT_SINCE, "bad");
+            else say("Saved.", "good");
         } catch (err) {
             /* A picture uploaded for a save that certainly did not happen
                belongs to nothing: an upload that failed part-way through, or
@@ -3744,8 +3925,16 @@ window.AdminWizard = (function () {
             submitBtn.disabled = false;
             submitBtn.textContent = "Save";
             if (err.status === 401) return ctx.lockOut();
-            errorEl.textContent = err.message || "Couldn't save that room.";
-            errorEl.style.display = "block";
+            let where = errorEl, text = err.message || "Couldn't save that room.";
+            if (err.clash) {
+                // Theirs goes in underneath; what was typed is carried over it (see load).
+                await load();
+                const now = openFormOf(els.roomList);
+                if (now && now.dataset.id === id) where = now.querySelector(".admin-form-error");
+                text = "Not saved: " + err.message + CLASH_KEPT;
+            }
+            where.textContent = text;
+            where.style.display = "block";
         }
     }
 
@@ -3753,11 +3942,12 @@ window.AdminWizard = (function () {
         // The same guard addSecret has. The button is greyed for a
         // view-only account, but a click that reached here anyway sent a
         // create the server refuses, and said so as a failure.
-        if (!ctx.canWrite()) return;
+        if (!ctx.canWrite() || adding) return;
+        adding = true;
         const box = els.stage.getBoundingClientRect();
         const middle = view.screenToPct(box.left + box.width / 2, box.top + box.height / 2);
         try {
-            const created = await ctx.api.createWizardItem(ctx.token(), "room", {
+            const created = await createItem("room", {
                 name: "New room",
                 x: round(middle.x), y: round(middle.y), size: 1
             });
@@ -3765,11 +3955,19 @@ window.AdminWizard = (function () {
             view.setData(data);
             view.render();
             select("room", created.id);
+            // A form with typing in it, or still saving, stays open (24 Dec 2026), as addSecret does.
+            const open = openFormOf(els.roomList);
+            if (formSaving(open) || hasTyped(typedChanges(open))) {
+                renderRoomList();
+                return say("Room added in the middle of the view. The room you have open has unsaved changes, so it stays open.", "good");
+            }
             openRoomForm(created.id);
             say("Room added in the middle of the view. Name it below, then drag it into place.", "good");
         } catch (err) {
             if (err.status === 401) return ctx.lockOut();
             say("Couldn't add a room — " + (err.message || "try again."), "bad");
+        } finally {
+            adding = false;
         }
     }
 
@@ -3778,11 +3976,10 @@ window.AdminWizard = (function () {
     /* Built afresh on every load(), with whatever was typed and not yet
        saved carried into it (26 Oct 2026, see typedChanges) — it used to be
        replaced outright by the server's copy. Left alone entirely while its
-       own Save is going out; `fresh` is that Save's rebuild once it lands,
-       which takes everything from the map as saved, pictures included. */
-    function renderMapSettings(fresh) {
-        if (!fresh && els.mapForm.querySelector("button[type=submit]:disabled")) return;
-        const typed = fresh ? null : typedChanges(els.mapForm);
+       own Save is going out. */
+    function renderMapSettings() {
+        if (els.mapForm.querySelector("button[type=submit]:disabled")) return;
+        const typed = typedChanges(els.mapForm);
         const map = view.getMap();
         els.mapForm.innerHTML = `
             ${field("Map title", `<input type="text" name="title" value="${esc(map.title || "")}">`)}
@@ -3882,6 +4079,7 @@ window.AdminWizard = (function () {
         const submitBtn = els.mapForm.querySelector("button[type=submit]");
         submitBtn.disabled = true;
         submitBtn.textContent = "Saving…";
+        const asSent = formState(els.mapForm), startSent = pendingStart;
         // The same upload bookkeeping as submitRoomForm (30 Sept 2026).
         const SHEETS = ["background", "backgroundDetail", "footprint"];
         const was = view.getMap() || {};
@@ -3900,7 +4098,7 @@ window.AdminWizard = (function () {
                 }
             }
             sent = true;
-            await ctx.api.updateWizardItem(ctx.token(), "map", {
+            await putRecord("map", {
                 title: (fd.get("title") || "").toString(),
                 intro: (fd.get("intro") || "").toString(),
                 credit: (fd.get("credit") || "").toString(),
@@ -3914,20 +4112,26 @@ window.AdminWizard = (function () {
                    back into the default every time it was chosen. */
                 labelGap: fd.get("labelGap") === "" || fd.get("labelGap") === null
                     ? 0.34 : Number(fd.get("labelGap")),
-                ...(pendingStart || {}),
+                ...(startSent || {}),
                 ...images
             });
-            pendingStart = null;
-            // The reload leaves this form alone while its Save is out, so it
-            // is rebuilt from the saved map here (26 Oct 2026).
-            if (await load()) renderMapSettings(true);
+            /* What was typed, or "Open here" pressed, while it was out is kept
+               (24 Dec 2026, the bug scan). The button comes back first: load
+               leaves this form alone while its Save is out. */
+            if (pendingStart === startSent) pendingStart = null;
+            settle(els.mapForm, asSent);
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Save map settings";
+            const typedSince = !!pendingStart || hasTyped(typedChanges(els.mapForm));
+            await load();
             // Sheets replaced or removed by this save — see submitRoomForm.
             before.filter(url => !Object.values(images).includes(url)).forEach(dropUpload);
-            say("Map settings saved.", "good");
+            if (typedSince) say(SAVED_NOT_SINCE, "bad");
+            else say("Map settings saved.", "good");
         } catch (err) {
             if (!sent || (err.status >= 400 && err.status < 500 && err.status !== 401)) fresh.forEach(dropUpload);
             if (err.status === 401) return ctx.lockOut();
-            say("Couldn't save the map — " + (err.message || "try again."), "bad");
+            say("Couldn't save the map — " + (err.message || "try again.") + (err.clash ? CLASH_KEPT : ""), "bad");
         } finally {
             submitBtn.disabled = false;
             submitBtn.textContent = "Save map settings";

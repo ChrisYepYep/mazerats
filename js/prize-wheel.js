@@ -393,7 +393,10 @@
         const cRow = el("div", "pw-confirm-row");
         const cYes = btn("pw-btn pw-btn-gold", "Close it");
         const cNo = btn("pw-btn", "Keep drawing");
-        cRow.append(cNo, cYes);
+        // A third answer, only where one is asked for (askUnsaved).
+        const cAlso = btn("pw-btn", "");
+        cAlso.hidden = true;
+        cRow.append(cNo, cAlso, cYes);
         cCard.append(cText, cRow);
         confirmBox.appendChild(cCard);
 
@@ -403,7 +406,7 @@
         ui = { frame, evTitle, evPrize, evCount, canvas, ptr, spinBtn, conf, reveal, rvName, rvPlace, rvEyebrow,
             rvDone, rvFoot, dock, ctrl, soundBtn, fullBtn, peopleBtn, closeBtn,
             drawer, dClose, dEventRow, dPick, dPickList, dList, dAll, dNone, dShuffle, dCount, dAdd, dAddInput, dSkip, dSkipCount,
-            dPrize, dPrizeNote, tEnt, tLog, tEntCount, tLogCount, pEnt, pLog, lHint, lList, confirmBox, cText, cYes, cNo, glow };
+            dPrize, dPrizeNote, tEnt, tLog, tEntCount, tLogCount, pEnt, pLog, lHint, lList, confirmBox, cText, cYes, cNo, cAlso, glow };
 
         spinBtn.addEventListener("click", () => startSpin());
         canvas.addEventListener("click", () => startSpin());
@@ -576,8 +579,8 @@
     /* The whole spin is one curve worked out before it starts, so it lands
        exactly where the draw said (WheelDraw.plan: a short pull back, a
        smooth push up to full speed, then a long friction-like slowing). */
-    function startSpin() {
-        if (mode !== "idle" || wheel.length === 0 || !root || root.hidden) return;
+    function startSpin(asked) {
+        if (mode !== "idle" || deciding === openNo || wheel.length === 0 || !root || root.hidden) return;
         Sound.wake();
         setDrawer(false);
         /* THE SERVER DRAWS (3 Nov 2026, the bug scan): an account that logs
@@ -585,7 +588,11 @@
            against the approved entries, picks the winner and the spin, logs
            the draw and says how to land; this only animates it. A view-only
            account's practice spin, logged nowhere, is still picked here. */
-        if (typeof opts.spinDraw === "function") { askSpin(); return; }
+        if (typeof opts.spinDraw === "function") {
+            if (!asked && unsaved().length) { askUnsaved(); return; }
+            askSpin(asked || []);
+            return;
+        }
         const n = wheel.length;
         const winIndex = fairIndex(n);
         const sp = spans()[winIndex];
@@ -600,7 +607,7 @@
        saw spin, and the retry rolled a second one. A changed wheel or event
        gets a new id. */
     let retryDraw = null;
-    async function askSpin() {
+    async function askSpin(aside) {
         const at = openNo, field = wheel.slice(), n = field.length;
         mode = "asking";
         ui.spinBtn.disabled = true;
@@ -618,7 +625,8 @@
             const again = await confirmInStage(err && err.status === 401
                 ? "Your Warren session has ended, so the wheel can't draw. Close it, sign in again and reopen the wheel."
                 : `The draw couldn't be made: ${(err && err.message) || "something went wrong"}`, "Try again", "OK");
-            if (again && at === openNo) startSpin();
+            // Already asked about: not a second time.
+            if (again && at === openNo) startSpin(aside);
             return;
         }
         if (at !== openNo || mode !== "asking") return;
@@ -634,7 +642,7 @@
             return;
         }
         draw = Object.assign(d, { name: row.name, entryIds: Array.isArray(row.entryIds) ? row.entryIds.slice() : [], logged: true, drawnAt: row.drawnAt || d.drawnAt });
-        voidEarlier(d.id);
+        voidEarlier(aside);
         mergeRow(row);
         runSpin(who, p);
     }
@@ -978,25 +986,87 @@
         syncDraw(d);
     }
 
+    // This event's draws nobody has saved or set aside: just drawn, or a save that failed.
+    function unsaved() {
+        if (typeof opts.voidDraw !== "function") return [];
+        return logRows().filter(r => r.logged !== false && (r.kept ? r.want === "drawn" || r.want === "saved" : r.status === "drawn"));
+    }
+    // A log row as a draw to act on.
+    function drawOf(row) {
+        const d = Object.assign({ logged: true, want: "drawn", reason: "", error: "" }, row);
+        delete d.kept;
+        if (!Array.isArray(d.entryIds)) d.entryIds = [];
+        d.eventId = opts.eventId;
+        return d;
+    }
+
     /* SPUN AGAIN IS VOID (30 Nov 2026, the owner's call in the scan's
        fix-all, as LOG in the header has always said): once the server has
-       made a new draw, every earlier draw of this event still standing as
-       drawn — neither saved nor void — is voided "spun again", so the log
-       never holds two winners waiting to be saved. Not one being saved
-       just now, nor a kept one the host chose to save (its save failed and
-       waits to be tried again). */
-    function voidEarlier(newId) {
-        if (typeof opts.voidDraw !== "function") return;
-        logRows().forEach(r => {
-            if (r.id === newId || saving.has(r.id) || r.logged === false) return;
-            const standing = r.kept ? r.want === "drawn" : r.status === "drawn";
-            if (!standing) return;
-            const d = Object.assign({ logged: true, want: "drawn", reason: "", error: "" }, r);
-            delete d.kept;
-            if (!Array.isArray(d.entryIds)) d.entryIds = [];
-            d.eventId = opts.eventId;
-            voidDraw(d, "respin");
-        });
+       made a new draw, the earlier ones the host was asked about and spun
+       past (askUnsaved) are voided "spun again", so the log never holds two
+       winners waiting to be saved. Only those: one nobody was asked about
+       (the log hadn't loaded yet, or another admin's just now) stands, and
+       is asked about at the next spin. */
+    function voidEarlier(ids) {
+        unsaved().filter(r => ids.includes(r.id) && !saving.has(r.id)).forEach(r => voidDraw(drawOf(r), "respin"));
+    }
+
+    /* A WINNER NOBODY SAVED (24 Dec 2026, the bug scan): spinning again set
+       them aside without a word, so a host who drew twenty meaning to save
+       them at the end was left with one. SPIN asks first. A save that fails
+       says why and asks again, the winner still standing. Nothing is set
+       aside until the new draw is made. */
+    let deciding = -1;          // the opening (openNo) this is being asked in
+    async function askUnsaved() {
+        const at = openNo;
+        deciding = at;
+        let asked = null, why = "";
+        try {
+            // Save as winner pressed in the log a moment ago: once it's in.
+            const busy = unsaved().map(r => saving.get(r.id)).filter(Boolean);
+            if (busy.length) {
+                ui.cText.textContent = "Saving…";
+                ui.cAlso.hidden = true;
+                holdConfirm(true);
+                await Promise.all(busy.map(p => Promise.resolve(p).catch(() => {})));
+                if (at !== openNo) return;
+                holdConfirm(false);
+            }
+            for (;;) {
+                const rows = unsaved();
+                if (!rows.length) { asked = []; break; }
+                const names = rows.length === 1 ? rows[0].name : rows.length === 2 ? `${rows[1].name} and ${rows[0].name}` : `${rows.length} winners`;
+                const one = rows.length === 1;
+                const canSave = typeof opts.markWinner === "function" && rows.every(r => Array.isArray(r.entryIds) && r.entryIds.length);
+                const answer = await confirmInStage(
+                    `${why ? why + " " : ""}${names} ${one ? "isn't saved as a winner" : "aren't saved as winners"}. Spinning again without saving sets ${one ? "that draw" : "those draws"} aside for good.`,
+                    canSave ? "Save and spin" : "Spin without saving", "Cancel", canSave ? "Spin without saving" : "");
+                if (at !== openNo || !answer) return;
+                if (answer === "also" || !canSave) { asked = rows.map(r => r.id); break; }
+                // Oldest first, as they were drawn. The box stays up, its buttons off, until they're in.
+                ui.cText.textContent = "Saving…";
+                holdConfirm(true);
+                why = "";
+                for (const r of rows.slice().reverse()) {
+                    try { await saveDraw(drawOf(r)); }
+                    catch (err) { why = err && err.status === 401 ? failText(err) : `${r.name} wasn't saved: ${(err && err.message) || "something went wrong"}.`.replace(/\.\.$/, "."); break; }
+                    if (at !== openNo) return;
+                }
+                if (at !== openNo) return;
+                if (why) continue;
+                // Off the wheel now, so spun without them.
+                asked = [];
+                break;
+            }
+        } finally {
+            if (deciding === at) deciding = -1;
+            if (at === openNo) {
+                holdConfirm(false);
+                refreshWheel();
+                root.focus();
+            }
+        }
+        if (asked && at === openNo) startSpin(asked);
     }
 
     /* Saved as the winner: logged first if it wasn't, then every approved
@@ -1558,7 +1628,16 @@
             return;
         }
         if (root.classList.contains("pw-confirming")) {
+            // Its own keys only: a Space still held from SPIN answers nothing, and Tab stays in the box.
+            e.stopPropagation();
             if (e.key === "Escape") { e.preventDefault(); ui.cNo.click(); }
+            else if (e.repeat && (e.key === " " || e.key === "Enter")) e.preventDefault();
+            else if (e.key === "Tab") {
+                e.preventDefault();
+                const items = [ui.cNo, ui.cAlso, ui.cYes].filter(b => !b.hidden && !b.disabled);
+                const i = items.indexOf(document.activeElement);
+                if (items.length) items[(i + (e.shiftKey ? (i < 0 ? 0 : -1) : 1) + items.length) % items.length].focus();
+            }
             return;
         }
         /* The keys the wheel answers go no further (1 Nov 2026, the bug
@@ -1598,14 +1677,24 @@
     }
 
     let confirmResolve = null;
-    function confirmInStage(text, yes, no) {
+    // `also`: a third button, answered "also" (askUnsaved). The other two are true and false.
+    function confirmInStage(text, yes, no, also) {
+        holdConfirm(false);
         ui.cText.textContent = text;
         ui.cYes.textContent = yes;
         ui.cNo.textContent = no;
+        ui.cAlso.textContent = also || "";
+        ui.cAlso.hidden = !also;
         root.classList.add("pw-confirming");
         wakeControls();
-        ui.cNo.focus();
+        (also ? ui.cYes : ui.cNo).focus();
         return new Promise(resolve => { confirmResolve = resolve; });
+    }
+    // The box kept up while its answer is carried out.
+    function holdConfirm(on) {
+        [ui.cYes, ui.cNo, ui.cAlso].forEach(b => { b.disabled = on; });
+        root.classList.toggle("pw-confirming", on);
+        if (on) root.focus();
     }
 
     async function askClose() {
@@ -1696,11 +1785,11 @@
     // The confirm's buttons answer whoever asked.
     document.addEventListener("click", e => {
         if (!confirmResolve || !ui) return;
-        if (e.target === ui.cYes || e.target === ui.cNo) {
+        if (e.target === ui.cYes || e.target === ui.cNo || e.target === ui.cAlso) {
             const r = confirmResolve;
             confirmResolve = null;
             root.classList.remove("pw-confirming");
-            r(e.target === ui.cYes);
+            r(e.target === ui.cAlso ? "also" : e.target === ui.cYes);
             e.stopImmediatePropagation();
         }
     }, true);

@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1384 rules, 2292 declarations, hues 222 (surfaces) / 36 (accents).
+   1386 rules, 2294 declarations, hues 222 (surfaces) / 36 (accents).
 */
 :root[data-dark] {
     --bg-black: #050607;
@@ -1067,7 +1067,11 @@ html[data-dark] .furni-progress-fill:where(:not(.console-frame,.console-frame *,
 }
 
 html[data-dark] .furni-strip-empty:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
-    color: rgba(192, 186, 178, 0.45);
+    color: rgba(192, 186, 178, 0.64);
+}
+
+html[data-dark][data-light] .furni-strip .furni-strip-empty:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    color: #142136;
 }
 
 html[data-dark] .furni-strip-arrow:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
@@ -2513,6 +2517,12 @@ html[data-dark] .photo-frame-zoom-pip:where(:not(.console-frame,.console-frame *
 html[data-dark] .modal.is-ec:where(:not(.console-frame,.console-frame *,.is-console,.is-console *))::before {
     background-image: url('../assets/img/dark/ec/jade-bow.png?v=f0b385b2');
     background-repeat: no-repeat;
+}
+
+@media (max-width: 359px) {
+    html[data-dark] .modal.is-ec:where(:not(.console-frame,.console-frame *,.is-console,.is-console *))::before {
+        background-size: 100% 100%;
+    }
 }
 
 html[data-dark] .modal-article:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {

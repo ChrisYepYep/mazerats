@@ -3450,10 +3450,10 @@ document.addEventListener("DOMContentLoaded", () => {
         return list.reduce((p, src) => p.then(() => loadFile(src)), Promise.resolve());
     }
     // Keep the ?v= numbers in step with the files, as the <script> tags were.
-    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=4", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
+    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=5", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
-    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=5"];
+    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=6"];
 
     /* Sections that live in files of their own and mount themselves when
        they find their panel showing: fetched on first opening, and they
@@ -3462,7 +3462,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const PANEL_FILES = {
         guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=15"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=13", "js/admin-articles.js?v=20", "js/admin-whats-new.js?v=7"],
+        whatsnew: ["js/article-text.js?v=14", "js/admin-articles.js?v=20", "js/admin-whats-new.js?v=8"],
         notifications: ["js/admin-notifications.js?v=3"],
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
         origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=6"],
@@ -6605,6 +6605,13 @@ document.addEventListener("DOMContentLoaded", () => {
        is chosen. */
     function adminStatusBadges(key, item) {
         const badge = s => `<span class="status-badge status-${escapeHtml(s)}">${escapeHtml(s)}</span>`;
+        /* An event's is worked out from its dates, as on the site (24 Dec 2026):
+           the stored one is only ever as new as its last save, so a live or
+           finished event still said Upcoming. */
+        if (key === "events") {
+            const s = EventStatus.derive(item);
+            return `<span class="status-badge status-${s}">${escapeHtml(EventStatus.LABELS[s] || s)}</span>`;
+        }
         if (key !== "rooms") return badge(item.status || "");
         const legacy = item.status === "collab";
         const collab = item.collab === true || legacy;
@@ -8051,7 +8058,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (![ev.spotlightImage, ev.thumb, ev.thumbnail, ev.image].some(v => typeof v === "string" && v)) return "No thumbnail, so not shown";
         const from = spotOrderTime(ev.spotlightFrom), until = spotOrderTime(ev.spotlightUntil);
         if (until !== null && now >= until) return "Ended " + short(until);
-        if (from !== null && now < from) return "From " + short(from);
+        // Both ends (24 Dec 2026): "From …" alone read as no end set.
+        if (from !== null && now < from) return "From " + (until !== null ? short(from).replace(" UTC", "") + " to " + short(until) : short(from));
         return until !== null ? "On now, until " + short(until) : "On now";
     }
     function sayOrderStatus(text, bad) {
@@ -8672,6 +8680,7 @@ document.addEventListener("DOMContentLoaded", () => {
             fields.base = spotCustomStamp;
         }
         const submitBtn = spotCustomForm.querySelector('button[type="submit"]');
+        const sent = customFormSnapshot();
         spotCustomBusy = true;
         spotCustomWrites++;
         if (submitBtn) submitBtn.disabled = true;
@@ -8691,14 +8700,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 reply = await Api.saveCustomSpotlight(adminToken, fields);
             }
             // The picture saved is kept; any other uploaded in this opening, and the one it replaced, go.
-            dropCustomUploads(thumb);
+            // (One put in since is kept too, for the next Save.)
+            const typedSince = customFormSnapshot() !== sent, thumbNow = val("thumb").trim();
+            dropCustomUploads(typedSince ? thumbNow : thumb);
+            if (typedSince && blobKeyFromUrl(thumbNow) && thumbNow !== thumb) spotCustomUploads.add(blobKeyFromUrl(thumbNow));
             if (before && before.thumb && before.thumb !== thumb) {
                 const old = blobKeyFromUrl(before.thumb);
                 if (old) deleteImageSafe(old);
             }
+            const saved = reply && reply.spotlight;
+            // Typed on while it was out: kept open, still to save (24 Dec 2026, the bug scan).
+            if (saved && saved.id && customFormSnapshot() !== sent) {
+                spotCustomEditing = saved.id;
+                spotCustomStamp = saved.updatedAt || "";
+                spotCustomBase = sent;
+                takeCustomSpots(reply.spotlights);
+                sayCustomFormStatus("Saved, but not what you changed since. Press Save again for that.", true);
+                return;
+            }
             closeCustomForm();
             takeCustomSpots(reply && reply.spotlights);
-            const saved = reply && reply.spotlight;
             sayCustomStatus(`Saved "${name}". ${fields.spotlight ? "Visitors see it on their next page load." : "It is off, so it isn't shown."}`);
             focusCustomRow(saved && saved.id, "edit");
         } catch (err) {
@@ -8724,8 +8745,14 @@ document.addEventListener("DOMContentLoaded", () => {
             if (spotCustomEditing === id && spotCustomForm) {
                 const box = spotCustomForm.querySelector('input[name="spotlight"]');
                 if (box) box.checked = on;
-                spotCustomBase = customFormSnapshot();
-                spotCustomStamp = (reply && reply.spotlight && reply.spotlight.updatedAt) || spotCustomStamp;
+                /* Only that box is saved (24 Dec 2026, the bug scan): everything
+                   typed so far was counted as saved too, and Cancel dropped it
+                   unasked. The new stamp only if nobody else has changed the
+                   record since the form was opened on it. */
+                spotCustomBase = spotCustomBase.replace(/^spotlight=(?:true|false)$/m, "spotlight=" + on);
+                const now = reply && reply.spotlight;
+                const rest = r => JSON.stringify(Object.keys(r).filter(k => k !== "spotlight" && k !== "updatedAt").sort().map(k => [k, r[k]]));
+                if (now && now.updatedAt && (s.updatedAt || "") === spotCustomStamp && rest(now) === rest(s)) spotCustomStamp = now.updatedAt;
             }
             sayCustomStatus(on ? `"${s.name}" is on. Visitors see it on their next page load.` : `"${s.name}" is off, so it isn't shown.`);
             focusCustomRow(id, "toggle");
@@ -9497,7 +9524,7 @@ document.addEventListener("DOMContentLoaded", () => {
             row.innerHTML = `
                 <div class="row-info">
                     <h3>${escapeHtml(admin.username)}${isSelf ? ' <span class="admin-you-tag">(you)</span>' : ""}</h3>
-                    <p class="row-creator">${ROLE_LABELS[role] || "Admin"} · ${admin.createdAt ? "Added " + escapeHtml(String(admin.createdAt).slice(0, 10)) : ""}</p>
+                    <p class="row-creator">${ROLE_LABELS[role] || "Admin"}${admin.createdAt ? " · Added " + escapeHtml(String(admin.createdAt).slice(0, 10)) : ""}</p>
                 </div>
                 <div class="admin-row-actions">
                     ${(isSelf || canDelete) ? `<button type="button" class="btn ${isSelf ? "admin-self-reset-btn" : "admin-reset-btn"}">Reset password</button>` : ""}
@@ -9573,7 +9600,7 @@ document.addEventListener("DOMContentLoaded", () => {
            js/password-field.js enhances it like the others. */
         const isSelf = username === currentUsername;
         adminsFormEl.innerHTML = `
-            <h3 class="admin-form-title">Reset password:${escapeHtml(username)}</h3>
+            <h3 class="admin-form-title">Reset password: ${escapeHtml(username)}</h3>
             ${isSelf ? fieldRow("Your current password", `<input type="password" name="currentPassword" required autocomplete="current-password">`) : ""}
             ${fieldRow("New password (8+ characters)", `<input type="password" name="password" required minlength="8" autocomplete="new-password">`)}
             ${fieldRow("Confirm new password", `<input type="password" name="confirm" required minlength="8" autocomplete="new-password">`)}
@@ -9620,6 +9647,8 @@ document.addEventListener("DOMContentLoaded", () => {
         submitBtn.disabled = true;
         submitBtn.textContent = "Saving…";
         let passwordChangedFor = "";
+        // Whose, read now: another row's Reset may be opened while this is out (24 Dec 2026, the bug scan).
+        const resetFor = adminsFormEl.dataset.username || "";
         try {
             if (adminsFormEl.dataset.mode === "create") {
                 await Api.createAdmin(adminToken, data.username.trim(), data.password, data.role);
@@ -9630,7 +9659,7 @@ document.addEventListener("DOMContentLoaded", () => {
                    (requesterPassword; see openResetForm). auth.js reads
                    either as the caller's own password, so it goes as
                    currentPassword whichever field it came from. */
-                const changed = await Api.resetAdminPassword(adminToken, adminsFormEl.dataset.username, data.password,
+                const changed = await Api.resetAdminPassword(adminToken, resetFor, data.password,
                     data.currentPassword || data.requesterPassword || undefined);
                 // An owner resetting their own row from this list: keep them
                 // signed in with the replacement token (see saveOwnPassword).
@@ -9638,9 +9667,10 @@ document.addEventListener("DOMContentLoaded", () => {
                     adminToken = changed.token;
                     writeToken(adminToken);
                 }
-                passwordChangedFor = adminsFormEl.dataset.username || "";
+                passwordChangedFor = resetFor;
             }
-            closeAdminsForm();
+            // Only this form: one opened since is somebody else's.
+            if (submitBtn.isConnected) closeAdminsForm();
             await loadAdmins();
             // Said, as the Account menu's own password box says it: the form only closed before.
             if (passwordChangedFor) {
@@ -9971,12 +10001,24 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             const id = contributorsFormEl.dataset.id;
             const record = { username, count, types, mazes, events, extra };
+            const sent = formSnapshot(contributorsFormEl);
+            let saved;
             if (id) {
-                await Api.updateContributor(adminToken, { id, ...record, _baseUpdatedAt: contributorsFormEl._baseUpdatedAt || "" });
+                saved = await Api.updateContributor(adminToken, { id, ...record, _baseUpdatedAt: contributorsFormEl._baseUpdatedAt || "" });
             } else {
-                await Api.createContributor(adminToken, record);
+                saved = await Api.createContributor(adminToken, record);
             }
-            closeContributorsForm();
+            /* Ticked or typed on while it was out: kept open, still to save (24
+               Dec 2026, the bug scan). One opened since is left alone. */
+            if (submitBtn.isConnected && saved && saved.id && formSnapshot(contributorsFormEl) !== sent) {
+                contributorsFormEl.dataset.id = saved.id;
+                contributorsFormEl._baseUpdatedAt = saved.updatedAt || "";
+                contributorsFormEl._openSnapshot = sent;
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Save";
+                errorEl.textContent = "Saved, but not what you changed since. Press Save again for that.";
+                errorEl.style.display = "block";
+            } else if (submitBtn.isConnected) closeContributorsForm();
             await loadContributors();
         } catch (err) {
             submitBtn.disabled = false;
@@ -12600,6 +12642,15 @@ document.addEventListener("DOMContentLoaded", () => {
             if (gen !== bansGen || !sameAccount(acct)) return;
             workingBans = Array.isArray(data) ? data : (data && Array.isArray(data.bans) ? data.bans : []);
             bansFailed = "";
+            // A Change left open on a ban lifted elsewhere has no row to show it:
+            // dropped, so Log out doesn't ask about it (24 Dec 2026, the bug scan).
+            if (banKit()) {
+                const here = new Set(normalisedBans().map(n => n.id));
+                [...bansEdits.keys()].filter(id => !here.has(id)).forEach(id => {
+                    if (JSON.stringify(bansEdits.get(id)) !== bansEditsOpened.get(id)) bansSay("The ban you were changing has been lifted by someone else.", true);
+                    bansEdits.delete(id);
+                });
+            }
         } catch (err) {
             if (gen !== bansGen || !sameAccount(acct)) return;
             if (err.status === 401) { lockOutFor(used); return; }
@@ -12795,6 +12846,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Everything the Players tab shows about bans is now out of date too.
     function bansWritten() {
+        /* The write is done, so the list this draws has its buttons back (24 Dec
+           2026, the bug scan): drawn while bansBusy still stood, an open Change's
+           Save and Add a ban's Ban… stayed greyed until Refresh. */
+        bansBusy = false;
         if (window.AdminPlayers && typeof window.AdminPlayers.bansChanged === "function") window.AdminPlayers.bansChanged();
         return loadBans();
     }

@@ -20,6 +20,7 @@
      event-entries.js    never the event an entry is for
      event-albums.js     a submission is shown without its name
      whats-new-discord   not posted
+     settings.js         its key in Recently added's pins and hidden
      convert.js          shown again first, or the maze would be public
    The links themselves are kept, so showing it again puts it all back.
    =========================================================== */
@@ -30,21 +31,25 @@ const isHidden = doc => !!doc && doc[FIELD] === true;
 // The filter clause for "not hidden".
 const NOT_HIDDEN = { [FIELD]: { $ne: true } };
 
-/* Takes out what names a hidden event from a list about to be sent:
-   `idOf(x)` is the event x names (or ""), `drop(x)` lets go of it. The
-   events are only asked about when something names one; unreadable, every
-   such link goes, as nothing can say which are public. */
-async function withoutHidden(db, list, idOf, drop) {
-    const ids = [...new Set(list.map(idOf).filter(Boolean))];
-    if (!ids.length) return list;
-    let hidden;
+/* Which of these event ids are hidden, as a Set. The events are only asked
+   about when there is one to ask for; unreadable, all of them are, as
+   nothing can say which are public. */
+async function hiddenAmong(db, named) {
+    const ids = [...new Set(named.filter(Boolean))];
+    if (!ids.length) return new Set();
     try {
         const rows = await db.collection("events").find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, [FIELD]: 1 } }).toArray();
-        hidden = new Set(rows.filter(isHidden).map(r => r.id));
+        return new Set(rows.filter(isHidden).map(r => r.id));
     } catch (e) {
         console.error("hidden: events unreadable", e);
-        hidden = new Set(ids);
+        return new Set(ids);
     }
+}
+
+/* Takes out what names a hidden event from a list about to be sent:
+   `idOf(x)` is the event x names (or ""), `drop(x)` lets go of it. */
+async function withoutHidden(db, list, idOf, drop) {
+    const hidden = await hiddenAmong(db, list.map(idOf));
     return hidden.size ? list.map(x => (hidden.has(idOf(x)) ? drop(x) : x)) : list;
 }
 
@@ -88,4 +93,4 @@ async function unlinkAll(db, list, texts, put) {
     return hidden.size ? list.map(x => put(x, (t) => unlinkHidden(t, hidden))) : list;
 }
 
-module.exports = { FIELD, isHidden, NOT_HIDDEN, withoutHidden, hiddenEvents, unlinkHidden, unlinkAll };
+module.exports = { FIELD, isHidden, NOT_HIDDEN, hiddenAmong, withoutHidden, hiddenEvents, unlinkHidden, unlinkAll };

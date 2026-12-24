@@ -1385,6 +1385,8 @@ html body a.header-badge.header-home-link:focus-visible {
     opacity: 0.9;
     line-height: 1;
 }
+/* At full strength in light mode (24 Dec 2026, the bug scan): 4.2:1 at 0.9. */
+html[data-light] .header-events-label { opacity: 1; }
 
 .header-events-viewport {
     position: relative;
@@ -5952,9 +5954,12 @@ html:not([data-theme]):not([data-dark]) .timeline-badge.status-archive { color: 
     letter-spacing: 0;
     font-style: normal;
     /* Deliberately quiet — this is the absence of information, and it
-       should not compete with the room image directly above it. */
-    color: rgba(214, 198, 172, 0.45);
+       should not compete with the room image directly above it. Up from 0.45
+       (24 Dec 2026, the bug scan: 2.9 to 3.7:1): 4.5:1 or more in every look. */
+    color: rgba(214, 198, 172, 0.64);
 }
+/* Light mode's own ink: at any strength short of full it stays under 4.5:1. */
+html[data-light] .furni-strip .furni-strip-empty { color: #142136; }
 
 /* Positioning context for the pill, and the thing that gets right-aligned
    as a block — so a short row still sits hard right, while a long one caps
@@ -11833,6 +11838,16 @@ body[data-page="admin"] .site-footer p {
        unpressable — is sent to join it (see below). */
     z-index: 4;
 }
+/* Smaller on the narrowest phones only (24 Dec 2026, the bug scan): at 320px
+   it lay over the first word of the title. */
+@media (max-width: 359px) {
+    .modal.is-ec::before {
+        width: 73px;
+        height: 74px;
+        background-size: 100% 100%;
+        image-rendering: auto;
+    }
+}
 
 /* On an EC event the Share button moves to the other end of the titlebar.
 
@@ -17013,6 +17028,11 @@ ol.fmt-ol-wide.fmt-ol-wide { padding-left: 3.4em; }
 .guide-link { color: var(--amber-bright); text-underline-offset: 2px; }
 .guide-link:hover,
 .guide-link:focus-visible { color: var(--parchment); }
+/* Lifted for the classic browns (24 Dec 2026, the bug scan): 3.9:1 on an
+   article's window, as .guide-section-title was on a guide's. */
+html:not([data-theme]):not([data-dark]) .guide-link:not(:hover):not(:focus-visible) {
+    color: color-mix(in srgb, var(--amber-bright), var(--parchment) 50%);
+}
 
 /* A tip: set apart so it can be skipped, and so a skim still finds it. */
 .guide-tip {

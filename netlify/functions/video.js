@@ -20,7 +20,7 @@
      bytes=-n       the last n bytes, likewise
      several        the first; one range at a time is all a player asks
      past the end   416, with the size in Content-Range
-   HEAD answers the same headers with no body.
+   HEAD answers the same headers with no body, and is never cached.
 
    CACHING, as image.js's pictures are and for its reasons, with one more:
    the edge keeps a separate copy for each range asked (Vary and
@@ -121,8 +121,10 @@ exports.handler = async (event) => {
 
     const out = { ...CACHE, ...(whole ? {} : { "Content-Range": `bytes ${start}-${end}/${size}` }) };
     // The length said only here: for a body, the platform counts it itself.
+    // Kept by no edge (24 Dec 2026, the bug scan), as image.js's, so its empty body is never given for the video.
     if (method === "HEAD") {
-        return { statusCode: whole ? 200 : 206, headers: headersFor(type, { ...out, "Content-Length": String(whole ? size : end - start + 1) }), body: "" };
+        const { "Netlify-CDN-Cache-Control": edge, "Netlify-Vary": vary, ...said } = out;
+        return { statusCode: whole ? 200 : 206, headers: headersFor(type, { ...said, "Cache-Control": "no-store", "Content-Length": String(whole ? size : end - start + 1) }), body: "" };
     }
 
     let body;

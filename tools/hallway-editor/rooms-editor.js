@@ -101,6 +101,9 @@
         let userZoom = null, pan = { x: 0, y: 0 }, panning = null, grid = false, shiftAlone = false, panelFields = [];
         const keep = () => { try { localStorage.setItem(KEEP, JSON.stringify({ size, n, tab })); } catch (e) { /* not kept */ } };
 
+        /* a maze's choice is kept under its id: under its address, a rename lost it here and Deal the layouts again dealt over it (24 Dec 2026) */
+        const choiceOf = (R, m) => (R && R.assign && (R.assign[m.id] || R.assign[m.slug])) || null;
+        const choose = (R, m, a) => { if (m.slug !== m.id) delete R.assign[m.slug]; R.assign[m.id || m.slug] = a; };
         const own = () => { const m = api.map(); if (!m.rooms) m.rooms = {}; if (!m.rooms.layouts) m.rooms.layouts = JSON.parse(JSON.stringify(window.RoomStarter.layouts)); if (!m.rooms.assign) m.rooms.assign = {}; return m.rooms; };
         const layout = () => V.layouts(api.map())[size][n];
         const roomNow = () => { const [w, h] = size.split("x").map(Number), L = layout(); return { w, h, floor: L.floor, walls: L.walls, items: L.items, exitAt: L.exitAt }; };
@@ -305,10 +308,10 @@
             const again = el("button", "btn", "Deal the layouts again"); again.type = "button";
             /* only the mazes you haven't chosen for (10 Nov scan, rooms 10) */
             again.addEventListener("click", () => {
-                const R0 = api.map().rooms, chosen = mazes.filter(m => R0 && R0.assign && R0.assign[m.slug] && R0.assign[m.slug].chosen), rest = mazes.length - chosen.length;
+                const R0 = api.map().rooms, chosen = mazes.filter(m => { const a = choiceOf(R0, m); return a && a.chosen; }), rest = mazes.length - chosen.length;
                 if (!rest) { say("You've chosen a layout for every maze."); return; }
                 if (!window.confirm(`Deal a new layout to the ${rest} maze${rest === 1 ? "" : "s"} you haven't chosen one for?` + (chosen.length ? ` The ${chosen.length} you chose keep theirs.` : ""))) return;
-                before(); const R = own(); for (const m of mazes) { const a = V.roomFor(api.map(), m), was = R.assign[m.slug]; if (was && was.chosen) continue; R.assign[m.slug] = { layout: Math.floor(Math.random() * 3) }; /* the layout only: the size goes on following its pictures (10 Nov scan b, rooms 5) */ } commit(); panel();
+                before(); const R = own(); for (const m of mazes) { const was = choiceOf(R, m); if (was && was.chosen) continue; choose(R, m, { layout: Math.floor(Math.random() * 3) }); /* the layout only: the size goes on following its pictures (10 Nov scan b, rooms 5) */ } commit(); panel();
             });
             right.appendChild(again);
             if (mazesState !== "ready") { right.appendChild(el("p", "re-help", mazesState === "loading" ? "Loading the mazes…" : "No mazes came back. Is the archive reachable?")); return; }
@@ -318,7 +321,7 @@
                 MAZE_SIZES().forEach(z => { const o = el("option", "", sizeName(z)); o.value = z; s.appendChild(o); }); if (!MAZE_SIZES().includes(a.size)) { const o = el("option", "", sizeName(a.size)); o.value = a.size; s.appendChild(o); }
                 [0, 1, 2].forEach(i => { const o = el("option", "", "Layout " + (i + 1)); o.value = i; l.appendChild(o); });
                 s.value = a.size; l.value = a.layout;
-                const set = () => { before(); own().assign[m.slug] = { size: s.value, layout: Number(l.value), chosen: true }; commit(); };
+                const set = () => { before(); choose(own(), m, { size: s.value, layout: Number(l.value), chosen: true }); commit(); };
                 s.addEventListener("change", set); l.addEventListener("change", set);
                 /* the maze's room, with its own pictures, on the stage (10 Nov scan, rooms 20) */
                 show.addEventListener("click", () => { const b = V.roomFor(api.map(), m); size = b.size; n = b.layout; seeSel.value = m.slug; preview = V.mazeFacts(m); sel = null; carry = null; userZoom = null; pan = { x: 0, y: 0 }; sync(); });

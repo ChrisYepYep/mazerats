@@ -9,6 +9,7 @@ const clone = x => x == null ? x : JSON.parse(JSON.stringify(x));
 const matches = (d, q) => Object.entries(q || {}).every(([k, v]) => v === null ? d[k] == null : d[k] === v);
 const upd = (d, u) => Object.entries(u.$set || {}).forEach(([k, v]) => { d[k] = clone(v); });
 const coll = name => (store[name] = store[name] || [], {
+    find: () => ({ toArray: async () => clone(store[name]) }),      // the events, none hidden (tools/test-event-hide.js has one that is)
     async findOne(q) { return clone(store[name].find(d => matches(d, q))); },
     async updateOne(f, u, o = {}) { let d = store[name].find(x => matches(x, f)); if (!d) { if (!o.upsert) return { matchedCount: 0 }; d = { ...f }; store[name].push(d); } upd(d, u); return { matchedCount: 1 }; }
 });
