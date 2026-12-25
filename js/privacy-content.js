@@ -86,6 +86,7 @@ const PRIVACY_SECTIONS = [
         heading: "What other people can see.",
         points: [
             "Leaderboards show your nickname, your scores and the head of your linked Habbo (or a plain circle). The daily games also show your result grid, which gives nothing about the maze away. Signed in without a nickname, you're not on the boards. Guests are shown by their Guest Rat number.",
+            "When you finish a daily game with a nickname, your nickname, result grid and score are posted in the Maze Rats Discord, and the day's top scores are posted there too. Guests are never posted. Those posts stay if you delete your account, so ask us if you want them removed.",
             "Your Discord avatar, username and ID are never shown anywhere. Each leaderboard row has a scrambled stand-in for your account, so the page can find your own row.",
             "Your profile stays hidden until the site has shown you what a profile is, or you choose to show it. After that, anyone can find it by your nickname or your linked Habbo. Until then, searching for your Habbo only shows the Habbo, the month you joined and that your profile isn't active yet.",
             "A profile shows your name, the month you joined, the mazes you've completed and what they add up to, your badges, favourite maze, featured badge and any Habbo pets you've added, daily game streaks and points, your best Fallin' Furni run and Pura Panic game, and how many of your Add Maze Info sends were accepted.",
@@ -249,7 +250,7 @@ const PRIVACY_SECTIONS = [
         heading: "Who runs this site.",
         points: [
             "Maze Rats is run by ChrisYepYep, who is responsible for everything in this policy.",
-            "Last updated: 11 December 2026."
+            "Last updated: 25 December 2026."
         ]
     }
 ];

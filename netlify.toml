@@ -188,6 +188,13 @@
 [functions."odd-warm"]
   schedule = "3,30 0 * * *"
 
+# The daily games in the Discord (25 Dec 2026, the owner's): yesterday's final
+# scores and today's new games, just after yesterday closes at five past
+# midnight UTC; again at 36 past for anything Discord refused. Each goes once.
+# See netlify/functions/daily-discord.js.
+[functions."daily-discord"]
+  schedule = "6,36 0 * * *"
+
 # /ecshop's furni list re-read from Habbo Origins (17 Dec 2026, the owner's):
 # every hour, on the hour. See netlify/functions/ecshop-refresh.js and _ecshop.js.
 [functions."ecshop-refresh"]

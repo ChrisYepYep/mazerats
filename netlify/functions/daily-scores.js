@@ -85,6 +85,7 @@ const { SECURITY_HEADERS } = require("./_headers");
 const { cachedJson, BOARD_CDN_CACHE } = require("./_cache");
 const speed = require("./_speed");
 const deals = require("./_deal");
+const { postFinished } = require("./_daily-discord");
 // No raw Discord id or nicknamed avatar on a public board (29 Sept 2026).
 const { publicLists } = require("./_publicid");
 /* The ban gate for every POST, and banned accounts off the boards (29 Sept
@@ -454,12 +455,12 @@ async function playersThisWeek(db, sources, only) {
    total, then the faster time (an untimed day after every timed one —
    NO_TIME in _speed.js), then who submitted first, then the id. As
    dayBoard in guess-scores.js. */
-async function dayBoard(col, match) {
+async function dayBoard(col, match, limit = BOARD_READ) {
     return col.aggregate([
         { $match: match },
         { $addFields: { total: speed.TOTAL, msOrder: { $ifNull: ["$ms", speed.NO_TIME] } } },
         { $sort: { solved: -1, total: -1, msOrder: 1, at: 1, playerId: 1 } },
-        { $limit: BOARD_READ }
+        { $limit: limit }
     ]).toArray();
 }
 
@@ -1104,6 +1105,9 @@ exports.handler = async (event) => {
             return json(500, { error: "Couldn't record the score" });
         }
 
+        // Told to the Discord, a nicknamed player's first filing only (25 Dec 2026; _daily-discord.js). Never throws.
+        await postFinished(db, game, player, { day, points: scored.points, bonus, solved: scored.solved, grid: scored.grid });
+
         return privateJson(200, { recorded: true, points: scored.points, bonus, solved: scored.solved, ...(practised ? { practised: true } : {}) });
     }
 
@@ -1244,4 +1248,6 @@ module.exports.scoreRecorded = scoreRecorded;
 exports.handler = require("./_errors").withErrorReporting("daily-scores", exports.handler);
 module.exports.nonCanonical = nonCanonical;
 module.exports.nickedOnly = nickedOnly;
+// For daily-discord.js, the day's final scores.
+module.exports.dayBoard = dayBoard;
 module.exports.playersThisWeek = playersThisWeek;

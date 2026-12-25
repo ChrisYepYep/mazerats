@@ -70,6 +70,7 @@ const deals = require("./_deal");
 const { publicLists } = require("./_publicid");
 // The ban gate and the boards' ban filter (29 Sept 2026).
 const { writeRefusal, withoutBanned } = require("./_bans");
+const { postFinished } = require("./_daily-discord");
 
 const COLLECTION = "guess_scores";
 const ROUNDS = 5;
@@ -741,6 +742,9 @@ exports.handler = async (event) => {
             return json(500, { error: "Couldn't record the score" });
         }
 
+        // Told to the Discord, as in daily-scores.js (25 Dec 2026).
+        await postFinished(db, "guess", player, { day, points, bonus, solved, grid });
+
         return privateJson(200, { recorded: true, points, bonus, solved, ...(practised ? { practised: true } : {}) });
     }
 
@@ -812,6 +816,8 @@ async function dealReply(db, event, params) {
     });
 }
 
+// For daily-discord.js, the day's final scores.
+module.exports.dayBoard = dayBoard;
 // For the tests: the pure scoring (scoreClaim went with signed-out play).
 module.exports.scoreRecorded = scoreRecorded;
 
