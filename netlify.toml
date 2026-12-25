@@ -888,16 +888,6 @@
   to = "/assets/icons/apple-touch-icon.png"
   status = 200
 
-# THE REBUILD (25 Dec 2026): the new design, built beside the current site at
-# /rebuild. LOCAL ONLY: rebuild-site/ is not in tools/build-dist.js's list, so
-# a deploy carries no such page and these answer 404 there. Its files are kept
-# out of /rebuild/ because netlify dev on Windows refuses (403) a real file
-# under a wildcard rule.
-[[redirects]]
-  from = "/rebuild/*"
-  to = "/rebuild-site/index.html"
-  status = 200
-
 # Generated from the archive itself rather than kept as a file — see
 # netlify/functions/sitemap.js.
 [[redirects]]
