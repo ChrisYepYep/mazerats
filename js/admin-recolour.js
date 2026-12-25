@@ -1540,7 +1540,7 @@ window.AdminRecolour = (function () {
         if (madeOver && madeOver !== now) {
             s += '<br><span class="rc-kind-warn">Made over ' + esc(nameOf(madeOver)) + ', and worn over it when live — but this page is wearing ' +
                 esc(nameOf(now)) + ', so the preview here is not what the site shows. Saving records ' + esc(nameOf(now)) +
-                ' as its theme; to keep ' + esc(nameOf(madeOver)) + ', switch the site to it in Controls first.</span>' +
+                ' as its theme; to keep ' + esc(nameOf(madeOver)) + ', switch the site to it in Seasonal first.</span>' +
                 (skinNote ? '<br>' + skinNote : "");
         } else if (skinTheme) {
             s += '<br>Previewing over ' + (now === "classic" ? "Classic" : 'the ' + esc(nameOf(now)) + ' theme') +

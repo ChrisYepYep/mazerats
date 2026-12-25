@@ -3773,6 +3773,7 @@ window.AdminWizard = (function () {
         if (openRoomId !== id && !await mayLeave(openFormOf(els.roomList), "room")) return;
         openRoomId = id;
         renderRoomList();
+        if (window.WarrenTabs) window.WarrenTabs.show("wizard", "rooms");
         const row = els.roomList.querySelector(".admin-wiz-row.is-open");
         if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
     }

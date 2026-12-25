@@ -292,7 +292,7 @@ body.wr-on > .site-footer { display: none !important; }
     min-height: 0;
 }
 
-/* THE RAIL: every section, grouped by what it is for, always in view. Still
+/* THE RAIL: seven sections, always in view, the open one with its pages. Still
    #admin-nav round .chrome-nav-btn[data-panel] buttons, which is all
    js/admin.js asks of it. */
 #wr-app .wr-rail {
@@ -307,15 +307,30 @@ body.wr-on > .site-footer { display: none !important; }
     scrollbar-width: thin;
     scrollbar-color: var(--wr-line-2) transparent;
 }
-#wr-app .wr-rail-group {
-    margin: 12px 8px 4px;
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.9px;
-    text-transform: uppercase;
-    color: var(--wr-dim);
+/* A section, and under the open one its pages (js/warren-shell.js). */
+#wr-app .wr-sec[hidden] { display: none; }
+#wr-app .wr-sec-btn {
+    all: unset;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border-radius: var(--wr-radius);
+    color: var(--wr-text);
+    font: 600 14px/1.2 var(--wr-font);
+    cursor: pointer;
 }
-#wr-app .wr-rail-group:first-child { margin-top: 2px; }
+#wr-app .wr-sec-btn svg { width: 19px; height: 19px; flex: none; color: var(--wr-text-2); }
+#wr-app .wr-sec-btn:hover { background: var(--wr-raised); }
+#wr-app .wr-sec-btn:focus-visible { outline: 2px solid var(--wr-blue); outline-offset: -2px; }
+#wr-app .wr-sec-label { flex: 1; min-width: 0; }
+#wr-app .wr-sec.is-open > .wr-sec-btn { cursor: default; background: none; }
+#wr-app .wr-sec.is-open > .wr-sec-btn svg { color: var(--wr-gold); }
+#wr-app .wr-sec-pages { display: none; flex-direction: column; gap: 1px; margin: 0 0 10px 19px; padding-left: 10px; border-left: 1px solid var(--wr-line-2); }
+#wr-app .wr-sec.is-open > .wr-sec-pages { display: flex; }
 
 /* Hiding the rail (18 Dec 2026, the owner's): the button at the left of the
    top bar (js/warren-shell.js). Only beside the stage; under 860px the rail
@@ -363,11 +378,11 @@ body.wr-on > .site-footer { display: none !important; }
     border: 0;
     border-image: none;
     position: absolute;
-    left: -10px;
-    top: 7px;
-    bottom: 7px;
+    left: -12px;
+    top: 6px;
+    bottom: 6px;
     width: 3px;
-    border-radius: 0 3px 3px 0;
+    border-radius: 3px;
     background: var(--wr-gold);
 }
 #wr-app .wr-rail .chrome-nav-btn.active svg { opacity: 1; }
@@ -384,6 +399,7 @@ body.wr-on > .site-footer { display: none !important; }
     text-transform: none;
 }
 /* The counts (unread errors, entries, leads), as the editors' badges. */
+#wr-app .wr-sec-count,
 #wr-app .wr-rail .admin-nav-count {
     position: static;
     margin: 0;
@@ -399,6 +415,7 @@ body.wr-on > .site-footer { display: none !important; }
     box-shadow: none;
     transform: none;
 }
+#wr-app .wr-sec-count[hidden], #wr-app .wr-sec.is-open > .wr-sec-btn .wr-sec-count,
 #wr-app .wr-rail .admin-nav-count[hidden] { display: none; }
 #wr-app .wr-rail .admin-nav-count-quiet { background: var(--wr-raised-2); color: var(--wr-text-2); }
 
@@ -1015,53 +1032,15 @@ body.is-viewer #wr-app .wr-ui :is(#spot-custom-add, #spot-switch-on, .spot-custo
    rather than running out past its row. */
 :is(#wr-app .wr-ui, #login-modal, .modal-overlay.wr-dialog) .chrome-list-row h3 { overflow-wrap: anywhere; }
 
-/* ---- THE CONTROLS' LARGE CARDS, FOLDED (30 Oct 2026; js/admin-ctl-folds.js):
-   a title bar that opens and shuts the rest of the card, shut to start. The
-   card's own top label is the title, so it is not shown twice. */
-#wr-app .wr-ui .ctl-fold-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--wr-text);
-    font: 650 13px/1.3 var(--wr-font);
-    text-align: left;
-    cursor: var(--cursor-pointer, pointer);
-}
-#wr-app .wr-ui .ctl-fold-head:focus-visible { outline: 2px solid var(--wr-gold); outline-offset: 3px; border-radius: 4px; }
-#wr-app .wr-ui .ctl-fold-head:hover .ctl-fold-title { color: var(--wr-gold); }
-#wr-app .wr-ui .ctl-fold-arrow {
-    width: 0;
-    height: 0;
-    border-style: solid;
-    border-width: 5px 0 5px 7px;
-    border-color: transparent transparent transparent currentColor;
-    transition: transform 0.12s ease-out;
-}
-#wr-app .wr-ui .ctl-fold-head[aria-expanded="true"] .ctl-fold-arrow { transform: rotate(90deg); }
-#wr-app .wr-ui .ctl-fold-label { display: none; }
-#wr-app .wr-ui .ctl-card.is-folded > :not(.ctl-fold-head) { display: none !important; }
-/* The seasonal card has no padding of its own (its parts carry it). */
-#wr-app .wr-ui .sk-card > .ctl-fold-head { padding: 12px 16px; }
-#wr-app .wr-ui .sk-card:not(.is-folded) > .ctl-fold-head { border-bottom: 1px solid var(--wr-line); }
 /* The palette, at the foot of the seasonal card. */
 #wr-app .wr-ui .sk-palette { border-top: 1px solid var(--wr-line); }
 /* The launch date: retired, kept in the page for js/admin.js (warren.html). */
 #wr-app .wr-ui #launch-at.ctl-retired { display: none !important; }
 
-@media (prefers-reduced-motion: reduce) {
-    #wr-app .wr-ui .ctl-fold-arrow { transition: none; }
-}
-
 /* ---- THE SWITCHBOARD (12 Dec 2026, the owner's pick of three mock-ups):
    each group one board, one row per switch, the name in a column of its
    own and the way in (Play, Walk, Level editor) at the right. The bigger
-   cards are rows of the same board, shut, saying what is set, with Edit
-   (js/admin-ctl-folds.js). The rows are flex, not grid: js/admin.js shows
+   cards have pages of their own since 25 Dec 2026 (.ctl-board-solo). The rows are flex, not grid: js/admin.js shows
    the switch cards with an inline display:flex. */
 #wr-app .wr-ui .ctl-section { margin: 0 0 18px; }
 #wr-app .wr-ui .ctl-section-title { margin: 0 0 8px; }
@@ -1114,47 +1093,21 @@ body.is-viewer #wr-app .wr-ui :is(#spot-custom-add, #spot-switch-on, .spot-custo
 #wr-app .wr-ui .ctl-more[open] > summary { background: var(--wr-raised); }
 #wr-app .wr-ui .ctl-more .ctl-textarea { width: 100%; max-width: 560px; }
 
-/* The bigger cards as rows: name, what is set, Edit. Open: Close, and the
-   card below, inset as the rows are. */
-#wr-app .wr-ui .ctl-board > .ctl-card-wide { flex-direction: column; align-items: stretch; gap: 10px; padding: 0 14px; }
-#wr-app .wr-ui .ctl-board > .ctl-card-wide:not(.is-folded) { padding-bottom: 14px; }
-#wr-app .wr-ui .ctl-board > .ctl-card-wide > :not(.ctl-fold-head) { align-self: flex-start; max-width: 100%; }
+/* The bigger cards, each on its own page or tab. */
+#wr-app .wr-ui .ctl-board > .ctl-card-wide { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px; }
+#wr-app .wr-ui .ctl-board > .ctl-card-wide > * { align-self: flex-start; max-width: 100%; }
 #wr-app .wr-ui .ctl-board > .ctl-card-wide > :is(ol, ul, .spot-custom, .ra-options, .ra-add-box, .ra-hidden, .spd-body, .furni-progress, .fe-form, .fe-body) { align-self: stretch; }
-#wr-app .wr-ui .ctl-board .ctl-fold-head { gap: 14px; min-height: 50px; padding: 9px 0; }
-#wr-app .wr-ui .ctl-board .ctl-fold-title { flex: 0 0 180px; font: 650 13.5px/1.3 var(--wr-font); }
-#wr-app .wr-ui .ctl-fold-sum,
-#wr-app .wr-ui .ctl-board .spd-fold-sum { flex: 1 1 auto; min-width: 0; order: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/1.3 var(--wr-font); color: var(--wr-text-2); }
-#wr-app .wr-ui .ctl-fold-sum:empty { display: none; }
-#wr-app .wr-ui .ctl-fold-go {
-    order: 3;
-    margin-left: auto;
-    flex: 0 0 auto;
-    padding: 4px 11px;
-    border: 1px solid var(--wr-line);
-    border-radius: 7px;
-    background: var(--wr-panel-2);
-    font: 500 12.5px/1.3 var(--wr-font);
-    color: var(--wr-text);
-}
-#wr-app .wr-ui .ctl-fold-head:hover .ctl-fold-go { border-color: var(--wr-gold); }
-#wr-app .wr-ui .ctl-board .ctl-card-wide:not(.is-folded) > .ctl-fold-head { border-bottom: 1px dashed var(--wr-line); }
-/* Said in the bar already. */
-#wr-app .wr-ui #recent-added-card:not(.is-folded) > #ra-summary,
-#wr-app .wr-ui :is(#festive-now, #review-now),
-#wr-app .wr-ui #skin-preview-card > .sk-now { display: none; }
+#wr-app .wr-ui .ctl-board-solo > .ctl-card-wide > .ctl-label { font: 650 14px/1.3 var(--wr-font); color: var(--wr-text); }
 /* The seasonal card's parts carry their own padding. */
 #wr-app .wr-ui .ctl-board > .sk-card { padding: 0; gap: 0; }
-#wr-app .wr-ui .ctl-board > .sk-card > .ctl-fold-head { padding: 9px 14px; }
-#wr-app .wr-ui .ctl-board > .sk-card > :not(.ctl-fold-head) { align-self: stretch; }
+#wr-app .wr-ui .ctl-board > .sk-card > * { align-self: stretch; }
+#wr-app .wr-ui .spd-fold-sum { margin-left: 10px; font: 400 13px/1.3 var(--wr-font); color: var(--wr-text-2); }
 
 @media (max-width: 640px) {
-    #wr-app .wr-ui .ctl-name,
-    #wr-app .wr-ui .ctl-board .ctl-fold-title { flex-basis: 100%; }
+    #wr-app .wr-ui .ctl-name { flex-basis: 100%; }
     #wr-app .wr-ui .ctl-board > .ctl-card:not(.ctl-card-wide) > .ctl-status,
     #wr-app .wr-ui .ctl-board-group > .ctl-line > .ctl-status,
     #wr-app .wr-ui .ctl-more[open] { margin-left: 0; }
-    #wr-app .wr-ui .ctl-board .ctl-fold-head { flex-wrap: wrap; gap: 4px 10px; }
-    #wr-app .wr-ui .ctl-fold-sum, #wr-app .wr-ui .ctl-board .spd-fold-sum { white-space: normal; }
 }
 
 /* ---- THE HOMEPAGE MENU (30 Oct 2026; js/admin-menu.js): the menu top to
@@ -1637,45 +1590,29 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
     #wr-app .wr-top { position: sticky; top: 0; height: 52px; }
     #wr-app .wr-brand-text span, #wr-app .wr-live { display: none; }
     #wr-app .wr-body { display: block; height: auto; }
+    /* The seven sections as a row of icons, the open one's pages under them. */
     #wr-app .wr-rail {
         position: sticky;
         top: 52px;
         z-index: 20;
-        flex-direction: row;
-        overflow-x: auto;
-        overflow-y: hidden;
-        padding: 8px;
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 0;
+        overflow: hidden;
+        padding: 0;
         border-right: 0;
         border-bottom: 1px solid var(--wr-line);
     }
-    #wr-app .wr-rail-group { display: none; }
-    /* No scrollbar under the strip (2 Nov 2026, the bug scan): at 768 to
-       860 a window showed the native one, arrows and all. A fade at each end
-       that has more says it scrolls instead, and js/admin.js (railEdges)
-       says which ends those are and turns a mouse wheel over it sideways.
-       The fades are the strip's own ::before and ::after as flex items held
-       at its edges by sticky, laid over the buttons by their negative
-       margins (the strip's 2px gap included), so they never move a button. */
-    #wr-app .wr-rail { scrollbar-width: none; overscroll-behavior-x: contain; }
-    #wr-app .wr-rail::-webkit-scrollbar { display: none; }
-    #wr-app .wr-rail::before,
-    #wr-app .wr-rail::after {
-        content: "";
-        position: sticky;
-        z-index: 1;
-        flex: 0 0 48px;
-        align-self: stretch;
-        margin: -8px 0;
-        pointer-events: none;
-        opacity: 0;
-        transition: opacity 0.15s;
-    }
-    #wr-app .wr-rail::before { left: 0; margin-right: -50px; background: linear-gradient(to right, var(--wr-panel) 20%, transparent); }
-    #wr-app .wr-rail::after { right: 0; margin-left: -50px; background: linear-gradient(to left, var(--wr-panel) 20%, transparent); }
-    #wr-app .wr-rail.wr-more-left::before,
-    #wr-app .wr-rail.wr-more-right::after { opacity: 1; }
-    #wr-app .wr-rail .chrome-nav-btn { width: auto; flex: none; }
+    #wr-app .wr-sec { display: contents; }
+    #wr-app .wr-sec-btn { grid-row: 1; flex-direction: column; justify-content: center; gap: 3px; min-height: 50px; padding: 6px 2px; border-radius: 0; font-size: 11px; color: var(--wr-text-2); position: relative; }
+    #wr-app .wr-sec-label { flex: none; }
+    #wr-app .wr-sec-btn .wr-sec-count { position: absolute; top: 3px; left: calc(50% + 5px); min-width: 16px; height: 15px; padding: 0 4px; font-size: 10px; line-height: 15px; }
+    #wr-app .wr-sec.is-open > .wr-sec-btn { color: var(--wr-gold); box-shadow: inset 0 -2px 0 var(--wr-gold); }
+    #wr-app .wr-sec-pages { grid-row: 2; grid-column: 1 / -1; flex-direction: row; gap: 2px; margin: 0; padding: 6px 8px; border-left: 0; border-top: 1px solid var(--wr-line); overflow-x: auto; scrollbar-width: none; }
+    #wr-app .wr-sec-pages::-webkit-scrollbar { display: none; }
+    #wr-app .wr-rail .chrome-nav-btn { width: auto; flex: none; padding: 6px 9px; }
     #wr-app .wr-rail .chrome-nav-btn.active::before { content: none; }
+    #wr-app .act-tabs { flex-wrap: wrap; height: auto; }
     #wr-app .wr-stage { overflow: visible; padding: 16px 14px 90px; }
     /* Wrapped onto a second line rather than cut off at the right (27 Oct
        2026, the bug scan): at 320 and 390 "Changes save straight to the
@@ -1718,8 +1655,9 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
        stage-edge margins above pushed it 24px below it and past both sides. */
     #wr-app .wr-ui.admin-floating-actions { margin: 0; padding: 12px 14px; }
 }
-@media (max-width: 420px) {
-    #wr-app .wr-where { display: none; }
+/* The logo goes home too, so its button gives way to Find anything. */
+@media (max-width: 480px) {
+    #wr-app .wr-where, #wr-app .wr-top .wr-home { display: none; }
 }
 /* The smallest phones (26 Oct 2026): at 320px the bar, icons and all, came
    to about 322px and spilled sideways; the logo alone still says where you
@@ -1946,7 +1884,6 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
     /* Recolour's bar (style.css .rc-bar .btn, 24px) and the Controls' fold headings (17px). */
     html #recolour-editor .btn { min-height: 38px; }
     html #recolour-editor input:is([type="checkbox"], [type="radio"]) { width: 20px; height: 20px; }
-    html #wr-app .wr-ui .ctl-fold-head { min-height: 36px; }
     /* Players: a player's "Copy" was 27x14 to a thumb and the Discord ID
        wrapped across lines (20 Nov 2026, the scan). The ID stays on one line
        and Copy reaches 40px tall and 44px wide; the rest of the row still
@@ -2351,4 +2288,38 @@ body.is-viewer #admin-nav .chrome-nav-btn[data-panel="ecshop"] { display: none !
 #wr-app .wr-ui .dp-status.is-sent { color: var(--wr-green); }
 #wr-app .wr-ui .dp-status.is-not, #wr-app .wr-ui .dp-status.is-maybe { color: var(--wr-amber); }
 /* A view-only account may switch the tabs (css/style.css greys .btn-enter-mini for it). */
-body.is-viewer #wr-app #daily-tabs .btn-enter-mini { opacity: 1; cursor: var(--cursor-pointer); pointer-events: auto; }
+body.is-viewer #wr-app :is(#daily-tabs, [data-wr-tabs]) .btn-enter-mini { opacity: 1; cursor: var(--cursor-pointer); pointer-events: auto; }
+
+/* ---- TABS INSIDE A PAGE (25 Dec 2026; js/warren-shell.js): [data-wr-tabs] over [data-wr-pane]. */
+#wr-app .wr-pane[hidden] { display: none; }
+#wr-app .wr-ui .wr-pane > .admin-hint { margin: 0 0 12px; }
+#wr-app .wr-ui .wr-pane > .admin-section { margin-top: 0; }
+#wr-app .wr-ui .wr-pane > .art-admin { border-bottom: 0; }
+#wr-app .wr-ui .dp-bar > .wn-add { align-items: center; }
+#wr-app .wr-ui .wr-tabs-low { margin-top: 20px; }
+#wr-app .wr-where-sec { font-weight: 500; color: var(--wr-dim); }
+#wr-app .wr-where-sec::after { content: "›"; margin-left: 8px; }
+/* Where there's no room for it the rail says it, or the page's own title. */
+@media (max-width: 1320px) { #wr-app .wr-where-sec { display: none; } }
+@media (min-width: 861px) and (max-width: 1180px) { #wr-app .wr-where { display: none; } }
+
+/* ---- FIND ANYTHING (25 Dec 2026; js/warren-find.js) ---- */
+#wr-app .wr-find-btn[hidden] { display: none; }
+#wr-app .wr-find-btn { color: var(--wr-text-2); }
+#wr-app .wr-find-btn kbd { padding: 3px 5px; border: 1px solid var(--wr-line-2); border-radius: 4px; background: var(--wr-panel); font: 600 10.5px/1 var(--wr-font); color: var(--wr-dim); }
+#wr-app .wr-find { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 14px 14px; background: rgba(0, 0, 0, 0.55); }
+#wr-app .wr-find[hidden] { display: none; }
+#wr-app .wr-find-box { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(520px, 76vh); background: var(--wr-panel-2); border: 1px solid var(--wr-line-2); border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); overflow: hidden; }
+#wr-app .wr-find .wr-find-box #wr-find-input { all: unset; box-sizing: border-box; width: 100%; padding: 15px 18px; border-bottom: 1px solid var(--wr-line-2); font: 500 16px/1.3 var(--wr-font); color: var(--wr-text); }
+#wr-app .wr-find .wr-find-box #wr-find-input::placeholder { color: var(--wr-dim); }
+#wr-app .wr-find-box ul { margin: 0; padding: 6px; list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--wr-line-2) transparent; }
+#wr-app .wr-find-box li { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 14px; flex-wrap: wrap; padding: 9px 12px; border-radius: 7px; cursor: pointer; }
+#wr-app .wr-find-box li b { font-weight: 600; }
+#wr-app .wr-find-box li span { font-size: 12px; color: var(--wr-text-2); }
+#wr-app .wr-find-box li[data-i]:hover { background: var(--wr-raised); }
+#wr-app .wr-find-box li[aria-selected="true"] { background: rgba(242, 204, 78, 0.14); }
+#wr-app .wr-find-box li[aria-selected="true"] b { color: var(--wr-gold); }
+#wr-app .wr-find-none { color: var(--wr-text-2); cursor: default !important; }
+/* What was chosen, lit for a moment. */
+#wr-app .wr-lit { animation: wr-lit 2.2s ease-out; }
+@keyframes wr-lit { 0%, 55% { box-shadow: inset 0 0 0 2px var(--wr-gold); } 100% { box-shadow: inset 0 0 0 2px transparent; } }

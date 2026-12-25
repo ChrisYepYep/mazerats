@@ -29,14 +29,121 @@
            wherever you were) in the top bar and the tab's title. */
         function sayWhere() {
             if (!nav || !where) return;
-            const on = nav.querySelector(".chrome-nav-btn.active .chrome-nav-btn-label");
+            const btn = nav.querySelector(".chrome-nav-btn.active"), on = btn && btn.querySelector(".chrome-nav-btn-label");
             const showing = content && content.style.display !== "none";
             const name = on && showing ? on.textContent.trim() : "";
-            where.textContent = name;
+            const sec = btn && btn.closest(".wr-sec");
+            where.textContent = "";
+            if (name && sec) {
+                const s = document.createElement("span");
+                s.className = "wr-where-sec";
+                s.textContent = sec.querySelector(".wr-sec-label").textContent;
+                where.append(s, " ");
+            }
+            where.append(name);
             document.title = (name ? name + " · " : "") + "The Warren | Maze Rats";
         }
         if (nav) new MutationObserver(sayWhere).observe(nav, { subtree: true, attributes: true, attributeFilter: ["class"] });
         sayWhere();
+
+        /* THE SEVEN SECTIONS (25 Dec 2026): the one holding the page on show is open, its pages under it. Pressing another opens
+           the page last used in it, or its first. A shut section adds up its pages' counts, so nothing waiting is out of sight. */
+        const LAST = "warren_section_pages";
+        const secs = nav ? [...nav.querySelectorAll(".wr-sec")] : [];
+        const readLast = () => { try { return JSON.parse(localStorage.getItem(LAST) || "{}") || {}; } catch (e) { return {}; } };
+        // Hidden by the attribute (owner-only) or by a role's own rule (css/warren.css), whichever section is open.
+        const usable = b => !b.hidden && getComputedStyle(b).display !== "none";
+        let openSec = null;
+        function drawSecs() {
+            const active = nav.querySelector(".chrome-nav-btn.active");
+            const mine = active && active.closest(".wr-sec");
+            if (mine && mine !== openSec) openSec = mine;
+            secs.forEach(sec => {
+                const on = sec === openSec;
+                sec.classList.toggle("is-open", on);
+                sec.querySelector(".wr-sec-btn").setAttribute("aria-expanded", String(on));
+                sec.hidden = ![...sec.querySelectorAll(".chrome-nav-btn")].some(usable);
+                const n = [...sec.querySelectorAll(".admin-nav-count:not(.admin-nav-count-quiet)")]
+                    .reduce((t, c) => t + (c.hidden || c.closest(".chrome-nav-btn").hidden ? 0 : parseInt(c.textContent, 10) || 0), 0);
+                const badge = sec.querySelector(".wr-sec-count"), words = n ? String(n) : "";
+                if (badge.textContent !== words) badge.textContent = words;
+                if (badge.hidden !== !n) badge.hidden = !n;
+            });
+            if (active && mine) {
+                const last = readLast();
+                if (last[mine.dataset.sec] !== active.dataset.panel) {
+                    last[mine.dataset.sec] = active.dataset.panel;
+                    try { localStorage.setItem(LAST, JSON.stringify(last)); } catch (e) { /* this visit only */ }
+                }
+            }
+        }
+        if (nav) {
+            nav.addEventListener("click", e => {
+                const b = e.target.closest(".wr-sec-btn");
+                if (!b) return;
+                const sec = b.closest(".wr-sec"), pages = [...sec.querySelectorAll(".chrome-nav-btn")].filter(usable);
+                if (sec === openSec || !pages.length) return;
+                const last = readLast()[sec.dataset.sec];
+                (pages.find(p => p.dataset.panel === last) || pages[0]).click();
+            });
+            new MutationObserver(list => { if (list.some(m => !(m.target.closest ? m.target : m.target.parentElement || nav).closest(".wr-sec-btn"))) drawSecs(); })
+                .observe(nav, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "hidden"] });
+            // A role's own rules come with the body's class.
+            new MutationObserver(drawSecs).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+            drawSecs();
+        }
+
+        /* THE TABS inside a page: a [data-wr-tabs="page"] row of [data-wr-tab] buttons over [data-wr-pane="page:tab"] panes, the one
+           last used kept in this browser. WarrenTabs.show(page, tab) is how other scripts bring one forward. */
+        const TABS = "warren_tabs";
+        const readTabs = () => { try { return JSON.parse(localStorage.getItem(TABS) || "{}") || {}; } catch (e) { return {}; } };
+        function showTab(group, key) {
+            const row = document.querySelector(`[data-wr-tabs="${group}"]`);
+            const to = row && row.querySelector(`[data-wr-tab="${key}"]`);
+            if (!to) return;
+            row.querySelectorAll("[data-wr-tab]").forEach(b => {
+                const on = b === to;
+                b.classList.toggle("active", on);
+                b.setAttribute("aria-selected", String(on));
+                b.tabIndex = on ? 0 : -1;
+                document.querySelector(`[data-wr-pane="${group}:${b.dataset.wrTab}"]`).hidden = !on;
+            });
+            const kept = readTabs();
+            kept[group] = key;
+            try { localStorage.setItem(TABS, JSON.stringify(kept)); } catch (e) { /* this visit only */ }
+            // What is sized to its box (the scrollbars, the charts) only listens for this.
+            window.dispatchEvent(new Event("resize"));
+        }
+        window.WarrenTabs = { show: showTab };
+        document.querySelectorAll("[data-wr-tabs]").forEach(row => {
+            const group = row.dataset.wrTabs, all = [...row.querySelectorAll("[data-wr-tab]")];
+            all.forEach((b, i) => {
+                const pane = document.querySelector(`[data-wr-pane="${group}:${b.dataset.wrTab}"]`);
+                pane.id = pane.id || `wr-pane-${group}-${b.dataset.wrTab}`;
+                b.id = b.id || `wr-tab-${group}-${b.dataset.wrTab}`;
+                b.setAttribute("aria-controls", pane.id);
+                pane.setAttribute("aria-labelledby", b.id);
+                b.tabIndex = i ? -1 : 0;
+            });
+            row.addEventListener("click", e => { const b = e.target.closest("[data-wr-tab]"); if (b) showTab(group, b.dataset.wrTab); });
+            row.addEventListener("keydown", e => {
+                const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0, i = all.indexOf(e.target);
+                if (!step || i < 0) return;
+                e.preventDefault();
+                const b = all[(i + step + all.length) % all.length];
+                showTab(group, b.dataset.wrTab);
+                b.focus();
+            });
+            const kept = readTabs()[group];
+            if (kept && all.some(b => b.dataset.wrTab === kept)) showTab(group, kept);
+            // A form opened from elsewhere (an article from the log or the prize wheel) brings its own tab with it.
+            all.forEach(b => {
+                const pane = document.getElementById(b.getAttribute("aria-controls"));
+                pane.querySelectorAll("form.admin-form:not(.is-open)").forEach(form => new MutationObserver(() => {
+                    if (form.classList.contains("is-open") && pane.hidden) showTab(group, b.dataset.wrTab);
+                }).observe(form, { attributes: true, attributeFilter: ["class"] }));
+            });
+        });
 
         // Who, and as what: the account button's text and its title (the role).
         function sayWho() {

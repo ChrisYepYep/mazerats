@@ -14,7 +14,6 @@
     text-overflow: ellipsis;
     min-width: 0;
 }
-#wr-app .wr-ui .ctl-fold-head .ctl-fold-title { flex: 0 0 auto; }
 #wr-app .wr-ui .spd-body { width: 100%; }
 #wr-app .wr-ui .spd-pages {
     display: grid;

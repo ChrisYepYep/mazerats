@@ -1,4 +1,4 @@
-/* The Warren's Speed card (warren.html, Controls › Tools, #speed-card).
+/* The Warren's Speed card (warren.html, Site Health, Speed; #speed-card).
 
    2 Nov 2026, the owner's: how fast the live site loads on a typical phone,
    measured weekly, with a trend. Google's PageSpeed Insights loads the
@@ -210,8 +210,8 @@
             btn.disabled = busy || !!data.request;
             btn.textContent = data.request ? (data.request.measuring ? "Measuring…" : "Asked") : "Measure now";
         }
-        // The fold's title bar (js/admin-ctl-folds.js) carries the headline, so it reads shut.
-        const fold = document.querySelector("#speed-card > .ctl-fold-head");
+        // The card's own title carries the headline.
+        const fold = document.querySelector("#speed-card > .ctl-label");
         if (fold) {
             let s = fold.querySelector(".spd-fold-sum");
             const h = headline();

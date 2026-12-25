@@ -3147,6 +3147,9 @@ document.addEventListener("DOMContentLoaded", () => {
            — and the log, every admin's addresses in it, stayed in the page. */
         if (!canReadActivity()) clearActivity();
         if (furniSidebar) furniSidebar.hidden = !owner;
+        // Its page has nothing on it for anybody else.
+        const furniNavBtn = document.getElementById("furni-nav-btn");
+        if (furniNavBtn) furniNavBtn.hidden = !owner;
         // Its line is read when the Controls are first opened (PANEL_LOADS).
         if (furniCatalogueCard) furniCatalogueCard.hidden = !owner;
         /* The Players tab (js/admin-players.js, 29 Sept 2026) draws its
@@ -3373,9 +3376,9 @@ document.addEventListener("DOMContentLoaded", () => {
         /* The catalogue line and the scan's progress are both cards in the
            Controls. The scan status used to be polled from sign-in for two
            minutes, every 2.5 seconds, whichever section was open. */
-        control: () => {
-            // The palette card's second row (read on sign-in until now).
-            loadSavedPalettes();
+        // The palette card's second row (read on sign-in until now).
+        seasonal: () => loadSavedPalettes(),
+        furni: () => {
             if (!canScanFurni()) return;
             showFurniCatalogueInfo();
             if (!furniPollTimer) startFurniPolling();
@@ -3451,10 +3454,10 @@ document.addEventListener("DOMContentLoaded", () => {
         return list.reduce((p, src) => p.then(() => loadFile(src)), Promise.resolve());
     }
     // Keep the ?v= numbers in step with the files, as the <script> tags were.
-    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=5", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
+    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=6", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
-    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=6"];
+    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=7"];
 
     /* Sections that live in files of their own and mount themselves when
        they find their panel showing: fetched on first opening, and they
@@ -7986,7 +7989,7 @@ document.addEventListener("DOMContentLoaded", () => {
            again the next time they show, or now if they are showing. */
         changed() {
             spotArticlesReadAt = 0;
-            const controls = document.querySelector('.admin-panel[data-panel="control"]');
+            const controls = document.querySelector('.admin-panel[data-panel="homepage"]');
             if (adminToken && (spotReadOut || (controls && !controls.hidden))) readSpotArticles(true);
         },
         read(formEl) {
@@ -8418,7 +8421,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (err && err.status === 401) { lockOutFor(tokenUsed); return; }
                 if (mine !== spotRead) return;
                 // Said (4 Dec 2026, the bug scan): Save sat greyed with no reason given.
-                if (!spotArticlesLoaded) sayOrderStatus("The articles and guides couldn't be read, so the order can't be saved yet. Open the Controls again to try once more.", true);
+                if (!spotArticlesLoaded) sayOrderStatus("The articles and guides couldn't be read, so the order can't be saved yet. Open Homepage again to try once more.", true);
             });
     }
     // After a write here: a read that set off before it is dropped, and asked again.
@@ -10770,7 +10773,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // tab; showPanel calls this when it is shown, and pointing at or into it
     // still asks again, as hovering the tab did.
     const SWITCH_REREAD_MS = 30000;
-    const controlTabEl = document.querySelector('.admin-panel[data-panel="control"], .admin-tab[data-menu="control"]');
+    const switchPanelEls = document.querySelectorAll('.admin-panel:is([data-panel="control"], [data-panel="homepage"], [data-panel="seasonal"])');
     function rereadSwitches() {
         if (!adminToken) return;
         /* A sign-in whose settings read failed (1 Oct 2026, final scan):
@@ -10790,9 +10793,7 @@ document.addEventListener("DOMContentLoaded", () => {
         switchesReadAt = Date.now();   // one read per opening, not one per event
         relightSwitches();
     }
-    if (controlTabEl) {
-        ["mouseenter", "focusin", "click"].forEach(type => controlTabEl.addEventListener(type, rereadSwitches));
-    }
+    switchPanelEls.forEach(el => ["mouseenter", "focusin", "click"].forEach(type => el.addEventListener(type, rereadSwitches)));
 
     // Returns whether the update actually went through, so callers that
     // show a follow-up success message (see the offline-confirmation flow
@@ -12022,74 +12023,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const adminNavEl = document.getElementById("admin-nav");
     const adminPanelEls = Array.from(document.querySelectorAll(".admin-panel"));
 
-    /* The strip's button for the section shown, scrolled into sight at
-       narrow widths (26 Oct 2026; see showPanel). And again for a few
-       seconds after, as the rail settles: the counts on Missing Pieces,
-       Errors, Event Entries and Players arrive after sign-in and widen
-       their buttons, which pushed a section further along (Bans, say) back
-       off the edge it had just been brought to. Not once you take the
-       strip in hand — a press, wheel or touch on it ends the watch. */
-    /* The strip under 860px has no scrollbar (2 Nov 2026, the bug scan: a
-       window that width showed the native bar, arrows and all, under the
-       sections). Instead it fades at whichever end has more (css/warren.css,
-       .wr-more-left/.wr-more-right, set here), and a mouse wheel turned over
-       it moves it sideways, which a strip without a bar would otherwise
-       need Shift to do. At either end the wheel is the page's again. */
-    function railEdges() {
-        if (!adminNavEl) return;
-        const max = adminNavEl.scrollWidth - adminNavEl.clientWidth;
-        adminNavEl.classList.toggle("wr-more-left", max > 1 && adminNavEl.scrollLeft > 1);
-        adminNavEl.classList.toggle("wr-more-right", max > 1 && adminNavEl.scrollLeft < max - 1);
-    }
-    if (adminNavEl) {
-        adminNavEl.addEventListener("scroll", railEdges, { passive: true });
-        window.addEventListener("resize", railEdges);
-        if (typeof ResizeObserver === "function") new ResizeObserver(railEdges).observe(adminNavEl);
-        // A count arriving, or a section shown or hidden, changes its length.
-        if (typeof MutationObserver === "function") {
-            new MutationObserver(railEdges).observe(adminNavEl, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
-        }
-        adminNavEl.addEventListener("wheel", e => {
-            if (!e.deltaY || e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-            const max = adminNavEl.scrollWidth - adminNavEl.clientWidth;
-            if (max <= 1 || getComputedStyle(adminNavEl).flexDirection !== "row") return;
-            const step = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * adminNavEl.clientWidth : e.deltaY;
-            const to = Math.max(0, Math.min(max, adminNavEl.scrollLeft + step));
-            if (Math.abs(to - adminNavEl.scrollLeft) < 1) return;
-            e.preventDefault();
-            adminNavEl.scrollLeft = to;
-        }, { passive: false });
-        railEdges();
-    }
-
-    let railReveal = null;
+    /* Under 860px the open section's pages are a sideways strip (css/warren.css, NARROW): the one shown is
+       brought into sight. */
     function revealRailButton(btn) {
-        const narrow = () => window.matchMedia && window.matchMedia("(max-width: 860px)").matches;
-        const reveal = () => {
-            if (narrow() && adminNavEl.offsetParent !== null && typeof btn.scrollIntoView === "function") {
-                btn.scrollIntoView({ block: "nearest", inline: "nearest" });
-            }
-        };
-        if (railReveal) railReveal.stop();
-        reveal();
-        if (typeof MutationObserver === "undefined") return;
-        const watch = new MutationObserver(reveal);
-        watch.observe(adminNavEl, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
-        // So is #admin-content being shown: a sign-in lands here before it is.
-        if (adminContent) watch.observe(adminContent, { attributes: true, attributeFilter: ["style"] });
-        /* A key or focus on it too (27 Oct 2026, the bug scan): tabbing
-           along the strip scrolled it to the button being tabbed to, and
-           the next count to arrive yanked it back to the active one. */
-        const HANDS = ["pointerdown", "wheel", "touchstart", "keydown", "focusin"];
-        const stop = () => {
-            watch.disconnect();
-            clearTimeout(timer);
-            HANDS.forEach(t => adminNavEl.removeEventListener(t, stop));
-            if (railReveal && railReveal.stop === stop) railReveal = null;
-        };
-        const timer = setTimeout(stop, 8000);
-        HANDS.forEach(t => adminNavEl.addEventListener(t, stop, { passive: true }));
-        railReveal = { stop };
+        const strip = btn.closest(".wr-sec-pages");
+        if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+        const b = btn.getBoundingClientRect(), s = strip.getBoundingClientRect();
+        if (b.left < s.left || b.right > s.right) strip.scrollLeft += b.left - s.left - (s.width - b.width) / 2;
     }
 
     function showPanel(name) {
@@ -12115,13 +12055,8 @@ document.addEventListener("DOMContentLoaded", () => {
                nav of plain buttons now, not a tablist (see warren.html). */
             if (on) btn.setAttribute("aria-current", "true");
             else btn.removeAttribute("aria-current");
-            /* And the one you land on is scrolled into sight (26 Oct 2026):
-               under 860px the rail is a sideways strip, and a section
-               remembered from last time, or chosen off its edge, opened
-               with its button out of view. "nearest" moves the strip only
-               as far as it must, and nothing at all when it is in view —
-               so it never shifts the page on the full-width rail. */
-            if (on) revealRailButton(btn);
+            // A frame on: js/warren-shell.js opens the button's section first.
+            if (on) requestAnimationFrame(() => revealRailButton(btn));
         });
         /* Where you are is said by the workshop's top bar now (26 Oct 2026):
            js/warren-shell.js reads the .active button above into #wr-where.
@@ -12138,12 +12073,14 @@ document.addEventListener("DOMContentLoaded", () => {
         /* The Controls, shown: what opening the old Control tab did — the
            switches re-read (rate-limited inside) and both launch-date
            warnings worked out again against the clock. */
+        if (["control", "homepage", "seasonal"].includes(name)) rereadSwitches();
         if (name === "control") {
-            rereadSwitches();
             // "Users: N" now, not at the next 15-second read (14 Nov 2026, the bug scan).
             readUsers();
             if (landingMismatchEl) sayLandingMismatch();
             if (ffMismatchEl) sayFfMismatch();
+        }
+        if (name === "homepage") {
             // "On now" / "From …" against the clock as it is now.
             renderSpotlightOrder();
             // The articles ticked for the spotlight, for its order (4 Dec 2026).

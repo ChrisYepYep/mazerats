@@ -246,7 +246,7 @@
     }
     const paint = (card) => keepFocus(() => (card === "xmas" ? paintXmas() : paintReview()));
 
-    // What visitors have now, in a line, for the folded bar (js/admin-ctl-folds.js).
+    // What visitors have now, in a line.
     function summaries() {
         if (!loaded) return;
         const on = Festive.XMAS.filter((k) => Festive.isOn(saved, k)), today = Festive.queue(saved, new Date()), m = saved.messages.review;
