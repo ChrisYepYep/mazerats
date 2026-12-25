@@ -961,6 +961,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // Pura Panic's Scores to look at (js/admin-pura-flags.js, 3 Nov 2026).
         if (window.AdminPuraFlags) window.AdminPuraFlags.reset();
         if (window.AdminWhatsNew) window.AdminWhatsNew.reset();
+        if (window.AdminDailyPosts) window.AdminDailyPosts.reset();
         // The Notifications panel (js/admin-notifications.js, 5 Oct 2026).
         if (window.AdminNotifications) window.AdminNotifications.reset();
         // The Bans tab's Add a ban and open Change forms (29 Sept 2026).
@@ -3364,7 +3365,7 @@ document.addEventListener("DOMContentLoaded", () => {
         activity: () => loadActivity(),
         hallwaydata: () => loadHallway(),
         admins: () => loadAdmins(),
-        daily: () => loadDaily(),
+        daily: () => { loadDaily(); if (window.AdminDailyPosts) window.AdminDailyPosts.open(); },
         // Each message row's Ban/Unban asks the ban list, and so does a
         // Missing Pieces lead's (js/admin-dead-ends.js, via bans-changed).
         messages: () => { loadContactMessages(); bansOnce(); },

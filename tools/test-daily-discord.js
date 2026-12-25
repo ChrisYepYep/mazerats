@@ -19,12 +19,26 @@ const db = { collection: name => ({
     async distinct() { return players.filter(p => p.nick).map(p => p.id); },
     async insertOne(d) { if (sentRows.has(d.id)) throw Object.assign(new Error("dup"), { code: 11000 }); sentRows.set(d.id, d); },
     async deleteOne(q) { sentRows.delete(q.id); },
+    async updateOne(q, u) {
+        const r = sentRows.get(q.id);
+        if (!r || (q.$or && r.sendingAt && !(r.sendingAt < q.$or[1].sendingAt.$lt))) return { matchedCount: 0 };
+        Object.assign(r, u.$set); for (const k of Object.keys(u.$unset || {})) delete r[k];
+        return { matchedCount: 1 };
+    },
+    find(q) {
+        const rows = name === "daily_discord" ? [...sentRows.values()].filter(r => q.id.$in.includes(r.id))
+            : name === "players" ? players.filter(p => q.id.$in.includes(p.id))
+            : (lists[name] || []).filter(r => r.day === q.day && (!q.game || r.game === q.game));
+        const c = { sort: () => c, limit: () => c, toArray: async () => rows };
+        return c;
+    },
     aggregate(p) { seen[name] = p[0].$match; return { toArray: async () => lists[name] }; }
 }) };
 const fakes = {
     "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {}, ensureTtlIndex: async () => {}, ensureIndex: async () => {} },
     "./_bans": { writeRefusal: async () => null, withoutBanned: async (d, l) => l.map(x => x.filter(r => r.playerId !== "banned")) },
-    "./_errors": { withErrorReporting: (n, f) => f }
+    "./_errors": { withErrorReporting: (n, f) => f },
+    "./_auth": { hasAccount: async e => !!e.role, canWrite: async e => e.role === "admin", refuseWrite: async () => ({ statusCode: 403, body: "{}" }), usernameFromToken: () => "Chris", UNAUTHORIZED: { statusCode: 401, body: "{}" }, isAuthUnavailable: () => false }
 };
 const load0 = Module._load;
 Module._load = function (req, parent, ...r) { if (fakes[req] && parent && /netlify[\\/]functions/.test(parent.filename)) return fakes[req]; return load0.call(this, req, parent, ...r); };
@@ -91,6 +105,50 @@ const limited = (after) => ({ ok: false, status: 429, headers: new Map([["retry-
     assert.deepEqual(await S._run(db, HOOK, today), { final: "already", open: "already" });
     reset();
     assert.deepEqual(await S._run(db, HOOK, today), { final: "nobody played", open: "sent" });
+
+    // By hand, from the Warren: daily-posts.js.
+    const P = require(path.join(FN, "daily-posts.js"));
+    const get = async (day, role = "viewer") => { const r = await P.handler({ httpMethod: "GET", role, queryStringParameters: day ? { day } : {} }); return { status: r.statusCode, ...JSON.parse(r.body) }; };
+    const post = async (body, role = "admin") => { const r = await P.handler({ httpMethod: "POST", role, body: JSON.stringify(body) }); return { status: r.statusCode, ...JSON.parse(r.body) }; };
+    const at = d => d + "T12:00:00.000Z";
+    reset();
+    const mk = (playerId, day, o = {}) => ({ playerId, name: "stored name", day, points: 42, bonus: 100, solved: 4, grid: [1, 2, 3, 0, 1], at: at(day), ...o });
+    lists.guess_scores = [mk("1", yesterday), mk("banned", yesterday), mk("3", yesterday), mk("guestrat:9", yesterday), mk("2", today)];
+    lists.daily_scores = [mk("2", yesterday, { game: "odd", at: yesterday + "T13:00:00.000Z" }), mk("1", yesterday, { game: "onewall" })];
+    assert.equal((await get(yesterday, null)).status, 401);
+    assert.equal((await get("2026-01-01")).status, 400);
+    let l = await get(yesterday);
+    assert.deepEqual(l.rows.map(r => [r.game, r.name, r.points, r.misses, r.post]), [["odd", "Tom", 142, null, null], ["guess", "Cheese_Whisker", 142, 6, null]]);
+    assert.equal(l.guests, 1); assert.equal(l.days.length, 7); assert.equal(l.ready, true); assert.equal(l.open.can, false);
+    assert.ok(!JSON.stringify(l).includes("stored name") && l.rows.every(r => !["1", "2"].includes(r.key)), "no Discord name or id in the list");
+    const job = { kind: "done", game: "guess", day: yesterday, key: l.rows[1].key };
+    assert.equal((await post(job, "viewer")).status, 403); assert.equal(posted.length, 0);
+    assert.equal((await post(job)).status, 200);
+    assert.match(posted[0].embeds[0].description, /^\*\*Cheese\\_Whisker\*\* finished [A-Z][a-z]+day's \[Guess the Maze\]/);
+    l = await get(yesterday);
+    assert.equal(l.rows[1].post.how, "sent"); assert.equal(l.rows[1].post.by, "Chris"); assert.equal(l.rows[0].post, null);
+    assert.equal((await post(job)).status, 409); assert.equal(posted.length, 1);
+    assert.equal((await post({ ...job, again: true })).status, 200); assert.equal(posted.length, 2);
+    // Two presses at once make one post, and a refused repeat still counts as posted.
+    [...sentRows.values()][0].sendingAt = new Date();
+    assert.equal((await post({ ...job, again: true })).status, 409); assert.equal(posted.length, 2);
+    delete [...sentRows.values()][0].sendingAt;
+    answer = () => ({ ok: false, status: 500, headers: new Map() });
+    assert.equal((await post({ ...job, again: true })).status, 502); assert.equal((await get(yesterday)).rows[1].post.how, "sent");
+    answer = () => new Error("timeout");
+    assert.equal((await post({ ...job, game: "odd", key: l.rows[0].key })).status, 504); assert.equal((await get(yesterday)).rows[0].post.how, "unknown");
+    // Today: the player's own finish and the Warren share one row; its scores wait for the day to close.
+    answer = () => ({ ok: true, status: 200, headers: new Map() });
+    assert.equal(await D.postFinished(db, "guess", { id: "2" }, row), "sent");
+    l = await get(); assert.equal(l.rows[0].post.how, "sent"); assert.equal(l.final.can, false); assert.equal(l.open.can, true);
+    assert.equal((await post({ kind: "final", day: today })).status, 400);
+    assert.equal((await post({ kind: "open", day: yesterday })).status, 400);
+    assert.equal((await post({ kind: "open", day: today })).status, 200);
+    assert.equal((await post({ kind: "done", game: "guess", day: today, key: "nobody" })).status, 400);
+    assert.equal((await post({ kind: "done", game: "constructor", day: today, key: "x" })).status, 400);
+    delete process.env.DISCORD_DAILY_WEBHOOK;
+    assert.equal((await post(job)).status, 503); assert.equal((await get()).ready, false);
+    live();
 
     // The hook sits only on the first filing.
     assert.equal(typeof daily.dayBoard, "function");

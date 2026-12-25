@@ -15,12 +15,14 @@
 
    NOTHING POSTS TWICE. Each post has a row in daily_discord, made before it is sent: a unique id, so two
    requests at once make one post. A post Discord refused gives its row back; one Discord was slow to
-   answer keeps it, since it may well have gone. The rows go after a week. */
+   answer keeps it, since it may well have gone. The rows go after a week.
+
+   By hand as well, from the Warren (Daily, Discord posts; daily-posts.js), for anything that didn't go. */
 const { ensureUniqueIndex } = require("./_db");
 const { isGuestId } = require("./_guest");
 const { publicIdOf } = require("./_publicid");
 const { totalOf } = require("./_speed");
-const { dayIsOpen } = require("./_daily");
+const { dayIsOpen, today } = require("./_daily");
 
 const COLLECTION = "daily_discord";
 const KEEP_SECONDS = 7 * 24 * 60 * 60;
@@ -30,6 +32,8 @@ const WEBHOOK = /^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhoo
 const FINISH_MS = 2000;
 const SCHEDULED_MS = 8000;
 const BOARD_SHOWN = 5;
+// How long a post on its way holds off a second press; well past a function's life.
+const CLAIM_MS = 60 * 1000;
 
 const GAMES = {
     guess: { name: "Guess the Maze", path: "guess", banner: "guess", colour: 0xc1a05a },
@@ -51,7 +55,8 @@ const missesOf = grid => (Array.isArray(grid) ? grid : []).reduce((n, g) => n + 
 
 /* ---------- the three posts, as Discord embeds ---------- */
 
-function finishedEmbed(game, nick, row) {
+// A day that has turned since is named: "finished Thursday's Guess the Maze".
+function finishedEmbed(game, nick, row, now = today()) {
     const of = Array.isArray(row.grid) ? row.grid.length : 5;
     const misses = missesOf(row.grid);
     const line = game === "guess"
@@ -59,7 +64,7 @@ function finishedEmbed(game, nick, row) {
         : [`${row.solved}/${of} spotted`];
     return {
         color: GAMES[game].colour,
-        description: `**${words(nick)}** finished ${linkTo(game)}\n${squares(game, row.grid)}  ${[...line, `${totalOf(row)} pts`].join(" · ")}`,
+        description: `**${words(nick)}** finished ${row.day && row.day !== now ? `${dayName(row.day)}'s ` : ""}${linkTo(game)}\n${squares(game, row.grid)}  ${[...line, `${totalOf(row)} pts`].join(" · ")}`,
         image: banner(GAMES[game].banner)
     };
 }
@@ -140,20 +145,33 @@ async function send(url, embed, ms) {
     }
 }
 
-// One post, once: "sent", "refused", "unknown", or "already".
-async function postOnce(db, url, id, embed, ms) {
-    const col = db.collection(COLLECTION);
+/* One post, once: "sent", "refused", "unknown", or "already". `again` (the Warren only, asked first) sends one
+   that has a row already, unless it is on its way this moment: "sending". The row says when it went, how, and
+   who sent it by hand. */
+async function postOnce(db, url, id, embed, ms, { again = false, by = "" } = {}) {
+    const col = db.collection(COLLECTION), now = new Date();
     await ensureUniqueIndex(col, "id");
-    try {
-        await col.insertOne({ id, at: new Date() });
-    } catch (e) {
-        if (e && e.code === 11000) return "already";
-        throw e;
+    let held = false;
+    if (again) {
+        const free = { $or: [{ sendingAt: { $exists: false } }, { sendingAt: { $lt: new Date(now - CLAIM_MS) } }] };
+        held = (await col.updateOne({ id, ...free }, { $set: { sendingAt: now } })).matchedCount > 0;
+    }
+    if (!held) {
+        try {
+            await col.insertOne({ id, at: now, sendingAt: now });
+        } catch (e) {
+            if (e && e.code === 11000) return again ? "sending" : "already";
+            throw e;
+        }
     }
     const how = await send(url, embed, ms);
-    if (how === "refused") await col.deleteOne({ id }).catch(() => {});
+    // It has gone, or not, by now: a row that can't be noted is only a line in the log.
+    const note = how !== "refused" ? col.updateOne({ id }, { $set: { at: now, how, by }, $unset: { sendingAt: "" } })
+        : held ? col.updateOne({ id }, { $unset: { sendingAt: "" } }) : col.deleteOne({ id });
+    await note.catch(e => console.error("daily-discord: a post was not noted", e));
     return how;
 }
+const doneId = (game, day, playerId) => `done:${game}:${day}:${publicIdOf(playerId)}`;
 
 /* A day just filed, for the two score endpoints, which wait for it: Netlify may freeze a function the
    moment it has answered. Never throws, and never costs the player their score. */
@@ -165,11 +183,11 @@ async function postFinished(db, game, player, row) {
         const who = await db.collection("players").findOne({ id: player.id }, { projection: { _id: 0, nick: 1 } });
         if (!who || typeof who.nick !== "string" || !who.nick) return "skipped";
         // The public id, so the row holds no Discord id.
-        return await postOnce(db, url, `done:${game}:${row.day}:${publicIdOf(player.id)}`, finishedEmbed(game, who.nick, row), FINISH_MS);
+        return await postOnce(db, url, doneId(game, row.day, player.id), finishedEmbed(game, who.nick, row), FINISH_MS);
     } catch (e) {
         console.error("daily-discord: a finished day was not posted", e);
         return "failed";
     }
 }
 
-module.exports = { postFinished, postOnce, webhook, finishedEmbed, finalEmbed, openEmbed, SCHEDULED_MS, COLLECTION, KEEP_SECONDS };
+module.exports = { postFinished, doneId, missesOf, GAMES, postOnce, webhook, finishedEmbed, finalEmbed, openEmbed, SCHEDULED_MS, CLAIM_MS, COLLECTION, KEEP_SECONDS };
