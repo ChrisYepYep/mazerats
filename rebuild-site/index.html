@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- The rebuild (25 Dec 2026): the new design as a working site at /rebuild.
+     Local only: this folder is not in tools/build-dist.js's list, so it is
+     never published. It reads the live archive and leaves the old pages alone. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#120c07">
+<title>Maze Rats</title>
+<base href="/">
+<link rel="icon" href="/assets/icons/favicon.ico">
+<link rel="preload" href="/assets/fonts/montserrat-v31-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/rebuild-site/rebuild.css">
+<script src="/rebuild-site/dark.js"></script>
+</head>
+<body>
+<a class="skip" href="#view" data-raw>Skip to the page</a>
+<div class="bg" aria-hidden="true"></div>
+<header class="top">
+    <a class="brand" href="/rebuild" aria-label="Maze Rats, home"><canvas class="logo" data-logo="3"></canvas><span class="tag">Every maze. One place.</span></a>
+    <button class="con" type="button" data-act="console" title="Habbo Console" aria-label="Open the Habbo Console"><img class="px" src="/assets/img/console-icon.png" alt=""></button>
+    <a class="pill d" href="https://discord.gg/Fw4daP4KBg" target="_blank" rel="noopener">Discord</a>
+    <span id="me"></span>
+    <form class="seek" role="search"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="#b39c78" stroke-width="4"/><path d="M15 15l9 9" stroke="#b39c78" stroke-width="5"/></svg><input class="inp" type="search" name="q" autocomplete="off" placeholder="Search everything" aria-label="Search everything"></form>
+    <a class="up" id="up" href="/rebuild/events"></a>
+</header>
+<main id="view" tabindex="-1"></main>
+<footer class="foot" id="foot"></footer>
+<nav class="phone" aria-label="Sections"></nav>
+<div id="over"></div>
+<p class="sr" id="say" role="status"></p>
+<script src="/js/rooms-data.js"></script>
+<script src="/js/events-data.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/event-status.js"></script>
+<script src="/js/guide-text.js"></script>
+<script src="/js/article-text.js"></script>
+<script src="/rebuild-site/logo.js"></script>
+<script src="/rebuild-site/app.js"></script>
+</body>
+</html>
