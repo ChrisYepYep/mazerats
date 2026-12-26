@@ -386,7 +386,8 @@ async function keep(req, url, kind, res, client) {
         const file = await readFile(req.url, res);
         heldFiles.set(req.url, file);
         // A file asked for after the page's load was made the set.
-        if (client && settled.has(client)) inTurn(() => addFile(req.url, file, true)).catch(() => {});
+        const came = Date.now();
+        if (client && settled.has(client)) joinSet(req.url, file, came).catch(() => {});
         return;
     }
 
@@ -521,15 +522,39 @@ async function clearUp(statics, pages, pageKey, list) {
     for (const k of await pages.keys()) if (k.url !== pageKey && k.url !== path && k.url !== root && k.url !== privacy) await pages.delete(k);
 }
 
+/* The build the site is on, asked after `since`: a file that came before the
+   answer is from that build or an older one. The page is asked for with its
+   validator, so this is a 304 on an ordinary day. "" when it can't be had. */
+let live = { at: 0, build: null };
+function liveBuild(since) {
+    if (live.at <= since) live = { at: Date.now(), build: askBuild() };
+    return live.build;
+}
+async function askBuild() {
+    try {
+        const res = await fetch("/home", { cache: "no-cache", credentials: "same-origin", signal: AbortSignal.timeout(10000) });
+        const page = res.status === 200 ? await readPage(res, "page") : null;
+        return page ? page.build : "";
+    } catch (e) { return ""; }
+}
+
 /* A file asked for after the set was made (a game opened on this page). It
-   joins the set, and may replace a version only if it came to the page that
-   made the set: an older tab's request can have reached a newer deploy than
-   the set's, and that must not get mixed in. */
-async function addFile(href, file, own) {
+   joins the set only while the site is still on the set's build (26 Dec
+   2026, the bug scan): a page left open across a deploy gets the newer
+   script, which was put in among the older ones. Asked only when the set
+   would change, so not once a game's files are in it, and before its turn
+   in the queue, which a slow answer would hold up. */
+async function joinSet(href, file, came) {
     const set = await readSet();
-    if (!set) return;
+    if (!set || (set.files[href] && set.files[href].key === file.key)) return;
+    const build = await liveBuild(came);
+    if (build) await inTurn(() => addFile(href, file, build));
+}
+async function addFile(href, file, build) {
+    const set = await readSet();
+    if (!set || set.build !== build) return;
     const had = set.files[href];
-    if (had && (had.key === file.key || !own)) return;
+    if (had && had.key === file.key) return;
     if (file.response && !(await caches.match(file.key, { cacheName: STATIC }))) {
         await (await caches.open(STATIC)).put(file.key, file.response);
     }
