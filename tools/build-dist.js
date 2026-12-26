@@ -32,6 +32,18 @@
 const fs = require("fs");
 const path = require("path");
 
+/* THE FUNCTIONS' NODE (26 Dec 2026). The database driver needs Node 20.19 or
+   later, and the functions run on the build's version unless
+   AWS_LAMBDA_JS_RUNTIME says another. On an older one every function would
+   fail, so the deploy stops here and the site stays as it was. */
+function checkNode(version, runtime) {
+    const [major, minor] = version.split(".").map(Number);
+    const set = /^nodejs(\d+)/.exec(runtime || "");
+    if (major < 20 || (major === 20 && minor < 19)) throw new Error(`build-dist: Node ${version} is too old for the functions, which need 20.19 or later. Set NODE_VERSION to 22 on Netlify.`);
+    if (set && Number(set[1]) < 20) throw new Error(`build-dist: AWS_LAMBDA_JS_RUNTIME is ${runtime}, too old for the functions. Set it to nodejs22.x on Netlify, or remove it.`);
+}
+checkNode(process.versions.node, process.env.AWS_LAMBDA_JS_RUNTIME);
+
 const ROOT = path.resolve(__dirname, "..");
 // BUILD_DIST_OUT: somewhere else to build into, to try the build without touching dist/ (15 Nov 2026)
 const OUT = process.env.BUILD_DIST_OUT ? path.resolve(process.env.BUILD_DIST_OUT) : path.join(ROOT, "dist");
