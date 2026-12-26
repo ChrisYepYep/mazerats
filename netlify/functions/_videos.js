@@ -35,7 +35,7 @@
    latest. The files never change once finished, so this costs nothing in
    correctness, only the edge cache in front of video.js's answers, which
    does the caching that matters. */
-const { getStore } = require("@netlify/blobs");
+const { openStore } = require("./_blobs.js");
 
 const STORE = "mazerats-videos";
 const CHUNK = 2 * 1024 * 1024;
@@ -48,12 +48,7 @@ const KEY = /^videos\/[a-z0-9-]{1,80}\/(\d{13})-[a-z0-9-]{1,80}\.(mp4|webm)$/;
 
 /* The store, with _blobs.js's credential fallback, asking for the latest
    on every read (see above). Replaced by the tests with a fake. */
-let factory = () => {
-    const { NETLIFY_BLOBS_SITE_ID, NETLIFY_BLOBS_TOKEN } = process.env;
-    const opts = { name: STORE, consistency: "strong" };
-    if (NETLIFY_BLOBS_SITE_ID && NETLIFY_BLOBS_TOKEN) Object.assign(opts, { siteID: NETLIFY_BLOBS_SITE_ID, token: NETLIFY_BLOBS_TOKEN });
-    return getStore(opts);
-};
+let factory = () => openStore({ name: STORE, consistency: "strong" });
 const videoStore = () => factory();
 
 // A key this site could have made: videos/<slug>/<13-digit time>-<slug>.<mp4|webm>.

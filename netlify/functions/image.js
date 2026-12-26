@@ -135,7 +135,7 @@ exports.handler = async (event) => {
     const read = async () => {
         if (strong) {
             try { return await imagesStore().getWithMetadata(key, { type: "arrayBuffer", consistency: "strong" }); }
-            catch (e) { /* not offered here: the ordinary read below, as hallway.js does */ }
+            catch (e) { if (e.blobsTimedOut) throw e; /* else not offered here: the ordinary read below, as hallway.js does */ }
         }
         return imagesStore().getWithMetadata(key, { type: "arrayBuffer" });
     };
@@ -144,7 +144,7 @@ exports.handler = async (event) => {
            for about three seconds on 13 Dec, past the one 150ms retry. */
         for (const wait of [0, 150, 900]) {
             if (wait) await new Promise(r => setTimeout(r, wait));
-            try { result = await read(); break; } catch (e) { if (wait === 900) throw e; }
+            try { result = await read(); break; } catch (e) { if (wait === 900 || e.blobsTimedOut) throw e; }
         }
     } catch (e) {
         console.error("image: read failed for", key, e.message);
