@@ -18,7 +18,8 @@ const D = require("./_daily-discord");
 
 const dayBefore = day => new Date(Date.parse(day + "T00:00:00Z") - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-/* { boards: { guess, odd }, players }: each board's rows, nicknamed and not banned. Guests are left out in
+/* { boards: { guess, odd }, players }: each board's rows, not banned, under the nickname each player has now and
+   none under one the admins rejected (postable in _daily-discord.js). Guests are left out in
    the query, or enough of them would fill the read and push the nicknamed out of it. */
 async function finalBoards(db, day) {
     const launch = await daily.launchCut(db);
@@ -31,8 +32,15 @@ async function finalBoards(db, day) {
         daily.dayBoard(db.collection("daily_scores"), { game: "odd", ...match }, 200)
     ]);
     const [g, o] = (await withoutBanned(db, lists, r => r && r.playerId)).map(l => l.filter(r => !isGuestId(r.playerId)));
-    return { boards: { guess: g, odd: o }, players: new Set([...g, ...o].map(r => String(r.playerId))).size };
+    const nick = await D.postable(db, [...g, ...o].map(r => r.playerId));
+    const named = l => l.filter(r => nick.has(String(r.playerId))).map(r => ({ ...r, name: nick.get(String(r.playerId)) }));
+    const boards = { guess: named(g), odd: named(o) };
+    return { boards, players: new Set([...boards.guess, ...boards.odd].map(r => String(r.playerId))).size };
 }
+
+/* A post that fails is told to the Errors tab, and the answer stays 200 (26 Dec 2026): Netlify doesn't say what
+   a 5xx from a scheduled function does. */
+const TELL = { tell: "daily-discord" };
 
 async function run(db, url, day = today()) {
     const done = {}, before = dayBefore(day);
@@ -41,15 +49,17 @@ async function run(db, url, day = today()) {
     try {
         const { boards, players } = await finalBoards(db, before);
         const embed = D.finalEmbed(before, boards, players);
-        done.final = embed ? await D.postOnce(db, url, `final:${before}`, embed, D.SCHEDULED_MS) : "nobody played";
+        done.final = embed ? await D.postOnce(db, url, `final:${before}`, embed, D.SCHEDULED_MS, TELL) : "nobody played";
     } catch (e) {
         console.error("daily-discord: the final scores were not posted", e);
+        await D.tellErrors(TELL.tell, `The final scores were not posted (${(e && e.name) || "error"})`);
         done.final = "failed";
     }
     try {
-        done.open = await D.postOnce(db, url, `open:${day}`, D.openEmbed(day), D.SCHEDULED_MS);
+        done.open = await D.postOnce(db, url, `open:${day}`, D.openEmbed(day), D.SCHEDULED_MS, TELL);
     } catch (e) {
         console.error("daily-discord: the new day was not posted", e);
+        await D.tellErrors(TELL.tell, `The new day was not posted (${(e && e.name) || "error"})`);
         done.open = "failed";
     }
     return done;
@@ -57,6 +67,8 @@ async function run(db, url, day = today()) {
 
 exports.handler = async () => {
     const url = D.webhook();
+    // Set, but not a webhook's address: nothing would ever post.
+    if (!url && String(process.env.DISCORD_DAILY_WEBHOOK || "").trim()) await D.tellErrors(TELL.tell, "DISCORD_DAILY_WEBHOOK isn't a Discord webhook address, so nothing is being posted");
     if (!url) return { statusCode: 200, body: JSON.stringify({ skipped: "no channel set, or not the published site" }) };
     let db;
     try {

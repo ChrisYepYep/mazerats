@@ -1128,7 +1128,21 @@
         if (typing && typing !== document.body
             && (/^(?:INPUT|TEXTAREA|SELECT)$/.test(typing.tagName) || typing.isContentEditable)) return true;
         if (document.body.classList.contains("ff-rotate-shut")) return true;
-        return false;
+        return consoleInUse();
+    }
+
+    /* THE CONSOLE, WHERE SOMEBODY IS SENDING SOMETHING (26 Dec 2026, the bug
+       scan). The console isn't modal, so it was no reason to wait, and a
+       player who signed in for the first time to enter an event was moved off
+       the form to Edit Profile seconds later, or off "Sending..." before their
+       link was shown. These pages wait until they are left or the console is
+       shut; on the rest of it the windows open as before. */
+    const CONSOLE_BUSY_PAGES = ["entry", "sending", "thanks", "message", "info", "missing"];
+    function consoleInUse() {
+        return CONSOLE_BUSY_PAGES.some(name => {
+            const page = document.getElementById("console-page-" + name);
+            return !!page && page.getClientRects().length > 0;
+        });
     }
 
     // Which window is wanted now, if any (see promptKind); null while one is up.
@@ -1628,10 +1642,11 @@
 
        "Set a New Nickname" offers the rename window, dismissible this time
        (kind "rename"), and "Not now". */
-    function showNickRequired() {
+    // `what` is "send" for something sent in (an event entry), "play" or nothing for a game.
+    function showNickRequired(what) {
         return notice({
             title: "Set a new nickname",
-            html: `<p class="notice-head">Set a new nickname to play.</p><p>The site's admins asked you to change it.</p>`,
+            html: `<p class="notice-head">${what === "send" ? "Set a new nickname, then press Send again." : "Set a new nickname to play."}</p><p>The site's admins asked you to change it.</p>`,
             actions: [
                 { label: "Choose a nickname", value: "choose", lead: true },
                 { label: "Not now", value: null }
@@ -1752,7 +1767,7 @@
                 Account.current = Object.assign({}, me, { nickRejected: true });
                 announce();
             }
-            showNickRequired();
+            showNickRequired(what);
             return true;
         }
         return false;
@@ -1923,7 +1938,16 @@
 
     function showIntro(kind) {
         const told = markIntro();
-        if (kind === "new") { told.then(() => openEditProfile(true)); return; }
+        if (kind === "new") {
+            // Looked at again once told: they may have opened a form meanwhile.
+            const go = () => {
+                if (!Account.current && !introPreview) return;
+                if (pageIsBusy()) { setTimeout(go, 1500); return; }
+                openEditProfile(true);
+            };
+            told.then(go);
+            return;
+        }
 
         introShowing = true;
         const returnTo = document.activeElement;

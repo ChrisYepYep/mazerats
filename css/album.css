@@ -28,6 +28,11 @@
 }
 .album-reason[hidden] { display: none; }
 .album-standing.is-result { border-color: var(--amber); background: var(--amber); color: #1a0f04; }
+/* Christmas's Light mode (26 Dec 2026, the bug scan): those were pale on its pale blue. */
+html[data-light] .album-standing { background: rgba(255, 255, 255, 0.7); }
+html[data-light] .album-standing.is-approved { border-color: #14602a; color: #14602a; }
+html[data-light] .album-standing.is-rejected { border-color: #9c2216; color: #9c2216; }
+html[data-light] .album-standing.is-result { background: var(--amber); color: #ffffff; }
 .album-page .legal-doc h1 { margin: 0 0 8px; overflow-wrap: anywhere; }
 .album-facts, .album-until {
     margin: 0 0 18px;

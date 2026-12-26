@@ -850,8 +850,36 @@ const spotlightHere = link => /^\/(?:index\.html)?(?:[?#]|$)/i.test(link || "");
    Hallway's own closed screen, with a way back; Live walks it. */
 let spotlightHallwayHidden = true;
 const spotlightToHallway = link => /^\/hallway\/?(?:[?#]|$)/i.test(link || "");
+/* Asked again as a slide starts or ends (26 Dec 2026, the bug scan): the
+   answer's changesAt, and a tab looked at again, by the homepage's own rules
+   (watchChange in js/home.js). */
+let spotlightChangeAt = NaN, spotlightChangeTimer = 0, spotlightLateAsks = 0, spotlightChangeDue = false, spotlightBackTimer = 0, spotlightAskedAt = performance.now();
+function spotlightWatchChange(settings) {
+    const at = typeof settings.changesAt === "string" ? Date.parse(settings.changesAt) : NaN;
+    if (at !== spotlightChangeAt) { spotlightChangeAt = at; spotlightLateAsks = 0; }
+    clearTimeout(spotlightChangeTimer);
+    const wait = at - Date.now();
+    if (!(wait < 15 * 60 * 1000) || (wait <= 0 && ++spotlightLateAsks > 3)) return;
+    spotlightChangeTimer = setTimeout(spotlightAskChange, (wait > 0 ? wait + 1500 : 10000) + Math.random() * 8000);
+}
+function spotlightAskChange() {
+    spotlightChangeDue = document.hidden;
+    if (spotlightChangeDue) return;
+    spotlightAskedAt = performance.now();
+    freshSettings().then(s => { if (spotlightTakeCustom(s)) showSpotlight(); }, () => {});
+}
+document.addEventListener("visibilitychange", () => {
+    clearTimeout(spotlightBackTimer);
+    // Shut, the gate's own poll asks on return (watchForOpening) and hands its answer over.
+    if (document.hidden || !(spotlightChangeDue || spotlightArticlesOpen)) return;
+    const left = (spotlightChangeDue ? 10000 : 60000) - (performance.now() - spotlightAskedAt);
+    if (left > 0 && !spotlightChangeDue) return;
+    spotlightBackTimer = setTimeout(spotlightAskChange, Math.max(0, left) + Math.random() * 3000);
+});
+
 function spotlightTakeCustom(settings) {
     if (!settings || settings.fromCache || !Array.isArray(settings.spotlights)) return false;
+    spotlightWatchChange(settings);
     spotlightHallwayHidden = !["coming-soon", "maintenance", "live"].includes(settings.hallwayState);
     spotlightCustom = settings.spotlights
         .filter(s => s && typeof s.id === "string" && s.id && spotlightLinkOk(s.link))

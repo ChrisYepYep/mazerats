@@ -123,6 +123,9 @@ html[data-skin="xmas"] .header-events-extra { color: #ffd24a; }
    2.32:1. A deep holly red instead, 4.7:1 there (navy was tried too, and
    looked like the rest of the ticker). */
 html[data-skin="xmas"][data-light] .header-events-extra { color: #4a0707; }
+/* A maze's tags in light mode (26 Dec 2026, the bug scan): the palette's navy
+   measured 3.9:1 on the pill over an Extreme row's dark red. A deeper navy. */
+html[data-skin="xmas"][data-light] .tag:not([class*="difficulty-"]):where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) { color: #0b121e; }
 
 /* The footer's drift grows up over the fansites strip and the bottom of the
    main window (js/skin-xmas.js, "the footer's snow piles up"). The strip's

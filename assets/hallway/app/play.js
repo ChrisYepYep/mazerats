@@ -113,7 +113,11 @@
     function letIn() { if (!gate.held) return; gate.held = false; const go = gate.go; gate.go = null; if (go) setTimeout(go, 200); }
     function wear(f) { if (f === figure) return; figure = f; if (window.hallwayAvatarChanged) window.hallwayAvatarChanged(); }
     async function lookUp(name, hotel) {
-        const r = await realFetch("/.netlify/functions/room-figure?name=" + encodeURIComponent(name) + "&hotel=" + encodeURIComponent(hotel)), d = await r.json().catch(() => ({}));
+        /* a dropped connection, or no answer in 12 seconds, is marked as Habbo down is, so the look already in hand is worn; it said the
+           browser's own "Failed to fetch" (26 Dec 2026 scan) */
+        const lost = () => { const e = new Error(NO_ANSWER); e.offline = true; return e; };
+        let r, d; try { r = await realFetch("/.netlify/functions/room-figure?name=" + encodeURIComponent(name) + "&hotel=" + encodeURIComponent(hotel), typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(12000) } : {}); } catch (e) { throw lost(); }
+        try { d = (await r.json()) || {}; } catch (e) { if (r.ok) throw lost(); d = {}; }
         if (r.ok && d.figureString) return { name: d.name || name, hotel, figure: d.figureString };
         if (r.status === 404 || r.status === 400 || r.ok) throw new Error("No Origins Habbo by that name on " + hotel + ".");
         /* the site asking you to slow down isn't Habbo being down: its own words (15 Nov scan, rooms 9) */
@@ -126,6 +130,7 @@
        player), they're told, and walk as the guest. */
     const LOOK_FN = "/.netlify/functions/hallway-look";
     const OFFLINE = "Habbo is offline at the moment. You can still explore the Hallway as a guest, and your own Habbo will be back next time.";
+    const NO_ANSWER = "Couldn't look that up just now. Try again, or walk in as a guest.";
     /* An admin walking it before it opens sends their token, as live-lost.js does: the look save now checks the Hallway switch (scan 18 Nov evening). */
     function saveLook(figure) { try { realFetch(LOOK_FN, { method: "POST", credentials: "same-origin", keepalive: true, headers: Object.assign({ "Content-Type": "application/json" }, (() => { try { const t = localStorage.getItem("mazerats_admin_token"); return t ? { "x-admin-token": t } : {}; } catch (e) { return {}; } })()), body: JSON.stringify({ figure }) }).catch(() => {}); } catch (e) { /* nothing to lose: it's kept next visit */ } }
     async function storedLook() {
@@ -143,7 +148,7 @@
         catch (e) {
             if (!e.offline) return null;
             const look = await storedLook();
-            return look ? { name: look.name || name, hotel: look.hotel || hotel, figure: look.figure, stored: true } : { name, hotel, figure: null, offline: true };
+            return look ? { name: look.name || name, hotel: look.hotel || hotel, figure: look.figure, stored: true } : { name, hotel, figure: null, offline: true, words: e.message };
         }
     }
     function picker(onDone, pre, note) {
@@ -216,7 +221,7 @@
             /* Habbo down and no look stored yet: the guest, and they're told why */
             if (!mine.figure) {
                 if (was && was.figure && sameHabbo(was)) { wear(was.figure); picker(null, { ...mine, figure: was.figure }); return; }      // this device remembers it
-                wear(GUEST); picker(null, mine, OFFLINE); return;
+                wear(GUEST); picker(null, mine, mine.words || OFFLINE); return;
             }
             wear(mine.figure); picker(null, mine); return;
         }
@@ -232,7 +237,7 @@
         const box = document.getElementById("playPicker");
         if (box) {
             const input = box.querySelector("#playName"), sel = box.querySelector("select"), say = box.querySelector(".say");
-            if (input && (!input.value.trim() || (was && input.value === was.name))) { input.value = mine.name; if (sel && HOTELS.includes(mine.hotel)) sel.value = mine.hotel; if (say) say.textContent = mine.figure ? "Signed in as " + mine.name + ". Go, or pick someone else." : OFFLINE; }
+            if (input && (!input.value.trim() || (was && input.value === was.name))) { input.value = mine.name; if (sel && HOTELS.includes(mine.hotel)) sel.value = mine.hotel; if (say) say.textContent = mine.figure ? "Signed in as " + mine.name + ". Go, or pick someone else." : mine.words || OFFLINE; }
             else return;      // typing someone else: leave it be
         }
         if (mine.figure) wear(mine.figure);

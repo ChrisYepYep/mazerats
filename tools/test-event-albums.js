@@ -520,5 +520,178 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
     assert.strictEqual((await half({ ip: "203.0.113.98", player: "102" })).status, 201, "another network's is their own");
     assert.deepStrictEqual(rows.event_entries.filter(x => x.habboName === "Halfway" && x.ip === hw.ip).map(x => !!x.correction), [false, true]);
 
+    // ================= the bug scan of 26 Dec 2026
+    // ---- an odd secret is a wrong one, not a fault
+    await call(E, "PUT", { action: "album", event: "ev1" }, { album: true }, { admin: true });
+    {
+        const x = (await start({ habboName: "Odd", count: 1 }, { ip: "203.0.113.130" })).body;
+        for (const secret of ["\u00e9" + x.secret.slice(1), "", null, {}, x.secret + "0"]) assert.strictEqual((await call(A, "POST", {}, { op: "finish", id: x.id, secret })).status, 410);
+
+        // ---- a store that refuses once is asked again; one that is down answers 503
+        const real = store, set = real.set;
+        let no = 1;
+        real.set = async (...a) => { if (no-- > 0) throw new Error("429"); return set(...a); };
+        const sent = await call(A, "POST", {}, { op: "picture", id: x.id, secret: x.secret, n: 1, dataUrl: url(jpeg(1)), small: url(jpeg(1, "small")) });
+        assert.strictEqual(sent.status, 200, "kept at the second try"); assert.ok(blobs.has(`entries/albums/${x.id}/01`) && blobs.has(`entries/albums/${x.id}/01t`));
+        let tries = 0;
+        real.set = async () => { tries++; throw new Error("down"); };
+        console.error = () => {};
+        const t0 = Date.now();
+        assert.strictEqual((await call(A, "POST", {}, { op: "picture", id: x.id, secret: x.secret, n: 1, dataUrl: url(jpeg(1, "other")) })).status, 503);
+        console.error = quiet; real.set = set;
+        assert.strictEqual(tries, 3); assert.ok(Date.now() - t0 < 6000);
+
+        // ---- two first pictures of the day making its counter at once
+        const c0 = db.collection; let clash = 1;
+        db.collection = n => { const c = c0(n); if (n !== "event_entry_quotas") return c; const f = c.findOneAndUpdate; return { ...c, async findOneAndUpdate(...a) { if (clash-- > 0) { const e = new Error("E11000"); e.code = 11000; throw e; } return f(...a); } }; };
+        assert.strictEqual((await call(A, "POST", {}, { op: "picture", id: x.id, secret: x.secret, n: 1, dataUrl: url(jpeg(1, "bigger than before")) })).status, 200);
+        db.collection = c0;
+        assert.strictEqual((await call(A, "POST", {}, { op: "finish", id: x.id, secret: x.secret })).status, 201);
+    }
+
+    // ---- open or closed as it was when Send was pressed, whatever the database takes
+    {
+        const c0 = db.collection, saved = rows.events;
+        const slowly = ms => { db.collection = n => { const c = c0(n); return n !== "event_entries_config" ? c : { ...c, async findOne(...a) { await new Promise(d => setTimeout(d, ms)); return c.findOne(...a); } }; }; };
+        const runs = (a, b) => { rows.events = [{ id: "ev1", title: "Album Night", date: iso(a), endDate: iso(b) }]; };
+        await call(E, "PUT", { action: "open" }, { mode: "event", eventId: "ev1" }, { admin: true });
+        slowly(400);
+        runs(Date.now() + 200, Date.now() + H);
+        let x = await start({ habboName: "Early", count: 1 }, { ip: "203.0.113.131" });
+        assert.strictEqual(x.status, 403, "pressed before it opened"); assert.ok(/aren't open yet|open at/.test(x.body.error));
+        assert.ok(!rows.event_album_drafts.some(d => d.habboName === "Early"));
+        runs(Date.now() - H, Date.now() + 200);
+        x = await start({ habboName: "InTime", count: 1 }, { ip: "203.0.113.131" });
+        assert.strictEqual(x.status, 201, "pressed before the close");
+        assert.ok(rows.event_album_drafts.find(d => d.id === x.body.id).pressedAt < Date.parse(rows.events[0].endDate));
+        db.collection = c0;
+        assert.strictEqual((await start({ habboName: "TooLate", count: 1 }, { ip: "203.0.113.131" })).status, 403);
+
+        // ---- the picked event deleted: closed, not open under no event
+        rows.events = [];
+        r = await call(E, "GET", { action: "open" });
+        assert.deepStrictEqual([r.body.closed, r.body.event, r.body.album], [true, null, 0]);
+        assert.strictEqual((await start({ habboName: "Nowhere", count: 1 }, { ip: "203.0.113.132" })).status, 403);
+        assert.strictEqual((await call(E, "POST", {}, { habboName: "Nowhere", dataUrl: url(png(), "image/png") }, { ip: "203.0.113.132" })).status, 403);
+        rows.events = saved;
+        await call(E, "PUT", { action: "open" }, { mode: "auto" }, { admin: true });
+    }
+
+    // ---- five in ten minutes from one connection, signed in or not (26 Dec 2026, the owner's)
+    {
+        const ip = "203.0.113.140", M = 60000;
+        const them = ["201", "202", "203", "204", "205", "206"].map(id => ({ player: id, ip }));
+        them.forEach(x => rows.players.push({ id: x.player }));
+        const later = async (x, id) => call(A, "POST", {}, { op: "finish", id: x.body.id, secret: x.body.secret }, id);
+        const sixth = await start({ habboName: "Sixth", count: 2, ref: "e".repeat(32) }, them[5]);
+        for (const n of [1, 2]) await call(A, "POST", {}, { op: "picture", id: sixth.body.id, secret: sixth.body.secret, n, dataUrl: url(jpeg(1, "sixth " + n)) }, them[5]);
+        const pressed = rows.event_album_drafts.find(x => x.id === sixth.body.id).pressedAt.getTime();
+        for (let i = 0; i < 5; i++) assert.strictEqual((await whole("House" + i, them[i])).status, 201, "the first five");
+        const five = rows.event_entries.filter(x => /^House/.test(x.habboName));
+        five[0].createdAt = new Date(Date.now() - 3 * M);           // the first to drop out does so in seven
+
+        // refused at the last step: told what counts and how long, and nothing is lost
+        r = await later(sixth, them[5]);
+        assert.strictEqual(r.status, 429); assert.ok(!r.body.eventFull && !r.body.restart, "the console keeps its draft (js/console-album.js final)");
+        assert.strictEqual(r.body.error, "Only 5 entries can be sent from one internet connection in ten minutes, counting everyone who uses it. Try again in 7 minutes. Your pictures and the time you pressed Send are kept, so leave this page open and press Send again then.");
+        const draft = () => rows.event_album_drafts.find(x => x.id === sixth.body.id);
+        assert.ok(!rows.event_entries.some(x => x.habboName === "Sixth")); assert.strictEqual(has(sixth.body.id), 2, "its pictures stay");
+        assert.ok(draft().heldAt, "held while it waits");
+        assert.ok(draft().pressedAt.getTime() === pressed && !draft().done && !draft().dropped);
+        // refused at the start: no draft, so no Send time
+        r = await start({ habboName: "Seventh", count: 1 }, { player: "77", ip });
+        assert.strictEqual(r.status, 429); assert.strictEqual(r.body.error, "Only 5 entries can be sent from one internet connection in ten minutes, counting everyone who uses it. Try again in 7 minutes.");
+        assert.ok(!rows.event_album_drafts.some(x => x.habboName === "Seventh"));
+        r = await start({ habboName: "Eighth", count: 1 }, { ip });
+        assert.ok(r.status === 429 && /^Only 5 entries/.test(r.body.error), "signed out, the same words");
+        assert.notStrictEqual((await start({ habboName: "Elsewhere", count: 1 }, { ip: "203.0.113.141" })).status, 429, "another connection");
+
+        // eleven minutes on, and entries closed since: Send again, and its time is the first press
+        const past = d => { for (const k of ["createdAt", "touchedAt", "heldAt", "pressedAt", "finishing"]) if (d[k]) d[k] = new Date(d[k].getTime() - 11 * M); };
+        five.forEach(past); past(draft());
+        await call(E, "PUT", { action: "open" }, { mode: "closed" }, { admin: true });
+        r = await later(sixth, them[5]);
+        assert.strictEqual(r.status, 201, JSON.stringify(r.body)); assert.strictEqual(r.body.count, 2);
+        const row = rows.event_entries.find(x => x.habboName === "Sixth");
+        assert.strictEqual(row.startedAt.getTime(), pressed - 11 * M, "the original Send time");
+        assert.ok(row.startedAt < row.createdAt);
+        await call(E, "PUT", { action: "open" }, { mode: "auto" }, { admin: true });
+
+        // signed out, waiting out the ten minutes: a newcomer on the address doesn't take their places
+        const w2 = { ip: "203.0.113.142" }, held = [];
+        for (const n of ["Wa", "Wb", "Wc", "Wd"]) { const s = await start({ habboName: n, count: 1 }, w2); await pic(s.body, 1, w2); held.push(s.body.id); }
+        const of = id => rows.event_album_drafts.find(x => x.id === id);
+        held.forEach(id => { older(id, 11); of(id).heldAt = new Date(Date.now() - 11 * M); });
+        assert.strictEqual((await start({ habboName: "Newcomer", count: 1 }, w2)).status, 429);
+        assert.ok(held.every(id => !of(id).dropped && has(id) === 1));
+        r = await start({ habboName: "Newcomer", count: 1 }, w2);
+        assert.ok(/in a little while\.$/.test(r.body.error), r.body.error);
+        of(held[0]).heldAt = new Date(Date.now() - 16 * M);
+        assert.strictEqual((await start({ habboName: "Newcomer", count: 1 }, w2)).status, 201, "one never sent again gives way in the end");
+        rows.event_entries = rows.event_entries.filter(x => x.ip !== ip);
+
+        // held only where waiting helps: not a third entry, nor a day's worth
+        const w3 = { player: "201", ip: "203.0.113.144" }, open3 = [];
+        for (let i = 0; i < 3; i++) { const s = await start({ habboName: "Third", count: 1 }, w3); await pic(s.body, 1, w3); open3.push(s); }
+        assert.deepStrictEqual([(await later(open3[0], w3)).status, (await later(open3[1], w3)).status], [201, 201]);
+        r = await later(open3[2], w3);
+        assert.strictEqual(r.body.eventFull, true); assert.ok(!of(open3[2].body.id).heldAt, "final, so not held");
+        const w4 = { player: "202", ip: "203.0.113.145" }, day = await start({ habboName: "Daily", count: 1 }, w4);
+        await pic(day.body, 1, w4);
+        for (let i = 0; i < 10; i++) rows.event_entries.push({ id: "day" + i, habboName: "Daily", eventId: "ev2", from: { id: "202" }, status: "new", createdAt: new Date(Date.now() - 2 * H) });
+        r = await later(day, w4);
+        assert.ok(r.status === 429 && /tomorrow/.test(r.body.error)); assert.ok(!of(day.body.id).heldAt);
+        rows.event_entries = rows.event_entries.filter(x => !/^day\d/.test(x.id) && x.habboName !== "Third");
+    }
+
+    // ---- the same one-picture entry twice, and a store that never answers: five seconds at most
+    {
+        await call(E, "PUT", { action: "album", event: "ev1" }, { album: false }, { admin: true });
+        const c0 = db.collection, meta = store.getMetadata; let first = true;
+        // the other send's row lands between this one's look and its insert
+        db.collection = n => { const c = c0(n); return n !== "event_entries" ? c : { ...c, async insertOne() { if (first) { first = false; rows.event_entries.push({ id: "dup1", sender: "ip:203.0.113.143", clientRef: "dup", status: "new", image: { key: "entries/none" }, createdAt: new Date() }); } const e = new Error("E11000"); e.code = 11000; throw e; } }; };
+        store.getMetadata = () => new Promise(() => {});
+        const t0 = Date.now();
+        r = await call(E, "POST", {}, { habboName: "Twice1", dataUrl: url(png(), "image/png"), clientRef: "dup" }, { ip: "203.0.113.143" });
+        const took = Date.now() - t0;
+        db.collection = c0; store.getMetadata = meta;
+        assert.strictEqual(r.status, 503); assert.ok(took >= 4900 && took < 6000, "waited " + took);
+        rows.event_entries = rows.event_entries.filter(x => x.id !== "dup1");
+        await call(E, "PUT", { action: "album", event: "ev1" }, { album: true }, { admin: true });
+    }
+
+    // ---- past the day its page gives, and the sweep not there yet
+    {
+        const row = { id: "old1", habboName: "Old", eventId: "ev2", status: "new", from: { id: "88" }, album: { token: "abcdefgh23456789", count: 1, small: [] }, createdAt: new Date(now - 62 * D) };
+        rows.event_entries.push(row); rows.events[1].endDate = iso(now - 61 * D); rows.events[1].date = iso(now - 62 * D);
+        blobs.set("entries/albums/old1/01", { data: Buffer.from("x"), metadata: {} });
+        const look = () => Promise.all([call(A, "GET", { a: row.album.token }), call(A, "GET", { a: row.album.token, n: "1" }), call(A, "GET", { mine: "1" }, undefined, { player: "88" })]);
+        let [p, pic1, own] = await look();
+        assert.deepStrictEqual([p.status, p.body.gone, pic1.status, own.body.albums.length], [410, true, 404, 0]);
+        rows.events[1].endDate = iso(now - 59 * D);
+        [p, pic1, own] = await look();
+        assert.deepStrictEqual([p.status, pic1.status, own.body.albums.length], [200, 200, 1]);
+        assert.ok(Date.parse(p.body.deletesAt) > Date.now());
+        rows.event_entries = rows.event_entries.filter(x => x !== row); rows.events[1].date = iso(now - 40 * D); rows.events[1].endDate = iso(now - 39 * D);
+    }
+
+    // ---- every note goes, not only Exif, and what a picture is drawn with stays
+    {
+        const { strip } = fn("_strip-image");
+        const note = Buffer.from("SECRETGPS"), icc = seg(0xe2, Buffer.from("ICC_PROFILE\0\x01\x01colours", "latin1")), adobe = seg(0xee, Buffer.from("Adobe\0d\0\0\0\0\0\x01", "latin1"));
+        const scan = Buffer.from([0xff, 0xda, 0, 4, 1, 2, 9, 0xff, 0, 0xff, 0xd0, 9]);
+        const tables = [seg(0xdb, Buffer.alloc(65)), seg(0xc2, Buffer.alloc(15)), seg(0xc4, Buffer.alloc(20))];
+        const before = [Buffer.from([0xff, 0xd8]), seg(0xe0, Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0", "latin1"))], end = Buffer.from([0xff, 0xd9]);
+        const notes = [0xe1, 0xe3, 0xe4, 0xe5, 0xe9, 0xeb, 0xec, 0xed, 0xef, 0xfe].map(m => seg(m, note)).concat(seg(0xe2, Buffer.concat([Buffer.from("MPF\0"), note])));
+        const out = strip(Buffer.concat([...before, ...notes, icc, adobe, ...tables, scan, seg(0xfe, note), tables[2], seg(0xeb, note), scan, end, note]), "image/jpeg");
+        assert.ok(out.equals(Buffer.concat([...before, icc, adobe, ...tables, scan, tables[2], scan, end])), "a progressive JPEG, less only its notes");
+        assert.ok(strip(out, "image/jpeg").equals(out));
+        const head = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        const keep = ["IHDR", "gAMA", "cHRM", "sRGB", "iCCP", "sBIT", "acTL", "PLTE", "tRNS", "bKGD", "pHYs", "fcTL", "IDAT", "fdAT", "IEND"].map(t => chunk(t, Buffer.alloc(13)));
+        const drop = ["eXIf", "caBX", "tEXt", "zTXt", "iTXt", "tIME", "iDOT", "prVt"].map(t => chunk(t, note));
+        assert.ok(strip(Buffer.concat([head, keep[0], ...drop, ...keep.slice(1), note]), "image/png").equals(Buffer.concat([head, ...keep])), "a PNG, less only its notes");
+    }
+    await call(E, "PUT", { action: "album", event: "ev1" }, { album: false }, { admin: true });
+
     console.log("event albums: all passed");
 })().catch(e => { console.error(e); process.exit(1); });

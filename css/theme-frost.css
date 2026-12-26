@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1385 rules, 2293 declarations, hues 214 (surfaces) / 196 (accents).
+   1386 rules, 2294 declarations, hues 214 (surfaces) / 196 (accents).
 */
 :root[data-theme="frost"] {
     --bg-black: #02060c;
@@ -723,6 +723,10 @@ html[data-theme="frost"] body a.header-badge.header-home-link:focus-visible:wher
 }
 
 [data-theme="frost"] .status-open:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    color: #7a9d57;
+}
+
+[data-theme="frost"] .wr-ui .status-open:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
     color: var(--ok);
 }
 

@@ -34,7 +34,7 @@
          nearest-neighbour, to match the rest of the site. -->
     <link rel="apple-touch-icon" href="/assets/img/quiz-icon.png">
 
-    <link rel="stylesheet" href="/css/quiz.css?v=3">
+    <link rel="stylesheet" href="/css/quiz.css?v=4">
     <!-- Always dark (16 Nov 2026, the owner's call). This page used to follow
          the site's dark-mode bulb; it now wears the homepage's dark palette
          whatever that switch says, so the bulb's sheets and its head script
@@ -49,7 +49,7 @@
     <div class="qz-wrap">
 
         <header class="qz-hero">
-            <h1>Quiz</h1>
+            <h1 id="qz-title">Quiz</h1>
             <p class="qz-hero-sub">
                 You read out the question. Reveal the answer, or bring in four choices and tap the one they go for: green if it is right, red if it is not.</p>
         </header>
@@ -124,10 +124,10 @@
                 <h2>Round length</h2>
             </div>
             <div class="qz-seg" id="qz-length" role="group" aria-label="Number of questions">
-                <button type="button" data-len="15">15</button>
-                <button type="button" data-len="25" class="is-on">25</button>
-                <button type="button" data-len="40">40</button>
-                <button type="button" data-len="0">All</button>
+                <button type="button" data-len="15" aria-pressed="false">15</button>
+                <button type="button" data-len="25" class="is-on" aria-pressed="true">25</button>
+                <button type="button" data-len="40" aria-pressed="false">40</button>
+                <button type="button" data-len="0" aria-pressed="false">All</button>
             </div>
             <p class="qz-note">Questions are shuffled and drawn evenly from the categories you picked. Each player gets three lifelines, once each: 50:50, Ask the Host and Rule Out.</p>
         </section>
@@ -175,6 +175,9 @@
 
 <!-- ============================= PLAY ============================= -->
 <div class="qz-screen qz-play" id="qz-play" hidden>
+    <!-- Right, wrong and the lifelines, for a screen reader (say in
+         js/quiz.js; 26 Dec 2026). -->
+    <p class="qz-live" id="qz-live" role="status"></p>
 
     <header class="qz-top">
         <button type="button" class="qz-icon" id="qz-menu-btn" aria-label="Quiz menu">
@@ -253,7 +256,7 @@
              .qz-hero h1, .qz-hero h2 so it looks exactly as it did. -->
         <header class="qz-hero">
             <p class="qz-eyebrow">That's your lot</p>
-            <h2>Final scores</h2>
+            <h2 id="qz-done-title">Final scores</h2>
         </header>
         <ol class="qz-final" id="qz-final"></ol>
         <div class="qz-sounds qz-sounds-done" data-sounds aria-label="Soundboard"></div>

@@ -125,6 +125,25 @@ function showingSpotlights(doc, now = Date.now()) {
     });
 }
 
+/* WHEN THE ANSWER ABOVE NEXT CHANGES BY ITSELF (26 Dec 2026, the bug scan): a
+   page left open asks again then, where a slide due at 19:00 came up to three
+   minutes late. A waiting slide is not given away: nothing is said until ten
+   minutes before, and then only the time. (Always saying "ask in ten minutes"
+   would make every answer a new one, and cost the 304s; the pages ask every
+   three minutes anyway, so none misses the ten.) An ISO time, or null. */
+const CHANGE_AHEAD_MS = 10 * 60 * 1000;
+function spotlightsChangeAt(doc, now = Date.now()) {
+    let next = null;
+    for (const s of publicSpotlights(doc)) {
+        if (s.spotlight !== true) continue;
+        const from = spotTime(s.spotlightFrom), until = spotTime(s.spotlightUntil);
+        if (until !== null && until <= now) continue;
+        const at = from !== null && from > now ? from : until;
+        if (at !== null && (next === null || at < next)) next = at;
+    }
+    return next !== null && next - now <= CHANGE_AHEAD_MS ? new Date(next).toISOString() : null;
+}
+
 /* One item as sent by the Warren, checked and put in its stored shape over
    the stored copy (an edit may send only what it changes: the on/off
    switch sends { id, spotlight }). Returns { item } or { error }. */
@@ -254,6 +273,6 @@ function orderSpotlights(settings, places) {
 
 module.exports = {
     MAX_CUSTOM_SPOTLIGHTS, NAME_MAX, LINK_MAX, ORDER_PREFIX, ID_RX,
-    cleanLink, isOutsideLink, cleanItem, storedList, publicSpotlights, showingSpotlights, sitePicture,
+    cleanLink, isOutsideLink, cleanItem, storedList, publicSpotlights, showingSpotlights, spotlightsChangeAt, sitePicture,
     changeSpotlights, saveSpotlight, deleteSpotlight, orderSpotlights
 };

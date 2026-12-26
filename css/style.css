@@ -3933,7 +3933,11 @@ html[data-skin][data-skin][data-light] .opening-featured .chrome-list-row .ec-ti
 }
 .chrome-list-row:not(.admin-row) .row-side > .chrome-go { grid-row: 2; }
 
-.status-open { color: var(--ok); }
+/* --ok a step lighter (26 Dec 2026, the bug scan; the owner's yes): --ok
+   itself measured 3.9 to 4.4:1 on the pill over a featured row's yellow. */
+.status-open { color: #7a9d57; }
+/* The Warren has a green of its own (css/warren.css). */
+.wr-ui .status-open { color: var(--ok); }
 /* The -text tokens, not the plain ones: see their note in :root. The border
    is currentColor, so it lifts with the label, which is fine at 1px. */
 .status-closed { color: var(--danger-text); }
@@ -3958,6 +3962,11 @@ html:not([data-theme]):not([data-dark]) .opening-game .opening-name { color: #d1
 html:not([data-theme]):not([data-dark]) .opening-card .opening-sub,
 html:not([data-theme]):not([data-dark]) .opening-game .opening-sub,
 html:not([data-theme]):not([data-dark]) .updatelog-change { color: #cab79e; }
+/* Very Hard's words, and the opening view's Missing Pieces line, in
+   .opening-more's gold (26 Dec 2026, the bug scan): 4.3, 3.5 and 3.9:1. */
+html:not([data-theme]):not([data-dark]) .difficulty-very-hard { color: #ed4c53; }
+html:not([data-theme]):not([data-dark]) .opening-nudge,
+html:not([data-theme]):not([data-dark]) .opening-nudge b { color: #dbbf93; }
 html:not([data-theme]):not([data-dark]) .timeline-badge.status-open,
 html:not([data-theme]):not([data-dark]) .timeline-badge.status-upcoming { color: #aac291; }
 html:not([data-theme]):not([data-dark]) .timeline-badge.status-past,

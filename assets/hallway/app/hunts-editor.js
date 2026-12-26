@@ -30,7 +30,10 @@
        back there (18 Nov scan: filling at once, inside the box's change, threw the focus away, so every next field had to be clicked twice) */
     let fillTimer = 0;
     const fillSoon = () => { clearTimeout(fillTimer); fillTimer = setTimeout(fill, 0); };
-    const edit = fn => { const a = api(); a.snapshot(); fn(fileMap()); a.changed(); fillSoon(); };
+    /* the key is only for a hunt's last clue: one with a clue now after it becomes a note, as its menu says (26 Dec 2026 scan: it went on
+       showing players a key) */
+    const keysLast = m => { for (const h of m.hunts || []) h.clues.forEach((c, i) => { if (c.art === "key" && i < h.clues.length - 1) c.art = "note"; }); };
+    const edit = fn => { const a = api(), m = fileMap(); a.snapshot(); fn(m); keysLast(m); a.changed(); fillSoon(); };
     const hunts = () => fileMap().hunts || [], scraps = () => fileMap().scraps || [];
     const huntById = id => hunts().find(h => h.id === id) || null, scrapById = id => scraps().find(s => s.id === id) || null;
     const openHunt = () => huntById(openId) || hunts()[0] || null;

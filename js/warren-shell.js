@@ -140,7 +140,12 @@
             all.forEach(b => {
                 const pane = document.getElementById(b.getAttribute("aria-controls"));
                 pane.querySelectorAll("form.admin-form:not(.is-open)").forEach(form => new MutationObserver(() => {
-                    if (form.classList.contains("is-open") && pane.hidden) showTab(group, b.dataset.wrTab);
+                    if (!form.classList.contains("is-open") || !pane.hidden) return;
+                    showTab(group, b.dataset.wrTab);
+                    // Its own scroll and focus did nothing while the tab was hidden (26 Dec 2026).
+                    form.scrollIntoView({ block: "start" });
+                    const first = form.querySelector("input:not([type=hidden]), textarea, select");
+                    if (first) first.focus({ preventScroll: true });
                 }).observe(form, { attributes: true, attributeFilter: ["class"] }));
             });
         });

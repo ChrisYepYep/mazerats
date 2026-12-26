@@ -312,6 +312,12 @@ exports.handler = async (event) => {
         return await handle(event);
     } catch (e) {
         if (isAuthUnavailable(e)) return AUTH_UNAVAILABLE;
+        /* The database dropping part-way (26 Dec 2026, the bug scan) was a bare server error. "May not", because a
+           save can land and the answer be lost. Anything else is a bug, and still thrown for the Errors tab. */
+        if (e && /^Mongo/.test(e.name || "")) {
+            console.error("ff-levels: request failed", e);
+            return json(503, { error: "The database didn't answer, so that may not have gone through. Try again in a moment." });
+        }
         throw e;
     }
 };

@@ -102,6 +102,7 @@ const SNOWFLAKE = /^\d{5,25}$/;
 // A Guest Rat of the games (_guest.js; 25 Nov 2026), removed from the Warren's
 // Daily page by its board key: the same PLACES, most of which hold none.
 const { isGuestId } = require("./_guest");
+const { publicIdOf } = require("./_publicid");
 const QUERY_MAX = 64;
 const MATCHES_MAX = 20;
 
@@ -156,6 +157,12 @@ const PLACES = [
     { label: "daily_practised", collection: "daily_practised", filter: id => ({ playerId: id }) },
     // daily-games.js: a reset ticket waiting to be collected, name on it.
     { label: "daily_resets", collection: "daily_resets", filter: id => ({ playerId: id }) },
+    /* _daily-discord.js: the week's notes of which finished days were posted, "done:<game>:<day>:<public id>"
+       (26 Dec 2026, the bug scan). The posts themselves stay in the Discord: the Warren's confirmation says so. */
+    { label: "daily_discord", collection: "daily_discord", filter: id => {
+        const pid = publicIdOf(id);
+        return { id: pid ? { $regex: `^done:[a-z]+:[0-9-]+:${escapeRegex(pid)}$` } : { $in: [] } };
+    } },
     // ff-scores.js: the Fallin' Furni board, one best row per player.
     { label: "ff_scores", collection: "ff_scores", filter: id => ({ playerId: id }) },
     // ff-scores.js: the same, per tournament.

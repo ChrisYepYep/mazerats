@@ -246,6 +246,7 @@ html.pw-open, html.pw-open body { overflow: hidden; }
 .pw-revealing .pw-reveal-name { animation: pw-slam .75s cubic-bezier(.2, 1.4, .35, 1) .12s both; }
 .pw-revealing .pw-reveal-place { animation: pw-rise .5s ease-out .5s both; }
 @keyframes pw-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes pw-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pw-slam { from { opacity: 0; transform: scale(1.9); } 40% { opacity: 1; } to { opacity: 1; transform: scale(1); } }
 
 /* The winner's screen's one button: a small, quiet Done at the bottom
@@ -593,4 +594,8 @@ html.pw-open, html.pw-open body { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
     .pw-spinning .pw-beams { animation: none; }
+    /* No spin: a short fade to the landed wheel (js/prize-wheel.js, runSpin). */
+    .pw-wheel { transition: opacity .25s ease; }
+    .pw-fading .pw-wheel { opacity: 0; }
+    .pw-revealing .pw-reveal-eyebrow, .pw-revealing .pw-reveal-name, .pw-revealing .pw-reveal-place { animation: pw-in .3s ease both; }
 }

@@ -62,6 +62,28 @@ async function deletePictures(store, id, count) {
     for (let i = 0; i < keys.length; i += 10) await Promise.all(keys.slice(i, i + 10).map(k => store.delete(k)));
 }
 
+/* An entry's pictures into the store, [{ key, bytes, contentType }], each
+   tried again if it isn't taken (26 Dec 2026, the bug scan): with a launch
+   night's pictures arriving at once, one short refusal was the entrant's to
+   deal with. At most twice more, at odd moments so they don't all come back
+   together, and none begun after TRY_AGAIN_MS: the function's own time is
+   short, and the console waits ninety seconds at least. */
+const TRY_AGAIN_MS = 5000;
+async function storePictures(store, list) {
+    const until = Date.now() + TRY_AGAIN_MS;
+    await Promise.all(list.map(async p => {
+        for (let go = 1; ; go++) {
+            try {
+                return await store.set(p.key, p.bytes, { metadata: { contentType: p.contentType } });
+            } catch (e) {
+                const rest = go * (300 + Math.floor(Math.random() * 700));
+                if (go >= 3 || Date.now() + rest > until) throw e;
+                await new Promise(r => setTimeout(r, rest));
+            }
+        }
+    }));
+}
+
 /* An event's running time, [start, end) in ms, or null for an event with no
    usable start date. */
 function spanOf(ev) {
@@ -105,5 +127,5 @@ async function takesAlbums(db, ev) {
 
 module.exports = {
     ALBUM_MAX, ALBUM_LEAST, ALBUM_CEILING, KEEP_DAYS, DAY_MS, CONFIG, DRAFTS, TOKEN,
-    newToken, pictureKey, pictureKeys, deletePictures, spanOf, deletesAt, albumEvents, albumMaxes, maxRow, fairMax, takesAlbums
+    newToken, pictureKey, pictureKeys, deletePictures, storePictures, spanOf, deletesAt, albumEvents, albumMaxes, maxRow, fairMax, takesAlbums
 };

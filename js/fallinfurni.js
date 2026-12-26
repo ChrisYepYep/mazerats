@@ -6652,7 +6652,7 @@
        tab while Discord is asked, and goes when the game's page is back; from
        the homepage's window that means back at /fallinfurni, which opens it. */
     const CARRY_KEY = "mazerats_ff_carry";
-    const CARRY_MS = 2.5 * 60 * 60 * 1000;      // inside the token's three hours
+    const CARRY_MS = 2.5 * 60 * 60 * 1000;      // from the run's end
     let runToCarry = null;
 
     function signInKeepingRun() {
@@ -6676,7 +6676,9 @@
        sent for nobody else; one played signed out goes to whoever signs in to
        save it, as the server allows (readRun in ff-scores.js).
 
-       held: { body, points, levelsCleared, ms, at, who, log: { payload, state }, tries }
+       held: { body, points, levelsCleared, ms, at, who, log: { payload, state }, tries, pass }
+       pass: the run's token and its renewing (RENEWING), made again from the
+       body for a run that was kept.
        log.state: "out" on its way, "in", "lost" (to be sent again), "refused" */
     const RETRY_MS = 4000;
     const SCORE_LIMIT_MS = 20000;    // the server may wait some five seconds for the log itself
@@ -6692,11 +6694,14 @@
         } catch (e) { return null; /* unreadable: no run */ }
     }
 
+    // Which run a token is for: a renewed one (RENEWING) is the same run.
+    const sameRun = (a, b) => a === b || (tokenClaims(a) || {}).rid === (tokenClaims(b) || { rid: null }).rid;
+
     function keepRun(held) {
         if (!held.body.run) return;      // no token: the board could never take it
         const was = keptRun();
         // Another run of theirs waiting here that scored more: the board keeps only a best, so it stays.
-        if (was && was.body.run !== held.body.run && (was.who || null) === held.who && Number(was.points) > held.points
+        if (was && !sameRun(was.body.run, held.body.run) && (was.who || null) === held.who && Number(was.points) > held.points
             && Date.now() - was.at < CARRY_MS) return;
         const log = held.log && held.log.payload
             ? (held.log.state === "in" || held.log.state === "refused" ? { state: held.log.state } : { payload: held.log.payload, state: "lost" }) : null;
@@ -6709,7 +6714,7 @@
 
     function dropRun(held) {
         const was = keptRun();
-        if (!was || was.body.run !== held.body.run) return;
+        if (!was || !sameRun(was.body.run, held.body.run)) return;
         try { sessionStorage.removeItem(CARRY_KEY); } catch (e) { /* it would only be refused as spent */ }
     }
 
@@ -6720,7 +6725,21 @@
     async function tryRun(held) {
         held.tries = (held.tries || 0) + 1;
         const log = held.log;
-        if (log && log.payload && (log.state === "lost" || (log.state === "out" && held.tries > 1))) {
+        /* Renewed first if its token is running out (RENEWING). One already
+           dead that couldn't be is kept to try again, as a run the board
+           couldn't be reached for is; and no log is sent on a dead token,
+           which would be filed as nobody's and never found. Signed out, the
+           score still goes, for the "Sign in" its answer brings. */
+        const pass = held.pass || (held.pass = { token: held.body.run || null });
+        // Closing: nothing may be awaited before the request goes.
+        const got = passDue(pass) && !(held.closing && held.tries === 1) ? await renewPass(pass) : "ok";
+        const dead = (got === "later" || got === "signed-out") && passOver(pass);
+        if (pass.token) {
+            held.body.run = pass.token;
+            if (log && log.payload) log.payload.run = pass.token;
+        }
+        if (dead && got === "later") return { again: true, res: pass.heard ? {} : undefined };
+        if (!dead && log && log.payload && (log.state === "lost" || (log.state === "out" && held.tries > 1))) {
             log.state = await sendRunLog(log.payload);
             if (log.state === "lost") return { again: true };
         }
@@ -6744,6 +6763,15 @@
                 body: JSON.stringify(held.body)
             });
             const data = await res.json().catch(() => null);
+            /* Run out, though this page's reckoning said not (a clock that was
+               put back): renewed and sent again, once. The log went on the
+               dead token too, so it is sent again with the new one. */
+            if (data && data.reason === "stale-run" && !pass.no && !pass.staleTried) {
+                pass.staleTried = pass.due = true;
+                if (log && log.payload) log.state = "lost";
+                clearTimeout(timer);
+                return tryRun(held);
+            }
             // 401 is a session ended elsewhere: its cookie is cleared, so the next go is answered "signed-out".
             const again = (res.ok && !data) || res.status >= 500 || [401, 408, 429].includes(res.status)
                 || Boolean(data && data.reason === "no-run-log" && !logWasSettled);
@@ -6964,7 +6992,7 @@
                only taken if the run log for the same token agrees with it,
                level for level. Null for a run whose token never came back,
                which is logged as it always was and simply never scored. */
-            run: runTokenNow,
+            run: runPass && runPass.token,
             /* THE NAME IN THE BOX, so a signed-out run is somebody rather than
                another tally on one "Anonymous" line. `state.name` is only ever
                set from a lookup Habbo ANSWERED — a refused name clears it — so
@@ -6990,9 +7018,20 @@
            here unless the page is going away, when nothing can be; a log sent
            without it would be a run the board could never find. */
         const log = { payload, state: "out", done: null };
+        const pass = runPass;
         const send = () => sendRunLog(payload).then((state) => { log.state = state; });
-        log.done = !unloading && runTokenNow === null && runToken
-            ? runToken.then((t) => { payload.run = t || null; return send(); }) : send();
+        /* Renewed first if it is running out (RENEWING). Still dead after
+           that, a log the board will want waits for tryRun, which sends it
+           once the run is renewed; one it won't goes as it is. */
+        const wanted = (settled ? settled.cleared : theRun.cleared()) > 0;
+        const ready = async () => {
+            if (runToken && pass && !pass.token) await runToken;
+            const got = passDue(pass) ? await renewPass(pass) : "ok";
+            payload.run = (pass && pass.token) || null;
+            if (wanted && (got === "later" || got === "signed-out") && passOver(pass)) { log.state = "lost"; return; }
+            return send();
+        };
+        log.done = !unloading && pass && ((!pass.token && runToken) || passDue(pass)) ? ready() : send();
         return log;
     }
 
@@ -7076,10 +7115,89 @@
        the request has come back (it cannot, realistically, but a stalled
        connection is a stalled connection) still waits for it. */
     let runToken = null;
-    /* The same token once it has come back, or null — for the two places
-       that cannot wait on a promise: the run log's body, and anything sent
-       from pagehide, where an await may never get its turn. */
-    let runTokenNow = null;
+    /* The same token once it has come back, and as last renewed — for the
+       places that cannot wait on a promise: the run log's body, and anything
+       sent from pagehide, where an await may never get its turn. One object a
+       run, null for practice: { token, got, due, no, heard } (RENEWING). */
+    let runPass = null;
+
+    /* RENEWING (26 Dec 2026, the bug scan; the owner's yes), as Pura Panic
+       does (js/pura-panic.js). A token is good for three hours, so a run left
+       paused for longer couldn't go on the leaderboard. Now, with a quarter
+       of an hour left, it is quietly renewed: while the page is open
+       (keepPassFresh), when it comes back from sleep, and before the log and
+       the score go. The same run, for up to a day from its start (renewRun in
+       ff-scores.js). One that fails is asked for again, and the run goes on
+       either way. When a token runs out is reckoned from when this page was
+       given it, so a computer clock that is out does not matter. */
+    const RENEW_AHEAD = 15 * 60 * 1000;
+    const RENEW_LIMIT_MS = 10000;
+
+    // A token's claims, read and never trusted (the server checks everything).
+    function tokenClaims(token) {
+        try {
+            const c = JSON.parse(atob(String(token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+            return c && typeof c === "object" ? c : null;
+        } catch (e) { return null; }
+    }
+    // When it runs out, on this computer's clock.
+    function passEnds(p) {
+        const c = tokenClaims(p.token);
+        if (!c || !Number.isFinite(c.exp)) return Infinity;
+        return p.got && Number.isFinite(c.iat) ? p.got + (c.exp - c.iat) * 1000 : c.exp * 1000;
+    }
+    const passOver = (p) => Boolean(p && p.token) && (p.due === true || passEnds(p) <= Date.now());
+    const passDue = (p) => Boolean(p && p.token && !p.no) && (p.due === true || passEnds(p) - Date.now() < RENEW_AHEAD);
+
+    /* "ok" with a fresh token; "no", and never asked again; "signed-out" of
+       the account it was started on; "later" for anything that may pass. */
+    function renewPass(p) {
+        if (p.renewing) return p.renewing;
+        const ask = (async () => {
+            const ctl = typeof AbortController === "function" ? new AbortController() : null;
+            const timer = ctl ? setTimeout(() => ctl.abort(), RENEW_LIMIT_MS) : 0;
+            p.heard = false;
+            try {
+                const res = await fetch("/.netlify/functions/ff-scores?action=renew", {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "Content-Type": "application/json" },
+                    ...(ctl ? { signal: ctl.signal } : {}),
+                    body: JSON.stringify({ run: p.token })
+                });
+                const d = await res.json().catch(() => null);
+                p.heard = true;
+                if (res.ok && d && typeof d.token === "string" && d.token) {
+                    p.token = d.token; p.got = Date.now(); p.due = false;
+                    // The last of its day: there is no more to ask for.
+                    if (passEnds(p) - Date.now() < RENEW_AHEAD) p.no = "too-old";
+                    return "ok";
+                }
+                if (res.status === 403) { p.no = "refused"; return "no"; }
+                if (!res.ok || !d) return "later";
+                // A server from before renewing answers something else: sent as it is, then.
+                if (d.token !== null) return "no";
+                if (d.reason === "signed-out") return "signed-out";
+                // Shut, it may open again; anything else is its last word.
+                if (d.reason === "closed") return "later";
+                p.no = d.reason || "unavailable";
+                return "no";
+            } catch (e) { return "later"; }
+            finally { clearTimeout(timer); }
+        })();
+        p.renewing = ask;
+        ask.finally(() => { p.renewing = null; });
+        return ask;
+    }
+
+    // Once a minute, and as the page comes back to the front or the connection does.
+    function keepPassFresh() {
+        const look = () => { if (run && !runSubmitted && passDue(runPass)) renewPass(runPass); };
+        setInterval(look, 60000);
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) look(); });
+        window.addEventListener("pageshow", look);
+        window.addEventListener("online", look);
+    }
+
     // Once per run: the board is told when the result settles, and only then.
     let runSubmitted = false;
     /* A LEVEL-SELECT RUN (25 Oct 2026): the index it started from, or null for
@@ -7113,7 +7231,7 @@
             fetch("/.netlify/functions/ff-scores", {
                 method: "POST", credentials: "same-origin", keepalive: true,
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ...p.body, run: p.token || null })
+                body: JSON.stringify({ ...p.body, run: (p.pass && p.pass.token) || null })
             }).catch(() => {});
         } catch (e) { /* a browser that refuses keepalive; nothing else can be done now */ }
     }
@@ -7215,7 +7333,7 @@
         // This run's token. If a new run starts while it is out, the answer
         // below belongs to the old one and is dropped rather than written
         // over the new run's panel.
-        const tokenFor = runToken;
+        const tokenFor = runToken, pass = runPass;
         /* THE SCORE, READY TO GO, held where pagehide can reach it — see
            unsentScore. Put there before the first await, because it is the
            awaits that the tab can close during. */
@@ -7229,12 +7347,11 @@
                 hotel: state.name ? state.nameHotel : null
             },
             sent: false,
-            /* THIS run's token, as soon as it is known — not runTokenNow at
+            /* THIS run's token, as soon as it is known — not runPass at
                the moment of sending, which belongs to whatever run is
                current by then. */
-            token: runTokenNow
+            pass
         };
-        if (tokenFor) tokenFor.then((t) => { pending.token = t; });
         unsentScore = pending;
         /* Unloading, nothing may be awaited before the request is made: the
            page can be gone before an await's turn comes round. The token is
@@ -7243,7 +7360,8 @@
         const SENDING = "Sending this run…";
         const waiting = x.unloading ? 0 : setTimeout(() => { if (runToken === tokenFor && !boardLine) boardSays(SENDING, false); }, 600);
         const sent = () => { clearTimeout(waiting); if (runToken === tokenFor && boardLine && boardLine.text === SENDING) boardSays("", false); };
-        const token = x.unloading ? runTokenNow : (tokenFor ? await tokenFor : null);
+        if (!x.unloading && tokenFor) await tokenFor;
+        const token = pass && pass.token;
         /* The log first, bounded: the board looks the log up by token and
            refuses a score whose log disagrees, so sending the score ahead of
            it would only make the server wait. A log that never answers does
@@ -7258,7 +7376,7 @@
         // Kept until the board answers for good, and sent again if it has to be (KEPT UNTIL THE BOARD ANSWERS).
         const held = {
             body: { ...pending.body, run: token }, points, levelsCleared, ms,
-            at: Date.now(), who: whoNow(), log: x.log || null, tries: 0
+            at: Date.now(), who: whoNow(), log: x.log || null, tries: 0, pass, closing: !!x.unloading
         };
         let failed = false;
         const say = (out) => {
@@ -7348,8 +7466,8 @@
                     : "The game isn't open yet, so this run stays off the leaderboard.", false);
             } else if (data.reason === "no-run-token" || data.reason === "stale-run"
                 || data.reason === "no-run-log") {
-                /* The start request never came back (or the run outlived its
-                   token, three hours in). Nothing is broken and nothing is
+                /* The start request never came back (or the run is a day old:
+                   RENEWING). Nothing is broken and nothing is
                    lost from the game, so this is one quiet sentence, not an
                    error in the status bar. */
                 boardSays("This run couldn't be entered on the leaderboard.", false);
@@ -8385,10 +8503,9 @@
            requestRunToken. A practice run asks for none. */
         const tokenReq = practiceFrom === null ? requestRunToken() : Promise.resolve(null);
         runToken = tokenReq;
-        runTokenNow = null;
-        // Kept only while it is still this run's: a slow answer for an old
-        // run must not become the new run's token.
-        tokenReq.then((t) => { if (runToken === tokenReq) runTokenNow = t; });
+        // One a run: a slow answer for an old run goes to that run's.
+        const pass = runPass = practiceFrom === null ? { token: null, got: 0 } : null;
+        if (pass) tokenReq.then((t) => { pass.token = t; pass.got = Date.now(); });
         runSubmitted = false;
         boardLine = null;
         runStartedAt = gameNow();
@@ -8936,6 +9053,7 @@
         watchBoardActivity();
         watchBoardTabs();
         watchVisibility();
+        if (!Editor) keepPassFresh();
         wirePause();
         watchOrientation();
         requestAnimationFrame(tick);

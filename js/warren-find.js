@@ -76,6 +76,8 @@
     const navBtn = page => document.querySelector(`#admin-nav .chrome-nav-btn[data-panel="${page}"]`);
     // Hidden by the attribute (owner-only) or the stylesheet (a role's), but not by its section being shut.
     const offered = page => { const b = navBtn(page); return !!b && !b.hidden && getComputedStyle(b).display !== "none"; };
+    // Nor a page's own tab that this role isn't shown.
+    const tabOffered = e => { const t = e[2] && document.querySelector(`[data-wr-tabs="${e[1]}"] [data-wr-tab="${e[2]}"]`); return !t || getComputedStyle(t).display !== "none"; };
     function where(e) {
         const b = navBtn(e[1]), sec = b.closest(".wr-sec").querySelector(".wr-sec-label").textContent;
         const tab = e[2] && document.querySelector(`[data-wr-tabs="${e[1]}"] [data-wr-tab="${e[2]}"]`);
@@ -85,7 +87,7 @@
     // Every word typed has to be in it; a name that starts with what was typed comes first, then names, then other words.
     function search(q) {
         const words = plain(q).split(/\s+/).filter(Boolean);
-        return LIST.filter(e => offered(e[1])).map((e, i) => {
+        return LIST.filter(e => offered(e[1]) && tabOffered(e)).map((e, i) => {
             const name = plain(e[0]), all = `${name} ${plain(where(e))} ${e[4]}`;
             if (!words.every(w => all.includes(w))) return null;
             const typed = words.join(" ");
@@ -110,20 +112,31 @@
         back = null;
     }
 
+    // Not from under a box the page has put up, nor off a hidden page.
+    function land(el) {
+        if (!el || !el.offsetParent || document.querySelector(".modal-overlay.open")) return;
+        if (!el.matches("button, a[href], input, select, textarea, [tabindex]")) el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+    }
+
     async function go(e) {
         back = null;
         shut();
         navBtn(e[1]).click();
         if (e[2] && window.WarrenTabs) window.WarrenTabs.show(e[1], e[2]);
+        /* Focus goes where it went (26 Dec 2026, the bug scan: it fell to the
+           top of the page): the page's tab, or its heading. */
+        land(e[2] && document.querySelector(`[data-wr-tabs="${e[1]}"] [data-wr-tab="${e[2]}"]`) || document.querySelector(`.admin-panel[data-panel="${e[1]}"] .admin-panel-title`));
         let el = e[3] && document.querySelector(`.admin-panel[data-panel="${e[1]}"] ${e[3]}`);
         if (!el) return;
         // One of a page's own tabs: pressed, not lit.
-        if (el.getAttribute("role") === "tab") { el.click(); return; }
+        if (el.getAttribute("role") === "tab") { el.click(); land(el); return; }
         const pane = el.closest('[role="tabpanel"][hidden]');
         if (pane) { const t = document.querySelector(`[aria-controls="${pane.id}"]`); if (t) t.click(); }
         await new Promise(r => setTimeout(r, 120));
         if (!el.offsetParent) return;
         el.scrollIntoView({ block: "center" });
+        land(el);
         el.classList.remove("wr-lit");
         void el.offsetWidth;
         el.classList.add("wr-lit");
@@ -179,8 +192,10 @@
             const typing = ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable='true']");
             const k = (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "k";
             const slash = ev.key === "/" && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey;
-            // Not over a box that is already open (a confirm, the sign-in).
-            if ((!k && !slash) || !signedIn() || document.querySelector(".modal-overlay.open")) return;
+            /* Not over a box that is already open (a confirm, the sign-in), nor behind
+               a picture full size, the Prize Wheel or the Atlas expanded, nor for a key
+               a text box has used (Ctrl+K is its link; 26 Dec 2026). */
+            if (ev.defaultPrevented || (!k && !slash) || !signedIn() || document.body.classList.contains("admin-wiz-expanded") || document.querySelector(".modal-overlay.open, .lightbox-overlay.open") || (window.PrizeWheel && window.PrizeWheel.isOpen())) return;
             ev.preventDefault();
             open();
         });

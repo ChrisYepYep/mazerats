@@ -247,7 +247,7 @@
         } catch (e) {
             console.error(e);
             /* the browser's own words for a dropped connection are "Failed to fetch" (28 Nov scan): said plainly, as Save says it */
-            const dropped = e && e.name === "TypeError" && /fetch|network/i.test(e.message || "");
+            const dropped = e && e.name === "TypeError" && /fetch|network|load failed/i.test(e.message || "");
             publishing = { running: false, at: 0, of: 0, error: dropped ? "the site isn't answering (is the connection down?), so it may not have gone live" : e.message || "It stopped." };
         }
     }

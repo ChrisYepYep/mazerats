@@ -63,6 +63,9 @@
         setup: $('qz-setup'),
         play: $('qz-play'),
         done: $('qz-done'),
+        title: $('qz-title'),
+        doneTitle: $('qz-done-title'),
+        live: $('qz-live'),
 
         resume: $('qz-resume'),
         resumeDetail: $('qz-resume-detail'),
@@ -518,6 +521,26 @@
         if (to && !to.disabled) { to.focus({ preventScroll: true }); }
     }
 
+    /* The keyboard's place as a screen comes up (26 Dec 2026, the bug scan):
+       the button that brought it up is hidden with the screen it was on. The
+       words at its top, not a control, so nothing is a keypress away. */
+    function goToTop(node) {
+        if (!node) { return; }
+        node.tabIndex = -1;
+        node.focus({ preventScroll: true });
+    }
+
+    /* Said to a screen reader (26 Dec 2026, the bug scan): a wrong tap moved
+       the focus to the next answer without a word. Emptied first, so the
+       same words twice running are still read. */
+    var sayTimer = 0;
+    function say(text) {
+        if (!el.live) { return; }
+        clearTimeout(sayTimer);
+        el.live.textContent = '';
+        if (text) { sayTimer = setTimeout(function () { el.live.textContent = text; }, 30); }
+    }
+
     function standings() {
         return state.players
             .map(function (p) { return { id: p.id, name: p.name, score: scoreOf(p.id) }; })
@@ -545,9 +568,18 @@
             x.type = 'button';
             x.setAttribute('aria-label', 'Remove ' + p.name);
             x.textContent = '×';
-            x.addEventListener('click', function () {
+            x.addEventListener('click', function (e) {
+                var had = document.activeElement === x;
+                var at = draft.players.indexOf(p);
                 draft.players = draft.players.filter(function (q) { return q.id !== p.id; });
                 renderPlayers();
+                /* On to the next one's × (26 Dec 2026). With nobody left, the
+                   name box, but only from the keyboard: a tap would bring a
+                   phone's keyboard up. */
+                if (!had) { return; }
+                var rest = el.players.querySelectorAll('button');
+                if (rest.length) { rest[Math.min(Math.max(at, 0), rest.length - 1)].focus({ preventScroll: true }); }
+                else if (e.detail === 0) { el.addName.focus({ preventScroll: true }); }
             });
             li.appendChild(x);
 
@@ -708,6 +740,7 @@
         draft.length = parseInt(btn.dataset.len, 10);
         Array.prototype.forEach.call(el.length.children, function (b) {
             b.classList.toggle('is-on', b === btn);
+            b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
         });
     });
 
@@ -719,11 +752,24 @@
         draft.xmas = el.optXmas.checked;
     });
 
+    /* A quiz saved on this device that is not the one this tab has open, and
+       that somebody has begun: the one Resume offers, or one started since in
+       another tab. Read from storage, not from the Resume card, which is only
+       drawn as the page loads (26 Dec 2026, the bug scan: Start wrote over
+       another tab's quiz without a word). One still untouched on its first
+       question has nothing in it to lose. */
+    function otherQuizBegun() {
+        var kept = load();
+        if (!kept || (state && kept.startedAt === state.startedAt)) { return false; }
+        return kept.idx > 0 ||
+            ['awards', 'adjust', 'picks', 'shown'].some(function (k) { return Object.keys(kept[k]).length > 0; }) ||
+            Object.keys(kept.life).some(function (id) { return Object.keys(kept.life[id] || {}).length > 0; });
+    }
+
     el.start.addEventListener('click', function () {
-        /* A saved quiz is still offered above (Resume). Starting a new one
-           writes over it, scores and all, so ask first (18 Nov 2026 scan:
-           it used to go without a word). */
-        if (!el.resume.hidden && !window.confirm('Start a new quiz? The quiz in progress and its scores will be lost.')) { return; }
+        /* Starting a new one writes over it, scores and all, so ask first
+           (18 Nov 2026 scan: it used to go without a word). */
+        if (otherQuizBegun() && !window.confirm('Start a new quiz? The quiz in progress and its scores will be lost.')) { return; }
         startQuiz(draft.players.slice(), draft.cats.slice(), draft.length, draft.xmas);
     });
 
@@ -854,6 +900,7 @@
            the first press of a cue is prompt. Fetching makes no sound. */
         if (SOUND && SOUND.preload) { SOUND.preload(); }
         renderQuestion();
+        if (!el.play.hidden) { goToTop(el.question); }
         if (state.keepAwake !== false) { requestWakeLock(); }
     }
 
@@ -887,6 +934,7 @@
         el.catPill.textContent = catLabel(item.cat);
         el.catPill.classList.toggle('is-xmas', item.cat === XMAS);
         el.question.textContent = item.q;
+        say('');
 
         /* The order the four answers sit in is drawn once, the first time
            the question is shown, and saved: going Back, or reopening the tab
@@ -965,7 +1013,6 @@
         var lost = lostAt(i);
         var card = document.createElement('p');
         card.className = 'qz-opt qz-lone ' + (lost ? 'is-lost' : 'is-right');
-        card.setAttribute('role', 'status');
         var text = document.createElement('span');
         text.className = 'qz-opt-text';
         text.textContent = item.opts[0];
@@ -1047,6 +1094,7 @@
             save();
             renderOptions();
             renderAwards();
+            say(lifelineLine(playerOf(who), 'rule', i));
             if (navigator.vibrate) { navigator.vibrate(place === 0 ? [20, 60, 20] : 30); }
             return;
         }
@@ -1059,6 +1107,7 @@
             state.lock[i] = place;
             save();
             renderOptions();
+            say(letterOf(i, place) + ' locked in.');
             if (navigator.vibrate) { navigator.vibrate(12); }
             return;
         }
@@ -1076,6 +1125,7 @@
         save();
         renderOptions();
         renderAwards();
+        say(letterOf(i, place) + ': ' + questionAt(i).opts[place] + (place === 0 ? ', correct.' : ', wrong.'));
 
         /* One buzz for right, two for wrong: the host can feel which it was
            with their eyes on the room. Ignored where unsupported, and iOS
@@ -1126,6 +1176,7 @@
         save();
         renderOptions();
         renderAwards();
+        say(state.shown[i] ? 'The answer is ' + questionAt(i).opts[0] + '.' : 'Answer hidden.');
         if (state.shown[i]) { bringIntoView(el.opts.querySelector('.is-right')); }
     });
 
@@ -1185,6 +1236,25 @@
         return LETTERS[(state.shuf[i] || []).indexOf(place)] || '';
     }
 
+    function playerOf(id) {
+        return state.players.filter(function (p) { return p.id === id; })[0];
+    }
+
+    // One player's lifeline in play on this question, in words.
+    function lifelineLine(p, id, i) {
+        var on = choicesOn(i);
+        if (id === 'fifty') { return p.name + ' played 50:50. Two wrong answers are gone.'; }
+        if (id === 'host') { return p.name + ' asks the host. ' + (on ? 'Say which one you would pick.' : 'Say what you would answer.'); }
+        var named = (state.rule[i] || {})[p.id];
+        if (named === null || named === undefined) {
+            return p.name + ' plays Rule Out. Tap the answer ' + p.name + ' thinks is wrong.';
+        }
+        if (named === 0) {
+            return p.name + ' ruled out ' + (on ? letterOf(i, named) + ', ' : '') + 'the right answer. Question lost: nobody scores.';
+        }
+        return p.name + ' ruled out ' + letterOf(i, named) + '. It was wrong.';
+    }
+
     /* Who is on a lifeline for this question, said plainly above the names:
        the host is running a room and should not have to remember it. */
     function renderBanner() {
@@ -1198,18 +1268,7 @@
                 /* With the choices away these two have nothing on screen to
                    speak of, unless the question was lost to one. */
                 if (!on && l.id !== 'host' && !(l.id === 'rule' && (state.rule[i] || {})[p.id] === 0)) { return; }
-                if (l.id === 'fifty') { lines.push(p.name + ' played 50:50. Two wrong answers are gone.'); }
-                if (l.id === 'host') { lines.push(p.name + ' asks the host. ' + (on ? 'Say which one you would pick.' : 'Say what you would answer.')); }
-                if (l.id === 'rule') {
-                    var named = (state.rule[i] || {})[p.id];
-                    if (named === null || named === undefined) {
-                        lines.push(p.name + ' plays Rule Out. Tap the answer ' + p.name + ' thinks is wrong.');
-                    } else if (named === 0) {
-                        lines.push(p.name + ' ruled out ' + (on ? letterOf(i, named) + ', ' : '') + 'the right answer. Question lost: nobody scores.');
-                    } else {
-                        lines.push(p.name + ' ruled out ' + letterOf(i, named) + '. It was wrong.');
-                    }
-                }
+                lines.push(lifelineLine(p, l.id, i));
             });
         });
         el.banner.hidden = !lines.length;
@@ -1272,6 +1331,7 @@
         save();
         renderOptions();
         renderAwards();
+        say(usedOn === undefined ? lifelineLine(playerOf(playerId), id, i) : 'Lifeline taken back.');
         if (navigator.vibrate) { navigator.vibrate(12); }
     }
 
@@ -1395,6 +1455,7 @@
         save();
         renderFinal();
         showScreen('done');
+        goToTop(el.doneTitle);
         releaseWakeLock();
     }
 
@@ -1447,6 +1508,7 @@
            `asked`, so a second round is new questions rather than a reshuffle
            of the first. When a category runs dry it simply gives fewer, and
            the setup card's reset is how the bank is opened up again. */
+        if (otherQuizBegun() && !window.confirm('Start another round? The quiz in progress in another tab and its scores will be lost.')) { return; }
         startQuiz(state.players.slice(), state.cats.slice(), state.length, state.xmas);
     });
 
@@ -1463,18 +1525,23 @@
     });
 
     function abandon() {
-        clearStore();
+        // This tab's own quiz, never one begun since in another tab: that one
+        // is offered on the setup screen instead (offerResume, below).
+        var keepOther = otherQuizBegun();
+        if (!keepOther) { clearStore(); }
         stopSound();
         state = null;
         savedText = null;
         releaseWakeLock();
         closeSheets();
         el.resume.hidden = true;
+        if (keepOther) { offerResume(); }
         /* The setup card was last drawn before this quiz ran, so its unasked
            count and its reset button are both stale by however many questions
            were just read out. Redraw before showing it again. */
         refreshCatNote();
         showScreen('setup');
+        goToTop(el.title);
     }
 
     /* ============================================================== sheets
@@ -1736,6 +1803,39 @@
                ' of ' + saved.order.length;
     }
 
+    // The Resume card, when there is a quiz saved to go back to.
+    function offerResume() {
+        var saved = load();
+        if (!saved) { return; }
+        el.resumeDetail.textContent = describe(saved);
+        el.resume.hidden = false;
+    }
+
+    el.resumeGo.addEventListener('click', function () {
+        /* Read again: another tab may have played on, or thrown it
+           away, since this card was drawn (18 Dec 2026). */
+        var now = load();
+        el.resume.hidden = true;
+        if (!now) { return; }
+        state = now;
+        savedText = JSON.stringify(state);
+        if (state.phase === 'done') {
+            renderFinal();
+            showScreen('done');
+            goToTop(el.doneTitle);
+        } else {
+            showPlay();
+        }
+    });
+
+    el.resumeDrop.addEventListener('click', function () {
+        if (window.confirm('Discard the saved quiz and its scores?')) {
+            clearStore();
+            el.resume.hidden = true;
+            goToTop(el.title);
+        }
+    });
+
     function boot() {
         /* Index first: renderCats and refreshCatNote both read BY_CAT. */
         buildIndex();
@@ -1750,35 +1850,7 @@
            ordinary quiz (16 Dec 2026 scan). The switch is the truth. */
         draft.xmas = !!el.optXmas.checked;
 
-        var saved = load();
-        if (saved) {
-            el.resumeDetail.textContent = describe(saved);
-            el.resume.hidden = false;
-
-            el.resumeGo.addEventListener('click', function () {
-                /* Read again: another tab may have played on, or thrown it
-                   away, since this card was drawn (18 Dec 2026). */
-                var now = load();
-                el.resume.hidden = true;
-                if (!now) { return; }
-                state = now;
-                savedText = JSON.stringify(state);
-                if (state.phase === 'done') {
-                    renderFinal();
-                    showScreen('done');
-                } else {
-                    showPlay();
-                }
-            });
-
-            el.resumeDrop.addEventListener('click', function () {
-                if (window.confirm('Discard the saved quiz and its scores?')) {
-                    clearStore();
-                    el.resume.hidden = true;
-                }
-            });
-        }
-
+        offerResume();
         showScreen('setup');
     }
 

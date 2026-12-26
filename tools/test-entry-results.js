@@ -427,5 +427,54 @@ const row = id => store.event_entries.find(x => x.id === id);
     store.events = store.events.filter(e => e.id !== "arch");
     store.event_entries_config = [];
     console.log("entry times: ok");
+    /* What the page saw, and past winners left out (26 Dec 2026, the bug scan). */
+    {
+        add("x1", "evX", "Rat7", "new"); add("x2", "evX", "Hop", "reviewed"); add("x3", "evX", "Ivy", "reviewed"); add("x4", "evX", "Jet", "reviewed");
+        const put = (id, body) => call("PUT", { id }, body);
+        assert.strictEqual((await put("x1", { status: "rejected", reason: "Too dark", expect: { status: "new" } })).status, 200);
+        const before = JSON.stringify(row("x1"));
+        r = await put("x1", { status: "reviewed", expect: { status: "new" } });
+        assert.strictEqual(r.status, 409); assert.strictEqual(r.body.conflict, true); assert.strictEqual(r.body.error, "Rat7 was just rejected by tester.");
+        const listed = (await call("GET", { event: "evX", find: "Rat7" })).body.entries[0];
+        assert.deepStrictEqual(r.body.entry, listed, "the entry as the list sends it");
+        assert.strictEqual(JSON.stringify(row("x1")), before, "nothing changed");
+        r = await put("x1", { note: "mine", expect: { note: "older" } });
+        assert.strictEqual(r.status, 409); assert.ok(/^The note on Rat7's entry was just changed/.test(r.body.error));
+        r = await put("x1", { reason: "Blurry", expect: { status: "rejected", reason: "" } });
+        assert.strictEqual(r.status, 409); assert.ok(/^The comment on Rat7's entry/.test(r.body.error));
+        assert.strictEqual((await put("x1", { reason: "Blurry", note: "n", expect: { status: "rejected", reason: "Too dark", note: "" } })).status, 200);
+        assert.strictEqual((await put("x1", { status: "reviewed" })).status, 200, "an old tab sends none");
+        for (const expect of [[], { status: 1 }, { note: null }]) assert.strictEqual((await put("x1", { note: "z", expect })).status, 400);
+        assert.strictEqual((await put("gone", { status: "new", expect: { status: "new" } })).status, 404);
+        // a place's own expect (an entry's id, or null) is as it was
+        assert.strictEqual((await put("x2", { place: 1, expect: null })).status, 200);
+        assert.strictEqual((await put("x3", { place: 1, expect: null })).status, 409);
+        assert.strictEqual((await put("x3", { place: 1, expect: "x2" })).status, 200);
+        assert.deepStrictEqual([row("x2").place, row("x3").place], [undefined, 1], "moved");
+
+        // two at the same moment, both having seen New: one is told
+        row("x1").status = "new"; delete row("x1").reason;
+        const both = await Promise.all([put("x1", { status: "rejected", expect: { status: "new" } }), put("x1", { status: "reviewed", expect: { status: "new" } })]);
+        assert.deepStrictEqual(both.map(x => x.status).sort(), [200, 409], JSON.stringify(both.map(x => x.body)));
+        await put("x1", { status: "reviewed" });
+
+        const spin = (id, extra, slices = [["Rat7", "x1"], ["Hop", "x2"], ["Jet", "x4"]]) => call("PUT", { action: "spin", id }, { eventId: "evX", slices: slices.map(([name, e]) => ({ name, entryIds: e ? [e] : [] })), ...extra });
+        await put("x2", { status: "winner" });
+        r = await spin("spin-left-0001", { leaveOutWinners: true });
+        assert.strictEqual(r.status, 409); assert.strictEqual(r.body.stale, true); assert.ok(/^Hop has won already/.test(r.body.error));
+        assert.strictEqual((await spin("spin-left-0002", {})).status, 201, "not asked to leave them out");
+        assert.strictEqual((await spin("spin-left-0003", { leaveOutWinners: true }, [["Rat7", "x1"], ["Jet", "x4"], ["Typed"]])).status, 201);
+        r = await spin("spin-left-0004", {}, [["Ivy", "x3"]]); assert.strictEqual(r.body.stale, true, "placed");
+        r = await spin("spin-left-0005", {}, [["Rat7", "x4"]]); assert.strictEqual(r.body.stale, true, "not theirs");
+        r = await spin("spin-left-0006", {}, [["Rat7", "x1"], ["rat7"]]); assert.strictEqual(r.body.stale, true, "twice");
+        // the winner sent back to New before Save: refused, and the draw isn't marked saved
+        const d = await spin("spin-left-0007", {}, [["Jet", "x4"]]);
+        assert.strictEqual(d.status, 201);
+        await put("x4", { status: "rejected" });
+        r = await call("PUT", { action: "winner", draw: "spin-left-0007" }, { eventId: "evX" });
+        assert.strictEqual(r.status, 409); assert.strictEqual(r.body.stale, true);
+        assert.strictEqual(store.event_entry_draws.find(x => x.id === "spin-left-0007").status, "drawn");
+        console.log("what the page saw, winners left out: ok");
+    }
     console.log("ALL GOOD");
 })().catch(e => { console.error(e); process.exit(1); });

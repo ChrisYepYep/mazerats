@@ -136,7 +136,8 @@
         paint();
         let wrong = "";
         try {
-            await Api._write(URL_, "POST", t, { ...it.body, again: Boolean(it.post) });
+            // `id` is what the Activity log shows it as: "final 2026-12-25".
+            await Api._write(URL_, "POST", t, { ...it.body, again: Boolean(it.post), id: `${it.id} ${it.body.day}` });
         } catch (err) {
             if (t === token() && !gone(err)) wrong = (err && err.message) || "That couldn't be posted. Try again.";
         }

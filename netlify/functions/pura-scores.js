@@ -207,6 +207,10 @@ async function placeOf(db, scores, best) {
    the first one, so the clock check still holds: game time can never be
    more than the time since the game began. */
 const RESUME_WINDOW_MS = 24 * 60 * 60 * 1000;
+/* The same Continue pressed again within this long gets its token again (26
+   Dec 2026, the bug scan): the row below is written before the answer goes,
+   so an answer lost on the way spent the one continue and lost the game. */
+const CONTINUE_RETRY_MS = 2 * 60 * 1000;
 
 async function continueRun(db, event, player) {
     let body;
@@ -229,9 +233,13 @@ async function continueRun(db, event, player) {
         if (await db.collection(GAMES).findOne({ _id: c.rid, final: true }, { projection: { _id: 1 } })) return json(200, { token: null, reason: "finished" });
         const once = db.collection("pura_continues");
         await once.createIndex({ at: 1 }, { expireAfterSeconds: RESUME_WINDOW_MS / 1000 + RUN_LIFE_S + 3600 }).catch(() => {});
-        await once.insertOne({ _id: c.rid, at: new Date() });
+        try { await once.insertOne({ _id: c.rid, at: new Date() }); }
+        catch (e) {
+            if (!e || e.code !== 11000) throw e;
+            const row = await once.findOne({ _id: c.rid });
+            if (!row || Date.now() - new Date(row.at).getTime() > CONTINUE_RETRY_MS) return json(200, { token: null, reason: "already-continued" });
+        }
     } catch (e) {
-        if (e && e.code === 11000) return json(200, { token: null, reason: "already-continued" });
         console.error("pura-scores: could not continue a game", e);
         return json(503, { error: "That game can't be picked up just now." });
     }

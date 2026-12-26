@@ -933,6 +933,7 @@
        could not be judged leaves the round as it was, says so, and can
        simply be made again. */
     async function submitGuess(name) {
+        if (!state) return;         // today's deal is on its way (dayClosed)
         const index = state.round;
         const result = currentResult();
         // Not before the picture is on screen: a guess at a room nobody has
@@ -1112,9 +1113,21 @@
     function dayClosed(sheet, why) {
         statusWithAction(sheet, `This day's rooms closed at five past midnight (UTC), ${why}`,
             "Play today's rooms", async () => {
+                /* On the splash before the deal is asked for (26 Dec 2026, the
+                   bug scan): with the old room still up, a deal that could
+                   not be had left its button dead and its "Try again" out of
+                   sight, and one that could started today's clock before
+                   Play was pressed (prepareRound asks for a room that is on
+                   screen). */
                 forgetDeal();
-                await start();
+                view = "intro";
+                Daily.waiting(el.deck, true, "Dealing today's rooms");
+                try { await start(); } finally { Daily.waiting(el.deck, false); }
                 if (state) goTo("intro");
+                else if (el.overlay.classList.contains("open") &&
+                    (document.activeElement === document.body || el.deck.contains(document.activeElement))) {
+                    el.play.focus({ preventScroll: true });
+                }
             });
     }
 
@@ -1389,9 +1402,30 @@
         }).join("");
     }
 
+    /* THE KEYBOARD'S PLACE, ACROSS A REDRAW (26 Dec 2026, the bug scan). A
+       room is drawn again when its picture arrives, a moment after settleFocus
+       has put the focus on the next name or on "Room 3 ›", and the results
+       again when the filed day answers; both rewrite the button that had the
+       focus, which fell to the page. focusHeld notes the button before a
+       redraw and focusBack gives the focus to the same one after it, only if
+       the redraw is what took it away. */
+    const FOCUS_KEPT = [".guess-option", ".guess-advance", ".guess-reveal-link", ".guess-board-range", "#guess-share"];
+    const focusName = node => node.dataset.name || node.dataset.range || "";
+    function focusHeld(root) {
+        const at = document.activeElement;
+        const which = at && root && root.contains(at) ? FOCUS_KEPT.find(s => at.matches(s)) : null;
+        return which ? { root, which, name: focusName(at) } : null;
+    }
+    function focusBack(held) {
+        if (!held || (document.activeElement && document.activeElement !== document.body)) return;
+        const again = Array.from(held.root.querySelectorAll(held.which)).find(n => focusName(n) === held.name);
+        if (again && !again.disabled) again.focus({ preventScroll: true });
+    }
+
     function renderRound(i) {
         const sheet = roundSheet(i);
         if (!sheet) return;
+        const held = focusHeld(sheet.el);
         const refs = sheet.refs;
         const result = state.results[i];
         const roundOver = result.done;
@@ -1460,6 +1494,7 @@
             refs.between.hidden = true;
             refs.between.innerHTML = "";
         }
+        focusBack(held);
     }
 
     /* Brings the result and the button that leaves the round onto the
@@ -1604,6 +1639,7 @@
         const scored = dayPoints();
         const bonus = bonusText();
         shownStats();
+        const held = focusHeld(el.summary);
         /* The big number stays the base points, the unit the stats
            underneath count in; the line under it is the speed bonus and the
            total the boards show (see Daily.bonusLine in js/daily.js). */
@@ -1659,7 +1695,9 @@
         if (share) share.addEventListener("click", () => copyResult(share));
         drawUnfiled();
         tickCountdown();
+        if (held && held.which === ".guess-board-range") boardHeld = held;
         renderBoards();
+        focusBack(held);
     }
 
     /* The day as the server filed it — { day, points, bonus } — from
@@ -2109,9 +2147,16 @@
         return boardsHost && boardsHost.isConnected ? boardPanel : null;
     }
 
+    /* The span button that had the focus when the board was taken down to be
+       fetched again (see focusHeld), for when it is back. Forgotten as soon
+       as the player presses anything or the focus goes elsewhere (mount). */
+    let boardHeld = null;
+
     function renderBoards() {
         const host = boardColumns();
         if (!host) return;
+        const held = focusHeld(host) || boardHeld;
+        boardHeld = boardsState === "loading" || boardsState === "idle" ? held : null;
 
         // The whole account, not its id — see isMine.
         const me = whoPlays();
@@ -2176,6 +2221,7 @@
                 if (again) again.focus({ preventScroll: true });
             });
         });
+        focusBack(held);
     }
 
     let countdownTimer = null;
@@ -2741,6 +2787,11 @@
         boardsHost = null;
         boardPanel = null;
         clearInterval(countdownTimer);
+        // What a room had to say was about the old day's (26 Dec 2026):
+        // "This day's rooms closed…" was still on today's room 2.
+        sheets.forEach(s => {
+            if (s.refs.status) { s.refs.status.hidden = true; s.refs.status.textContent = ""; }
+        });
     }
 
     /* A day given back by an administrator.
@@ -2919,6 +2970,8 @@
         if (!el.overlay || !el.deck) return;
         if (!buildDeck()) return;
         addBonusRule();
+
+        ["pointerdown", "keydown", "focusin"].forEach(t => document.addEventListener(t, () => { boardHeld = null; }, true));
 
         el.close.addEventListener("click", close);
         // Only a press that began on the backdrop: a text selection let go past the window is a click here too.

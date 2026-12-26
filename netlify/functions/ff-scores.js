@@ -35,7 +35,7 @@
    backwards by replaying badly. */
 
 const crypto = require("crypto");
-const { getDb, ensureUniqueIndex, ensureIndex } = require("./_db");
+const { getDb, ensureUniqueIndex, ensureIndex, ensureTtlIndex } = require("./_db");
 const { playerFrom, publicName, signToken, verifyToken } = require("./_player");
 const { SECURITY_HEADERS } = require("./_headers");
 // No nicknamed player's Discord avatar on the board (29 Sept 2026).
@@ -205,6 +205,8 @@ const afterLaunch = (gate, row) => Boolean(row) && (!gate.launchAt || String(row
    removes is the instant forgery, which is the one anybody would try. */
 const RUN_AUDIENCE = "mazerats-ffrun";
 const RUN_LIFE_S = 3 * 60 * 60;
+/* The longest any run may be under way, start to score: see RENEWING below. */
+const RUN_DAY_MS = 24 * 60 * 60 * 1000;
 const RUN_TOLERANCE_MS = 15 * 1000;
 const RUN_TOKENS = "ff_run_tokens";
 // The largest finished-run request read at all; see the POST (10 Oct 2026).
@@ -221,11 +223,15 @@ function signRun(player, now) {
     return signToken("ffrun", claims, { audience: RUN_AUDIENCE, expiresIn: RUN_LIFE_S });
 }
 
-// The claims, or null for anything missing, forged, expired or malformed.
-function readRun(token, player) {
+/* The claims, or null for anything missing, forged, expired or malformed.
+   `ignoreExpiration` is for RENEWING alone, which has its own day. */
+function readRun(token, player, opts) {
     if (!token || typeof token !== "string" || !process.env.SESSION_SECRET) return null;
     try {
-        const c = verifyToken("ffrun", token, { audience: RUN_AUDIENCE, algorithms: ["HS256"] });
+        const c = verifyToken("ffrun", token, {
+            audience: RUN_AUDIENCE, algorithms: ["HS256"],
+            ...(opts && opts.ignoreExpiration ? { ignoreExpiration: true } : {})
+        });
         if (!c || typeof c.rid !== "string" || !/^[0-9a-f]{24}$/.test(c.rid)) return null;
         if (!Number.isFinite(c.t)) return null;
         if (c.sub && player && String(c.sub) !== String(player.id)) return null;
@@ -235,18 +241,67 @@ function readRun(token, player) {
     }
 }
 
-/* The spent-token list prunes itself. A token is dead three hours after it
-   was issued whatever this collection says, so a row only has to outlive
-   that; an hour's margin on top. Built here rather than through
-   ensureIndex in _db.js, which takes no options and so cannot make a TTL
-   index. Memoised per warm instance the same way. */
+/* RENEWING (26 Dec 2026, the bug scan; the owner's yes), as Pura Panic does
+   (renewRun in pura-scores.js). A run left paused (a laptop shut, a phone
+   asleep) for more than its token's three hours could not go on the board.
+   Now the page asks for a fresh three hours a little before they are up, or
+   on coming back, and the run counts for up to a day from its start.
+
+   THE SAME RUN: its run id, its start and its account, so nothing the token
+   proves changes. The time check still counts from the first start, the
+   levels are still judged as they stood then, a run from before the launch
+   is still from before it, and the run id is still one log row and one
+   entry. And NEVER PAST A DAY from the start: the last renewal is cut short
+   to end there, so no token verifies after it.
+
+   Refused for good: a run finished (its token spent, or its log in, which
+   is written only as a run ends and is kept for sixty days), another
+   account's, or one a day old. Refused for now: signed out of the account
+   it was started on, or the game shut; the page asks again.
+
+   A TOURNAMENT IS NOT HELD OPEN BY IT: see tournamentFor. */
+async function renewRun(db, event, player) {
+    const raw = event.body || "";
+    if (raw.length > MAX_BODY) return json(413, { error: "That is too large to be a run token" });
+    let body;
+    try { body = JSON.parse(event.isBase64Encoded ? Buffer.from(raw, "base64").toString("utf8") : (raw || "{}")); }
+    catch (e) { return json(400, { error: "Body is not JSON" }); }
+    if (!body || typeof body !== "object") return json(400, { error: "Body is not JSON" });
+
+    const c = readRun(body.run, null, { ignoreExpiration: true });
+    if (!c) return json(200, { token: null, reason: "unknown" });
+    if (c.sub && !player) return json(200, { token: null, reason: "signed-out" });
+    if (c.sub && String(c.sub) !== String(player.id)) return json(200, { token: null, reason: "someone-else" });
+    const left = Math.floor((c.t + RUN_DAY_MS - Date.now()) / 1000);
+    if (left < 1) return json(200, { token: null, reason: "too-old" });
+    try {
+        if (!(await readGate(db)).open) return json(200, { token: null, reason: "closed" });
+        if (await db.collection(RUN_TOKENS).findOne({ _id: c.rid }, { projection: { _id: 1 } })
+            || await db.collection(RUN_LOG).findOne({ rid: c.rid }, { projection: { _id: 1 } })) {
+            return json(200, { token: null, reason: "finished" });
+        }
+    } catch (e) {
+        console.error("ff-scores: could not renew a run", e);
+        return json(503, { error: "That run can't be renewed just now." });
+    }
+    const claims = { rid: c.rid, t: c.t };
+    if (c.sub) claims.sub = c.sub;
+    return json(200, {
+        token: signToken("ffrun", claims, { audience: RUN_AUDIENCE, expiresIn: Math.min(RUN_LIFE_S, left) })
+    });
+}
+
+/* The spent-token list prunes itself. No token verifies more than a day
+   after its run began, renewed or not (RENEWING above), so a row only has to
+   outlive that; an hour's margin on top. It was four hours, when a token had
+   only its first three: ensureTtlIndex changes the old index in place. */
 let runTokensIndexed = false;
 async function spendRun(db, claims, player) {
     const col = db.collection(RUN_TOKENS);
     if (!runTokensIndexed) {
         runTokensIndexed = true;
-        try { await col.createIndex({ at: 1 }, { expireAfterSeconds: RUN_LIFE_S + 3600 }); }
-        catch (e) { /* the unique _id is the part that matters */ }
+        try { await ensureTtlIndex(db, col, "at", RUN_DAY_MS / 1000 + 3600); }
+        catch (e) { runTokensIndexed = false; /* the unique _id is the part that matters */ }
     }
     try {
         await col.insertOne({ _id: claims.rid, at: new Date(), playerId: player.id });
@@ -362,10 +417,11 @@ function tournamentWindow(gate, now = Date.now()) {
    before the window opened and finished inside it was counted, having been
    started before anybody else could. Both wrong for the same reason.
 
-   A run started inside [from, to) counts however late it finishes, up to
-   the longest a run can last: its token dies RUN_LIFE_S after issue, and
-   readRun has already refused a dead one, so the explicit bound below only
-   says the same thing where the next reader will look for it. */
+   A run started inside [from, to) counts if it is in within RUN_LIFE_S of
+   the end, which is as long as a token lasted before runs could be renewed
+   (26 Dec 2026; RENEWING above). A run paused past that still goes on the
+   all-time board, but not on the week's: Play pressed on the last night and
+   the run played the next day would otherwise change a finished result. */
 function tournamentFor(gate, startedAt, now = Date.now()) {
     const week = launchWeek(gate);
     if (!week || !Number.isFinite(startedAt)) return null;
@@ -868,7 +924,7 @@ async function levelsAsPlayed(db, body, all, startedAt) {
            after it, now has its old version judged by the new rules, so
            the page should fetch the levels again before a run. A version is
            still kept for a week (VERSIONS in ff-levels.js); a run in
-           progress only needs its token's three hours of that. */
+           progress only needs the day it can last of that. */
         if (!(until > t)) return null;
         return { level: snap, at, until };
     };
@@ -1188,6 +1244,9 @@ exports.handler = async (event) => {
         return json(200, early ? { token, countsFrom: gate.launchAt } : { token });
     }
 
+    // The same run, a fresh three hours: see RENEWING.
+    if ((event.queryStringParameters || {}).action === "renew") return renewRun(db, event, player);
+
     /* Not signed in is not an error — the game is playable either way, and
        the page needs to be able to say "sign in to be on the board" rather
        than treat a guest run as a failure. */
@@ -1233,8 +1292,8 @@ exports.handler = async (event) => {
     /* The run token. Missing is the start request having failed, which the
        page treats as "not on the board" without a scene; anything else wrong
        with it — forged, expired, somebody else's — is the same refusal with
-       a different reason, since a real player can only reach it by pausing
-       a run for three hours.
+       a different reason, since a real player can only reach it by leaving
+       a run for a day, or for three hours with no way to renew it.
 
        WITHOUT ONE, a closed game says so: that is an admin testing it shut,
        who was refused a token at the start for the same reason. */
@@ -1248,8 +1307,8 @@ exports.handler = async (event) => {
        be, and a run under way when the switch was thrown (for maintenance,
        say, or by somebody fixing the date beside it) was refused at its end
        for something that happened while it was being played. Closing the
-       game stops new runs; the ones already started finish, and their tokens
-       expire three hours after issue whatever happens. */
+       game stops new runs; the ones already started finish on the tokens they
+       hold, which are not renewed while it is shut (RENEWING). */
     /* Begun before the launch: still "closed" to the board, but with the
        moment it opens, so the page can say "Runs count from …" rather than
        telling somebody who has just played it that the game is shut. */
@@ -1490,6 +1549,7 @@ module.exports.betterThan = betterThan;
    the checks are exported for the tests in the same breath. */
 module.exports.readRun = readRun;
 module.exports.signRun = signRun;   // for tools/test-token-keys.js
+module.exports.tournamentFor = tournamentFor;   // for tools/test-ff-renew.js
 module.exports.RUN_AUDIENCE = RUN_AUDIENCE;
 module.exports.checkBreakdown = checkBreakdown;
 module.exports.logDisagrees = logDisagrees;

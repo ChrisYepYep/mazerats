@@ -180,6 +180,7 @@
 
         const conf = mk("canvas", "awh-confetti");
         conf.setAttribute("aria-hidden", "true");
+        canvas.width = canvas.height = conf.width = conf.height = 0;
 
         // The reveal: filled only when it is shown.
         const reveal = mk("div", "awh-reveal");
@@ -220,9 +221,23 @@
         let confetti = [];
         const lit = WD.spans(snap.names.map(() => 1))[snap.win];
 
+        /* DRAWN ONLY NEAR THE SCREEN (26 Dec 2026 scan): an article with
+           twenty wheels drew them all as it opened, holding a phone up for
+           seconds and keeping some 290MB of pictures. A wheel is drawn as it
+           nears the screen and let go once well away; its square in the page
+           is the stylesheet's, so nothing moves. One being played is kept,
+           and printing draws them all. */
+        let near = false, fontsIn = false, printing = false;
+        const wanted = () => moving() || printing || (near && fontsIn);
+        function release() {
+            if (!parts || near || printing || moving()) return;
+            [parts.rim, parts.gloss, parts.disk, canvas].forEach(c => { c.width = c.height = 0; });
+            parts = null;
+        }
+
         function size() {
             const w = wheelBox.clientWidth;
-            if (!w) return false;
+            if (!w || !(parts || wanted())) return false;
             const dpr = win.devicePixelRatio || 1;
             const want = clamp(Math.round(w * dpr), 120, 1440);
             if (want !== px || !parts) {
@@ -230,9 +245,14 @@
                 canvas.width = canvas.height = px;
                 parts = { rim: WD.drawRim(px), gloss: WD.drawGloss(px), disk: WD.drawDisk(px, snap.names, { colours: snap.colours }) };
             }
-            const sw = stage.clientWidth, sh = stage.clientHeight, cw = Math.round(sw * dpr), ch = Math.round(sh * dpr);
-            if (conf.width !== cw || conf.height !== ch) { conf.width = cw; conf.height = ch; }
+            if (confetti.length) sizeConf();
             return true;
+        }
+        // The confetti's canvas has a size only while there is confetti.
+        function sizeConf() {
+            const dpr = win.devicePixelRatio || 1;
+            const cw = Math.round(stage.clientWidth * dpr), ch = Math.round(stage.clientHeight * dpr);
+            if (conf.width !== cw || conf.height !== ch) { conf.width = cw; conf.height = ch; }
         }
         function frame(t) {
             if (!parts) return;
@@ -290,11 +310,14 @@
             clearTimeout(restTimer);
             if (ro) ro.disconnect();
             if (io) io.disconnect();
+            if (nearIo) nearIo.disconnect();
+            win.removeEventListener("beforeprint", printOn);
+            win.removeEventListener("afterprint", printOff);
             played(no);
         }
 
         const reduced = () => !!(win.matchMedia && win.matchMedia("(prefers-reduced-motion: reduce)").matches);
-        let onScreen = false, io = null;
+        let onScreen = false, io = null, nearIo = null;
         const driftNow = () => drifting && onScreen && !reduced();
 
         // ---- play
@@ -308,6 +331,7 @@
             hideReveal();
             clearTimeout(restTimer);
             confetti = [];
+            conf.width = conf.height = 0;
             pointer = { a: 0, v: 0 };
             // From where the wheel is now (see AT REST IT TURNS SLOWLY): it lands on the draw's own spot.
             drifting = false;
@@ -334,6 +358,7 @@
             }
             mode = "spinning";
             lastBoundary = null;
+            size();     // pressed before it was drawn, it is drawn now
             t0 = win.performance.now();
             go();
         }
@@ -396,11 +421,11 @@
             live.textContent = `The winner is ${said(String(winner).trim())}${prize ? ` Prize: ${said(prize)}` : ""}`;
             if (Sound) Sound.fanfare();
             // The fanfare's last bell is gone within four seconds.
-            if (reduced()) { mode = "done"; still(); restTimer = setTimeout(() => played(no), 4000); return; }
+            if (reduced()) { mode = "done"; still(); restTimer = setTimeout(() => { played(no); release(); }, 4000); return; }
             burst();
             go();
             // The bulbs chase a while, then the block rests.
-            restTimer = setTimeout(() => { if (mode === "reveal") mode = "done"; played(no); }, 6000);
+            restTimer = setTimeout(() => { if (mode === "reveal") mode = "done"; played(no); release(); }, 6000);
         }
         function hideReveal() {
             reveal.hidden = true;
@@ -429,6 +454,7 @@
                 confetti.push(make(W + 6, H + 6, Math.cos(b) * v, Math.sin(b) * v));
             }
             for (let i = 0; i < 50; i++) confetti.push(make(Math.random() * W, -10 - Math.random() * H * 0.4, (Math.random() - 0.5) * 40, 60 + Math.random() * 80));
+            sizeConf();
         }
         function stepConfetti(dt) {
             const ctx = conf.getContext("2d");
@@ -455,7 +481,7 @@
                 ctx.restore();
                 return true;
             });
-            if (!confetti.length) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, conf.width, conf.height); }
+            if (!confetti.length) conf.width = conf.height = 0;
         }
 
         // ---- the mute button
@@ -482,11 +508,9 @@
         if (win.ResizeObserver) {
             ro = new win.ResizeObserver(() => {
                 if (!el.isConnected) { stop(); return; }
-                if (size()) {
-                    frame(win.performance.now());
-                    const nm = reveal.querySelector(".awh-reveal-name");
-                    if (nm && !reveal.hidden) fitName(nm);
-                }
+                still();
+                const nm = reveal.querySelector(".awh-reveal-name");
+                if (nm && !reveal.hidden && wheelBox.clientWidth) fitName(nm);
             });
             ro.observe(wheelBox);
             ro.observe(stage);
@@ -499,18 +523,34 @@
                 if (driftNow()) go();
             });
             io.observe(stage);
-        } else onScreen = true;
-        still();
-        if (driftNow()) go();
-        // The names wait on Montserrat; drawn again once it is in.
+            /* Near is within 600px of being seen. scrollMargin is for the
+               article's own scrolling box, which rootMargin doesn't reach; a
+               browser without it draws the wheel as it comes into view. */
+            nearIo = new win.IntersectionObserver(seen => {
+                if (!el.isConnected) { stop(); return; }
+                near = seen[seen.length - 1].isIntersecting;
+                if (near) still(); else release();
+            }, { rootMargin: "600px 0px", scrollMargin: "600px 0px" });
+            nearIo.observe(stage);
+        } else onScreen = near = true;
+        function printOn() { if (el.isConnected) { printing = true; still(); } }
+        function printOff() { printing = false; release(); }
+        win.addEventListener("beforeprint", printOn);
+        win.addEventListener("afterprint", printOff);
+        /* The names wait on Montserrat, so the wheel does, but not for long:
+           after 0.8s it is drawn as it can be, and its names again when the
+           font is in. */
         const fonts = doc.fonts;
+        const drawNow = () => { fontsIn = true; still(); if (driftNow()) go(); };
         if (fonts && fonts.load) {
+            const late = setTimeout(drawNow, 800);
             Promise.all([fonts.load(WD.nameFont(24)), fonts.load("900 40px Montserrat")]).then(() => {
-                if (!el.isConnected || !px) return;
-                parts.disk = WD.drawDisk(px, snap.names, { colours: snap.colours });
-                frame(win.performance.now());
+                clearTimeout(late);
+                if (!el.isConnected) return;
+                if (parts) parts.disk = WD.drawDisk(px, snap.names, { colours: snap.colours });
+                drawNow();
             }).catch(() => {});
-        }
+        } else drawNow();
     }
 
     // ------------------------------------------------- the Warren's button

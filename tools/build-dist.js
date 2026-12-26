@@ -64,6 +64,8 @@ const SKIP = new Set([
     "assets/ariadne-levels", "assets/console-sounds.mp4", "assets/img/promo",
     // the Atlas's link-preview picture as a PNG (16 Dec 2026 scan): 681KB nothing loads; wizard.html names og-atlas.jpg
     "assets/img/wizard/og-atlas.png",
+    // the Year in Review's link-preview picture as a PNG (26 Dec 2026 scan): 740KB nothing loads; share.js names og-review2026.jpg
+    "assets/img/og-review2026.png",
     "js/rat-race-epic.js", "js/dungeon.js",
     // Quiz Night's cues as WAV (13 Dec 2026): js/quiz-audio.js plays the MP3s beside them; the WAVs stay in git as the masters
     // (re-encode with tools/quiz-audio-wrap.js then tools/quiz-audio-wav2mp3.ps1)

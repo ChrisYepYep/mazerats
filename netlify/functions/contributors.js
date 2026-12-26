@@ -134,8 +134,18 @@ exports.handler = async (event) => {
             if (full) return json(200, all);
             // A hidden event is nobody's credit while it is hidden (_hidden.js).
             const away = await hiddenEvents(db);
-            if (away.size) all.forEach(c => { if (Array.isArray(c.events)) c.events = c.events.filter(id => !away.has(id)); });
-            return cachedJson(event, all, { vary: "full" });
+            /* Nor in their total, which is the number the page shows and sorts by (26 Dec 2026, the bug scan), and
+               somebody with no other credit isn't listed until it is back. */
+            const shown = !away.size ? all : all.filter(c => {
+                if (!Array.isArray(c.events)) return true;
+                const open = c.events.filter(id => !away.has(id));
+                const gone = c.events.length - open.length;
+                c.events = open;
+                if (!gone || !Number.isInteger(c.count)) return true;
+                c.count = Math.max(0, c.count - gone);
+                return c.count > 0;
+            });
+            return cachedJson(event, shown, { vary: "full" });
         } catch (e) {
             console.error("contributors: read failed", e);
             // A token whose account could not be looked up: retry, not 401.

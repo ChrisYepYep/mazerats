@@ -753,6 +753,22 @@ input, button { font-family: inherit; }
     border-color: rgba(208, 84, 91, 0.45);
 }
 
+/* Where the keyboard is put as a screen comes up (goToTop in js/quiz.js):
+   words, not controls, so no ring. */
+#qz-title:focus, #qz-question:focus, #qz-done-title:focus { outline: none; }
+
+/* Read out by a screen reader, never seen (26 Dec 2026). */
+.qz-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 /* ------------------------------ answers ------------------------------- */
 
 /* Four answers, one under another, each a full-width target. One column on
@@ -1544,6 +1560,71 @@ input, button { font-family: inherit; }
     .qz-bottom { display: contents; }
     .qz-nav { grid-row: 3; z-index: 1; align-self: start; margin-top: 7px; padding: 0; height: 34px; }
     .qz-nav-prev { grid-column: 1; margin-left: max(12px, env(safe-area-inset-left, 0px)); }
+    .qz-nav-next { grid-column: 3; margin-right: max(12px, env(safe-area-inset-right, 0px)); }
+}
+
+/* A SMALL phone on its side (26 Dec 2026, the owner's): 568x320 left 95px
+   for the question and 667x375 233px, so the answers had to be scrolled to.
+   The bars go down to one thin row each, Back and Next up into the top one,
+   and with Multiple Choice on the four answers take the right-hand half,
+   beside the question, with the players under the question on the left. */
+@media (max-height: 380px) and (min-width: 480px) {
+    .qz-stage {
+        max-width: none;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-rows: auto auto auto auto auto auto 1fr;
+        column-gap: 14px;
+        align-content: start;
+        padding: 6px max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
+    }
+    .qz-stage > * { grid-column: 1; }
+    .qz-stage > .qz-cat-pill { justify-self: start; margin-bottom: 4px; padding: 3px 9px; }
+    .qz-stage > .qz-award { grid-column: 2; grid-row: 1 / -1; align-self: start; }
+    .qz-stage:has(.qz-opts > button) > .qz-opts { grid-column: 2; grid-row: 1 / -1; align-self: start; }
+    .qz-stage:has(.qz-opts > button) > .qz-award { grid-column: 1; grid-row: auto; }
+
+    .qz-question { font-size: 18px; margin-bottom: 6px; }
+    .qz-opts { gap: 5px; margin-bottom: 0; }
+    .qz-opt { min-height: 44px; font-size: 15px; line-height: 1.15; gap: 9px; padding: 4px 10px 4px 6px; }
+    .qz-opt-letter { width: 30px; height: 30px; }
+    .qz-lone { margin-bottom: 8px; }
+    .qz-ask-row, .qz-reveal-row { margin-bottom: 8px; }
+    .qz-reveal-btn, .qz-mc-btn { min-height: 40px; font-size: 12.5px; padding: 4px 6px; }
+    .qz-award-label { margin-bottom: 6px; }
+    .qz-award-btn { min-height: 44px; padding: 6px 10px; }
+    .qz-life { min-width: 44px; padding: 0 5px; }
+}
+
+/* From 800px across, Back and Next already sit in the soundboard's row. */
+@media (max-height: 380px) and (min-width: 480px) and (max-width: 799px) {
+    .qz-play {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) 72px 92px;
+        column-gap: 6px;
+    }
+    .qz-play > .qz-top, .qz-play > .qz-stage, .qz-play > .qz-sounds { grid-column: 1 / -1; }
+    .qz-play > .qz-top {
+        grid-row: 1;
+        gap: 8px;
+        padding: calc(var(--safe-top) + 3px) calc(max(12px, env(safe-area-inset-right, 0px)) + 178px) 3px max(12px, env(safe-area-inset-left, 0px));
+    }
+    .qz-icon { width: 36px; height: 36px; }
+    .qz-progress-text { margin-top: 4px; }
+
+    .qz-play > .qz-stage { grid-row: 2; }
+    .qz-play > .qz-sounds {
+        grid-row: 3;
+        grid-template-columns: repeat(8, 1fr);
+        gap: 4px;
+        padding: 4px max(12px, env(safe-area-inset-right, 0px)) calc(var(--safe-bottom) + 4px) max(12px, env(safe-area-inset-left, 0px));
+    }
+    .qz-play > .qz-sounds .qz-snd { min-height: 34px; padding: 2px 1px; font-size: 11px; }
+
+    .qz-bottom { display: contents; }
+    .qz-nav { grid-row: 1; z-index: 1; align-self: start; margin-top: calc(var(--safe-top) + 3px); padding: 0; height: 36px; font-size: 14px; border-radius: 10px; }
+    .qz-nav-prev { grid-column: 2; }
     .qz-nav-next { grid-column: 3; margin-right: max(12px, env(safe-area-inset-right, 0px)); }
 }
 

@@ -256,8 +256,11 @@ async function route(event, db, scores, resets) {
                 { $lookup: { from: "players", localField: "_id", foreignField: "id", as: "profile" } },
                 {
                     $match: {
-                        $or: [{ name: like }, { "profile.nick": like }, { "profile.name": like }]
-                            .concat(seesIds ? [{ _id: { $regex: escaped } }] : [])
+                        /* Discord names, like ids, only for the roles that are shown them (26 Dec 2026, the bug
+                           scan; as players-admin.js): a view-only account could confirm one by searching for it. */
+                        $or: seesIds
+                            ? [{ name: like }, { "profile.nick": like }, { "profile.name": like }, { _id: { $regex: escaped } }]
+                            : [{ "profile.nick": like }]
                     }
                 },
                 { $sort: { lastDay: -1, _id: 1 } },
@@ -343,12 +346,15 @@ async function route(event, db, scores, resets) {
            the same player always gets the same one, so the admin page
            still selects a player and asks for their detail with it (it
            treats the id as opaque), and the detail is looked up by mapping
-           it back here. Search is by name only for them. */
+           it back here. Search is by nickname only for them. */
         const players = [...byPlayer.values()];
+        // Whose name a role without the ids may see, and so search by: null when that can't be read.
+        const nicked = seesIds ? null : await nickedAmong(db, players.map(p => p.id)).catch(() => null);
+        const nameShown = p => seesIds || Boolean(nicked && nicked.has(String(p.id)));
         // The scored players were searched above; a player with only a
         // ticket waiting is matched on the ticket's name here.
         const filtered = q
-            ? players.filter(p => matched.has(p.id) || p.name.toLowerCase().includes(q) || (seesIds && p.id.includes(q)))
+            ? players.filter(p => matched.has(p.id) || (nameShown(p) && p.name.toLowerCase().includes(q)) || (seesIds && p.id.includes(q)))
             : players;
 
         /* A player's standing in each game, so the admin is deciding with
@@ -417,11 +423,10 @@ async function route(event, db, scores, resets) {
            listed as "No nickname" instead. */
         let shown = filtered;
         if (!seesIds) {
-            const nicked = await nickedAmong(db, filtered.map(p => p.id)).catch(() => null);
             shown = filtered.map(p => Object.assign({}, p, {
                 id: standIn(p.id),
                 avatar: null,
-                name: nicked && nicked.has(String(p.id)) ? p.name : "No nickname"
+                name: nameShown(p) ? p.name : "No nickname"
             }));
         }
         return json(200, { today: today(), games: GAMES, players: shown, detail });

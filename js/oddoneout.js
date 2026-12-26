@@ -1153,7 +1153,10 @@
     function offerTileRetry(sheet) {
         const note = sheet.inner.querySelector(".odd-pick-note");
         if (!note || note.querySelector(".odd-tile-retry")) return;
-        note.textContent = "A picture in this round would not load. You can still pick from the others. ";
+        const text = "A picture in this round would not load. You can still pick from the others.";
+        note.textContent = text + " ";
+        // Said too (26 Dec 2026, the bug scan), unless the round has been left.
+        if (liveSheet() === sheet) announce(text);
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "guess-btn odd-tile-retry";

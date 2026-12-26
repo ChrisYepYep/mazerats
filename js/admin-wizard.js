@@ -163,7 +163,10 @@ window.AdminWizard = (function () {
         const ends = kind === "path" && (moved.includes("from") || moved.includes("to"));
         const both = moved.filter(k => mine(k) && !alike(record[k], theirs[k]) && (!CARRIED.includes(k) || (ends && k === "points")));
         if (both.length) return both;
-        for (const k of moved) if (!mine(k)) record[k] = copyOf(theirs[k]);
+        for (const k of moved) if (!mine(k)) {
+            record[k] = copyOf(theirs[k]);
+            keepInUndo(kind, record.id, { [k]: theirs[k] });
+        }
         remember(kind, theirs);
         return [];
     }
@@ -221,6 +224,15 @@ window.AdminWizard = (function () {
             if (err.status === 401) return ctx.lockOut();
             say("Couldn't load the map — " + (err.message || "try again."), "bad");
             return;
+        }
+        for (const [kind, list] of [["room", fresh.rooms], ["path", fresh.paths], ["layer", fresh.layers]]) {
+            for (const r of list || []) {
+                const was = known.get(keyFor(kind, r)), mine = find(kind, r.id);
+                if (!was || !mine) continue;
+                const theirs = {};
+                for (const key of CARRIED) if (!alike(r[key], was[key]) && !alike(r[key], mine[key])) theirs[key] = copyOf(r[key] === undefined ? null : r[key]);
+                keepInUndo(kind, r.id, theirs);
+            }
         }
         data = fresh;
         known.clear();
@@ -399,6 +411,29 @@ window.AdminWizard = (function () {
         undoStack.push({ snaps, tag: tag || null, ids, at: now, saves: saveCount });
         if (undoStack.length > UNDO_LIMIT) undoStack.shift();
         updateDirty();
+    }
+
+    // Typing in one of the inspector's boxes, or moving its slider: one step a
+    // burst (26 Dec 2026, the bug scan). Unnoted, it went with whatever step
+    // was undone next.
+    function noteTyped(field) {
+        noteUndo([{ kind: selected.kind, id: selected.id }], `typed:${field}`);
+    }
+
+    /* Values saved on the spot, or changed by someone else, go into the noted
+       steps too, so taking back an earlier move does not take them back with
+       it (26 Dec 2026, the bug scan). */
+    function keepInUndo(kind, id, fields) {
+        const keys = CARRIED.filter(key => key in fields);
+        if (!keys.length) return;
+        for (const step of undoStack) {
+            for (const s of step.snaps) {
+                if (s.kind !== kind || s.id !== id) continue;
+                const before = JSON.parse(s.before);
+                for (const key of keys) before[key] = fields[key];
+                s.before = JSON.stringify(carriedOf(before));
+            }
+        }
     }
 
     // A noted step that turned out to change nothing (a press that never
@@ -2032,6 +2067,14 @@ window.AdminWizard = (function () {
         const type = (e.target.type || "").toLowerCase();
         const onChangeOnly = tag === "SELECT" || type === "file" || type === "checkbox" ||
             (tag === "INPUT" && (type === "text" || type === "")) || tag === "TEXTAREA";
+        /* The position and zoom band boxes show what was kept once they are
+           left (26 Dec 2026, the bug scan). Never while typing: putting the
+           value back on every key took the point out of 52.5 and refilled a
+           box that had just been cleared. */
+        if (e.type === "change" && ["x", "y", "fromZoom", "toZoom"].includes(field)) {
+            e.target.value = record[field] == null ? "" : record[field];
+            return;
+        }
         if (onChangeOnly ? e.type !== "change" : e.type !== "input") return;
 
         /* Swapping the picture out. Uploaded first and only then written to
@@ -2120,6 +2163,7 @@ window.AdminWizard = (function () {
                a locked trail on a locked map. Put back by redrawing the
                inspector, which reads the trail as it still is. */
             if (locked || isLocked(record)) { renderInspector(); return sayTrailLocked(); }
+            noteTyped(field);
             setBend(record, Number(e.target.value));
             redrawTrail(record);
             const out = e.target.parentElement.querySelector(".admin-wiz-range-out");
@@ -2132,6 +2176,7 @@ window.AdminWizard = (function () {
            the literal mapping and a worse one: "left to right, top to
            bottom, or both" is the question somebody actually has. */
         if (field === "flip") {
+            noteUndo([{ kind: "layer", id: record.id }]);
             record.flipX = e.target.value === "x" || e.target.value === "both";
             record.flipY = e.target.value === "y" || e.target.value === "both";
             view.redrawLayer(record);
@@ -2195,6 +2240,7 @@ window.AdminWizard = (function () {
                 else if (selected && selected.id === record.id) renderInspector();
                 return;
             }
+            if (field === "blend") keepInUndo(kind, record.id, { blend: record.blend });
             if (field === "name" || field === "status") { view.render(); restoreSelection(); renderRoomList(); }
             /* A text field is left alone rather than re-rendered: its change
                event fires as focus moves on — to the next field, say — and
@@ -2212,14 +2258,14 @@ window.AdminWizard = (function () {
         const raw = e.target.value;
         /* A position typed in follows the same rules as one dragged (5 Oct
            2026, the bug scan): nothing moves on a locked map or a locked
-           thing, an empty or non-number box puts the old value back rather
-           than saving the room with no position, and it stays on the map. */
+           thing, an empty or non-number box changes nothing (the old value
+           is back when the box is left), and it stays on the map. */
         if (field === "x" || field === "y") {
             const n = Number(raw);
             if (locked || isLocked(record)) { e.target.value = record[field]; return say(locked ? "The map is locked. Unlock it to move things." : "That is locked. Double-click it on the map to unlock it.", ""); }
-            if (raw === "" || !Number.isFinite(n)) { e.target.value = record[field]; return; }
+            if (raw === "" || !Number.isFinite(n)) return;
+            noteTyped(field);
             record[field] = Math.max(0, Math.min(100, n));
-            e.target.value = record[field];
         } else if (field === "fromZoom" || field === "toZoom") {
             /* A zoom band typed in is held to the map's own zoom range, and
                one that would end before it starts is refused (30 Nov 2026,
@@ -2229,7 +2275,7 @@ window.AdminWizard = (function () {
             /* Judged on every keystroke, since number boxes act on "input",
                so an inverted band is simply not taken (the box is left as
                typed - "1" is on the way to "10") rather than put back. */
-            if (raw === "") record[field] = null;
+            if (raw === "") { noteTyped(field); record[field] = null; }
             else {
                 const n = Number(raw);
                 if (!Number.isFinite(n)) return;
@@ -2237,9 +2283,11 @@ window.AdminWizard = (function () {
                 if (bandInverted({ fromZoom: record.fromZoom, toZoom: record.toZoom, [field]: fixed })) {
                     return say(BAND_INVERTED, "bad");
                 }
+                noteTyped(field);
                 record[field] = fixed;
             }
         } else {
+            noteTyped(field);
             record[field] = raw === "" ? null : Number(raw);
         }
 
@@ -2281,19 +2329,20 @@ window.AdminWizard = (function () {
         if (name === "multi-hide" || name === "multi-show") {
             const hidden = name === "multi-hide";
             (async () => {
-                let done = 0;
+                let done = 0, failed = false;
                 for (const { p, record } of records) {
                     if (!!record.hidden === hidden) continue;
                     record.hidden = hidden;
                     if (await saveOne(p.kind, record)) done++;
-                    else { record.hidden = !hidden; break; }
+                    else { record.hidden = !hidden; failed = true; break; }
                 }
                 view.setData(data);
                 view.render();
                 restoreSelection();
                 drawHandles();
                 renderRoomList();
-                say(done ? `${done} ${hidden ? "hidden" : "shown"}.` : "Nothing to change.", done ? "good" : "");
+                // saveOne has said what went wrong; nothing is said over it
+                if (!failed) say(done ? `${done} ${hidden ? "hidden" : "shown"}.` : "Nothing to change.", done ? "good" : "");
             })();
             return true;
         }
@@ -3533,7 +3582,8 @@ window.AdminWizard = (function () {
             }
         });
 
-        form.querySelector(".admin-wiz-cancel").addEventListener("click", () => {
+        form.querySelector(".admin-wiz-cancel").addEventListener("click", async () => {
+            if (!await mayLeave(form, "secret")) return;
             openSecretId = null;
             renderSecretList();
         });
@@ -3879,6 +3929,7 @@ window.AdminWizard = (function () {
                them — so without this a room that was both dragged and
                edited here had its new size put straight back to the old. */
             if (find("room", id)) Object.assign(existing, changes);
+            keepInUndo("room", id, changes);
             /* And off the unsaved pile if what it holds went out with this
                save (30 Nov 2026, the /wizard scan): the whole record is sent,
                pending moves included, but the room stayed on the pile and

@@ -1487,6 +1487,8 @@
         } catch (err) {
             setBusy(false);
             if (sessionGone(err)) { modSay(ref, "Not saved: your session had expired. Sign in, then try again.", true); return; }
+            // Lifted by someone else: the bans are read again, as banLift does (26 Dec 2026).
+            if (err && err.status === 404) { banEdits.delete(ref); modSay(ref, "Not saved: that ban has already been lifted.", true); afterBanWrite(); return; }
             modSay(ref, "Not saved: " + errText(err), true);
         }
     }
@@ -1810,11 +1812,19 @@
         "players": "Player account (name and picture)",
         "player_state": "Saved progress (walked and saved mazes)",
         "advent_doors": "Advent calendar doors opened",
+        "hallway_progress": "Hallway progress (coins, key and hunts)",
+        "hallway_lost": "Lost Property weekly scores",
+        "hallway_lost_open": "Lost Property search under way",
+        "hallway_lost_seen": "Lost Property things found",
+        "hallway_lost_seen_folded": "Lost Property finds from before they signed in (link removed)",
+        "hallway_lost_log": "Lost Property searches",
+        "not_tracked": "Place on the not tracked list",
         "guess_scores": "Guess the Maze scores",
         "daily_scores": "Daily game scores",
         "daily_starts": "Daily game start times",
         "daily_practised": "Launch-day practice and reset-day notes",
         "daily_resets": "Daily game reset tickets",
+        "daily_discord": "Notes of daily games posted to the Discord",
         "ff_scores": "Fallin' Furni leaderboard entries",
         "ff_tournament": "Fallin' Furni tournament entries",
         "ff_run_tokens": "Fallin' Furni run tokens",
@@ -1871,7 +1881,9 @@
         return `This permanently deletes or unlinks what the site keeps about <strong>${escapeHtml(shownOf(p))}</strong>` +
             ` (Discord ID ${escapeHtml(p.id)})${list.length ? ": " + list.join(", ") : ""}. It can't be undone.` +
             (bans ? ` Bans on their account stay in force (${escapeHtml(bans.toLocaleString("en-GB"))}).` : "") +
-            ` Public credits for Missing Pieces submissions stay as they are.`;
+            ` Public credits for Missing Pieces submissions stay as they are.` +
+            // _daily-discord.js (26 Dec 2026): the site can't take these back.
+            ` Posts already in the Discord stay there; delete them by hand.`;
     }
     function forgetErrorText(err) {
         const status = err && err.status;

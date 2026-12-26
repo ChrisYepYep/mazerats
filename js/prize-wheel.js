@@ -22,6 +22,9 @@
               draw's row in the Draw log.
      PRIZE    A line under the event's name on the stage, typed in the
               Entrants panel and kept per event by the server.
+     STILL    prefers-reduced-motion: no spin, a short fade to the landed
+              wheel and no confetti, as an article's replay (26 Dec 2026, the
+              owner's). The draw, its log and its replay are the same.
      KEYS     Space spins, M mutes, F goes fullscreen, Escape closes.
      LOG      Every draw goes in the event's draw log (2 Nov 2026) the
               moment the wheel lands: who, when, by which account, and
@@ -42,7 +45,8 @@
      entrants     [{ name, entryIds, won }]   (names come from visitors: text only)
      events       [{ id, title, date }]  the drawer's event picker (optional)
      eventId      the event shown
-     loadEvent    async id -> { title, entrants }   (for the picker)
+     loadEvent    async id -> { title, entrants, prize, placed }   (for the picker
+                  and Refresh; placed: names with a top place, never on the wheel)
      loadDraws    async id -> [draw]      the event's draw log
      spinDraw     async (draw, slices, rot) -> { draw, plan }   the server makes
                   the draw (3 Nov 2026; absent: practice spins, logged nowhere)
@@ -189,6 +193,11 @@
     let draw = null;       // the draw on the reveal (see newDraw)
     let draws = [];        // the event's draw log from the server, newest first
     let drawsNote = "";    // "Loading…", or why the log couldn't be read
+    let logRead = "ok";    // "loading", "ok" or "bad": who wasn't in the room comes from it, so SPIN waits
+    /* Drawn, and not in the room (26 Dec 2026, the owner's): off the wheel for
+       the event, by its draw log, on any device. Ticked again, they stay on it
+       while the wheel is open: these are the draws ticked past. */
+    const putBack = new Set();
     let drawerTab = "entrants";
     let skipWinners = true;
     const saving = new Map();   // draw id -> the save or sync on its way just now
@@ -354,8 +363,10 @@
         const dAll = btn("pw-mini", "All");
         const dNone = btn("pw-mini", "None");
         const dShuffle = btn("pw-mini", "Shuffle the wheel");
+        const dRefresh = btn("pw-mini", "Refresh");
+        dRefresh.title = "Read the approved entries again, keeping your ticks and the names you added";
         const dCount = el("span", "pw-drawer-count");
-        dTools.append(dAll, dNone, dShuffle, dCount);
+        dTools.append(dAll, dNone, dShuffle, dRefresh, dCount);
         const dSkipRow = el("label", "pw-skip");
         const dSkip = el("input");
         dSkip.type = "checkbox";
@@ -405,7 +416,7 @@
 
         ui = { frame, evTitle, evPrize, evCount, canvas, ptr, spinBtn, conf, reveal, rvName, rvPlace, rvEyebrow,
             rvDone, rvFoot, dock, ctrl, soundBtn, fullBtn, peopleBtn, closeBtn,
-            drawer, dClose, dEventRow, dPick, dPickList, dList, dAll, dNone, dShuffle, dCount, dAdd, dAddInput, dSkip, dSkipCount,
+            drawer, dClose, dEventRow, dPick, dPickList, dList, dAll, dNone, dShuffle, dRefresh, dCount, dAdd, dAddInput, dSkip, dSkipCount,
             dPrize, dPrizeNote, tEnt, tLog, tEntCount, tLogCount, pEnt, pLog, lHint, lList, confirmBox, cText, cYes, cNo, cAlso, glow };
 
         spinBtn.addEventListener("click", () => startSpin());
@@ -425,6 +436,7 @@
         dAll.addEventListener("click", () => setAllOn(true));
         dNone.addEventListener("click", () => setAllOn(false));
         dShuffle.addEventListener("click", () => { if (mode !== "idle") return; wheel = shuffled(wheel); diskDirty = true; });
+        dRefresh.addEventListener("click", () => refreshEntrants());
         dList.addEventListener("change", e => {
             const box = e.target.closest("input[data-i]");
             if (!box) return;
@@ -446,7 +458,6 @@
                and one that folded onto an entrant ("B ob" beside "Bob") had
                every spin refused as "on the wheel twice". */
             const name = dAddInput.value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-            const fold = s => String(s || "").normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[\p{Cf}\p{M}\p{Co}\p{Cs}\s]/gu, "").toLowerCase();
             if (!name || mode !== "idle") return;
             if (!fold(name) || all.some(x => fold(x.name) === fold(name))) { dAddInput.select(); return; }
             const who = makeEntrant({ name, entryIds: [] });
@@ -497,7 +508,7 @@
     }
 
     function makeEntrant(x) {
-        return { name: String(x.name || "").trim(), entryIds: Array.isArray(x.entryIds) ? x.entryIds.slice() : [], on: true, won: x.won === true, weight: 1, key: ++keySeq };
+        return { name: String(x.name || "").trim(), entryIds: Array.isArray(x.entryIds) ? x.entryIds.slice() : [], on: true, away: "", won: x.won === true, weight: 1, key: ++keySeq };
     }
 
     /* Whether a draw was this entrant's: by name, or by an entry of theirs. A
@@ -508,10 +519,32 @@
             (Array.isArray(d.entryIds) && who.entryIds.some(id => d.entryIds.includes(id)));
     }
 
-    // On the wheel: ticked, and not a past winner while those are left out.
+    // A name as the server matches it (event-entries.js nameFold).
+    const fold = s => String(s || "").normalize("NFKC").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[\p{Cf}\p{M}\p{Co}\p{Cs}\s]/gu, "").toLowerCase();
+
+    // On the wheel: ticked, in the room, and not a past winner while those are left out.
     function eligible(who) {
-        return who.on && !(skipWinners && who.won);
+        return who.on && !who.away && !(skipWinners && who.won);
     }
+
+    /* Who is away: their newest draw in the log is "not in the room". One made
+       since (they were put back, and drawn) says otherwise. By name or by an
+       entry of theirs, as isTheirs; a map, for 500 names and 200 draws. */
+    function markAway() {
+        const last = new Map();
+        const newest = (key, r, i) => { if (!last.has(key)) last.set(key, { r, i }); };
+        logRows().forEach((r, i) => {
+            newest("n:" + fold(r.name), r, i);
+            (Array.isArray(r.entryIds) ? r.entryIds : []).forEach(id => newest("e:" + id, r, i));
+        });
+        all.forEach(who => {
+            const theirs = ["n:" + fold(who.name)].concat(who.entryIds.map(id => "e:" + id)).map(k => last.get(k)).filter(Boolean).sort((a, b) => a.i - b.i)[0];
+            const r = theirs && theirs.r;
+            who.away = r && (r.kept ? r.want : r.status) === "void" && r.reason === "absent" && !putBack.has(r.id) ? r.id : "";
+        });
+    }
+    // SPIN is there to press: names on the wheel, and the log read.
+    const canSpin = () => wheel.length > 0 && logRead !== "loading";
 
     // ------------------------------------------------------------ layout
 
@@ -567,10 +600,12 @@
         // the winning slice, lit up as it lands
         const lit = highlight && current ? spans()[wheel.indexOf(current)] || null : null;
         // all the bulbs flashing as it lands, then a fast chase while the reveal is up
-        const bm = mode === "spinning" && !spin ? "idle" : mode;
+        // With reduced motion they hold one moment, and the slice doesn't pulse.
+        const calm = reduced() && !(mode === "spinning" && spin);
+        const bm = calm || (mode === "spinning" && !spin) ? "idle" : mode;
         WD.render(ui.canvas, { rim: rimCanvas, gloss: glossCanvas, disk: diskCanvas }, {
-            rot, t, lit, litFrom: highlight ? highlight.from : 0,
-            bulb: i => WD.bulbState(bm, i, t, spin ? spin.chase : 0)
+            rot, t: calm && highlight ? highlight.from : t, lit, litFrom: highlight ? highlight.from : 0,
+            bulb: i => WD.bulbState(bm, i, calm ? 400 : t, spin ? spin.chase : 0)
         });
     }
 
@@ -579,8 +614,8 @@
     /* The whole spin is one curve worked out before it starts, so it lands
        exactly where the draw said (WheelDraw.plan: a short pull back, a
        smooth push up to full speed, then a long friction-like slowing). */
-    function startSpin(asked) {
-        if (mode !== "idle" || deciding === openNo || wheel.length === 0 || !root || root.hidden) return;
+    function startSpin(asked, unread) {
+        if (mode !== "idle" || deciding === openNo || !canSpin() || !root || root.hidden) return;
         Sound.wake();
         setDrawer(false);
         /* THE SERVER DRAWS (3 Nov 2026, the bug scan): an account that logs
@@ -589,6 +624,7 @@
            the draw and says how to land; this only animates it. A view-only
            account's practice spin, logged nowhere, is still picked here. */
         if (typeof opts.spinDraw === "function") {
+            if (logRead === "bad" && !unread) { askUnread(asked); return; }
             if (!asked && unsaved().length) { askUnsaved(); return; }
             askSpin(asked || []);
             return;
@@ -607,11 +643,19 @@
        saw spin, and the retry rolled a second one. A changed wheel or event
        gets a new id. */
     let retryDraw = null;
+    // The log couldn't be read, so who wasn't in the room isn't known.
+    async function askUnread(asked) {
+        const at = openNo;
+        const answer = await confirmInStage(`${drawsNote || "The draw log couldn't be read."} Anyone marked "Not in the room" may be on the wheel.`, "Read it again", "Cancel", "Spin anyway");
+        if (at !== openNo || !answer) return;
+        if (answer === "also") startSpin(asked, true); else loadDraws(true);
+        root.focus();
+    }
     async function askSpin(aside) {
         const at = openNo, field = wheel.slice(), n = field.length;
         mode = "asking";
         ui.spinBtn.disabled = true;
-        const sig = JSON.stringify([opts.eventId || "", ui.evPrize.textContent, skipWinners && all.some(x => x.won && x.on), field.map(w => [w.name, w.entryIds])]);
+        const sig = JSON.stringify([opts.eventId || "", ui.evPrize.textContent, skipWinners, field.map(w => [w.name, w.entryIds])]);
         const d = retryDraw && retryDraw.sig === sig ? retryDraw.d : newDraw(null, n);
         retryDraw = null;
         let res;
@@ -622,11 +666,20 @@
             if (at !== openNo) return;
             mode = "idle";
             ui.spinBtn.disabled = false;
+            /* The wheel is out of date (26 Dec 2026, the bug scan): it said
+               "refresh the wheel", and only closing it could. SPIN is the
+               host's to press again. */
+            if (err && err.data && err.data.stale === true && typeof opts.loadEvent === "function") {
+                retryDraw = null;
+                const yes = await confirmInStage(err.message, "Refresh the wheel", "Cancel");
+                if (yes && at === openNo) refreshEntrants();
+                return;
+            }
             const again = await confirmInStage(err && err.status === 401
                 ? "Your Warren session has ended, so the wheel can't draw. Close it, sign in again and reopen the wheel."
                 : `The draw couldn't be made: ${(err && err.message) || "something went wrong"}`, "Try again", "OK");
             // Already asked about: not a second time.
-            if (again && at === openNo) startSpin(aside);
+            if (again && at === openNo) startSpin(aside, true);
             return;
         }
         if (at !== openNo || mode !== "asking") return;
@@ -646,9 +699,27 @@
         mergeRow(row);
         runSpin(who, p);
     }
+    const reduced = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     function runSpin(who, p) {
         current = who;
         spin = Object.assign(WD.plan(p.from, p.where, wheel.length, p.turns, p.decel), { t0: performance.now(), chase: 0, whooshed: false });
+        if (reduced()) {
+            // A short fade to the landed wheel, as an article's replay has (js/article-wheel.js).
+            const at = openNo;
+            ui.spinBtn.disabled = true;
+            root.classList.add("pw-fading");
+            mode = "landing";
+            setTimeout(() => {
+                if (at !== openNo || !spin) return;
+                rot = mod(spin.from + spin.delta, TAU);
+                spin = null;
+                highlight = { from: performance.now() };
+                root.classList.remove("pw-fading");
+                Sound.thunk();
+                setTimeout(() => { if (at === openNo && mode === "landing") showReveal(); }, 500);
+            }, 260);
+            return;
+        }
         mode = "spinning";
         root.classList.add("pw-spinning");
         ui.spinBtn.disabled = true;
@@ -755,7 +826,7 @@
         root.classList.remove("pw-actions-in");
         setTimeout(() => { if (mode === "reveal") root.classList.add("pw-actions-in"); }, 1600);
         Sound.fanfare();
-        burst();
+        if (!reduced()) burst();
         // Into the log as it lands, saved or not.
         if (draw && typeof opts.spinDraw === "function") {
             keepDraw(draw);
@@ -811,7 +882,7 @@
         const d = kept || Object.assign({ logged: true, want: "drawn", reason: "", error: "" }, row);
         if (!Array.isArray(d.entryIds)) d.entryIds = [];
         d.eventId = opts.eventId;
-        all.forEach(x => { if (isTheirs(x, d)) x.on = false; });
+        // Off the wheel by the log's own word (markAway).
         voidDraw(d, "absent");
         refreshWheel();
         paintLog();
@@ -889,7 +960,9 @@
             name: who ? who.name : "",
             entryIds: who ? who.entryIds.slice() : [],
             onWheel,
+            // In the log: whether anybody was left out. For the server's check: whether they are to be.
             leftOutWinners: skipWinners && all.some(x => x.won && x.on),
+            leaveOutWinners: skipWinners,
             prize: ui.evPrize.textContent,
             drawnAt: new Date().toISOString(),
             logged: false, want: "drawn", reason: "", error: ""
@@ -939,11 +1012,13 @@
 
     // The log as shown: the server's rows, with this tab's unfinished ones over them.
     function logRows() {
+        // Not the draw still being spun (26 Dec 2026, the bug scan): the log named the winner before the wheel did.
+        const hush = draw && (mode === "asking" || mode === "spinning" || mode === "landing") ? draw.id : "";
         // A kept draw the log already has wears the log's who and when.
         const kept = readKept().filter(d => opts && sameEvent(d.eventId, opts.eventId))
             .map(d => Object.assign({}, draws.find(x => x.id === d.id) || {}, { kept: true }, d));
         const ids = new Set(kept.map(d => d.id));
-        return kept.concat(draws.filter(d => !ids.has(d.id)))
+        return kept.concat(draws.filter(d => !ids.has(d.id) && d.id !== hush))
             .sort((a, b) => (Date.parse(b.drawnAt) || 0) - (Date.parse(a.drawnAt) || 0));
     }
 
@@ -974,7 +1049,7 @@
             keepDraw(d);
         } finally {
             saving.delete(d.id);
-            if (at === openNo) paintLog();
+            if (at === openNo) { paintLog(); if (mode === "idle") refreshWheel(); }
         }
     }
 
@@ -1066,7 +1141,7 @@
                 root.focus();
             }
         }
-        if (asked && at === openNo) startSpin(asked);
+        if (asked && at === openNo) startSpin(asked, true);
     }
 
     /* Saved as the winner: logged first if it wasn't, then every approved
@@ -1156,10 +1231,13 @@
         }
     }
 
-    async function loadDraws() {
-        draws = [];
-        if (typeof opts.loadDraws !== "function") { drawsNote = ""; paintLog(); return; }
+    // `keep`: the rows on show stay until the new ones are in.
+    async function loadDraws(keep) {
+        if (!keep) draws = [];
+        if (typeof opts.loadDraws !== "function") { drawsNote = ""; logRead = "ok"; paintLog(); return; }
         drawsNote = "Loading…";
+        logRead = "loading";
+        ui.spinBtn.disabled = true;
         paintLog();
         const at = openNo, ev = opts.eventId;
         try {
@@ -1167,16 +1245,19 @@
             if (at !== openNo || ev !== opts.eventId) return;
             draws = Array.isArray(list) ? list : [];
             drawsNote = "";
+            logRead = "ok";
             // The log answered, so the session works again: last time's
             // "session has ended" no longer stands under those rows.
             writeKept(readKept().map(d => (sameEvent(d.eventId, ev) ? Object.assign(d, { error: "" }) : d)));
         } catch (err) {
             if (at !== openNo || ev !== opts.eventId) return;
+            logRead = "bad";
             drawsNote = err && err.status === 401
                 ? "Your Warren session has ended. Sign in again to read the draw log."
                 : `Couldn't read the draw log: ${(err && err.message) || "something went wrong"}`;
         }
         paintLog();
+        if (mode === "idle") refreshWheel();
         // Anything this tab still owes the log, now it can be sent.
         readKept().filter(d => sameEvent(d.eventId, ev) && (!d.logged || d.want === "void")).forEach(d => syncDraw(d));
     }
@@ -1368,6 +1449,11 @@
             box.disabled = locked || out;
             const name = el("span", "pw-entrant-name", who.name);
             row.append(box, name);
+            if (who.away) {
+                const tag = el("span", "pw-entrant-tag", "not in the room");
+                tag.title = "Drawn, and not in the room, so left out. Tick to put them back while the wheel is open.";
+                row.appendChild(tag);
+            }
             if (who.won) {
                 const tag = el("span", "pw-entrant-tag is-won", "winner");
                 tag.title = out ? "Already a winner for this event, so left out. Untick Leave out past winners to put them back." : "Already a winner for this event";
@@ -1383,6 +1469,8 @@
         ui.dCount.textContent = `${wheel.length} on the wheel`;
         ui.tEntCount.textContent = String(wheel.length);
         [ui.dAll, ui.dNone, ui.dShuffle].forEach(b => { b.disabled = locked; });
+        ui.dRefresh.hidden = typeof opts.loadEvent !== "function";
+        ui.dRefresh.disabled = locked || busyEvent;
         ui.dAddInput.disabled = locked;
         ui.dPick.disabled = locked || busyEvent;
         ui.dSkip.checked = skipWinners;
@@ -1399,6 +1487,7 @@
        Everyone else keeps their place. */
     function refreshWheel() {
         if (!ui) return;
+        markAway();
         const next = wheel.filter(eligible);
         all.forEach(who => {
             if (eligible(who) && !next.includes(who)) next.splice(fairIndex(next.length + 1), 0, who);
@@ -1407,13 +1496,15 @@
             wheel = next;
             diskDirty = true;
         }
-        ui.spinBtn.disabled = !wheel.length;
+        ui.spinBtn.disabled = !canSpin();
         renderDrawer();
     }
 
     function setOn(who, on) {
         if (mode !== "idle") return;
         who.on = on;
+        // Ticked past "not in the room", for as long as the wheel is open.
+        if (on) { markAway(); if (who.away) putBack.add(who.away); }
         refreshWheel();
     }
 
@@ -1422,7 +1513,7 @@
         all.forEach(who => { who.on = on; });
         wheel = shuffled(all.filter(eligible));
         diskDirty = true;
-        ui.spinBtn.disabled = !wheel.length;
+        ui.spinBtn.disabled = !canSpin();
         renderDrawer();
     }
 
@@ -1561,7 +1652,7 @@
                the one shown. The reason goes above its entrants. */
             ({ all, wheel, draws, rot } = was);
             diskDirty = true;
-            ui.spinBtn.disabled = !wheel.length;
+            ui.spinBtn.disabled = !canSpin();
             renderDrawer();
             paintLog();
             ui.dList.prepend(el("p", "pw-drawer-empty", err && err.status === 401
@@ -1576,6 +1667,62 @@
         }
     }
 
+    /* THE ENTRANTS READ AGAIN (26 Dec 2026, the bug scan), for entries changed
+       since the wheel was filled. Ticks, names added by hand and everyone's
+       place on the wheel stay; the wheel doesn't spin by itself. A name added
+       by hand goes when the server has it now, among the entrants or with a
+       top place: it can't be drawn from. */
+    async function refreshEntrants() {
+        if (mode !== "idle" || busyEvent || typeof opts.loadEvent !== "function") return;
+        const at = openNo;
+        deciding = at;          // SPIN waits
+        try {
+            for (;;) {
+                ui.cText.textContent = "Reading the entries again…";
+                ui.cAlso.hidden = true;
+                holdConfirm(true);
+                let data = null, why = "";
+                try { data = await opts.loadEvent(opts.eventId); }
+                catch (err) {
+                    why = err && err.status === 401 ? "Your Warren session has ended, so the wheel can't be refreshed. Close it, sign in again and reopen the wheel."
+                        : `The wheel couldn't be refreshed: ${(err && err.message) || "something went wrong"}`;
+                }
+                if (at !== openNo) return;
+                if (!data) {
+                    const again = await confirmInStage(why, "Try again", "OK");
+                    if (!again || at !== openNo) return;
+                    continue;
+                }
+                const before = all, order = wheel, used = new Set();
+                const next = (data.entrants || []).map(makeEntrant).filter(x => x.name);
+                const nowFor = new Map();       // who they were -> who they are now
+                next.forEach(who => {
+                    const was = before.find(x => !used.has(x) && (fold(x.name) === fold(who.name) || isTheirs(x, who)));
+                    if (!was) return;
+                    used.add(was);
+                    who.on = was.on;
+                    nowFor.set(was, who);
+                });
+                const taken = new Set(next.map(x => fold(x.name)).concat((data.placed || []).map(fold)));
+                before.filter(x => x.byHand && !used.has(x) && !taken.has(fold(x.name))).forEach(x => { next.push(x); nowFor.set(x, x); });
+                all = next;
+                markAway();
+                wheel = order.map(x => nowFor.get(x)).filter(Boolean);
+                diskDirty = true;
+                retryDraw = null;
+                loadDraws(true);
+                return;
+            }
+        } finally {
+            if (deciding === at) deciding = -1;
+            if (at === openNo) {
+                holdConfirm(false);
+                refreshWheel();
+                root.focus();
+            }
+        }
+    }
+
     function setEntrants(list) {
         all = (list || []).map(makeEntrant).filter(x => x.name);
         wheel = shuffled(all.filter(eligible));
@@ -1584,7 +1731,7 @@
         diskDirty = true;
         ui.evTitle.textContent = opts.title || "Prize draw";
         fitText(ui.evTitle, 22, 14, 330);
-        ui.spinBtn.disabled = !wheel.length;
+        ui.spinBtn.disabled = !canSpin();
         renderDrawer();
     }
 
@@ -1727,10 +1874,11 @@
         spin = null; highlight = null; confetti = [];
         pointer = { a: 0, v: 0 };
         hideReveal();
-        root.classList.remove("pw-confirming", "pw-spinning", "pw-drawer-open", "pw-idle");
+        root.classList.remove("pw-confirming", "pw-spinning", "pw-drawer-open", "pw-idle", "pw-fading");
         root.hidden = false;
         document.documentElement.classList.add("pw-open");
         draw = null; current = null;
+        putBack.clear();
         articleWork = null;
         articleErr.clear();
         paintControls();

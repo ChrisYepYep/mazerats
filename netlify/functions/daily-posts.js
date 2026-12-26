@@ -10,7 +10,8 @@
    POST { kind: "done", game, day, key, again }   { kind: "final" | "open", day, again }
                             a "site" account; `again` posts one that has gone before
 
-   Only what would have posted by itself: players with a nickname who aren't banned, no Guest Rats. A week
+   Only what would have posted by itself: players with a nickname (not a rejected one) who aren't banned, no
+   Guest Rats. A POST's `id` is only for the admin log (_audit.js). A week
    back and no more, since what has been posted is remembered for a week. */
 const { getDb } = require("./_db");
 const { hasAccount, canWrite, refuseWrite, usernameFromToken, UNAUTHORIZED, AUTH_UNAVAILABLE, isAuthUnavailable } = require("./_auth");
@@ -48,10 +49,8 @@ async function finished(db, game, day) {
         .sort({ at: -1 }).limit(1000).toArray();
     const theirs = all.filter(r => !isGuestId(r.playerId));
     const [kept] = await withoutBanned(db, [theirs], r => r && r.playerId);
-    const players = kept.length ? await db.collection("players")
-        .find({ id: { $in: kept.map(r => r.playerId) } }, { projection: { _id: 0, id: 1, nick: 1 } }).toArray() : [];
-    const nick = new Map(players.map(p => [p.id, p.nick]));
-    return { rows: kept.filter(r => nick.get(r.playerId)).map(r => ({ ...r, nick: nick.get(r.playerId) })), guests: all.length - theirs.length };
+    const nick = await D.postable(db, kept.map(r => r.playerId));
+    return { rows: kept.filter(r => nick.has(String(r.playerId))).map(r => ({ ...r, nick: nick.get(String(r.playerId)) })), guests: all.length - theirs.length };
 }
 
 // A row still marked on its way after a minute: the function stopped before Discord answered, so it may have gone.
@@ -91,7 +90,7 @@ async function build(db, b) {
     }
     if (b.kind !== "done" || !Object.prototype.hasOwnProperty.call(WHERE, b.game)) return { error: "Unknown post" };
     const row = (await finished(db, b.game, b.day)).rows.find(r => publicIdOf(r.playerId) === b.key);
-    if (!row || !b.key) return { error: "That finished game has gone, or its player has no nickname now. Reload the list." };
+    if (!row || !b.key) return { error: "That finished game has gone, or its player has no nickname now, or a rejected one. Reload the list." };
     return { id: D.doneId(b.game, b.day, row.playerId), embed: D.finishedEmbed(b.game, row.nick, row) };
 }
 

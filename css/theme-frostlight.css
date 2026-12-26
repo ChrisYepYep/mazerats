@@ -9,7 +9,7 @@
    completely inert until js/site.js puts that attribute on <html>. The
    classic palette is not defined here and is not affected by anything in it.
 
-   1385 rules, 2293 declarations, hues 208 (surfaces) / 216 (accents).
+   1386 rules, 2294 declarations, hues 208 (surfaces) / 216 (accents).
 */
 :root[data-light] {
     --bg-black: #5f91bd;
@@ -723,6 +723,10 @@ html[data-light] .status-badge:where(:not(.console-frame,.console-frame *,.is-co
 }
 
 html[data-light] .status-open:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
+    color: #7a9d57;
+}
+
+html[data-light] .wr-ui .status-open:where(:not(.console-frame,.console-frame *,.is-console,.is-console *)) {
     color: var(--ok);
 }
 

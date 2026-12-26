@@ -3139,6 +3139,12 @@ document.addEventListener("DOMContentLoaded", () => {
         // canWrite above for why the exception lives in a class rather than
         // in the rule.
         document.body.classList.toggle("is-albus", currentUserRole === "wizard");
+        // Site Health's Speed isn't open to an Albus account (speed-checks.js), so its tab isn't offered (26 Dec 2026).
+        const speedTab = document.querySelector('[data-wr-tabs="errors"] [data-wr-tab="speed"]');
+        if (speedTab) {
+            speedTab.hidden = currentUserRole === "wizard";
+            if (speedTab.hidden && speedTab.classList.contains("active") && window.WarrenTabs) window.WarrenTabs.show("errors", "errors");
+        }
         if (activityNavBtn) activityNavBtn.hidden = !canReadActivity();
         if (hallwayNavBtn) hallwayNavBtn.hidden = !canReadActivity();      // owner-only, as Activity (30 Nov 2026)
         /* And what an owner's read left in it goes (10 Oct 2026, the bug
@@ -3454,7 +3460,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return list.reduce((p, src) => p.then(() => loadFile(src)), Promise.resolve());
     }
     // Keep the ?v= numbers in step with the files, as the <script> tags were.
-    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=6", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
+    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=7", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
     const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=7"];
@@ -3466,12 +3472,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const PANEL_FILES = {
         guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=15"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=14", "js/admin-articles.js?v=20", "js/admin-whats-new.js?v=8"],
+        whatsnew: ["js/article-text.js?v=15", "js/admin-articles.js?v=20", "js/admin-whats-new.js?v=8"],
         notifications: ["js/admin-notifications.js?v=3"],
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
         origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=6"],
         // Image Hosting (16 Dec 2026): pictures at /i/<folder>/<name>, with folders.
-        hosting: ["js/admin-hosting.js?v=6"],
+        hosting: ["js/admin-hosting.js?v=7"],
         // EC Shop (22 Dec 2026): the product code password, changes and record.
         ecshop: ["js/admin-ecshop.js?v=2"]
     };
@@ -12032,6 +12038,13 @@ document.addEventListener("DOMContentLoaded", () => {
         if (b.left < s.left || b.right > s.right) strip.scrollLeft += b.left - s.left - (s.width - b.width) / 2;
     }
 
+    // The stage scrolls on a wide window, the page itself under 860px.
+    function toPageTop() {
+        const stage = document.querySelector("#wr-app .wr-stage");
+        if (stage) stage.scrollTo({ top: 0, behavior: "instant" });
+        window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
     function showPanel(name) {
         if (!adminNavEl) return;
         adminPanelEls.forEach(panel => {
@@ -12045,7 +12058,10 @@ document.addEventListener("DOMContentLoaded", () => {
             if (show && !panel.hidden) panel.hidden = true;
             panel.hidden = !show;
         });
+        // A page that is newly opened starts at its top; the first one after a load keeps the browser's own place (26 Dec 2026).
+        const moved = !!shownPanel && shownPanel !== name;
         shownPanel = name;
+        if (moved) toPageTop();
         // The floating Save/Cancel follows its form's panel — see syncFloatingBar.
         syncFloatingBar();
         adminNavEl.querySelectorAll(".chrome-nav-btn").forEach(btn => {
@@ -12162,6 +12178,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const btn = e.target.closest(".chrome-nav-btn");
             if (!btn) return;
             showPanel(btn.dataset.panel);
+            toPageTop();      // the page you're on, pressed again (or found with Find), goes to its top too
             /* Focus stays on the rail button you pressed (26 Oct 2026). It
                used to be moved into the panel, for the Nav drop-down, which
                stayed open by :focus-within while its button held focus; the
@@ -12829,6 +12846,8 @@ document.addEventListener("DOMContentLoaded", () => {
             await bansWritten();
         } catch (err) {
             if (err.status === 401) { lockOut(); return; }
+            // Lifted by someone else: the list is read again, as liftBan does (26 Dec 2026).
+            if (err.status === 404) { bansEdits.delete(n.id); bansSay("Not saved: that ban has already been lifted.", true); bansWritten(); return; }
             bansSay("Not saved: " + (err.message || "try again."), true);
         } finally {
             bansBusy = false;

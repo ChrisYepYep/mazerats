@@ -431,7 +431,7 @@
         seenNow(id) { if (!loaded) return ""; const l = whole(saved); return l.hidden.includes(id) ? "hidden" : l.admins.includes(id) ? "admins" : "shown"; },
         async setSeen(id, how) {
             if (!loaded || saving) return "The homepage menu hasn't been read yet. Try again in a moment.";
-            if (changed()) return "The Homepage menu card below has changes you haven't saved. Save or discard those first.";
+            if (changed()) return "The homepage menu (Site, Homepage, Menu) has changes you haven't saved. Save or discard those first.";
             if (window.AdminMenu.seenNow(id) === how) return "";
             draft = whole(saved);
             setSeen(id, how);

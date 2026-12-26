@@ -9979,9 +9979,11 @@ document.addEventListener("DOMContentLoaded", () => {
                The alt is the button's name ("Room 3", "Entrance"), which is
                what it says it goes to; the "?" stand-in is given one the
                same way, as a title is not a name. */
+            // Pictures sharing a name (an event's, mostly: its own title) are told apart by place (26 Dec 2026, the bug scan).
+            const stripName = (g, i) => { const l = displayLabel(g); return activeGallery.filter(x => displayLabel(x) === l).length > 1 ? `${l}, picture ${i + 1} of ${activeGallery.length}` : l; };
             galleryStrip.innerHTML = activeGallery.map((g, i) => g.image
-                ? `<img src="${imgCdn(g.image, 110, 110, 55)}" ${i < STRIP_EAGER ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" alt="${escapeHtml(displayLabel(g))}" data-index="${i}" tabindex="0" role="button">`
-                : `<div class="gallery-strip-missing" data-index="${i}" title="${escapeHtml(displayLabel(g))}" tabindex="0" role="button" aria-label="${escapeHtml(displayLabel(g))}">?</div>`
+                ? `<img src="${imgCdn(g.image, 110, 110, 55)}" ${i < STRIP_EAGER ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" alt="${escapeHtml(stripName(g, i))}" data-index="${i}" tabindex="0" role="button">`
+                : `<div class="gallery-strip-missing" data-index="${i}" title="${escapeHtml(displayLabel(g))}" tabindex="0" role="button" aria-label="${escapeHtml(stripName(g, i))}">?</div>`
             ).join("");
             galleryStrip.querySelectorAll("img, .gallery-strip-missing").forEach(thumb => {
                 const go = () => {
@@ -14023,11 +14025,16 @@ document.addEventListener("DOMContentLoaded", () => {
            is what the menu row does too. Live: in. */
         let customs = [];
         let hallwayState = "hidden";
+        // When the slides next change, and asking again then (watchChange, below).
+        let changeAt = NaN, changeTimer = 0, lateAsks = 0, changeDue = false, backTimer = 0, customAskedAt = performance.now();
         const outside = link => /^https?:\/\//i.test(link || "");
         const linkOk = link => typeof link === "string" && (outside(link) || (link[0] === "/" && link[1] !== "/" && link.indexOf("\\") < 0));
         const toHallway = link => /^\/hallway\/?(?:[?#]|$)/i.test(link || "");
+        // The console's Event Submission page (#submit-entry in js/console.js).
+        const toEntry = link => /^\/(?:home(?:\.html|\/)?)?#submit-entry$/i.test(link || "");
         function takeCustoms(s) {
             if (!s || s.fromCache || !Array.isArray(s.spotlights)) return false;
+            watchChange(s);
             hallwayState = ["coming-soon", "maintenance", "live"].includes(s.hallwayState) ? s.hallwayState : "hidden";
             customs = s.spotlights
                 .filter(x => x && typeof x.id === "string" && x.id && linkOk(x.link))
@@ -14099,6 +14106,15 @@ document.addEventListener("DOMContentLoaded", () => {
                        behind it, and remembered the inert slide as its opener. */
                     const gid = ev._guide.id;
                     setTimeout(() => Guides.open(gid), 0);
+                    return;
+                }
+                /* Event Submission opens in place (26 Dec 2026, the bug scan): followed as a
+                   link, it left a dead step for Back at every press, and from another
+                   view loaded the page again. Opened after this click, as a guide is. */
+                if (toEntry(ev._link) && window.MazeConsole && document.getElementById("console-page-entry")
+                    && !(e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+                    e.preventDefault();
+                    setTimeout(() => MazeConsole.open("entry"), 0);
                     return;
                 }
                 if (!ev._link || !toHallway(ev._link) || !window.Hallway || typeof Hallway.open !== "function") return;
@@ -14310,16 +14326,47 @@ document.addEventListener("DOMContentLoaded", () => {
            address, the edge's twenty-second copy every page shares. A failed
            read keeps the last good list. */
         let customAsk = false;
-        function refreshCustoms() {
+        function refreshCustoms(fresh) {
             if (customAsk) return Promise.resolve();
             customAsk = true;
+            customAskedAt = performance.now();
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 15000);
-            return fetch("/.netlify/functions/settings", { signal: controller.signal })
+            // `fresh`: past the edge's older copy, one every ten seconds that everybody shares, as the gate asks.
+            return fetch("/.netlify/functions/settings" + (fresh === true ? "?fresh=" + Math.floor(Date.now() / 10000) : ""), { signal: controller.signal })
                 .then(res => (res.ok ? res.json() : null))
                 .then(s => { if (s && typeof s.landingState === "string") takeCustoms(s); }, () => {})
                 .finally(() => { clearTimeout(timer); customAsk = false; });
         }
+
+        /* AND ON THE MINUTE (26 Dec 2026, the bug scan): the answer says when a
+           slide next starts or ends (changesAt, within ten minutes of it;
+           spotlightsChangeAt in _custom-spotlights.js), and this asks again
+           then, up to eight seconds apart from everyone else. One already past
+           is an old copy, or a clock that is out: asked again three times at
+           most, then left to the three minutes. */
+        function watchChange(s) {
+            const at = typeof s.changesAt === "string" ? Date.parse(s.changesAt) : NaN;
+            if (at !== changeAt) { changeAt = at; lateAsks = 0; }
+            clearTimeout(changeTimer);
+            const wait = at - Date.now();
+            if (!(wait < 15 * 60 * 1000) || (wait <= 0 && ++lateAsks > 3)) return;
+            changeTimer = setTimeout(askChange, (wait > 0 ? wait + 1500 : 10000) + Math.random() * 8000);
+        }
+        function askChange() {
+            changeDue = document.hidden;
+            if (!changeDue) refreshCustoms(true).then(draw);
+        }
+        /* A tab looked at again, whose timers may have stood still: one ask, a
+           minute after the last at the soonest (ten seconds if a change came
+           while it was away), however often it is switched. */
+        document.addEventListener("visibilitychange", () => {
+            clearTimeout(backTimer);
+            if (document.hidden) return;
+            const left = (changeDue ? 10000 : 60000) - (performance.now() - customAskedAt);
+            if (left > 0 && !changeDue) return;
+            backTimer = setTimeout(askChange, Math.max(0, left) + Math.random() * 3000);
+        });
 
         /* FROM THE SERVER AGAIN, EVERY THREE MINUTES (30 Oct 2026, the bug
            scan), as the landing page does (refreshSpotlightEvents in

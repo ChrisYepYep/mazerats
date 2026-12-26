@@ -1613,6 +1613,8 @@ body.wr-on #login-modal .admin-form-actions .btn { width: 100%; min-height: 36px
     #wr-app .wr-rail .chrome-nav-btn { width: auto; flex: none; padding: 6px 9px; }
     #wr-app .wr-rail .chrome-nav-btn.active::before { content: none; }
     #wr-app .act-tabs { flex-wrap: wrap; height: auto; }
+    /* At 320 these two rows ran off the right (26 Dec 2026). */
+    #wr-app .admin-form .admin-form-actions, #wr-app .admin-wiz-inspector-actions { flex-wrap: wrap; }
     #wr-app .wr-stage { overflow: visible; padding: 16px 14px 90px; }
     /* Wrapped onto a second line rather than cut off at the right (27 Oct
        2026, the bug scan): at 320 and 390 "Changes save straight to the
@@ -2128,7 +2130,11 @@ body.is-viewer #admin-nav .chrome-nav-btn[data-panel="ecshop"] { display: none !
 #wr-app .wr-ui .ee-pv-prev { left: 10px; }
 #wr-app .wr-ui .ee-pv-next { right: 10px; }
 #wr-app .wr-ui .ee-pv-count { position: absolute; right: 10px; bottom: 10px; padding: 2px 8px; border-radius: 5px; background: rgba(0, 0, 0, .7); color: #fff; font: 700 12px/1.5 var(--wr-font); pointer-events: none; }
-#wr-app .wr-ui .ee-pv-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin; }
+/* A picture that didn't load says so (26 Dec 2026, the bug scan). */
+#wr-app .wr-ui .ee-pv-missing { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 54px; color: var(--wr-text-2); font: 13px/1.4 var(--wr-font); text-align: center; }
+#wr-app .wr-ui .ee-pv-missing[hidden] { display: none; }
+#wr-app .wr-ui .ee-pv-missing p { margin: 0; }
+#wr-app .wr-ui .ee-pv-strip { flex: none; display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin; }
 #wr-app .wr-ui .ee-pv-thumb { flex: none; width: 68px; height: 44px; padding: 0; border: 0; border-radius: 5px; overflow: hidden; background: var(--wr-bg); opacity: .6; cursor: var(--cursor-pointer, pointer); }
 #wr-app .wr-ui .ee-pv-thumb:hover { opacity: .9; }
 #wr-app .wr-ui .ee-pv-thumb.is-on { opacity: 1; outline: 2px solid var(--wr-gold); outline-offset: -2px; }
@@ -2170,7 +2176,11 @@ body.is-viewer #admin-nav .chrome-nav-btn[data-panel="ecshop"] { display: none !
 
 /* Narrow: the preview goes under the list, and the page scrolls. */
 @media (max-width: 980px) {
-    #wr-app .wr-ui .ee-split { display: flex; flex-direction: column; min-height: 0; }
+    /* As tall as what they hold (26 Dec 2026, the bug scan): sharing out the
+       window's height left the picked entry a strip 30px tall. */
+    #wr-app .wr-ui .ee-pane[data-pane="review"]:not([hidden]) { flex: none; }
+    #wr-app .wr-ui .ee-split { display: flex; flex-direction: column; flex: none; min-height: 0; }
+    #wr-app .wr-ui .ee-preview { flex: none; }
     #wr-app .wr-ui .ee-inbox { flex: none; }
     #wr-app .wr-ui .ee-list { flex: none; max-height: 360px; }
     #wr-app .wr-ui .ee-pv-stage { min-height: 240px; aspect-ratio: 4 / 3; flex: none; }
@@ -2178,6 +2188,8 @@ body.is-viewer #admin-nav .chrome-nav-btn[data-panel="ecshop"] { display: none !
     #wr-app .wr-ui .ee-event-pick select { min-width: 0; width: 100%; }
     #wr-app .wr-ui .ee-event-pick { flex: 1 1 100%; }
 }
+/* Brought up clear of the menu, which stays at the top at these widths. */
+@media (max-width: 860px) { #wr-app .wr-ui .ee-preview { scroll-margin-top: 158px; } }
 @media (prefers-reduced-motion: no-preference) {
     #wr-app .wr-ui .ee-item { transition: background-color .12s ease; }
 }
@@ -2302,6 +2314,8 @@ body.is-viewer #wr-app :is(#daily-tabs, [data-wr-tabs]) .btn-enter-mini { opacit
 /* Where there's no room for it the rail says it, or the page's own title. */
 @media (max-width: 1320px) { #wr-app .wr-where-sec { display: none; } }
 @media (min-width: 861px) and (max-width: 1180px) { #wr-app .wr-where { display: none; } }
+
+#wr-app .act-tabs [data-wr-tab][hidden] { display: none; }
 
 /* ---- FIND ANYTHING (25 Dec 2026; js/warren-find.js) ---- */
 #wr-app .wr-find-btn[hidden] { display: none; }

@@ -145,6 +145,28 @@ const good = { name: "The Hallway", link: "/hallway", thumb: PIC, spotlight: tru
     assert.ok(!r.headers["Netlify-CDN-Cache-Control"], "not at the edge");
     r = await call(settings, "GET", undefined, "forged");
     assert.strictEqual(r.body.spotlights.length, 2, "a token that isn't an account's is a visitor (the two showing)");
+    /* when to ask again (26 Dec 2026): only within ten minutes of a slide starting or ending, and never the Warren's */
+    const T = Date.parse("2026-12-26T18:55:00Z"), iso = min => new Date(T + min * 60000).toISOString();
+    const slides = (...l) => ({ spotlights: l.map((s, i) => ({ id: "slide0" + i, name: "s", thumb: PIC, link: "/x", spotlight: true, ...s })) });
+    const at = (...l) => CS.spotlightsChangeAt(slides(...l), T);
+    assert.strictEqual(at({ spotlightFrom: iso(5) }), iso(5), "a start in five minutes");
+    assert.strictEqual(at({ spotlightFrom: iso(11) }), null, "a start further off isn't given away");
+    assert.strictEqual(at({ spotlightUntil: iso(4) }, { spotlightFrom: iso(5) }), iso(4), "the sooner, an end counted");
+    assert.strictEqual(at({ spotlightFrom: iso(5), spotlight: false }), null, "one switched off says nothing");
+    assert.strictEqual(at({ spotlightFrom: iso(0), spotlightUntil: iso(9) }), iso(9), "one just started: its end");
+    assert.strictEqual(at({ spotlightUntil: iso(0) }, {}), null, "one just over, and one with no dates");
+    assert.strictEqual(CS.spotlightsChangeAt(null, T), null);
+    const soon = new Date(Date.now() + 5 * 60000).toISOString();
+    assert.strictEqual(r.body.changesAt, undefined, "nothing near: nothing said");
+    r = await call(settings, "PUT", { spotlightSave: { ...good, name: "Secret", link: "/secret", spotlightFrom: soon } });
+    const idSoon = r.body.spotlight.id;
+    await new Promise(res => setTimeout(res, 3100));
+    r = await call(settings, "GET", undefined, "");
+    assert.strictEqual(r.body.changesAt, soon);
+    assert.ok(!/Secret|\/secret/.test(JSON.stringify(r.body)), "the time and nothing else of it");
+    assert.strictEqual((await call(settings, "GET", undefined, "viewer")).body.changesAt, undefined);
+    await call(settings, "PUT", { spotlightDelete: idSoon });
+    console.log("when to ask again: ok");
     await call(settings, "PUT", { spotlightDelete: idLater });
     await call(settings, "PUT", { spotlightDelete: idOver });
     console.log("save, edit, public read: ok");

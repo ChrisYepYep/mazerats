@@ -261,6 +261,16 @@ const open = async (p) => {
     assert.strictEqual(store.guides[2].linkId, "other");
     assert.strictEqual(store.articles[0].mazeId, ""); assert.strictEqual(store.articles[0].eventId, "doomed-ev");
     assert.strictEqual(store.articles[0].rev, 4); assert.strictEqual(store.articles[1].mazeId, "other");
+    // Not one with entries, or set up to take them (26 Dec 2026, the bug scan).
+    const entriesWere = store.event_entries, configWas = store.event_entries_config;
+    store.event_entries = [{ id: "de1", eventId: "doomed-ev" }, { id: "de2", eventId: "doomed-ev" }];
+    r = await via(events, "DELETE", undefined, { id: "doomed-ev" });
+    assert.strictEqual(r.status, 409); assert.strictEqual(r.body.error, "This event has 2 entries, so it can't be deleted. Hide it instead.");
+    store.event_entries = entriesWere;
+    store.event_entries_config = [{ _id: "open", mode: "event", eventId: "doomed-ev" }];
+    assert.strictEqual((await via(events, "DELETE", undefined, { id: "doomed-ev" })).status, 409, "picked for entries");
+    store.event_entries_config = configWas;
+    assert.ok(store.events.some(x => x.id === "doomed-ev"));
     r = await via(events, "DELETE", undefined, { id: "doomed-ev" });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     assert.deepStrictEqual([store.guides[1].linkKind, store.guides[1].linkId], ["", ""], "event link cleared");

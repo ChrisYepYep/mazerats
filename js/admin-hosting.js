@@ -48,11 +48,13 @@
     let more = false, warn = "", loading = 0, shared = new Set();
     let failed = false, queue = [];
 
-    async function load() {
+    // quiet: read again behind the list already showing, which stays if the read fails.
+    async function load(quiet) {
         const ask_ = ++loading, at = here;
         try {
             const d = await call("GET", "?full=1&path=" + encodeURIComponent(at));
             if (ask_ !== loading) return;          // a later folder was opened meanwhile
+            if (quiet && busy) return;             // an upload is adding to the list itself
             failed = false;
             folders = d.folders || []; shared = new Set(d.shared || []); images = d.images || []; counts = d.counts || {}; more = Boolean(d.more);
             warn = [d.foldersCut ? "Only the first 2,000 folders are listed." : "",
@@ -62,6 +64,7 @@
         } catch (e) {
             if (ask_ !== loading) return;
             if (e.status === 404 && at) { here = ""; status = "That folder has gone."; return load(); }
+            if (quiet === true) return;
             failed = true;
             app.innerHTML = `<p class="admin-empty" role="alert">${esc(e.message)}</p>`;
         }
@@ -173,8 +176,9 @@
         }
     }
     async function upload(files) {
-        files = [...files].filter(f => f && /^image\//.test(f.type || "image/"));
-        if (!files.length) return;
+        const sent = [...files];
+        files = sent.filter(f => f && /^image\//.test(f.type || "image/"));
+        if (!files.length) { if (sent.length && !busy) say("Only pictures can go here: PNG, JPG, GIF or WebP."); return; }
         // Its buttons are hidden for a view-only account (css/warren.css); a drop or a paste says why.
         if (document.body.classList.contains("is-viewer")) { say("This account is view-only: it can copy links, but not upload."); return; }
         const add = files.map(f => ({ f, folder: here }));
@@ -257,7 +261,7 @@
         if (b.dataset.act === "folder") {
             const v = await prompt_("Letters, numbers and dashes. It becomes part of each picture's address.", { title: "New folder", label: "Folder name", maxlength: 40, placeholder: "e.g. christmas-2026" });
             const name = slug(v || "");
-            if (!name) return;
+            if (!name) { if (v) say("A folder's name needs a letter or a number in it."); return; }
             const path = (here ? here + "/" : "") + name;
             try {
                 await call("POST", "", { folder: path });
@@ -299,7 +303,10 @@
     load();
     // A list that couldn't be read (an expired session, a dropped connection) is asked for again when the section is next shown.
     new MutationObserver(() => {
-        if (!panel.hidden && failed && token()) { failed = false; load(); }
+        if (panel.hidden || !token()) return;
+        if (failed) { failed = false; load(); }
+        // And what another admin has added since (26 Dec 2026).
+        else if (loaded && !busy) load(true);
     }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     window.AdminHostingReload = load;
     // Pictures still going up: js/admin.js asks before the page is left or logged out of (22 Dec 2026).

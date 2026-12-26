@@ -22,7 +22,8 @@
     if (!box || !mineBox || typeof Api === "undefined") return;
 
     const FN = "/.netlify/functions/event-albums";
-    const TYPES = ["image/png", "image/jpeg"];
+    // The last two are a JPEG's name on some Windows set-ups; the bytes decide.
+    const TYPES = ["image/png", "image/jpeg", "image/jpg", "image/pjpeg"];
     const EXTENSION = /\.(png|jpe?g)$/i;
     const SMALL_SIDE = 480, SMALL_MAX = 110 * 1024;
     const AT_ONCE = 3, TRIES = 3;
@@ -43,17 +44,24 @@
     // The server's two hours for a draft (event-albums.js DRAFT_MS), a little short.
     const DRAFT_MS = 115 * 60 * 1000;
     let changed = () => {};
+    let counted = () => {};
 
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const plural = n => `${n} picture${n === 1 ? "" : "s"}`;
+    // Worded for a finger or a mouse, whichever this device is used with (26 Dec 2026, the owner's).
+    const touch = () => window.matchMedia("(pointer: coarse)").matches;
     const linkOf = token => `${location.origin}/submission/${token}`;
 
     // ------------------------------------------------------- choosing them
 
-    async function makeSmall(file) {
-        // By its first bytes, as the server does: a WebP named .png is said now, not mid-send.
+    // By its first bytes, as the server does: a WebP named .png is said now, not mid-send.
+    async function checkKind(file) {
         const b = new Uint8Array(await new Response(file.slice(0, 4)).arrayBuffer());
         if (!(b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) && !(b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)) throw new Error("Not a PNG or JPG.");
+    }
+
+    async function makeSmall(file) {
+        await checkKind(file);
         const url = URL.createObjectURL(file);
         try {
             const img = new Image();
@@ -75,6 +83,22 @@
         }
     }
 
+    /* One that can't be sent: its red edge, and the words at once (26 Dec 2026,
+       the bug scan). The edge alone said nothing, and a phone shows no title. */
+    function markBad(p) {
+        if (p.bad) return;
+        p.bad = true;
+        p.tile.classList.add("is-bad");
+        p.tile.title = "This one can't be sent";
+        // One removed since, or found mid-send (the send says so itself).
+        if (!sending && pictures.includes(p)) changed(badWords());
+    }
+    function badWords() {
+        const bad = pictures.filter(p => p.bad);
+        return !bad.length ? "" : bad.length > 1 ? `${bad.length} pictures can't be sent. Remove the ones with a red edge.`
+            : `Picture ${pictures.indexOf(bad[0]) + 1} (${bad[0].file.name}) couldn't be read. Remove it.`;
+    }
+
     let queue = Promise.resolve();
     function add(files) {
         const had = new Set(pictures.map(p => [p.file.name, p.file.size, p.file.lastModified].join("|")));
@@ -89,7 +113,9 @@
             // One at a time, in the order they were chosen.
             const small = queue = queue.catch(() => {}).then(() => makeSmall(file));
             const p = { file, small, tile: tileFor(file) };
-            small.then(s => { p.tile.querySelector("img").src = s.url; }, () => { p.bad = true; p.tile.classList.add("is-bad"); p.tile.title = "This one couldn't be read"; });
+            small.then(s => { p.tile.querySelector("img").src = s.url; }, () => markBad(p));
+            // Not in that queue: known before Send can be pressed.
+            checkKind(file).catch(() => markBad(p));
             pictures.push(p);
             had.add(key);
             grid.appendChild(p.tile);
@@ -111,7 +137,6 @@
         const x = document.createElement("button");
         x.type = "button";
         x.className = "ca-remove";
-        x.setAttribute("aria-label", `Remove ${file.name || "this picture"}`);
         x.addEventListener("click", () => {
             if (sending) return;
             const at = pictures.findIndex(p => p.tile === li);
@@ -121,7 +146,7 @@
             li.remove();
             anew();
             paint();
-            changed("");
+            changed(badWords());
             const next = pictures[Math.min(at, pictures.length - 1)];
             (next ? next.tile.querySelector("button") : input).focus({ preventScroll: true });
         });
@@ -132,13 +157,21 @@
     function paint() {
         countEl.textContent = `${pictures.length} of ${max}`;
         const full = pictures.length >= max;
-        addBtn.textContent = full ? "That's all you can send" : pictures.length ? "Drop more or click" : "Drop pictures or click";
+        addBtn.textContent = full ? "That's all you can send"
+            : touch() ? (pictures.length ? "Tap to add more" : "Tap to add pictures")
+            : pictures.length ? "Drop more or click" : "Drop pictures or click";
         input.disabled = closed || sending || full;
         /* Closed with a part-sent submission held (18 Dec 2026, the bug scan):
            any change would end it, and a new one couldn't be started. */
         const keep = closed && !!(draft || press);
-        grid.querySelectorAll(".ca-remove").forEach(x => { x.disabled = keep; });
+        // Numbered as the refusals number them ("Picture 7 is too big").
+        pictures.forEach((p, i) => {
+            const x = p.tile.querySelector(".ca-remove");
+            x.disabled = keep;
+            x.setAttribute("aria-label", `Remove picture ${i + 1}${p.file.name ? `, ${p.file.name}` : ""}`);
+        });
         grid.hidden = !pictures.length;
+        counted();
     }
 
     input.addEventListener("change", () => {
@@ -157,27 +190,56 @@
 
     // -------------------------------------------------------- sending them
 
-    async function post(body) {
+    /* Its own fetch, not Api._timedFetch, which takes no signal: Cancel has to
+       stop the pictures on their way (26 Dec 2026). Failures read the same. */
+    async function post(body, signal) {
         const payload = JSON.stringify(body);
-        const res = await Api._timedFetch(FN, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            credentials: "same-origin",
-            body: payload
-        }, Api.uploadTimeout(payload.length * AT_ONCE));     // they share the connection
-        const data = await Api._body(res, {});
+        const call = new AbortController();
+        const stop = () => call.abort();
+        let late = false;
+        const timer = setTimeout(() => { late = true; stop(); }, Api.uploadTimeout(payload.length * AT_ONCE));     // they share the connection
+        signal.addEventListener("abort", stop);
+        let res, data;
+        try {
+            if (signal.aborted) throw cancelled();
+            res = await fetch(FN, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Accept: "application/json" },
+                credentials: "same-origin",
+                body: payload,
+                signal: call.signal
+            });
+            const text = await res.text();
+            try { data = JSON.parse(text) || {}; } catch (e) { data = {}; }     // the platform's own error page
+        } catch (e) {
+            if (signal.aborted) throw cancelled();
+            throw late ? Api._timeoutError() : new Error("That didn't send. Check your connection and try again.");
+        } finally {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", stop);
+        }
         if (res.ok) return data;
         const err = new Error(data.error || "That didn't send. Try again in a minute.");
         err.status = res.status;
         err.data = data;
         throw err;
     }
+    // Cancel pressed (js/console.js): no status, so what had gone is kept for Send again.
+    const cancelled = () => Object.assign(new Error("Cancelled. Nothing was submitted."), { cancelled: true });
+    // `work`, or Cancel the moment it is pressed: what `work` is waiting on can take seconds.
+    const unless = (signal, work) => new Promise((ok, no) => {
+        const stop = () => no(cancelled());
+        if (signal.aborted) stop();
+        signal.addEventListener("abort", stop);
+        work.then(ok, no).finally(() => signal.removeEventListener("abort", stop));
+    });
     // A dropped connection or a server's bad moment, asked again; a refusal is not.
-    async function postAgain(body, stopped) {
+    async function postAgain(body, signal, stopped) {
         for (let go = 1; ; go++) {
             try {
-                return await post(body);
+                return await post(body, signal);
             } catch (e) {
+                if (e.cancelled) throw e;
                 // The site-wide limit (_ratelimit.js) says when to ask again.
                 if (e.status === 429 && e.data && e.data.reason === "rate-limit" && go < TRIES && !(stopped && stopped())) {
                     await wait(Math.min(60000, Number(e.data.retryInMs) || 5000) + Math.random() * 2000);
@@ -196,9 +258,6 @@
         r.readAsDataURL(blob);
     });
 
-    // Leaving the page would lose what is on its way.
-    const hold = e => { e.preventDefault(); e.returnValue = ""; };
-
     /* The screen stays on while pictures go up: a phone that locks itself
        stops sending. Let go by the browser when the tab is hidden, so asked
        for again when it is back. */
@@ -215,16 +274,17 @@
     document.addEventListener("visibilitychange", stayAwake);
 
     /* `read` is js/console.js's: a picture as a data: URL, shrunk if it is over
-       4MB. `say` puts the progress on the Sending... screen. */
-    async function send({ habboName, website, read, say }) {
+       4MB. `say` puts the progress on the Sending... screen. `signal` is its
+       Cancel; `last` is called as the final step goes out, after which there
+       may be an entry and Cancel is too late. */
+    async function send({ habboName, website, read, say, signal, last }) {
         sending = true;
         paint();
-        window.addEventListener("beforeunload", hold);
         stayAwake();
         try {
             for (let round = 1; ; round++) {
                 try {
-                    return await sendOnce(habboName, website, read, say);
+                    return await unless(signal, sendOnce({ habboName, website, read, say, signal, last }));
                 } catch (e) {
                     // Refused for good: there is nothing left to finish.
                     if (final(e)) anew();
@@ -233,7 +293,6 @@
                 }
             }
         } finally {
-            window.removeEventListener("beforeunload", hold);
             sending = false;
             if (awake) { awake.release().catch(() => {}); awake = null; }
             paint();
@@ -253,12 +312,16 @@
 
     const newRef = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 
-    async function sendOnce(habboName, website, read, say) {
+    /* Cancelled, it can run on for a moment behind the form (a big picture
+       being opened): from then it writes nothing the next send would use. */
+    async function sendOnce({ habboName, website, read, say, signal, last }) {
+        const goOn = () => { if (signal.aborted) throw cancelled(); };
         const all = pictures.slice();
         if (!draft || draft.name !== habboName) {
             draft = null;
             if (!press || press.name !== habboName || Date.now() - press.at >= DRAFT_MS) press = { name: habboName, ref: newRef(), at: Date.now() };
-            const made = await postAgain({ op: "start", habboName, count: all.length, website, ref: press.ref });
+            const made = await postAgain({ op: "start", habboName, count: all.length, website, ref: press.ref }, signal);
+            goOn();         // the press is kept, and its ref finds this again
             draft = { name: habboName, id: made.id, secret: made.secret, sent: new Set(), at: Date.now() };
             press = null;
         }
@@ -272,13 +335,27 @@
             try {
                 const made = await p.small;
                 if (made.blob && made.blob.size <= SMALL_MAX) small = await asDataUrl(made.blob);
+                goOn();
                 dataUrl = await read(p.file);
             } catch (e) {
+                goOn();
+                markBad(p);
                 throw new Error(`Picture ${n} (${p.file.name}) couldn't be read. Remove it and send again.`);
             }
-            await postAgain({ op: "picture", id: mine.id, secret: mine.secret, n, dataUrl, small }, stopped);
+            try {
+                await postAgain({ op: "picture", id: mine.id, secret: mine.secret, n, dataUrl, small }, signal, stopped);
+            } catch (e) {
+                goOn();
+                // This picture itself refused: which one it is, by name and by its red edge.
+                if (e.status === 400 && e.data && e.data.n === n) {
+                    markBad(p);
+                    e.message = `${e.message.replace(`Picture ${n} `, `Picture ${n} (${p.file.name}) `)} Remove it and send again.`;
+                }
+                throw e;
+            }
             mine.sent.add(n);
             mine.at = Date.now();
+            goOn();
             tell();
         }
         async function sendAll(list) {
@@ -295,7 +372,7 @@
         }
 
         await sendAll(all.map((p, i) => i + 1));
-        const finish = () => postAgain({ op: "finish", id: mine.id, secret: mine.secret });
+        const finish = () => { goOn(); last(); return postAgain({ op: "finish", id: mine.id, secret: mine.secret }, signal); };
         let out;
         try {
             out = await finish();
@@ -343,9 +420,12 @@
         copyBtn.textContent = "Copy link";
         let back = 0;
         copyBtn.addEventListener("click", async () => {
-            copyBtn.textContent = await copy(field.value, field) ? "Copied" : "Press Ctrl+C";
+            const said = await copy(field.value, field) ? "Copied" : touch() ? "Hold the link to copy it" : "Press Ctrl+C";
+            copyBtn.textContent = said;
+            // The long one fits its line only without the button's side padding.
+            copyBtn.style.padding = said.length > 12 ? "0 3px" : "";
             clearTimeout(back);
-            back = setTimeout(() => { copyBtn.textContent = "Copy link"; }, 2000);
+            back = setTimeout(() => { copyBtn.textContent = "Copy link"; copyBtn.style.padding = ""; }, 2000);
         });
         const open = document.createElement("a");
         open.className = "console-btn";
@@ -403,6 +483,8 @@
         },
         lock(shut) { closed = shut; paint(); },
         onChange(fn) { changed = fn; },
+        // Told whenever the pictures picked may have changed (the leave warning, js/console.js).
+        onCount(fn) { counted = fn; },
         // What's wrong with it as it stands, in words, or "".
         problem() {
             if (!pictures.length) return "Choose some pictures of your entry.";
@@ -412,12 +494,14 @@
             const bad = pictures.findIndex(p => p.bad);
             return bad < 0 ? "" : `Picture ${bad + 1} (${pictures[bad].file.name}) couldn't be read. Remove it and send again.`;
         },
-        clear, send, linkBox, paintMine,
+        clear, send, unless, linkBox, paintMine,
         /* Whether Send again would carry on with a submission already started
            under this name (18 Dec 2026, the bug scan): the server takes the
            rest of it even once the event has closed. */
         held(name) { const on = draft || press; return !!on && on.name === name && Date.now() - on.at < DRAFT_MS; },
-        // How many are picked (the Sign in warning, js/console.js).
+        // Whether the server has begun it: it is then its account's, signed out since or not.
+        begun() { return !!draft; },
+        // How many are picked (the Sign in and leave warnings, js/console.js).
         count() { return pictures.length; },
         /* A single-picture entry's little copy (16 Dec 2026, the bug scan),
            made just as an album picture's is, as a data: URL; null when it

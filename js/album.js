@@ -43,6 +43,7 @@
         facts.textContent = count ? `${count} picture${count === 1 ? "" : "s"}${data.cut ? " (the first 1,000)" : ""}` : "This folder is empty.";
         copyBtn.hidden = false;
         tiles();
+        reopen();
     }
 
     async function load() {
@@ -82,6 +83,7 @@
         until.textContent = `This submission will be deleted on ${day(a.deletesAt)}. Save anything you'd like to keep before then.`;
         until.hidden = copyBtn.hidden = false;
         tiles();
+        reopen();
     }
     function tiles() {
         grid.textContent = "";
@@ -97,7 +99,12 @@
             img.onerror = () => { img.remove(); b.textContent = "Couldn't load"; };
             img.src = pic(n, true);
             b.appendChild(img);
-            b.addEventListener("click", () => open(n));
+            b.addEventListener("click", () => {
+                // Or the browser puts the page back where it was, not at the picture last looked at.
+                history.scrollRestoration = "manual";
+                mark(n, "pushState");
+                open(n);
+            });
             li.appendChild(b);
             grid.appendChild(li);
         }
@@ -109,6 +116,33 @@
     const prev = $("album-prev"), next = $("album-next"), shut = $("album-shut");
     let at = 0;
     const isOpen = () => at > 0;
+
+    /* BACK CLOSES THE PICTURE (26 Dec 2026, the owner's): one step in the
+       history while one is open, naming it, moved with the arrows rather than
+       added to. X, Escape and a press outside go back over that step, so no
+       Back is left that does nothing; Forward, or a reload with one open,
+       opens it again. */
+    const stepAt = () => { const n = history.state && history.state.albumPicture; return Number.isInteger(n) && n >= 1 && n <= count ? n : 0; };
+    let leaving = 0;            // a close on its way back over the step
+    function mark(n, how) {
+        // Safari refuses too many in a row: the picture still opens, without its step.
+        try { history[how](Object.assign({}, history.state, { albumPicture: n }), ""); } catch (e) { /* close() copes */ }
+    }
+    function leave() {
+        if (!isOpen() || leaving) return;
+        if (!stepAt()) { close(); return; }
+        leaving = setTimeout(close, 1000);      // no answer from the browser
+        history.back();
+    }
+    window.addEventListener("popstate", () => {
+        const n = stepAt();
+        if (!n) { if (isOpen()) close(); }
+        else if (isOpen()) show(n);
+        else open(n);
+        history.scrollRestoration = "auto";
+    });
+    // Reloaded, or come back to, with one open.
+    function reopen() { if (stepAt() && !isOpen()) open(stepAt()); }
 
     function show(n) {
         at = n;
@@ -123,7 +157,11 @@
         full.src = pic(n, false);
         if (n < count) new Image().src = pic(n + 1, false);
     }
-    const step = by => { if (count > 1) show((at - 1 + by + count) % count + 1); };
+    const step = by => {
+        if (count < 2 || leaving) return;
+        show((at - 1 + by + count) % count + 1);
+        if (stepAt()) mark(at, "replaceState");
+    };
 
     function open(n) {
         prev.hidden = next.hidden = count < 2;
@@ -133,6 +171,9 @@
         shut.focus({ preventScroll: true });
     }
     function close() {
+        clearTimeout(leaving);
+        leaving = 0;
+        if (!isOpen()) return;
         const back = grid.children[at - 1];
         at = 0;
         box.classList.remove("open");
@@ -143,11 +184,11 @@
     }
     prev.addEventListener("click", () => step(-1));
     next.addEventListener("click", () => step(1));
-    shut.addEventListener("click", close);
-    box.addEventListener("click", e => { if (e.target === box) close(); });
+    shut.addEventListener("click", leave);
+    box.addEventListener("click", e => { if (e.target === box) leave(); });
     document.addEventListener("keydown", e => {
         if (!isOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key === "Escape") close();
+        if (e.key === "Escape") leave();
         else if (e.key === "ArrowLeft") step(-1);
         else if (e.key === "ArrowRight") step(1);
         else if (e.key === "Tab") {
@@ -177,6 +218,10 @@
         clearTimeout(backTo);
         backTo = setTimeout(() => { copyBtn.textContent = "Copy link"; }, 2500);
     });
-    $("album-again").addEventListener("click", load);
+    $("album-again").addEventListener("click", () => {
+        // load() hides the button, which would drop the focus.
+        $("album-main").focus({ preventScroll: true });
+        load();
+    });
     load();
 })();

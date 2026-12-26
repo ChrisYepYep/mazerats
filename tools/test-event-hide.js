@@ -16,7 +16,7 @@ const store = {
     articles: [{ id: "a1", title: "Article One", status: "published", draftKey: "c".repeat(24), eventId: "secret-ball", publishedAt: soon },
         { id: "a2", title: "Article Two", status: "published", draftKey: "d".repeat(24), eventId: "", publishedAt: soon, embedData: { w1: { names: ["Rat"], event: "Secret Ball" }, w2: { names: ["Rat"], event: "Open Day" } } }],
     whats_new: [{ id: "o:event:secret-ball", type: "override", target: "event:secret-ball", text: "x" }, { id: "p-1", type: "post", kind: "note", day: "2026-12-01", target: "event:secret-ball", text: "Bring a lamp" }, { id: "o:event:open-day", type: "override", target: "event:open-day", text: "y" }],
-    contributors: [{ id: "c1", name: "Rat", mazes: ["a-maze"], events: ["secret-ball", "open-day"] }],
+    contributors: [{ id: "c1", name: "Rat", mazes: ["a-maze"], events: ["secret-ball", "open-day"], count: 3 }, { id: "c2", name: "Only Ball", mazes: [], events: ["secret-ball"], count: 1 }, { id: "c3", name: "Old Row", events: ["open-day"] }],
     dead_ends: [{ type: "event", recordId: "secret-ball", pieces: ["images"] }, { type: "maze", recordId: "a-maze", pieces: ["images"] }],
     retired_addresses: [{ kind: "maze", slug: "old-maze" }],
     moved_addresses: [{ kind: "maze", slug: "old-maze", toKind: "event", toId: "secret-ball" }],
@@ -112,7 +112,10 @@ const named = t => /secret-ball|Secret Ball/i.test(t);
     assert.strictEqual(two.sections[0].body, "a b c [d](event:open-day) [e](https://example.com/event/ball)", "full addresses, an old one too");
     assert.match((await ask("articles", "GET")).text, /"event":"Open Day"/, "another event's wheel keeps its title");
     assert.match((await ask("whats-new", "GET")).text, /open-day/);
-    assert.match((await ask("contributors", "GET")).text, /open-day/);
+    /* and it is out of their total; somebody credited with nothing else isn't listed; the Warren has it as it was (26 Dec 2026) */
+    const credits = async qs => JSON.parse((await ask("contributors", "GET", { qs, token: qs ? "admin" : "" })).text).map(c => [c.id, c.events, c.count]);
+    assert.deepStrictEqual(await credits(), [["c1", ["open-day"], 2], ["c3", ["open-day"], undefined]]);
+    assert.deepStrictEqual(await credits({ full: "1" }), [["c1", ["secret-ball", "open-day"], 3], ["c2", ["secret-ball"], 1], ["c3", ["open-day"], undefined]]);
     assert.match((await ask("dead-ends", "GET")).text, /a-maze/);
     /* Recently added's lists (24 Dec 2026): a visitor's without it and with no stamp to save over, the Warren's whole. The
        Warren's answer is kept a moment for the next visitor, who still gets the short ones; events unreadable, no event is named. */

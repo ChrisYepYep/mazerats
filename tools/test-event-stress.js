@@ -745,6 +745,100 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         return `${out.filter(r => r.status === 201).length} answered 201, ${new Set(keys).size} distinct keys, ${after - before} stored`;
     });
 
+    /* 26 Dec 2026, the bug scan: two requests at one moment, over and over, on an event of their own. */
+    await step("7. races: finish, clientRef, winners, reviews, forget", async () => {
+        const RUNS = QUICK ? 15 : 60;
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const fresh = (config = []) => {
+            for (const k of ["event_entries", "event_album_drafts", "event_entry_draws", "event_entry_prizes", "event_entry_quotas"]) rows[k] = [];
+            rows.events = [{ id: "rc", title: "Races", date: new Date(Date.now() - H).toISOString(), endDate: new Date(Date.now() + H).toISOString() }];
+            rows.players = [{ id: "9001" }];
+            rows.event_entries_config = [{ _id: "open", mode: "event", eventId: "rc" }, ...config];
+        };
+        const w = { player: "9001", ip: "10.251.0.1" }, albums = [{ _id: "albums", events: ["rc"] }];
+        const draft = async () => {
+            const s = (await call(A, "POST", {}, { op: "start", habboName: "Racer", count: 1 }, w)).body;
+            await call(A, "POST", {}, { op: "picture", ...s, n: 1, dataUrl: url(jpeg()) }, w);
+            return s;
+        };
+        const fin = d => call(A, "POST", {}, { op: "finish", id: d.id, secret: d.secret }, w);
+        const people = n => { for (let i = 0; i < n; i++) S("event_entries").push({ id: "r" + i, habboName: "Racer" + i, eventId: "rc", status: "reviewed", from: { id: String(9100 + i) }, createdAt: new Date(Date.now() - 1000 * (n - i)), note: "", reviewedBy: "ads" }); };
+        const spin = (id, list) => call(E, "PUT", { action: "spin", id }, { eventId: "rc", slices: list.map(i => ({ name: "Racer" + i, entryIds: ["r" + i] })) }, admin);
+        const save = draw => call(E, "PUT", { action: "winner", draw }, { eventId: "rc" }, admin);
+        const said = console.error;
+        let refused = 0, bursts = 0, short = 0;
+        for (let i = 0; i < RUNS; i++) {
+            // a finish asked twice, where the limit then takes the entry back
+            fresh(albums);
+            const [a, b, c] = [await draft(), await draft(), await draft()];
+            assert.strictEqual((await fin(a)).status, 201);
+            const first = [fin(b), fin(c)]; await wait(i % 4);
+            const out = await Promise.all([...first, fin(c), fin(b)]);
+            const kept = S("event_entries").map(x => x.album.token);
+            out.filter(r => r.status === 201).forEach(r => assert.ok(kept.includes(r.body.token), "a link given is a link that works"));
+            assert.strictEqual(kept.length, 2);
+
+            // eight people on one connection finishing together: five kept, the rest hold on to theirs
+            if (i % 5 === 0) {
+                fresh(albums);
+                const all = Array.from({ length: 8 }, (_, k) => ({ player: String(9200 + k), ip: "10.251.0.9" }));
+                all.forEach(x => rows.players.push({ id: x.player }));
+                const ds = [];
+                for (const [k, x] of all.entries()) { const s = (await call(A, "POST", {}, { op: "start", habboName: "Home" + k, count: 1 }, x)).body; await call(A, "POST", {}, { op: "picture", ...s, n: 1, dataUrl: url(jpeg()) }, x); ds.push(s); }
+                const outs = await Promise.all(ds.map((s, k) => call(A, "POST", {}, { op: "finish", id: s.id, secret: s.secret }, all[k])));
+                /* Never more than five, and as good as always five: fewer only if the
+                   database is slow in just the wrong order (keepsPlace). Nobody loses
+                   anything, and Send again takes a place left free there and then. */
+                const inNow = () => S("event_entries").length, held = () => S("event_album_drafts").filter(x => !x.done && x.heldAt && x.pressedAt).length;
+                assert.strictEqual(outs.filter(r => r.status === 201).length, inNow());
+                assert.ok(inNow() <= 5, "more than five kept: " + inNow());
+                assert.ok(outs.every(r => r.status === 201 || (r.status === 429 && /Send are kept/.test(r.body.error) && !r.body.eventFull)), JSON.stringify(outs.map(r => r.status)));
+                assert.strictEqual(held(), 8 - inNow());
+                bursts++; if (inNow() < 5) short++;
+                const pressedAt = S("event_album_drafts").map(x => [x.id, num(x.pressedAt)]);
+                for (const [k, r] of outs.entries()) if (r.status !== 201) { const free = inNow() < 5; assert.strictEqual((await call(A, "POST", {}, { op: "finish", id: ds[k].id, secret: ds[k].secret }, all[k])).status, free ? 201 : 429); }
+                assert.strictEqual(inNow(), 5);
+                S("event_entries").forEach(x => assert.strictEqual(num(x.startedAt), new Map(pressedAt).get(x.id), "its first Send time"));
+            }
+
+            // forgotten while finishing
+            fresh(albums);
+            const d = await draft(), PF = fn("player-forget").PLACES.filter(p => /^event_(entries|album_drafts)$/.test(p.collection));
+            await Promise.all([fin(d), wait(0).then(() => Promise.all(PF.map(p => db.collection(p.collection).updateMany(p.filter("9001"), p.unlink))))]);
+            assert.ok(!S("event_entries").some(x => x.from && x.from.id === "9001"), "a forgotten player's id kept");
+
+            // two winners saved at once with one left; both put back and drawn as before
+            fresh(); people(4); rows.event_entry_prizes = [{ _id: "rc", wheelWinners: 1 }];
+            await spin("race-draw-a", [0, 1]); await spin("race-draw-b", [2, 3]);
+            const two = await Promise.all([save("race-draw-a"), save("race-draw-b")]);
+            const won = S("event_entries").filter(x => x.status === "winner");
+            assert.strictEqual(won.length, 1, "winners: " + won.length); assert.deepStrictEqual(two.map(r => r.status).sort(), [200, 409]);
+            assert.strictEqual(S("event_entry_draws").filter(x => x.status === "saved").length, 1);
+            assert.ok(S("event_entries").filter(x => x.status !== "winner").every(x => x.status === "reviewed" && x.reviewedBy === "ads"), "put back as it was");
+            assert.strictEqual((await save(two[0].status === 200 ? "race-draw-a" : "race-draw-b")).status, 200, "saved again is the same answer");
+
+            // rejected, or given a place, by someone who saw it only approved
+            for (const [body, bad] of [[{ status: "rejected", expect: { status: "reviewed" } }, x => x.status !== "winner"], [{ place: 1 }, x => x.status === "winner" && x.place === 1]]) {
+                fresh(); people(2); await spin("race-draw-a", [0]);
+                const [s, v] = await Promise.all([save("race-draw-a"), call(E, "PUT", { id: "r0" }, body, admin)]);
+                const x = S("event_entries")[0], log = S("event_entry_draws")[0];
+                if (body.place) { if (s.status === 200 && x.place === 1) assert.strictEqual(v.status, 200); refused += v.status === 409 || s.status === 409 ? 1 : 0; }
+                else assert.ok(!(log.status === "saved" && bad(x)) && [s.status, v.status].sort().join() === "200,409", JSON.stringify([s.status, v.status, x.status, log.status]));
+            }
+
+            // the same picture sent twice while the store is down
+            if (i % 5 === 0) {
+                fresh();
+                const set = store.set; store.set = async () => { throw new Error("down"); }; console.error = () => {};
+                const body = { habboName: "Racer", dataUrl: url(jpeg()), clientRef: "race" };
+                const r = await Promise.all([call(E, "POST", {}, body, w), call(E, "POST", {}, body, w)]);
+                store.set = set; console.error = said;
+                assert.ok(r.every(x => x.status === 503) && !S("event_entries").length, "told it was saved: " + r.map(x => x.status));
+            }
+        }
+        return `${RUNS} runs; a place and a win at once refused ${refused} times; eight at once on one connection: fewer than five kept in ${short} of ${bursts}`;
+    });
+
     // ---- the counts
     console.log("\nFinds with no limit (collection, filter fields: times):");
     Object.entries(stats.unbounded).sort((a, b) => b[1] - a[1]).forEach(([k, n]) => console.log(`  ${k}: ${n}`));

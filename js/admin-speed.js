@@ -224,6 +224,8 @@
     async function load(quiet) {
         const t = token();
         if (!t) return;
+        // Refused to an Albus account, whose tab for it is hidden (js/admin.js, applyRoleVisibility).
+        if (typeof window.AdminRole === "function" && window.AdminRole() === "wizard") return;
         if (!quiet) say("Reading the speed checks…");
         try {
             const res = await fetch(URL_ + "?fresh=" + Date.now(), { cache: "no-store", headers: { "x-admin-token": t } });

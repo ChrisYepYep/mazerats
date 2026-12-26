@@ -12,6 +12,7 @@ const { archiveMemo, mayHaveWritten, copies } = require("./_archive-memo");
 const { FIELD: CONVERTING, notConverting, isConverting } = require("./_converting");
 const { unlinkDeleted } = require("./_record-links");
 const { FIELD: HIDDEN, isHidden } = require("./_hidden");
+const { blockersOf } = require("./convert")._test;
 
 const archive = archiveMemo("events", "event");
 
@@ -682,6 +683,10 @@ async function handle(event) {
         if (isConverting(await events.findOne({ id }, { projection: { _id: 0, [CONVERTING]: 1 } }))) {
             return json(409, { error: "This event is being converted just now, so it wasn't deleted. Reload /warren in a moment.", conflict: true });
         }
+        /* Nor with entries, draws or entry settings, which would be left with no
+           event (26 Dec 2026, the bug scan): the same list convert.js goes by. */
+        const blockers = await blockersOf(db, "event", id);
+        if (blockers.length) return json(409, { error: `This event has ${blockers.join(", ")}, so it can't be deleted. Hide it instead.`, blockers });
         const retired = await loadRetired(db, "event");
         await retireAddresses(db, "event", doomed, assignSlugs(all, "event", retired).get(id));
         const result = await events.deleteOne({ id });

@@ -333,13 +333,39 @@ function furniTile(px, py) {
     }
     const f = tileIn(level, px, py); return [Math.floor(f[0]), Math.floor(f[1])];
 }
-/* what hangs in a stairwell or stands on its landing goes with it */
-function carryStairThings(l, was, st) {
-    const dA = st.a - was.a, dL = thruLeft(st) ? st.x - was.x : st.y - was.y; if (!dA && !dL) return;
-    const segs = stairWallsOf(was);
-    for (const q of [...(l.wallItems || []), ...(l.lamps || [])]) { const seg = segs.find(g => onSeg(g, q)); if (!seg) continue; if (seg.on === "a") { q.line += dA; q.at += dL; } else { q.line += dL; q.at += dA; } }
-    const r = landingRect(was);
-    if (r) for (const p of (l.props || [])) if (inRect(r, p.x, p.y)) { p.x += st.kind === "turn" ? dA : dL; p.y += st.kind === "turn" ? dL : dA; }
+/* what hangs in a stairwell or stands on its landing goes with it (26 Dec: its wood panelling, garlands and festoons too). Worked out once, as the
+   drag starts, so nothing the stairs pass over on the way joins in, and laid from there each time. A garland that runs on along a room's wall
+   leaves that part behind */
+function stairThings(l, st) {
+    const segs = stairWallsOf(st), r = landingRect(st);
+    const roomWall = (axis, line, t) => axis === "x" ? hasFloor(l, t, line) && !hasFloor(l, t, line - 1) : hasFloor(l, line, t) && !hasFloor(l, line - 1, t);
+    const segAt = (axis, line, t) => roomWall(axis, line, t) ? null : segs.find(g => g.axis === axis && g.line === line && t >= g.t0 && t < g.t1) || null;
+    const things = { st: { ...st }, hung: [], stood: [], runs: [], dado: null };
+    for (const q of [...(l.wallItems || []), ...(l.lamps || [])]) { const seg = segAt(q.axis, q.line, q.axis === "x" ? Math.floor(q.at) : Math.ceil(q.at) - 1); if (seg) things.hung.push({ q, seg, line: q.line, at: q.at }); }
+    if (r) for (const p of (l.props || [])) if (inRect(r, p.x, p.y)) things.stood.push({ p, x: p.x, y: p.y });
+    for (const name of ["garlands", "festoons"]) {
+        const parts = [];
+        for (const g of (l[name] || [])) for (let t = g.a, first = true; t < g.b; t++, first = false) {
+            const seg = segAt(g.axis, g.line, Math.floor(t)), last = parts[parts.length - 1];
+            if (!first && last.seg === seg) last.b = Math.min(g.b, t + 1); else parts.push({ g, seg, line: g.line, a: t, b: Math.min(g.b, t + 1) });
+        }
+        if (parts.some(q => q.seg)) things.runs.push({ name, list: l[name], parts });
+    }
+    const dado = (l.dadoTiles || []).map(k => { const [axis, line, t] = k.split("|"); return { k, axis, line: +line, t: +t, seg: segAt(axis, +line, +t) }; });
+    if (dado.some(q => q.seg)) things.dado = { list: l.dadoTiles, tiles: dado };
+    return things;
+}
+function carryStairThings(l, things, st) {
+    const was = things.st, dA = st.a - was.a, dL = thruLeft(st) ? st.x - was.x : st.y - was.y, still = !dA && !dL;
+    const across = seg => seg.on === "a" ? dA : dL, along = seg => seg.on === "a" ? dL : dA;
+    for (const h of things.hung) { h.q.line = h.line + across(h.seg); h.q.at = h.at + along(h.seg); }
+    for (const h of things.stood) { h.p.x = h.x + (st.kind === "turn" ? dA : dL); h.p.y = h.y + (st.kind === "turn" ? dL : dA); }
+    for (const run of things.runs) {
+        const pieces = g => run.parts.filter(q => q.g === g).length;
+        for (const q of run.parts) if (q.seg && pieces(q.g) === 1) { q.g.line = q.line + across(q.seg); q.g.a = q.a + along(q.seg); q.g.b = q.b + along(q.seg); }
+        l[run.name] = still ? run.list : run.parts.map(q => pieces(q.g) === 1 ? q.g : { ...q.g, line: q.line + (q.seg ? across(q.seg) : 0), a: q.a + (q.seg ? along(q.seg) : 0), b: q.b + (q.seg ? along(q.seg) : 0) });
+    }
+    if (things.dado) l.dadoTiles = still ? things.dado.list : [...new Set([...things.dado.tiles.filter(q => !q.seg).map(q => q.k), ...things.dado.tiles.filter(q => q.seg).map(q => halfKey(q.axis, q.line + across(q.seg), q.t + along(q.seg)))])];
 }
 function tidyAfterStairs() {
     for (const lv of map.levels) { if (lv.props) lv.props = lv.props.filter(p => Parts.tiles(p).every(t => placeable(lv, t[0], t[1]))); pruneOffFloor(lv); }
@@ -781,7 +807,8 @@ function findDraft() {
 /* with a carried piece put back where it came from, so a reload while carrying doesn't lose it (15 Nov scan, editor 20) */
 function rootText() {
     if (!carry || !carry.from) return JSON.stringify(root);
-    const list = carry.tele ? (carry.from.teles = carry.from.teles || []) : (carry.from.props = carry.from.props || []);
+    const name = carry.tele ? "teles" : "props", list = carry.from[name] = carry.from[name] || [];
+    if (asLifted()) { carry.from[name] = JSON.parse(carry.was.text); try { return JSON.stringify(root); } finally { carry.from[name] = list; } }      // its planter corner too
     list.push(carry.p); try { return JSON.stringify(root); } finally { list.splice(list.indexOf(carry.p), 1); }
 }
 function rememberDraft() { try { const [k, b, a] = DRAFT_KEYS(TAB_ID); localStorage.setItem(k, rootText()); if (serverText !== null) localStorage.setItem(b, textMark(serverText)); localStorage.setItem(a, String(Date.now())); } catch (e) { /* too big: the saved copy stands */ } }
@@ -1923,12 +1950,17 @@ const lastScrawl = {}; const scrawlDefaults = () => { const o = {}; if (lastScra
 function pickUp(hit) {
     snapshot();
     const list = hit.type === "prop" ? hit.l.props : hit.l.teles;
+    const was = { objects: [...list], text: JSON.stringify(list) };      // as it all stood, to put back: lifting a planter run takes its corner away (joinPlanters)
     list.splice(list.indexOf(hit.o), 1);
     if (hit.l !== level) setFloor(hit.l);
-    carry = { p: hit.o, tele: hit.type === "tele", from: hit.l };
+    carry = { p: hit.o, tele: hit.type === "tele", from: hit.l, was };
     select(null); changed();
+    was.lifted = JSON.stringify(carriedList());
     flash("Carrying it. Click to put it down. Shift turns it, Esc puts it back.");
 }
+const carriedList = () => carry.tele ? carry.from.teles : carry.from.props;
+/* nothing else on that floor has changed since it was lifted, so it can all go back just as it stood */
+const asLifted = () => !!carry.was && (carry.was.lifted === undefined || carry.was.lifted === JSON.stringify(carriedList()));
 function putDown() {
     const t = hover && hover.tile, p = t ? { ...carry.p, x: t[0], y: t[1] } : null;
     if (!p || !(carry.tele ? hasFloor(level, p.x, p.y) : fits(level, p))) { flash("That doesn't fit there."); return; }
@@ -1940,7 +1972,8 @@ function putDown() {
 }
 function putBack() {
     if (!carry) return;
-    (carry.tele ? carry.from.teles : carry.from.props).push(carry.p);
+    if (asLifted()) { const { objects, text } = carry.was; JSON.parse(text).forEach((v, i) => { const o = objects[i]; for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); }); carry.from[carry.tele ? "teles" : "props"] = objects; }      // turned while it was held, it goes back unturned
+    else carriedList().push(carry.p);
     carry = null; dropSnapshot(); changed(); syncButtons();
 }
 function modClick(e, px, py) {
@@ -2253,8 +2286,8 @@ function stairOK(up, r) {
     return true;
 }
 function deleteAt(px, py) {
-    const hit = pickIn(level, px, py);
-    if (hit && hit.type !== "wall" && hit.type !== "entrance" && hit.type !== "sign") { select(hit); deleteSelected(); return; }
+    const hit = pickChristmas(px, py) || pickIn(level, px, py);
+    if (hit && hit.type !== "wall" && hit.type !== "entrance" && (hit.type !== "sign" || hit.o.kind /* a staircase's sign comes off, as with the Delete key */)) { select(hit); deleteSelected(); return; }
     if (hit && hit.type === "sign") { flash("A sign goes with its door. Click the door itself."); return; }
     const rails = railsNear(px, py); if (rails.length) { snapshot(); level.edgeItems = level.edgeItems.filter(q => !rails.includes(q)); if (!level.edgeItems.length) delete level.edgeItems; changed(); return; }
     flash("Nothing to delete there.");
@@ -2489,15 +2522,20 @@ function pick(px, py) {
     if (selected && selected.type === "wallitem" && selected.o.k === "i_window" && windowHandleAt(selected.l, selected.o, px, py)) return selected;
     /* of two things on one line of sight the higher is the nearer, so the top floor goes first, and
        a floor or wall you can see stops the click reaching anything hidden behind it */
-    if (window.hallwayXmas && window.HallwayGarland && level) for (const g of (level.garlands || [])) for (let t = g.a; t < g.b; t++) { const q = HallwayGarland.tileAt(level, g, t); if (q && Math.abs(px - q.c[0]) <= 9 && py >= q.c[1] - 2 && py <= q.c[1] + 16) return { type: "garland", l: level, o: g }; }
-    if (window.hallwayXmas && window.HallwayFestoon && level) for (const f of (level.festoons || [])) { const s = HallwayFestoon.shape(f); for (const [u, d] of s.bulbs.concat(s.pts.filter((q, i) => i % 6 === 0))) { const p = HallwayFestoon.onScreen(level, f, u, -d); if (Math.abs(px - p[0]) <= 4 && py >= p[1] - 3 && py <= p[1] + 9) return { type: "festoon", l: level, o: f }; } }
-    /* at Christmas the statue is the giant tree, far bigger than its tiles: anywhere on its picture selects it (8 Nov, his) */
-    if (window.hallwayXmas && level && floorPiece("bigtree")) { const fp = floorPiece("bigtree"), im = pieceImg(fp.f); for (const p of (level.props || [])) { if (p.k !== "statue") continue; const a = P(p.x + 1, p.y + 1, tileZ(level, p.x, p.y)), i = Math.round(px - (a[0] - fp.ox)), j = Math.round(py - (a[1] - fp.oy)); if (i < 0 || j < 0 || i >= fp.w || j >= fp.h) continue; if (!im.complete || !im.naturalWidth || treeAlpha(im, i, j)) return { type: "prop", l: level, o: p }; } }
+    const front = pickChristmas(px, py); if (front) return front;
     for (const l of [...map.levels].sort((a, c) => c.k - a.k)) {
         const h = pickIn(l, px, py); if (h) return h;
         const [fx, fy] = tileIn(l, px, py), X = Math.floor(fx), Y = Math.floor(fy);
         if ((hasFloor(l, X, Y) && !holes(l).some(r => inRect(r, X, Y))) || wallAt(px, py, l)) return null;
     }
+    return null;
+}
+/* the garlands, festoon lights and giant tree on this floor, in front of everything: for the Delete tool too, which missed them (26 Dec) */
+function pickChristmas(px, py) {
+    if (window.hallwayXmas && window.HallwayGarland && level) for (const g of (level.garlands || [])) for (let t = g.a; t < g.b; t++) { const q = HallwayGarland.tileAt(level, g, t); if (q && Math.abs(px - q.c[0]) <= 9 && py >= q.c[1] - 2 && py <= q.c[1] + 16) return { type: "garland", l: level, o: g }; }
+    if (window.hallwayXmas && window.HallwayFestoon && level) for (const f of (level.festoons || [])) { const s = HallwayFestoon.shape(f); for (const [u, d] of s.bulbs.concat(s.pts.filter((q, i) => i % 6 === 0))) { const p = HallwayFestoon.onScreen(level, f, u, -d); if (Math.abs(px - p[0]) <= 4 && py >= p[1] - 3 && py <= p[1] + 9) return { type: "festoon", l: level, o: f }; } }
+    /* at Christmas the statue is the giant tree, far bigger than its tiles: anywhere on its picture selects it (8 Nov, his) */
+    if (window.hallwayXmas && level && floorPiece("bigtree")) { const fp = floorPiece("bigtree"), im = pieceImg(fp.f); for (const p of (level.props || [])) { if (p.k !== "statue") continue; const a = P(p.x + 1, p.y + 1, tileZ(level, p.x, p.y)), i = Math.round(px - (a[0] - fp.ox)), j = Math.round(py - (a[1] - fp.oy)); if (i < 0 || j < 0 || i >= fp.w || j >= fp.h) continue; if (!im.complete || !im.naturalWidth || treeAlpha(im, i, j)) return { type: "prop", l: level, o: p }; } }
     return null;
 }
 let fontW = {};
@@ -2657,7 +2695,7 @@ function select(hit) {
         if (hit.type === "garland") { const g = hit.o, f = document.createElement("label"); f.className = "field"; const n = document.createElement("span"); n.className = "f-label"; n.textContent = "Baubles"; const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = g.baubles !== false; cb.addEventListener("change", () => { snapshot(); if (cb.checked) delete g.baubles; else g.baubles = false; changed(); }); f.append(n, cb); box.appendChild(f); const p = document.createElement("p"); p.className = "hint"; p.textContent = "Their colours are set on the Map tab."; box.appendChild(p); }
         if (hit.type === "festoon") { const q = hit.o, row = (label, ctl) => { const f = document.createElement("label"); f.className = "field"; const n = document.createElement("span"); n.className = "f-label"; n.textContent = label; f.append(n, ctl); box.appendChild(f); }, sel = document.createElement("select"); sel.className = "f-ctl"; for (const [v, t] of [["amber", "Amber"], ["warm", "Warm white"], ["multi", "Many colours"], ["redgreen", "Red and green"], ["blue", "Blue and white"], ["cool", "Cool white"]]) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); } sel.value = q.colour || "amber"; sel.addEventListener("change", () => { snapshot(); if (sel.value === "amber") delete q.colour; else q.colour = sel.value; lastFestoon.colour = sel.value; changed(); }); row("Bulbs", sel);
           const tw = document.createElement("input"); tw.type = "checkbox"; tw.checked = !!q.twinkle; tw.addEventListener("change", () => { snapshot(); if (tw.checked) q.twinkle = true; else delete q.twinkle; lastFestoon.twinkle = tw.checked; changed(); }); row("A gentle twinkle", tw);
-          const hh = document.createElement("input"); hh.type = "number"; hh.min = "40"; hh.max = "140"; hh.className = "f-ctl"; hh.value = String(q.h || 118); hh.addEventListener("change", () => { snapshot(); q.h = Math.max(40, Math.min(140, Math.round(+hh.value || 118))); changed(); }); row("Height on the wall", hh); }
+          const hh = document.createElement("input"); hh.type = "number"; hh.min = "40"; hh.max = "140"; hh.className = "f-ctl"; hh.value = String(q.h || 118); hh.addEventListener("change", () => { snapshot(); q.h = Math.max(40, Math.min(140, Math.round(+hh.value || 118))); hh.value = String(q.h); changed(); }); row("Height on the wall", hh); }
     }
     else if (hit.type === "prop" || hit.type === "tele" || hit.type === "wallitem") {
         const long = hit.type === "prop" && Parts.ROWS[hit.o.k];
@@ -2715,7 +2753,7 @@ function select(hit) {
             for (let k = 0; k <= 6; k++) { const o = document.createElement("option"); o.value = String(k); o.textContent = k ? `${k} tile${k === 1 ? "" : "s"} round it (${2 + 2 * k} by ${2 + 2 * k})` : "Only its own 2 by 2"; sel.appendChild(o); }
             sel.value = String(hit.o.treeOut || 0); sel.addEventListener("change", () => { snapshot(); const v = +sel.value; if (v) hit.o.treeOut = v; else delete hit.o.treeOut; changed(); paint(); }); f.append(n, sel); box.appendChild(f);
             if (!window.hallwayXmas) say("The tree only stands here at Christmas: switch Christmas on to see it. The walkers are kept out only then."); }
-        if (hit.type === "prop" && RAISE(hit.o.k)) { const f = document.createElement("label"); f.className = "field"; const n = document.createElement("span"); n.className = "f-label"; n.textContent = "Height off the floor"; const i = document.createElement("input"); i.type = "number"; i.min = "0"; i.max = "120"; i.value = String(hit.o.z || 0); i.className = "f-ctl"; i.addEventListener("change", () => { snapshot(); const v = Math.max(0, Math.min(120, Math.round(+i.value || 0))); if (v) hit.o.z = v; else delete hit.o.z; changed(); }); f.append(n, i); box.appendChild(f); }
+        if (hit.type === "prop" && RAISE(hit.o.k)) { const f = document.createElement("label"); f.className = "field"; const n = document.createElement("span"); n.className = "f-label"; n.textContent = "Height off the floor"; const i = document.createElement("input"); i.type = "number"; i.min = "0"; i.max = "120"; i.value = String(hit.o.z || 0); i.className = "f-ctl"; i.addEventListener("change", () => { snapshot(); const v = Math.max(0, Math.min(120, Math.round(+i.value || 0))); if (v) hit.o.z = v; else delete hit.o.z; i.value = String(v); changed(); }); f.append(n, i); box.appendChild(f); }
         /* an arrow tile: linked to another, stepping on either takes you to the other (live-arrows.js) */
         if (hit.type === "prop" && hit.o.k === "mark_arrow") { const me = hit.o; if (!me.id) me.id = "ar" + Date.now().toString(36);
             const all = () => map.levels.flatMap(l => (l.props || []).filter(p => p.k === "mark_arrow").map(p => ({ l, p }))), partner = all().find(q => q.p.id === me.link && me.link);
@@ -2893,6 +2931,7 @@ function beginMove(hit, px, py) {
         const b = signBox(hit.l, hit.o), side = b && handleAt(b, px, py);
         m.side = side; m.px = px; m.py = py; m.box = b && { W: b.W, H: b.H, u: b.u, v: b.v };
     }
+    if (hit.type === "stair") m.things = stairThings(hit.l, hit.o);
     if (hit.type === "rug") {
         const r = hit.o, near = .45, e = {};
         if (fx - r.x0 < near) e.l = 1; if (r.x1 - fx < near) e.r = 1; if (fy - r.y0 < near) e.t = 1; if (r.y1 - fy < near) e.b = 1;
@@ -3008,11 +3047,10 @@ function moveSelected(d, px, py) {
         else if (s.type === "lift") { const t = Math.floor(wallTile(w) / 2) * 2, q = w.axis === "y" ? { level: o.level, axis: "y", x: w.line, y: t } : { level: o.level, x: t, y: w.line }; if (liftFits(l, q, o)) { o.x = q.x; o.y = q.y; if (q.axis) o.axis = q.axis; else delete o.axis; } }
         else if (s.type === "stair") {
             const up = byId(o.up); if (!up) return;
-            const wasStair = { ...o };
             if (o.kind === "sideturn") { if (w.axis === "y") { const a = Math.floor(w.at / 2) * 2 - 6; if (sideTurnRects(w.line, a).every(r => stairFits(up, r, o))) { o.a = a; o.b = a + 6; o.x = w.line; } } }
             else if (o.kind === "side") { if (w.axis === "y") { const a = Math.floor(w.at / 2) * 2 - 6; if (stairFits(up, { x0: w.line - 10, x1: w.line, y0: a, y1: a + 6 }, o)) { o.a = a; o.b = a + 6; o.x = w.line; } } }
             else if (w.axis === "x") { const a = Math.floor(w.at / 2) * 2; if (stairFits(up, { x0: a, x1: a + 6, y0: w.line - 10, y1: w.line }, o)) { o.a = a; o.b = a + 6; o.y = w.line; delete o.signX; } }
-            carryStairThings(l, wasStair, o);
+            carryStairThings(l, d.things, o);
         }
     }
     if (JSON.stringify(o) !== before && !d.moved) { d.moved = true; undoStack.push(d.before); if (undoStack.length > 80) undoStack.shift(); redoStack.length = 0; syncButtons();
@@ -3028,6 +3066,7 @@ function nudgeSelected(dx, dy) {
     /* Z held: half a tile a press (28 Nov 2026) */
     else if (s.type === "prop" && halfHeld && HALF_OK(o.k)) { const a = splitHalf(o.x + (o.ox || 0) + dx / 2), b = splitHalf(o.y + (o.oy || 0) + dy / 2), want = { ...o, x: a[0], y: b[0] }; setOffGrid(want, a[1], b[1]); if (!fits(s.l, want)) return true; snapshot(); o.x = a[0]; o.y = b[0]; setOffGrid(o, a[1], b[1]); }
     else { if (s.type === "prop" ? !fits(s.l, { ...o, x: o.x + dx, y: o.y + dy }) : s.type === "medal" ? !hasFloor(s.l, o.x + dx + 2, o.y + dy + 2) : !hasFloor(s.l, o.x + dx, o.y + dy)) return true; snapshot(); o.x += dx; o.y += dy; }
+    if (s.type === "prop") { const z = o.z || 0; landRaised(s.l, o); if ((o.z || 0) !== z) { changed(); select(s); return true; } }      // down off its table or stack, or up on one, as dragging does
     changed(); return true;
 }
 function drawSelection() {
@@ -4046,7 +4085,7 @@ async function enterDoor(low, d) {
     /* a slow archive says so, rather than leaving you gone into a dark doorway; RoomView.mazes gives up at 8 seconds (15 Nov scan, rooms 7) */
     /* a door with d.to (staff corridor, passage, the Lounge) needs no maze: it opens at once, not after up to 8 s of archive (29 Nov scan, rooms approval 6) */
     const slow = d.to ? 0 : setTimeout(() => { if (walker === me && me.busy && !roomSession) flash("Fetching the archive..."); }, 1500);
-    let list = []; try { await RoomView.load(); if (!d.to) list = await RoomView.mazes(); } catch (e) { list = []; } finally { clearTimeout(slow); const t = $("toast"); if (t && t.textContent === "Fetching the archive...") t.classList.remove("show"); }
+    let list = []; try { await RoomView.load(); if (!d.to) list = await RoomView.mazes(); } catch (e) { list = []; list.failed = true; } finally { clearTimeout(slow); const t = $("toast"); if (t && t.textContent === "Fetching the archive...") t.classList.remove("show"); }
     let maze = d.to ? null : RoomView.mazeFor(list, d.name, doorMaze(d)), unread = !!list.failed; const target = d.to ? doorTarget(d) : null;
     if (!maze && !target && !d.to && list.length) { maze = await RoomView.eventFor(d.name, doorMaze(d)); unread = maze === undefined; }      // made an event since
     if (walker !== me) return;
@@ -4954,6 +4993,14 @@ function markNoReach() {
     for (const p of ["hallway", "gallery"]) { const m = mapOf(p); if (!m || !(m.lostSpots || []).length) continue;
         try { withPlace(p, () => { for (const s of m.lostSpots) { if (lostSpotStuck(byId(s.level), s)) s.noReach = true; else delete s.noReach; } }); } catch (e) { console.error(e); } }
 }
+/* what else stands in the stretch of the lower floor's wall that a staircase opens, or null */
+function stairThrough(l, st) {
+    const axis = thruLeft(st) ? "y" : "x", line = axis === "y" ? st.x : st.y, on = (q, a, b) => q.axis === axis && q.line === line && a < st.b && b > st.a;
+    for (const d of (l.doors || [])) if (axis === "x" ? on(d, d.at, d.at + 2) : on(d, d.at - 2, d.at)) return d.spare || !doorName(d) ? "a door" : `the door to ${doorName(d)}`;
+    if ((map.lifts || []).some(f => f.level === l.id && on({ axis: liftAxis(f), line: liftLine(f) }, liftAlong(f), liftAlong(f) + 3))) return "a lift";
+    const arch = q => !!q && q.level === l.id && on(q, q.at, q.at + 8);
+    return (map.tunnels || []).some(arch) ? "a tunnel" : arch(map.entrance) ? "the entrance" : (map.theatres || []).some(arch) ? "the theatre's arch" : null;
+}
 /* only: just count, with nothing shown (the other map's, for Publish and the badge: 15 Nov scan, editor 16) */
 function runChecks(only) {
     if (!map) return 0;
@@ -4989,6 +5036,10 @@ function runChecks(only) {
     { const across = []; for (const lv of map.levels) for (const q of (lv.wallItems || [])) { const s = wallItemOpening(lv, q); if (s) across.push({ lv, q, s }); }
       for (const a of across.slice(0, 8)) card(`${(wallItemOf(a.q.k) || {}).name || "A wall item"} on ${a.lv.name} hangs across ${a.s}. Show it.`, "", () => { level = a.lv; buildLevels(); const c = wallItemCentre(a.lv, a.q); cam.x = c[0]; cam.y = c[1]; setTool("select"); select({ type: "wallitem", l: a.lv, o: a.q }); paint(); });
       if (across.length > 8) card(`And ${across.length - 8} more wall items hang across a door, tunnel or entrance.`, ""); }
+    /* stairs laid through a door, a lift, a tunnel, the entrance or the theatre on the lower floor's wall: a warning, not a problem (26 Dec) */
+    { const through = map.stairs.map(st => ({ st, lv: byId(st.low) })).filter(q => q.lv).map(q => ({ ...q, what: stairThrough(q.lv, q.st) })).filter(q => q.what);
+      for (const q of through.slice(0, 8)) card(`Stairs on ${q.lv.name} go through ${q.what}. Show them.`, "", () => { level = q.lv; buildLevels(); const m = q.st.a + 3, a = thruLeft(q.st) ? P(q.st.x, m, levelZ(q.lv) + 40) : P(m, q.st.y, levelZ(q.lv) + 40); cam.x = a[0]; cam.y = a[1]; setTool("select"); select({ type: "stair", l: q.lv, o: q.st }); paint(); });
+      if (through.length > 8) card(`And ${through.length - 8} more staircases go through something on the wall.`, ""); }
     /* every room layout's problems, not only the one on screen in Rooms (10 Nov scan b, rooms 8) */
     { const rp = window.RoomsEditor && RoomsEditor.allProblems && mapNow === "hallway" ? RoomsEditor.allProblems(root) : [];
       if (rp.length) card(`${rp.length} room layout${rp.length === 1 ? " has" : "s have"} problems: ${rp.slice(0, 3).map(p => p.name + " (" + p.msgs[0].replace(/\.$/, "").toLowerCase() + ")").join("; ")}${rp.length > 3 ? ", and more" : ""}. Open Rooms.`, "err", () => { if ($("roomsBtn")) $("roomsBtn").click(); }); }

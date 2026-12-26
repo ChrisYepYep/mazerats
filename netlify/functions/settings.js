@@ -14,7 +14,7 @@ const { SECURITY_HEADERS } = require("./_headers");
 const { cachedJson, GATE_CDN_CACHE } = require("./_cache");
 const { maintenanceKickAt } = require("./_maintenance");
 // The landing page's custom spotlights (29 Nov 2026): see _custom-spotlights.js.
-const { publicSpotlights, showingSpotlights, saveSpotlight, deleteSpotlight } = require("./_custom-spotlights");
+const { publicSpotlights, showingSpotlights, spotlightsChangeAt, saveSpotlight, deleteSpotlight } = require("./_custom-spotlights");
 // The Christmas pop-ups' and the Year in Review's words, dates and options (19 Dec 2026), as the pages read them.
 const Festive = require("../../js/festive.js");
 const { hiddenAmong } = require("./_hidden");
@@ -549,6 +549,7 @@ function settingsReply(event, doc, away, admin = false) {
        asks with ?fresh=<time bucket> (js/welcome.js) and each bucket is
        meant to be a copy of its own; any other parameter is not, and no
        longer makes one. See rooms.js. */
+    const changesAt = admin ? null : spotlightsChangeAt(doc);
     const res = cachedJson(event, {
         landingState: (doc && doc.landingState) || DEFAULT_STATE,
         lobbyFurni: (doc && Array.isArray(doc.lobbyFurni)) ? doc.lobbyFurni : [],
@@ -588,7 +589,9 @@ function settingsReply(event, doc, away, admin = false) {
         ...festiveReply(doc),
         /* The landing page's custom spotlights (29 Nov 2026; _custom-spotlights.js): to a visitor only the ones showing now
            (30 Nov 2026, the bug scan), to the Warren every one, on or off (asked with its token, see allSpotlightsFor). */
-        spotlights: admin ? publicSpotlights(doc) : showingSpotlights(doc)
+        spotlights: admin ? publicSpotlights(doc) : showingSpotlights(doc),
+        // When to ask again, within ten minutes of a slide starting or ending (26 Dec 2026; spotlightsChangeAt).
+        ...(changesAt ? { changesAt } : {})
     }, admin ? { cache: false } : { cdn: GATE_CDN_CACHE });
     if (admin) {
         // Never kept by the edge or anyone else: it names spotlights visitors are not shown.

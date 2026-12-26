@@ -86,7 +86,16 @@
     let sort = "new";               // "new" newest first, "old" oldest first
     let statusBeforeFind = "";      // the tab to go back to when a search is cleared
     let settleTimer = null;
-    const pending = new Set();      // entries whose new status is still being saved
+    const pending = new Map();      // entry id -> its new status being saved, as a promise
+    /* What this page last saved on each entry, and when (26 Dec 2026): a read
+       that set out before it comes back with the old words, and those are not
+       another helper's change. `clock` numbers the reads and the saves. */
+    const saved = new Map();        // entry id -> { field: { at, value } }
+    let clock = 0;
+    let heldId = "";                // an entry another helper changed under us: kept in the list while it's picked
+    const drafts = new Map();       // "id:note" or "id:reason" -> typed, and not saved
+    let lapsed = [];                // what a session that ran out left unsaved, said after signing in
+    let shownFor = "";              // the filters the list on show was read for
     let page = 0;
     let entries = [];
     let total = 0;
@@ -133,11 +142,41 @@
         return true;
     }
 
+    /* A save that failed: said now, or after signing in again when the session
+       has ended (26 Dec 2026, the bug scan: nothing said it was lost). */
+    function notSaved(err, line, later) {
+        const over = sessionGone(err);
+        if (over && !token()) { lapsed.push(later); return; }
+        flash(over ? `${line}: your session has ended.` : `${line}: ${(err && err.message) || "something went wrong"}`, true);
+    }
+    function sayLapsed() {
+        if (!lapsed.length || panel.hidden || !token()) return;
+        const said = lapsed.length > 2 ? `Your session had ended, so your last ${lapsed.length} changes weren't saved. Look through the list again.` : `Your session had ended. ${lapsed.join(" ")}`;
+        lapsed = [];
+        flash(said, true);
+    }
+
     function ask(html, opts) {
         return typeof window.AdminConfirm === "function" ? window.AdminConfirm(html, opts) : Promise.resolve(false);
     }
     function askText(html, opts) {
         return typeof window.AdminPrompt === "function" ? window.AdminPrompt(html, opts) : Promise.resolve(null);
+    }
+    /* A comment or note, with what was typed last time when that wasn't
+       saved. A session that ends shuts the box: what was in it is kept. */
+    async function askKept(entry, field, html, opts) {
+        const key = `${entry.id}:${field}`;
+        let typed = null;
+        const onInput = e => { if (e.target && e.target.matches && e.target.matches("[data-prompt-box]")) typed = e.target.value; };
+        document.addEventListener("input", onInput, true);
+        const out = await askText(html, Object.assign({}, opts, { value: drafts.has(key) ? drafts.get(key) : opts.value }));
+        document.removeEventListener("input", onInput, true);
+        if (out !== null) { drafts.set(key, out); return out; }
+        if (typed !== null && !token()) {
+            drafts.set(key, typed);
+            lapsed.push(`The ${field === "note" ? "note" : "comment"} on ${entry.habboName || "an entry"} wasn't saved. Open it again and what you typed is there.`);
+        } else if (token()) drafts.delete(key);
+        return null;
     }
 
     function flash(message, bad) {
@@ -233,7 +272,7 @@
         try {
             const data = await Api.getEventsFull(token());
             const list = Array.isArray(data) ? data : (data && (data.rooms || data.items)) || [];
-            events = list.filter(e => e && e.id).map(e => ({ id: e.id, title: e.title || e.id, date: e.date || "" }))
+            events = list.filter(e => e && e.id).map(e => ({ id: e.id, title: e.title || e.id, date: e.date || "", endDate: e.endDate || "" }))
                 .sort((a, b) => String(b.date).localeCompare(String(a.date)));
         } catch (err) {
             if (sessionGone(err)) throw err;
@@ -254,6 +293,8 @@
         if (!token()) return;
         const gen = ++loadGen;
         const mine = sessionNo;
+        const began = ++clock;
+        const view = JSON.stringify([status, eventFilter, page, find, sort]);
         if (!(opts && opts.auto)) {
             if (!entries.length) listEl.innerHTML = '<p class="admin-empty">Loading…</p>';
         }
@@ -277,7 +318,9 @@
                 list = await keepPicked(list, () => gen === loadGen && mine === sessionNo);
                 if (gen !== loadGen || mine !== sessionNo) return;
             } else pickedGone = "";
+            list.forEach(e => Object.assign(e, savedSince(e.id, began)));
             entries = list;
+            shownFor = view;
             total = Number(data && data.total) || 0;
             pageSize = Number(data && data.pageSize) || pageSize;
             counts = (data && data.counts) || {};
@@ -306,10 +349,26 @@
                 listEl.innerHTML = '<p class="admin-empty">Your session expired before this loaded. Sign in again, then press Refresh.</p>';
                 return;
             }
+            const why = (err && err.message) || "something went wrong";
+            /* The list on show stays when it's the one asked for (26 Dec 2026,
+               the bug scan: one failed refresh hid it, and the keys still
+               judged the entry nobody could see). Another list's goes, and
+               the picked entry with it. */
+            if (entries.length && shownFor === view) {
+                flash(`The list couldn't be refreshed, so it may be out of date: ${why}`, true);
+                return;
+            }
+            entries = [];
+            total = 0;
+            selectedId = "";
+            pickedGone = "";
+            renderFilters();
+            renderPager();
+            renderPreview();
             listEl.innerHTML = "";
             const p = document.createElement("p");
             p.className = "admin-empty";
-            p.textContent = `Couldn't load the entries: ${(err && err.message) || "something went wrong"}`;
+            p.textContent = `Couldn't load the entries: ${why}`;
             listEl.appendChild(p);
         }
     }
@@ -339,7 +398,7 @@
         const picked = entries.find(e => e.id === selectedId);
         if (picked && picked.id !== was.id) return has(picked.id) ? list : place(list, picked);
         const st = now ? now.status || "new" : "";
-        if (now && (status === "all" || st === status)) return place(list, now);
+        if (now && (status === "all" || st === status || now.id === heldId)) return place(list, now);
         selectedId = "";
         pickedGone = now ? `${was.habboName || "That entry"} is ${(STATUS_WORD[st] || "New").toLowerCase()} now, so it has left this list.` : `${was.habboName || "That entry"} has been deleted.`;
         return list;
@@ -366,7 +425,29 @@
 
     // ------------------------------------------------------------ render
 
-    function render() {
+    /* A redraw replaces the button that had focus, and focus fell to the top of
+       the page (26 Dec 2026, the bug scan): it goes to the same one again, or
+       to the picked entry. Nothing scrolls for it. */
+    function keepingFocus(draw) {
+        const had = document.activeElement;
+        const box = had && had !== document.body && [listEl, previewEl, filtersEl, pagerEl, resultsEl, openEl, kindEl].find(b => b && b.contains(had));
+        const name = el => [el.tagName, el.id, el.name, el.dataset.n, el.dataset.status, el.dataset.page].join("|") +
+            (el.dataset.status ? "" : `|${el.title}|${el.getAttribute("aria-label") || el.textContent}`);
+        const was = box ? name(had) : "";
+        draw();
+        if (!box || had.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+        const same = box === listEl ? null : Array.from(box.querySelectorAll("button, a, select, input")).find(el => !el.disabled && name(el) === was);
+        if (same) same.focus({ preventScroll: true }); else focusPicked();
+    }
+    // Brings something into sight inside its own box, never moving the page.
+    function nudge(box, el) {
+        const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+        if (r.top < b.top) box.scrollTop -= b.top - r.top; else if (r.bottom > b.bottom) box.scrollTop += Math.min(r.bottom - b.bottom, r.top - b.top);
+        if (r.left < b.left) box.scrollLeft -= b.left - r.left; else if (r.right > b.right) box.scrollLeft += Math.min(r.right - b.right, r.left - b.left);
+    }
+
+    function render() { keepingFocus(renderAll); }
+    function renderAll() {
         renderBar();
         renderOpen();
         renderKind();
@@ -415,11 +496,45 @@
             <span class="admin-hint ee-open-now">${escapeHtml(now)}</span>`;
     }
 
+    /* ASKED BEFORE ENTRIES STOP (26 Dec 2026, the owner's): one arrow key on
+       this menu closed a running event's entries. The event a new entry goes
+       to by the clock now, not as the page last read it: { ev, now } while it
+       takes them, or once it is picked and will by itself; null when nothing
+       would stop. */
+    function takingNow() {
+        if (!open || !open.id || open.shut === "hidden" || open.shut === "after") return null;
+        const t = Date.now(), from = Date.parse(open.opensAt || ""), to = Date.parse(open.closesAt || "");
+        if (Number.isFinite(to) && t >= to) return null;
+        return { ev: open, now: !(open.shut === "before" && Number.isFinite(from) && t < from) };
+    }
+    const takingLine = on => `${escapeHtml(on.ev.title)} ${on.now ? "is taking entries now" : `takes entries from ${escapeHtml(when(on.ev.opensAt))}`}.`;
+    function stopLine(v) {
+        const on = takingNow();
+        if (!on || v === "event:" + on.ev.id) return "";
+        return `${takingLine(on)} ` + (v === "closed" ? "Close entries? Nobody can send one until you open them again."
+            : v === "none" ? "File new entries under no event instead?"
+            : v === "auto" ? "Change to Automatic? It picks the event by the dates, which may be a different one."
+            : `Send new entries to ${escapeHtml(eventTitle(v.slice(6)))} instead?`);
+    }
+
     openEl.addEventListener("change", async e => {
         if (e.target.id !== "entries-open-select" || !canWrite()) return;
         const v = e.target.value;
         const body = v.startsWith("event:") ? { mode: "event", eventId: v.slice(6) } : { mode: v };
-        e.target.disabled = true;
+        const stops = stopLine(v);
+        if (stops) {
+            const mine = sessionNo;
+            const ok = await ask(stops, { danger: true });
+            if (mine !== sessionNo) return;
+            if (!ok) {
+                renderOpen();
+                const back = openEl.querySelector("#entries-open-select");
+                if (back && !panel.hidden) back.focus({ preventScroll: true });
+                return;
+            }
+        }
+        const menu = openEl.querySelector("#entries-open-select");
+        if (menu) { menu.value = v; menu.disabled = true; }
         try {
             const out = await Api.setEventEntryOpen(token(), body);
             config = (out && out.config) || config;
@@ -520,6 +635,14 @@
                 <span class="admin-hint ee-open-now">${escapeHtml(own.opensAt || own.closesAt ? "Set here, and not shown to entrants." : `None set: ${fallback}.`)}</span>
             </div>`;
     }
+    /* Whether an event still takes entries now with these times ("" for the
+       archive's date), as far as this page can tell. On Automatic one with no
+       opening time of its own may lose its turn to another. */
+    function staysOpen(id, opensAt, closesAt) {
+        const ev = events.find(x => x.id === id) || {};
+        const from = Date.parse(opensAt || ev.date || ""), to = Date.parse(closesAt || ev.endDate || "");
+        return (config.mode === "event" || !!opensAt) && from <= Date.now() && Date.now() < to;
+    }
     /* The most pictures a submission may have, for the event shown (22 Dec 2026, the owner's). */
     async function saveMax() {
         const row = kindEl.querySelector("[data-max]");
@@ -556,7 +679,7 @@
         if (e.target.closest("[data-max-save]")) { saveMax(); return; }
         const btn = e.target.closest("[data-times-save], [data-times-clear]");
         if (!btn || !canWrite()) return;
-        const row = btn.closest("[data-times]");
+        let row = btn.closest("[data-times]");
         const id = row.getAttribute("data-times");
         const clear = btn.hasAttribute("data-times-clear");
         const opensAt = clear ? "" : fromBox(row.querySelector("#entries-opens").value);
@@ -564,6 +687,15 @@
         if (opensAt === null || closesAt === null) { flash("That isn't a time that can be read. Pick the date and time again.", true); return; }
         if (opensAt && closesAt && Date.parse(closesAt) <= Date.parse(opensAt)) { flash("Entries have to close after they open.", true); return; }
         const mine = sessionNo;
+        // These times would stop the event taking entries: asked first, as the menu above does.
+        const on = takingNow();
+        if (on && on.now && on.ev.id === id && !staysOpen(id, opensAt, closesAt)) {
+            const ok = await ask(`${takingLine(on)} ${clear || (!opensAt && !closesAt) ? "Clear its times? It goes by its dates in the archive then, and may stop taking them." : "These times would stop that. Save them?"}`, { danger: true });
+            if (!ok || mine !== sessionNo) return;
+            // Redrawn while that was up, perhaps.
+            const again = kindEl.querySelector("[data-times]");
+            if (again && again.getAttribute("data-times") === id) row = again;
+        }
         loadGen++;
         row.removeAttribute("data-dirty");      // saved (or cleared): the redraw shows what is stored
         row.querySelectorAll("button, input").forEach(x => { x.disabled = true; });
@@ -587,7 +719,17 @@
         renderKind();
     });
     kindEl.addEventListener("change", async e => {
-        if (e.target.id === "entries-kind-event") { kindPick = e.target.value; renderKind(); kindEl.querySelector("#entries-kind-event").focus(); return; }
+        if (e.target.id === "entries-kind-event") {
+            const next = e.target.value;
+            if (!kindTyped() || await dropTyping()) {
+                kindEl.querySelectorAll("[data-dirty]").forEach(x => x.removeAttribute("data-dirty"));
+                kindPick = next;
+            }
+            renderKind();
+            const again = kindEl.querySelector("#entries-kind-event");
+            if (again) again.focus();
+            return;
+        }
         if (e.target.id !== "entries-kind-what" || !canWrite()) return;
         const id = kindPick = kindEl.querySelector("#entries-kind-event").value;
         const album = e.target.value === "album";
@@ -647,6 +789,7 @@
     const liveEl = panel.querySelector("#entries-live");
     const tabsEl = panel.querySelector("#entries-tabs");
     const previewEl = panel.querySelector("#entries-preview");
+    const saidEl = panel.querySelector("#entries-said");
     const sortEl = panel.querySelector("#entries-sort");
     const ALBUM_FN = "/.netlify/functions/event-albums";
 
@@ -687,8 +830,23 @@
         return { kind: "shut", text: "Not taking entries", title: goes === "none" ? "New entries go under no event." : `New entries go to ${name}.` };
     }
 
-    if (eventSel) eventSel.addEventListener("change", () => {
-        eventFilter = eventSel.value;
+    // Opens, Closes or the picture limit, typed and not saved.
+    const kindTyped = () => !!kindEl.querySelector("[data-times][data-dirty], [data-max][data-dirty]");
+    const dropTyping = () => ask("Discard your unsaved changes? What you typed under Results or Settings hasn't been saved.", { danger: true });
+
+    if (eventSel) eventSel.addEventListener("change", async () => {
+        const next = eventSel.value;
+        /* Asked first (26 Dec 2026, the bug scan): typing under Results, or
+           under Settings for another event, went without a word. */
+        const kindNow = kindEl.querySelector("#entries-kind-event");
+        const kindGoes = !!next && kindTyped() && !(kindNow && kindNow.value === next);
+        if (resultsDirty || kindGoes) {
+            const ok = await dropTyping();
+            if (!ok) { eventSel.value = eventFilter; return; }
+            resultsDirty = false;
+            if (kindGoes) kindEl.querySelectorAll("[data-dirty]").forEach(x => x.removeAttribute("data-dirty"));
+        }
+        eventFilter = eventSel.value = next;
         // Settings follow the event picked here.
         if (eventFilter) kindPick = eventFilter;
         page = 0;
@@ -878,10 +1036,11 @@
         const sub = document.createElement("span");
         sub.className = "ee-item-sub";
         const n = pictureCount(entry);
-        const bits = [];
+        // The time first when the event's name is there too: it was cut off the end (26 Dec 2026, the owner's).
+        const bits = eventFilter ? [] : [whenShort(sentAt(entry))];
         if (!eventFilter) bits.push(entry.eventId ? eventTitle(entry.eventId, entry.eventTitle) : "No event");
         if (liveAlbum(entry)) bits.push(`${n} picture${n === 1 ? "" : "s"}`);
-        bits.push(whenShort(sentAt(entry)));
+        if (eventFilter) bits.push(whenShort(sentAt(entry)));
         sub.textContent = bits.join(" · ");
         sub.title = whenTitle(sentAt(entry)) + (arrivedLater(entry) ? `. All in ${arrivedText(entry)}` : "");
         info.appendChild(sub);
@@ -898,13 +1057,18 @@
 
         b.addEventListener("click", () => {
             select(entry.id, { focus: true });
-            // On a narrow screen the preview is under the list.
-            if (previewEl && window.matchMedia("(max-width: 980px)").matches) previewEl.scrollIntoView({ block: "start", behavior: "smooth" });
+            toPreview();
         });
         return b;
     }
 
+    // On a narrow screen the preview is under the list.
+    function toPreview() {
+        if (previewEl && !previewEl.closest("[hidden]") && window.matchMedia("(max-width: 980px)").matches) previewEl.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+
     function renderList() {
+        const top = listEl.scrollTop;
         listEl.innerHTML = "";
         if (!entries.length) {
             selectedId = "";
@@ -931,6 +1095,7 @@
         entries.forEach(entry => listEl.appendChild(item(entry)));
         // Tab still reaches the list.
         if (none) listEl.firstElementChild.tabIndex = 0;
+        listEl.scrollTop = top;
         renderPreview();
     }
 
@@ -938,6 +1103,7 @@
         if (!entries.some(e => e.id === id)) return;
         const changed = id !== selectedId;
         pickedGone = "";
+        if (id !== heldId) heldId = "";
         selectedId = id;
         selIndex = entries.findIndex(e => e.id === id);
         listEl.setAttribute("aria-activedescendant", `ee-item-${id}`);
@@ -949,7 +1115,7 @@
             if (on) el = x;
         });
         if (el) {
-            el.scrollIntoView({ block: "nearest" });
+            nudge(listEl, el);
             if (opts && opts.focus) el.focus({ preventScroll: true });
         }
         if (changed) renderPreview();
@@ -959,15 +1125,17 @@
     function step(by) {
         if (!entries.length) return;
         const i = entries.findIndex(e => e.id === selectedId);
-        if (i < 0) { select(entries[Math.min(selIndex, entries.length - 1)].id, { focus: true }); return; }
+        const on = id => { select(id, { focus: true }); toPreview(); };
+        const turned = () => { focusPicked(); toPreview(); };
+        if (i < 0) { on(entries[Math.min(selIndex, entries.length - 1)].id); return; }
         const to = i + by;
-        if (to >= 0 && to < entries.length) { select(entries[to].id, { focus: true }); return; }
-        if (to >= entries.length && (page + 1) * pageSize < total) { page++; selEdge = "first"; load().then(focusPicked); return; }
-        if (to < 0 && page > 0) { page--; selEdge = "last"; load().then(focusPicked); }
+        if (to >= 0 && to < entries.length) { on(entries[to].id); return; }
+        if (to >= entries.length && (page + 1) * pageSize < total) { page++; selEdge = "first"; load().then(turned); return; }
+        if (to < 0 && page > 0) { page--; selEdge = "last"; load().then(turned); }
     }
     function focusPicked() {
         const el = listEl.querySelector(".ee-item[aria-selected='true']");
-        if (el) { el.scrollIntoView({ block: "nearest" }); el.focus({ preventScroll: true }); }
+        if (el) { nudge(listEl, el); el.focus({ preventScroll: true }); }
     }
 
     // ---------------------------------------------------------- the preview
@@ -977,9 +1145,19 @@
         /* Another entry opens at its first picture, however it came to be the
            one picked (18 Dec 2026, the bug scan): approving at picture 7
            opened the next entrant at theirs, their first six missed. */
-        if (selectedId !== drawnId) { picN = 1; drawnId = selectedId; }
+        const same = selectedId === drawnId;
+        const oldStrip = previewEl.querySelector(".ee-pv-strip");
+        const scrolled = same ? [previewEl.scrollTop, oldStrip ? oldStrip.scrollLeft : 0] : [0, 0];
+        if (!same) { picN = 1; drawnId = selectedId; }
         previewEl.innerHTML = "";
         const entry = entries.find(e => e.id === selectedId);
+        /* Said to a screen reader once, when the entry changes (26 Dec 2026,
+           the bug scan: the whole preview was read out at every refresh), and
+           not when focus is on its row, which says it already. */
+        if (saidEl && (!same || !entry)) {
+            const words = entry ? `${entry.habboName || "No name"}, ${STATUS_WORD[entry.status || "new"] || "New"}` : pickedGone;
+            setTimeout(() => { if (saidEl.textContent !== words && !(entry && listEl.contains(document.activeElement))) saidEl.textContent = words; }, 60);
+        }
         if (!entry) {
             const p = document.createElement("p");
             p.className = "admin-empty ee-preview-empty";
@@ -1060,6 +1238,20 @@
         img.alt = `Entry from ${who}${count > 1 ? `, picture ${picN} of ${count}` : ""}`;
         big.appendChild(img);
         stage.appendChild(big);
+        // A picture that didn't load (26 Dec 2026, the bug scan: an empty black box, easily taken for a bad entry).
+        const missing = document.createElement("div");
+        missing.className = "ee-pv-missing";
+        missing.setAttribute("role", "status");
+        missing.hidden = true;
+        const missingSays = document.createElement("p");
+        missing.append(missingSays, button("Try again", () => { showPic(picN, true); big.focus({ preventScroll: true }); }));
+        stage.appendChild(missing);
+        const lost = () => {
+            big.classList.add("is-missing");
+            big._url = "";
+            missingSays.textContent = "This picture didn't load.";
+            missing.hidden = false;
+        };
         const counter = document.createElement("span");
         counter.className = "ee-pv-count";
         let prevBtn = null;
@@ -1105,7 +1297,7 @@
             previewEl.appendChild(strip);
         }
 
-        function showPic(n) {
+        function showPic(n, again) {
             picN = n;
             img.alt = `Entry from ${who}${count > 1 ? `, picture ${n} of ${count}` : ""}`;
             counter.textContent = `${n} / ${count}`;
@@ -1115,11 +1307,12 @@
                 const on = Number(th.dataset.n) === n;
                 th.classList.toggle("is-on", on);
                 th.setAttribute("aria-current", on ? "true" : "false");
-                if (on) th.scrollIntoView({ block: "nearest", inline: "nearest" });
+                if (on) nudge(strip, th);
             });
             big.classList.remove("is-missing");
+            missing.hidden = true;
             if (album) {
-                img.src = albumPicture(entry, n, false);
+                img.src = albumPicture(entry, n, false) + (again ? `&again=${Date.now()}` : "");
                 big._url = img.src;
             } else if (entry.image && entry.image.key) {
                 imageUrl(entry.image.key).then(url => {
@@ -1128,20 +1321,20 @@
                     big._url = url;
                 }).catch(err => {
                     if (sessionGone(err)) return;
-                    big.classList.add("is-missing");
                     img.removeAttribute("src");
-                    big._url = "";
+                    lost();
                 });
             } else {
                 big.classList.add("is-missing");
                 big._url = "";
             }
         }
-        img.addEventListener("error", () => { big.classList.add("is-missing"); });
-        img.addEventListener("load", () => { big.classList.remove("is-missing"); });
+        img.addEventListener("error", lost);
+        img.addEventListener("load", () => { big.classList.remove("is-missing"); missing.hidden = true; });
         big.addEventListener("click", () => { if (big._url) openViewer(big._url, img.alt, big); });
         previewEl._showPic = showPic;
         previewEl._count = count;
+        if (strip) strip.scrollLeft = scrolled[1];
         if (count) showPic(picN); else { big.classList.add("is-missing"); big.textContent = entry.album ? "Its pictures have been deleted." : "No picture."; }
 
         // Who sent it, and what has been said about it.
@@ -1175,6 +1368,7 @@
             ? "Keys: J / K next and previous · A approve · R reject · W winner · U back to new · N note · 1–9 place · ← → pictures · Enter full size"
             : "Keys: J / K next and previous · ← → pictures · Enter full size";
         previewEl.appendChild(keys);
+        previewEl.scrollTop = scrolled[0];
     }
 
     function stepPic(by) {
@@ -1271,6 +1465,9 @@
         else if (k === "k" || k === "ArrowUp") step(-1);
         else if (k === "ArrowRight") stepPic(1);
         else if (k === "ArrowLeft") stepPic(-1);
+        /* The rest once a press (26 Dec 2026, the bug scan): A held for a
+           second approved twenty entries, one after another. */
+        else if (e.repeat) did = /^([arwun0-9]|Enter)$/.test(k);
         else if (k === "Enter" && entry) { const big = previewEl && previewEl.querySelector(".ee-pv-big"); if (big) big.click(); }
         else if (!entry || !canWrite()) did = false;
         else if (k === "a") { if (st !== "reviewed") setStatus(entry, "reviewed"); }
@@ -1381,36 +1578,108 @@
         const was = entry.status || "new";
         if (busy || !canWrite() || pending.has(entry.id) || was === next) return;
         const mine = sessionNo;
-        pending.add(entry.id);
+        const seen = seenOn(entry, ["status", "reason"]);
+        let done;
+        pending.set(entry.id, new Promise(r => { done = r; }));
         loadGen++;                  // a read already out carries the old status
         clearTimeout(settleTimer);
-        entry.status = next;
+        const after = moveOn(entry, next);
+        const who = entry.habboName || "That entry";
+        let failed = false;
+        try {
+            const out = await Api.updateEventEntry(token(), entry.id, { status: next, expect: seen });
+            if (mine !== sessionNo) return;
+            keepSaved(entry, out, { status: next });
+            flash(next === "winner" ? `${who} is marked as a winner.` : next === "new" ? `${who} is back in New.` : `${who} is ${STATUS_WORD[next].toLowerCase()}.`);
+        } catch (err) {
+            if (mine !== sessionNo) return;
+            failed = true;
+            entry.status = was;
+            const now = conflictWith(err, entry);
+            /* It says so already: the other helper's, or this one's own whose
+               answer was lost. Nothing left to decide. */
+            if (now && now.status === next) { keepSaved(entry, now, {}); flash(err.message); }
+            else if (now) overtaken(err, now, after);
+            else notSaved(err, `${who} not saved`, `${who} wasn't saved.`);
+        } finally {
+            pending.delete(entry.id);
+            done();
+        }
+        if (mine === sessionNo) settle(failed ? 0 : 900);
+    }
+
+    /* The entry changes on the page and, when it leaves this list, the next is
+       picked; no `next` is one deleted. Answers which is picked after. */
+    function moveOn(entry, next) {
+        const was = entry.status || "new";
+        const picked = selectedId === entry.id;
         if (counts[was]) counts[was]--;
-        counts[next] = (Number(counts[next]) || 0) + 1;
-        if (status !== "all" && status !== next) {
-            const i = entries.indexOf(entry);
-            if (i >= 0) entries.splice(i, 1);
-            total = Math.max(0, total - 1);
-            if (selectedId === entry.id) { selectedId = ""; selIndex = Math.max(0, i); }
+        if (next) { entry.status = next; counts[next] = (Number(counts[next]) || 0) + 1; }
+        if (!next || (status !== "all" && status !== next)) {
+            // By its id: a refresh meanwhile leaves another copy of it here.
+            const i = entries.findIndex(e => e.id === entry.id);
+            if (i >= 0) { entries.splice(i, 1); total = Math.max(0, total - 1); }
+            if (picked) { selectedId = ""; selIndex = Math.max(0, i); }
         }
         renderFilters();
         renderList();
         renderPager();
         if (selectedId) focusPicked();
-        let failed = false;
-        try {
-            await Api.updateEventEntry(token(), entry.id, { status: next });
-            if (mine !== sessionNo) return;
-            const who = entry.habboName || "That entry";
-            flash(next === "winner" ? `${who} is marked as a winner.` : next === "new" ? `${who} is back in New.` : `${who} is ${STATUS_WORD[next].toLowerCase()}.`);
-        } catch (err) {
-            if (mine !== sessionNo) return;
-            failed = true;
-            if (!sessionGone(err)) flash(`${entry.habboName || "That entry"} not saved: ${(err && err.message) || "something went wrong"}`, true);
-        } finally {
-            pending.delete(entry.id);
-        }
-        if (mine === sessionNo) settle(failed ? 0 : 900);
+        if (picked && selectedId !== entry.id) toPreview();
+        return selectedId;
+    }
+
+    /* TWO PEOPLE REVIEWING (26 Dec 2026, the bug scan): each change says what
+       the page showed, and the server refuses it when the entry has moved on
+       since (event-entries.js, conflictOf). What this page has saved itself
+       counts as shown, so one person's quick second change isn't refused:
+       `since` is the clock when a box about the entry opened. */
+    function seenOn(entry, keys, since) {
+        const from = since === undefined ? entry : Object.assign({}, entry, savedSince(entry.id, since));
+        const out = {};
+        keys.forEach(k => { out[k] = String(from[k] || (k === "status" ? "new" : "")); });
+        return out;
+    }
+    function savedSince(id, since) {
+        const all = saved.get(id) || {}, out = {};
+        Object.keys(all).forEach(k => { if (all[k].at > since) out[k] = all[k].value; });
+        return out;
+    }
+    function keepSaved(entry, out, sent) {
+        const fields = Object.assign({}, sent, out && typeof out === "object" ? out : {});
+        const all = saved.get(entry.id) || {};
+        clock++;
+        Object.keys(fields).forEach(k => { all[k] = { at: clock, value: fields[k] }; });
+        saved.set(entry.id, all);
+        [entry, entries.find(e => e.id === entry.id)].forEach(e => { if (e) Object.assign(e, fields); });
+    }
+    // The entry as somebody else left it, when that is why a save was refused.
+    function conflictWith(err, entry) {
+        const now = err && err.data && err.data.conflict === true && err.data.entry;
+        return now && now.id === entry.id ? now : null;
+    }
+    /* Their version goes in the list, picked again unless another has been
+       since. `after` is which was picked when this one was changed. */
+    function overtaken(err, now, after, more) {
+        saved.delete(now.id);
+        const mineStill = selectedId === after || selectedId === now.id;
+        const i = entries.findIndex(e => e.id === now.id);
+        if (i >= 0) entries[i] = now;
+        else if (mineStill) entries = put(entries, now);
+        if (mineStill) { heldId = selectedId = now.id; pickedGone = ""; }
+        keepingFocus(() => { renderList(); renderPager(); });
+        if (mineStill) { focusPicked(); toPreview(); }
+        flash(`${err.message}${more ? " " + more : ""}`, true);
+    }
+    // Among the others, by when it was sent.
+    function put(list, entry) {
+        const at = e => Date.parse(sentAt(e)) || 0;
+        const i = list.findIndex(e => (sort === "old" ? at(e) > at(entry) : at(e) < at(entry)));
+        return i < 0 ? list.concat(entry) : list.slice(0, i).concat(entry, list.slice(i));
+    }
+    // After a box shuts, or the button pressed has been redrawn: the keys carry on from the picked entry.
+    function refocus() {
+        if (!panel.hidden && tab === "review" && (!document.activeElement || document.activeElement === document.body)) focusPicked();
     }
     function settle(wait) {
         clearTimeout(settleTimer);
@@ -1442,11 +1711,12 @@
             if (mine !== sessionNo) return;
             busy = false;
             if (sel) { sel.disabled = false; sel.value = String(cur); }
-            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
+            notSaved(err, "Not saved", `${entry.habboName || "An entry"}'s place wasn't saved.`);
             return;
         }
         busy = false;
-        await load();
+        await load({ auto: true });
+        refocus();
     }
 
     /* The results bar, for the event being viewed. */
@@ -1527,7 +1797,7 @@
             flash("Results settings saved.");
         } catch (err) {
             if (mine !== sessionNo) return;
-            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
+            notSaved(err, "Not saved", "The results settings weren't saved.");
         } finally {
             if (mine === sessionNo) busy = false;
             if (btn) btn.disabled = false;
@@ -1541,44 +1811,69 @@
     async function reject(entry, onlyComment) {
         if (busy || !canWrite()) return;
         const linked = !!(entry.album && entry.album.token && !entry.album.gone);
-        const reason = await askText(`${onlyComment ? "The comment on" : "Reject"} ${escapeHtml(entry.habboName || "this entry")}'s entry. ${linked ? "Their submission link shows REJECTED, with this comment under it." : "One picture has no link page, so only admins see this comment."} Leave it blank for none.`,
+        const began = clock;
+        const reason = await askKept(entry, "reason", `${onlyComment ? "The comment on" : "Reject"} ${escapeHtml(entry.habboName || "this entry")}'s entry. ${linked ? "Their submission link shows REJECTED, with this comment under it." : "One picture has no link page, so only admins see this comment."} Leave it blank for none.`,
             { title: onlyComment ? "Rejection comment" : "Reject entry", label: "Comment (optional)", maxlength: 200, value: entry.reason || "" });
         if (reason === null) return;
         const mine = sessionNo;
         busy = true;
+        loadGen++;                  // as setStatus does
+        clearTimeout(settleTimer);
+        // Its Approve, say, may still be saving: after that one.
+        if (pending.has(entry.id)) await pending.get(entry.id);
+        if (mine !== sessionNo) return;
+        const body = onlyComment ? { reason: reason.trim() } : { status: "rejected", reason: reason.trim() };
         try {
-            await Api.updateEventEntry(token(), entry.id, onlyComment ? { reason: reason.trim() } : { status: "rejected", reason: reason.trim() });
+            const out = await Api.updateEventEntry(token(), entry.id, Object.assign({ expect: seenOn(entry, ["status", "reason"], began) }, body));
             if (mine !== sessionNo) return;
+            drafts.delete(`${entry.id}:reason`);
+            const row = entries.find(e => e.id === entry.id) || entry;
+            const was = row.status;
+            keepSaved(entry, out, body);
+            /* It leaves the list at once, as an approved one does (26 Dec 2026,
+               the bug scan): it stayed picked until the list was read again,
+               and A for the next entry approved this one. */
+            row.status = was;
+            busy = false;
+            moveOn(row, "rejected");
             flash(onlyComment ? "Comment saved." : "Marked rejected.");
         } catch (err) {
             if (mine !== sessionNo) return;
             busy = false;
-            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
-            return;
+            const kept = reason.trim() ? "What you typed is kept." : "";
+            const now = conflictWith(err, entry);
+            if (now) overtaken(err, now, entry.id, kept);
+            else notSaved(err, "Not saved", `${entry.habboName || "An entry"} ${onlyComment ? "didn't get its comment" : "wasn't rejected"}.${kept ? " " + kept : ""}`);
+            refocus();
         }
-        busy = false;
-        await load();
+        settle(0);
     }
 
     async function editNote(entry) {
         if (busy || !canWrite()) return;
-        const note = await askText(`A note on ${escapeHtml(entry.habboName || "this entry")}'s entry, for the admins only.`,
+        const began = clock;
+        const note = await askKept(entry, "note", `A note on ${escapeHtml(entry.habboName || "this entry")}'s entry, for the admins only.`,
             { title: "Entry note", label: "Note", maxlength: 500, value: entry.note || "" });
         if (note === null) return;
         const mine = sessionNo;
         busy = true;
         try {
-            await Api.updateEventEntry(token(), entry.id, { note: note.trim() });
+            const out = await Api.updateEventEntry(token(), entry.id, { note: note.trim(), expect: seenOn(entry, ["note"], began) });
             if (mine !== sessionNo) return;
+            drafts.delete(`${entry.id}:note`);
+            keepSaved(entry, out, { note: note.trim() });
+            busy = false;
             flash("Note saved.");
+            keepingFocus(renderPreview);
         } catch (err) {
             if (mine !== sessionNo) return;
             busy = false;
-            if (!sessionGone(err)) flash(`Not saved: ${(err && err.message) || "something went wrong"}`, true);
-            return;
+            const now = conflictWith(err, entry);
+            if (now) overtaken(err, now, entry.id, "What you typed is kept.");
+            else notSaved(err, "Not saved", `The note on ${entry.habboName || "an entry"} wasn't saved. What you typed is kept.`);
         }
-        busy = false;
-        await load();
+        refocus();
+        settle(0);
     }
 
     async function remove(entry) {
@@ -1593,15 +1888,17 @@
             if (mine !== sessionNo) return;
             if (entry.image && entry.image.key) dropImage(entry.image.key);
             if (entry.image && entry.image.smallKey) dropImage(entry.image.smallKey);
+            busy = false;
+            loadGen++;
+            moveOn(entries.find(e => e.id === entry.id) || entry, "");
             flash("Entry deleted.");
         } catch (err) {
             if (mine !== sessionNo) return;
             busy = false;
-            if (!sessionGone(err)) flash(`Not deleted: ${(err && err.message) || "something went wrong"}`, true);
+            notSaved(err, "Not deleted", `${entry.habboName || "An entry"} wasn't deleted.`);
             return;
         }
-        busy = false;
-        await load();
+        settle(0);
     }
 
     if (refreshBtn) refreshBtn.addEventListener("click", () => { events = []; load({ fresh: true }); });
@@ -1705,7 +2002,9 @@
         if (mine !== sessionNo) throw new Error("signed out");
         return {
             entrants: Array.isArray(data && data.entrants) ? data.entrants : [],
-            prize: data && typeof data.prize === "string" ? data.prize : ""
+            prize: data && typeof data.prize === "string" ? data.prize : "",
+            // Names with a top place, which the wheel can't have, typed in by hand or not.
+            placed: Array.isArray(data && data.placed) ? data.placed : []
         };
     }
     function wheelTitle(id) {
@@ -1826,7 +2125,9 @@
                    the wheel and answers with the logged draw and the spin to show.
                    A view-only account draws for practice: nothing is logged or saved. */
                 spinDraw: writer ? async (d, slices, rot) => await wheelCall("PUT", { action: "spin", id: d.id }, {
-                    eventId: d.eventId, slices, leftOutWinners: d.leftOutWinners, prize: d.prize || "", from: rot
+                    eventId: d.eventId, slices, leftOutWinners: d.leftOutWinners, prize: d.prize || "", from: rot,
+                    // Refuses a slice that has won since, on another device (26 Dec 2026).
+                    leaveOutWinners: d.leaveOutWinners === true
                 }) : null,
                 // Put in an article, on a saved winner's row (2 Nov 2026).
                 article: writer && window.WheelDraw ? drawArticles : null,
@@ -1875,7 +2176,7 @@
                 load({ auto: true });
             }, REFRESH_MS);
         }
-        if (!loadedAt || Date.now() - loadedAt > REFRESH_MS) load();
+        if (!loadedAt || Date.now() - loadedAt > REFRESH_MS) load().then(sayLapsed);
         else render();
     }
     new MutationObserver(onShownChange).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
@@ -1913,7 +2214,14 @@
         let railShown = false;
         const railSeen = () => {
             const on = rail.style.display !== "none";
-            if (on && !railShown) badge();
+            if (on && !railShown) {
+                badge();
+                /* Signed in again as the same person: what the page showed as
+                   saved may not have been (26 Dec 2026, the bug scan). */
+                if (loadedAt && lapsed.length) {
+                    if (panel.hidden) loadedAt = 0; else load({ auto: true }).then(sayLapsed);
+                }
+            }
             railShown = on;
         };
         new MutationObserver(railSeen).observe(rail, { attributes: true, attributeFilter: ["style"] });
@@ -1948,6 +2256,12 @@
         statusBeforeFind = "";
         clearTimeout(settleTimer);
         pending.clear();
+        saved.clear();
+        drafts.clear();
+        lapsed = [];
+        heldId = "";
+        shownFor = "";
+        if (saidEl) saidEl.textContent = "";
         if (previewEl) previewEl.innerHTML = "";
         if (eventSel) eventSel.innerHTML = "";
         if (liveEl) liveEl.hidden = true;

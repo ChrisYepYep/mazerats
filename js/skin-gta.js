@@ -48,6 +48,8 @@
     const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
     let nodes = [], offs = [], timers = [], observer = null, on = false;
+    // Reduced motion switched on or off with the page open.
+    const onMotion = (fn) => { const mq = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)"); if (mq && mq.addEventListener) listen(mq, "change", fn); };
     const listen = (target, type, fn, opts) => { target.addEventListener(type, fn, opts); offs.push(() => target.removeEventListener(type, fn, opts)); };
     const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.push(t); return t; };
     const add = (el, parent) => { (parent || document.body).appendChild(el); nodes.push(el); return el; };
@@ -64,7 +66,7 @@
             sea: ["#0b0820", "#080618", "#050412"], sun: null, silh: "#030208", ring: null,
             city: "#0b0a1d", win: ["#ff3fa4", "#2ee6ff", "#ffd45c", "#b44dff"] }
     };
-    function paintSky(mode, vw, vh) {
+    function paintSky(mode, vw, vh, narrow) {
         const S = 4, W = Math.ceil(vw / S), H = Math.ceil(vh / S);
         const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
         const g = cv.getContext("2d");
@@ -88,7 +90,6 @@
             px(rnd() * W, rnd() * HZ * (mode === "night" ? 0.8 : 0.35), rnd() < 0.2 ? "#ffd6f0" : "#9a8cc8");
         }
         // The sun (striped as it sets) beside the window, or the moon.
-        const narrow = vw < 760;
         const SX = Math.round(W * (narrow ? 0.72 : 0.79)), SY = HZ - 4, SR = Math.round(Math.min(H * 0.2, W * 0.16));
         if (P.sun) {
             for (let y = -SR; y <= 0; y++) for (let x = -SR; x <= SR; x++) {
@@ -220,14 +221,19 @@
         if (!sky) return;
         const mode = skyMode();
         neonMode = mode;
-        const w = innerWidth, h = Math.max(innerHeight, 320);
+        let w = innerWidth, h = Math.max(innerHeight, 320);
         // A page laid out at no width (a hidden pane or frame) has no sky to paint yet: the resize repaints it.
         if (!(w > 0)) return;
         // Only when something it depends on changed: the mode, or the size by more than a little.
-        const key = mode + ":" + Math.round(w / 40) + ":" + Math.round(h / 40);
+        /* Painted at the top of its 40px step (26 Dec 2026, the bug scan): the step used to round to
+           the nearest, so a window grown by under 40px showed a bare strip at its edges. The narrow
+           layout is part of the key, as paintSky draws a phone's sky differently. */
+        const narrowSky = w < 760;
+        w = Math.ceil(w / 40) * 40; h = Math.ceil(h / 40) * 40;
+        const key = mode + ":" + w + ":" + h + ":" + narrowSky;
         if (key === painted) return;
         painted = key;
-        const s = paintSky(mode, w, h);
+        const s = paintSky(mode, w, h, narrowSky);
         sky.style.backgroundImage = "url(" + s.url + ")";
         sky.style.backgroundSize = s.w + "px " + s.h + "px";
     }
@@ -352,6 +358,8 @@
             neonDraw(performance.now() / 1000);
         };
         if (!reduced()) neonRaf = setTimeout(tick, 83);
+        // Reduced motion switched off with the page open: the clock starts then (26 Dec 2026, the bug scan).
+        onMotion(() => { if (!neonRaf && !reduced()) neonRaf = setTimeout(tick, 83); });
         offs.push(() => { clearTimeout(neonRaf); neonRaf = 0; neonCv = null; neonW = 0; });
     }
 
@@ -1300,6 +1308,14 @@
         if (rainCv) { rainCv.remove(); nodes = nodes.filter((n) => n !== rainCv); rainCv = null; }
         rainDrops = []; rainSplash = [];
     }
+    // Reduced motion switched with the page open: the still sheet, or the rain again (26 Dec 2026, the bug scan).
+    function rainMotion() {
+        if (!rainCv) return;
+        cancelAnimationFrame(rainRaf); rainRaf = 0;
+        if (reduced()) { rainStill(); return; }
+        rainLast = 0;
+        if (!inHallway()) rainRaf = requestAnimationFrame(rainFrame);
+    }
     function rainSize() {
         if (!rainCv) return;
         const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1758,6 +1774,7 @@
 
         radioBoot();
         weather();
+        onMotion(rainMotion);
 
         banner = add(make("div", "gx-mission"));
         banner.setAttribute("aria-live", "polite");
