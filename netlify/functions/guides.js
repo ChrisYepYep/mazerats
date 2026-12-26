@@ -438,7 +438,11 @@ exports.handler = async (event) => {
             const baseRev = body._baseRev;
             const baseAt = body._baseUpdatedAt;
             if (baseRev !== undefined && baseRev !== null) {
-                if (Number(baseRev) !== revOf(before)) return json(409, { error: CONFLICT });
+                if (Number(baseRev) !== revOf(before)) {
+                    // Unless it is this same save, landed already with its answer lost (_saved.js).
+                    const mine = await require("./_saved").alreadySaved(before, { ...guide, slug: body.slug, _slugAuto: body._slugAuto }, { db, col: guides, kind: "guide" });
+                    return mine ? json(200, mine) : json(409, { error: CONFLICT });
+                }
             } else if (baseAt !== undefined && baseAt !== null && String(before.updatedAt || "") !== String(baseAt)) {
                 return json(409, { error: CONFLICT });
             }
@@ -522,4 +526,4 @@ exports.handler = async (event) => {
 /* Failures reported to /warren's Errors tab (28 Sept 2026): see
    withErrorReporting in _errors.js. Last, so it wraps the handler as finally
    defined above; what the handler answers is unchanged. */
-exports.handler = require("./_errors").withErrorReporting("guides", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("guides", require("./_once").once("guides", exports.handler));

@@ -50,9 +50,15 @@ const TOP = 25;
    25 rows and THEN drop the banned ones, so a banned player in the top 25
    left the board a row short. They now read this many more, drop the banned,
    and keep 25. A row per account on the all-time board, and one per account
-   per tournament, so it takes 25 banned players above the 50th place to come
-   up short — and then it is only short, never wrong. */
-const BOARD_READ = TOP * 2;
+   per tournament.
+
+   FOUR TIMES THE BOARD, not twice (26 Dec 2026, the second scan). Accounts
+   with no nickname are dropped with the banned ones since, and they are far
+   more common: 26 of them in the top 50 left the board short. Now it takes
+   76 in the top 100, and then it is only short, never wrong. Still one read:
+   MongoDB sends up to 101 rows in a find's first answer, so past 101 this
+   would cost a second call. */
+const BOARD_READ = TOP * 4;
 
 /* ---------------------------------------------------------------- IS IT OPEN
 

@@ -174,6 +174,19 @@ async function isOpen(db) {
     return ((doc && doc.puraPanicState) || DEFAULT_STATE) === "live";
 }
 
+/* The answer to a game asked about while Pura Panic is shut, or null when it is
+   open. A switch that can't be read is a 503 the page tries again (26 Dec 2026,
+   the second scan): it was answered as maintenance, which the page takes as
+   final, so one failed read at the end of a game lost its score. */
+async function shutAnswer(db, answer) {
+    try {
+        return (await isOpen(db)) ? null : json(200, { ...answer, reason: "maintenance" });
+    } catch (e) {
+        console.error("pura-scores: could not read the game's switch", e);
+        return json(503, { error: "That couldn't be done just now. Try again in a moment." });
+    }
+}
+
 /* Where a score stands on the board as players see it: one more than the
    rows ahead of it, less any the board hides (banned players, see
    _bans.js), so "you're 3rd" matches the third row shown. */
@@ -223,7 +236,8 @@ async function continueRun(db, event, player) {
     if (c.resumed) return json(200, { token: null, reason: "already-continued" });
     // An old page's token, with the seed in it (_pura-run.js, OLD TOKENS): never given a new life.
     if (c.legacy || Date.now() - c.t > RESUME_WINDOW_MS) return json(200, { token: null, reason: "too-old" });
-    if (!(await isOpen(db).catch(() => false))) return json(200, { token: null, reason: "maintenance" });
+    const shut = await shutAnswer(db, { token: null });
+    if (shut) return shut;
     try {
         if (await db.collection(RUN_TOKENS).findOne({ _id: c.rid })) return json(200, { token: null, reason: "finished" });
         /* Finished is also its log row (10 Oct 2026): the spent token above
@@ -271,7 +285,8 @@ async function renewRun(db, event, player) {
     const c = readRun(String(body.run || ""), player, { ignoreExpiration: true });
     if (!c) return json(200, { token: null, reason: "unknown" });
     if (c.legacy || Date.now() - c.t > RESUME_WINDOW_MS) return json(200, { token: null, reason: "too-old" });
-    if (!(await isOpen(db).catch(() => false))) return json(200, { token: null, reason: "maintenance" });
+    const shut = await shutAnswer(db, { token: null });
+    if (shut) return shut;
     try {
         if (await db.collection(RUN_TOKENS).findOne({ _id: c.rid })) return json(200, { token: null, reason: "finished" });
         if (await db.collection(GAMES).findOne({ _id: c.rid, final: true }, { projection: { _id: 1 } })) return json(200, { token: null, reason: "finished" });
@@ -916,7 +931,8 @@ exports.handler = async (event) => {
     const { claims, ms, result } = checked;
     // Shut since the game started: its token was issued while live, but the
     // board takes nothing in maintenance.
-    if (!(await isOpen(db).catch(() => false))) return json(200, { recorded: false, reason: "maintenance" });
+    const shut = await shutAnswer(db, { recorded: false });
+    if (shut) return shut;
     const guest = player ? null : await guestOf(db, body);
     if (guest && guest.refuse) {
         await logGame(db, claims, null, result, ms, body, null);

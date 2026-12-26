@@ -69,6 +69,17 @@ const SERVER_SELECTION_MS = 5000;
    only the entry point says which one this is. */
 const CONNECT_MS = 5000;
 const SOCKET_MS = 7000;
+/* PATIENT, for a function that would rather wait than fail (26 Dec 2026, the
+   opening rush): event-albums.js asks for it as it loads, and each function is
+   bundled apart, so nothing else is changed by it. The free database takes 100
+   calls a second and makes the rest wait their turn. Giving up after seven
+   seconds only sent the same call again behind the others: with 500 people
+   entering and the rest of the site asking 100 a second, waiting twenty made a
+   quarter fewer calls and entries a third sooner (.claude/bug-scan-2026-12-26b-
+   entries-server.md). One connection, not three: the calls queue at the
+   database either way, and five hundred is all it has for every instance. */
+let socketMs = SOCKET_MS, waitMs = CONNECT_MS, poolMax = MAX_POOL;
+function patient() { socketMs = 20000; waitMs = 40000; poolMax = 1; }
 const IN_FUNCTION = !(require.main && /[\\/]tools[\\/][^\\/]+$/.test(require.main.filename || ""));
 
 /* The PROMISE is cached, not the client, and that is not a detail.
@@ -93,10 +104,10 @@ async function getDb() {
     }
     if (!clientPromise) {
         const client = new MongoClient(process.env.MONGODB_URI, {
-            maxPoolSize: MAX_POOL,
+            maxPoolSize: poolMax,
             maxIdleTimeMS: MAX_IDLE_MS,
             serverSelectionTimeoutMS: SERVER_SELECTION_MS,
-            ...(IN_FUNCTION ? { connectTimeoutMS: CONNECT_MS, socketTimeoutMS: SOCKET_MS, waitQueueTimeoutMS: CONNECT_MS } : {})
+            ...(IN_FUNCTION ? { connectTimeoutMS: CONNECT_MS, socketTimeoutMS: socketMs, waitQueueTimeoutMS: waitMs } : {})
         });
         const mine = client.connect().catch(err => {
             if (clientPromise === mine) clientPromise = null;      // let the next request try again
@@ -203,4 +214,4 @@ async function ensureTtlIndex(db, collection, field, seconds) {
     }
 }
 
-module.exports = { getDb, ensureUniqueIndex, ensureIndex, ensureTtlIndex };
+module.exports = { getDb, patient, ensureUniqueIndex, ensureIndex, ensureTtlIndex };

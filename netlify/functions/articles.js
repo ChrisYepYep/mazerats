@@ -426,7 +426,10 @@ exports.handler = async (event) => {
             if (!before) return json(404, { error: "Article not found" });
             // A save from a form opened at an older rev is refused, not written over the newer one.
             if (body._baseRev === undefined || body._baseRev === null || Number(body._baseRev) !== revOf(before)) {
-                return json(409, { error: CONFLICT });
+                // Unless it is this same save, landed already with its answer lost (_saved.js).
+                const mine = await bindDraws(before) ? null : await require("./_saved").alreadySaved(before,
+                    { ...article, slug: typeof body.slug === "string" ? body.slug : "", _slugAuto: body._slugAuto === true }, { db, col: articles, kind: "article" });
+                return mine ? json(200, mine) : json(409, { error: CONFLICT });
             }
             const drawProblem = await bindDraws(before);
             if (drawProblem) return json(400, { error: drawProblem });
@@ -484,6 +487,6 @@ exports.handler = async (event) => {
 
 /* Failures reported to /warren's Errors tab: see withErrorReporting in
    _errors.js. Last, so it wraps the handler as finally defined above. */
-exports.handler = require("./_errors").withErrorReporting("articles", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("articles", require("./_once").once("articles", exports.handler));
 // For the tests.
 exports._shape = shape;

@@ -355,20 +355,27 @@ async function forget(db, id) {
     /* Their Hallway look's 48 frames (scan 18 Nov evening): kept in the
        "hallway" store by hallway-look.js, and left there for good when the
        row went. Read off the row before it goes, and dropped after, unless
-       somebody else wears the same look (dropFrames asks). */
-    let lookFigure = null;
-    try {
-        const row = await db.collection("players").findOne({ id }, { projection: { _id: 0, hallwayLook: 1 } });
-        lookFigure = row && row.hallwayLook && typeof row.hallwayLook.figure === "string" ? row.hallwayLook.figure : null;
-    } catch (e) { lookFigure = null; }
+       somebody else wears the same look (dropFrames asks). A read that fails
+       stops the forget before anything has gone (26 Dec 2026, the second
+       scan): taken for "no look", the row went and the frames stayed. */
+    const row = await db.collection("players").findOne({ id }, { projection: { _id: 0, hallwayLook: 1 } });
+    const lookFigure = row && row.hallwayLook && typeof row.hallwayLook.figure === "string" ? row.hallwayLook.figure : null;
     const cacheGone = cacheFilter ? (await db.collection("habbo_cache").deleteMany(cacheFilter)).deletedCount || 0 : 0;
-    const done = await Promise.all(PLACES.map(async p => {
+    const clear = async p => {
         const col = db.collection(p.collection);
         // An unlink that needs the id itself is a function of it (notifications).
         const unlink = typeof p.unlink === "function" ? p.unlink(id) : p.unlink;
         const res = unlink ? await col.updateMany(p.filter(id), unlink) : await col.deleteMany(p.filter(id));
         return p.unlink ? (res.modifiedCount || 0) : (res.deletedCount || 0);
-    }));
+    };
+    /* A submission's draft before anything else (26 Dec 2026, the second scan):
+       one being finished at this moment looks at its draft last, so either it
+       finds nobody there and clears its entry, or the entry is in already for
+       the unlink below. All at once, an entry could keep a forgotten id. A
+       failure here stops the forget with the rest untouched, to be run again. */
+    const draftsAt = PLACES.findIndex(p => p.collection === "event_album_drafts");
+    const drafts = await clear(PLACES[draftsAt]);
+    const done = await Promise.all(PLACES.map((p, i) => (i === draftsAt ? drafts : clear(p))));
     const counts = {};
     PLACES.forEach((p, i) => { counts[p.label] = done[i]; });
     counts.habbo_cache = cacheGone;

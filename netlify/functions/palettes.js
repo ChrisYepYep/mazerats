@@ -38,6 +38,7 @@ const { getDb, ensureUniqueIndex } = require("./_db");
 const { isAuthorized, hasLiveSession, canWrite, refuseWrite, usernameFromToken, UNAUTHORIZED, AUTH_UNAVAILABLE, isAuthUnavailable } = require("./_auth");
 const { SECURITY_HEADERS } = require("./_headers");
 const { cachedJson } = require("./_cache");
+const { same } = require("./_saved");
 
 const COLLECTION = "palettes";
 const MAX_NAME = 60;
@@ -335,12 +336,18 @@ async function write(event, db, col, params) {
            compared on `at`, which is what clean() has always reported as
            their updatedAt. */
         const checked = event.httpMethod === "PUT" && !!body.expectUpdatedAt;
+        /* The same save again after its answer was lost (26 Dec 2026, the
+           second scan): everything it says is stored already, so it is
+           answered as saved and nothing is written. See _saved.js. */
+        const theme = cleanTheme(body.baseTheme);
+        const already = row => row && row.name === name && same(row.palette, palette)
+            && (!theme || theme === cleanTheme(row.baseTheme)) && (!body.basedOn || asId(body.basedOn) === row.basedOn);
         if (checked) {
             const expected = new Date(body.expectUpdatedAt).getTime();
             if (!existing) return json(409, DELETED);
             const stored = existing.updatedAt || existing.at;
             if (stored && !isNaN(expected) && new Date(stored).getTime() !== expected) {
-                return json(409, staleAnswer(existing));
+                return already(existing) ? json(200, clean(existing, true)) : json(409, staleAnswer(existing));
             }
         }
         const now = new Date();
@@ -387,6 +394,7 @@ async function write(event, db, col, params) {
                 const r = await col.updateOne({ id, ...version }, { $set: doc });
                 if (!r || r.matchedCount !== 1) {
                     const now2 = await col.findOne({ id });
+                    if (already(now2)) return json(200, clean(now2, true));
                     return json(409, now2 ? staleAnswer(now2) : DELETED);
                 }
             } else {
@@ -423,4 +431,4 @@ async function write(event, db, col, params) {
 /* Failures reported to /warren's Errors tab (28 Sept 2026): see
    withErrorReporting in _errors.js. Last, so it wraps the handler as finally
    defined above; what the handler answers is unchanged. */
-exports.handler = require("./_errors").withErrorReporting("palettes", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("palettes", require("./_once").once("palettes", exports.handler));

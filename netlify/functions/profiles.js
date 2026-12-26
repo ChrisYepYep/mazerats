@@ -112,6 +112,12 @@ const NOT_FOUND = () => json(404, { error: "No such profile" });
 const byPid = new Map();
 let scannedAt = 0;
 let scanning = null;
+/* A scan that failed says nothing about who exists (26 Dec 2026, the bug
+   scan): for the next minute every shared profile link not already known
+   here answered 404, "No such profile". Until one succeeds the answer is a
+   503, and the next try comes after this long rather than a minute. */
+let scanFailed = false;
+const SCAN_RETRY_MS = 5 * 1000;
 
 async function scan(db) {
     if (scanning) return scanning;
@@ -125,14 +131,18 @@ async function scan(db) {
                 const pid = r && r.id != null ? publicIdOf(r.id) : null;
                 if (pid) byPid.set(pid, String(r.id));
             });
-        })
+            scanFailed = false;
+        }, err => { scanFailed = true; throw err; })
         .finally(() => { scanning = null; });
     return scanning;
 }
 
+/* The Discord id, null for nobody, or undefined when it can't be told just
+   now. A scan under way is waited for: a second link opened while it read
+   was told 404 too. */
 async function idForPid(db, pid) {
     if (byPid.has(pid)) return byPid.get(pid);
-    if (Date.now() - scannedAt < SCAN_EVERY_MS) return null;
+    if (!scanning && Date.now() - scannedAt < (scanFailed ? SCAN_RETRY_MS : SCAN_EVERY_MS)) return scanFailed ? undefined : null;
     await scan(db);
     return byPid.get(pid) || null;
 }
@@ -550,12 +560,15 @@ exports.handler = async (event) => {
             const row = await db.collection("players").findOne({ id }, { projection: { _id: 0, sv: 1, svStrict: 1 } });
             if (sessionRevoked(player, row)) return json(401, { error: "Not signed in" }, { "Set-Cookie": clearCookie() });
             const out = await profile(db, id, true);
+            // Known from here on: a new player's own link works at once (26 Dec 2026).
+            if (out) byPid.set(publicIdOf(id), id);
             return out ? json(200, out) : NOT_FOUND();
         }
 
         const pid = typeof q.p === "string" ? q.p.trim() : "";
         if (!/^[A-Za-z0-9_-]{16}$/.test(pid)) return NOT_FOUND();
         const id = await idForPid(db, pid);
+        if (id === undefined) return json(503, { error: "Couldn't read profiles just now" });
         if (!id) return NOT_FOUND();
         /* Your own profile, reached by its public id, is still yours — but
            only for a session that has not been revoked (4 Oct 2026, the bug

@@ -105,8 +105,10 @@ function deletesAt(row, ev) {
 
 /* Which events take albums: their ids, "none" for entries filed under no
    event. One row, so reading it is one lookup. */
-async function albumEvents(db) {
-    const row = await db.collection(CONFIG).findOne({ _id: "albums" });
+const albumEvents = async db => eventsIn([await db.collection(CONFIG).findOne({ _id: "albums" })]);
+// The same, from the rows of configFilter below.
+function eventsIn(rows) {
+    const row = rows.find(r => r && r._id === "albums");
     return row && Array.isArray(row.events) ? row.events.filter(x => typeof x === "string") : [];
 }
 /* The most pictures for each of these events, { id: number }. A row each, so
@@ -119,13 +121,18 @@ async function albumMaxes(db, ids) {
     const set = new Map(rows.map(r => [r._id, r.max]));
     return Object.fromEntries(ids.map(id => [id, fairMax(set.get(maxRow(id))) ? set.get(maxRow(id)) : ALBUM_MAX]));
 }
-// How many pictures this event takes; 0 when it takes one, as an ordinary entry.
-async function takesAlbums(db, ev) {
+/* How many pictures this event takes; 0 when it takes one, as an ordinary
+   entry. From the rows of configFilter, read once for the lot (26 Dec 2026,
+   the opening rush): `also` is any other row of the settings wanted with them. */
+const configFilter = also => ({ $or: [{ _id: { $in: ["albums", ...also] } }, { _id: { $regex: "^album-max:" } }] });
+function takenBy(rows, ev) {
     const id = ev ? ev.id : "none";
-    return (await albumEvents(db)).includes(id) ? (await albumMaxes(db, [id]))[id] : 0;
+    const on = rows.find(r => r._id === "albums"), max = (rows.find(r => r._id === maxRow(id)) || {}).max;
+    if (!on || !Array.isArray(on.events) || !on.events.includes(id)) return 0;
+    return fairMax(max) ? max : ALBUM_MAX;
 }
 
 module.exports = {
     ALBUM_MAX, ALBUM_LEAST, ALBUM_CEILING, KEEP_DAYS, DAY_MS, CONFIG, DRAFTS, TOKEN,
-    newToken, pictureKey, pictureKeys, deletePictures, storePictures, spanOf, deletesAt, albumEvents, albumMaxes, maxRow, fairMax, takesAlbums
+    newToken, pictureKey, pictureKeys, deletePictures, storePictures, spanOf, deletesAt, albumEvents, eventsIn, albumMaxes, maxRow, fairMax, configFilter, takenBy
 };

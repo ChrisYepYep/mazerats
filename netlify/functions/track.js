@@ -225,10 +225,23 @@ async function bump(db, id, rows, onInsert) {
     return doc && doc.value !== undefined ? doc.value : doc;
 }
 
+/* At most every MINUTE_BUMP_MS an instance, with everything let through since
+   (26 Dec 2026, the opening rush), as the day's is: every batch on the site
+   was a write to this one document. Between bumps the last total and what is
+   waiting are what the ceiling is held to; the per-address cap is on every batch. */
+const MINUTE_BUMP_MS = 5000;
+let minuteAt = 0, minuteBumpedAt = 0, minuteTotal = 0, minutePending = 0;
 async function overGlobal(db, rows) {
     const minute = new Date(Math.floor(Date.now() / 60000) * 60000);
-    const doc = await bump(db, `global:${minute.toISOString()}`, rows, { at: minute });
-    if (Boolean(doc) && doc.n > GLOBAL_ROWS_PER_MIN) return true;
+    if (minute.getTime() !== minuteAt) { minuteAt = minute.getTime(); minuteBumpedAt = 0; minuteTotal = 0; minutePending = 0; }
+    minutePending += rows;
+    if (Date.now() - minuteBumpedAt >= MINUTE_BUMP_MS) {
+        const owed = minutePending;
+        minuteBumpedAt = Date.now();
+        const doc = await bump(db, `global:${minute.toISOString()}`, owed, { at: minute });
+        if (minuteAt === minute.getTime()) { minutePending -= owed; minuteTotal = doc ? doc.n : 0; }
+    }
+    if (minuteTotal + minutePending > GLOBAL_ROWS_PER_MIN) return true;
     /* The day's counter, the same way. Bumped only by batches the minute
        let through, so a burst refused above does not also eat into the day.
        `dayAt`, not `at` — see DAY_COUNTER_KEEP_S.
@@ -258,9 +271,13 @@ const MAX_BODY = 16 * 1024;
 
 const ok = { statusCode: 204, body: "" };
 
+/* Not in an instance's first minute (26 Dec 2026, the opening rush): a crowd
+   starts many at once, each asking for four indexes that are there. They only
+   clear old rows and speed up the Warren, so they can wait. */
+const BORN = Date.now();
 let ensured = false;
 async function ensureIndexes(db) {
-    if (ensured) return;
+    if (ensured || Date.now() - BORN < 60000) return;
     const col = db.collection(COLLECTION);
     // Mongo prunes these itself, so the 60 days in the policy is enforced by
     // the database rather than by anyone remembering to run a job.

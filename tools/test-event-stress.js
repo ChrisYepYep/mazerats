@@ -157,6 +157,12 @@ function coll(name) {
                     else if (op === "$skip") r = r.slice(v);
                     else if (op === "$limit") r = r.slice(0, v);
                     else if (op === "$project") r.forEach(d => Object.keys(v).forEach(k => { const p = k.split("."), last = p.pop(), o = p.reduce((y, q) => (y == null ? y : y[q]), d); if (o) delete o[last]; }));
+                    else if (op === "$group") {
+                        const of = (d, e) => (typeof e === "string" ? get(d, e.slice(1)) : e && e.$cond ? (of(d, e.$cond[0].$eq[0]) === e.$cond[0].$eq[1] ? e.$cond[1] : e.$cond[2]) : e);
+                        const by = new Map();
+                        r.forEach(d => { const id = typeof v._id === "string" ? of(d, v._id) : Object.fromEntries(Object.entries(v._id).map(([k, e]) => [k, of(d, e)])); const key = JSON.stringify(id); if (!by.has(key)) by.set(key, { _id: id, rows: [] }); by.get(key).rows.push(d); });
+                        r = [...by.values()].map(({ _id, rows }) => { const o = { _id }; for (const [k, e] of Object.entries(v)) if (k !== "_id") { const [how, x] = Object.entries(e)[0], all = rows.map(d => of(d, x)).filter(y => y !== null && y !== undefined); o[k] = how === "$sum" ? all.reduce((a, b) => a + (Number(b) || 0), 0) : all.reduce((a, b) => (a === null || b > a ? b : a), null); } return o; });
+                    }
                     else throw new Error("the stand-in has no " + op);
                 }
                 return r;
@@ -212,7 +218,7 @@ const fakes = {
         ensureIndex: async () => {}, ensureTtlIndex: async () => {}
     },
     "./_images": { imagesStore: () => store },
-    "./_auth": {
+    "./_auth": { hasLiveSession: async () => true,
         hasAccount: async e => isAdmin(e), canWrite: async e => isAdmin(e),
         refuseWrite: async () => ({ statusCode: 403, headers: {}, body: "{}" }), roleOf: async () => "owner", WRITE_SCOPES: { owner: ["site"] },
         usernameFromToken: () => "tester", isAuthorized: isAdmin,
@@ -357,7 +363,11 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         // A retried picture is counted once against the day's bytes (item 16).
         const counted = S("event_entry_quotas").filter(q => /^a-all:/.test(q._id)).reduce((n, q) => n + q.bytes, 0);
         const sent = made.reduce((n, x) => n + x.album.bytes, 0);
-        assert.strictEqual(counted, sent, "the day's count is the pictures kept, retries once");
+        // ...and some set aside for the pictures to come (26 Dec 2026, event-albums.js SET_ASIDE): never less than was kept.
+        const ds = S("event_album_drafts"), used = ds.reduce((n, d) => n + d.used, 0), paid = ds.reduce((n, d) => n + d.paid, 0);
+        assert.strictEqual(used, sent, "the drafts' count is the pictures kept, retries once");
+        assert.strictEqual(counted, paid, "the day's count is what the drafts were given");
+        assert.ok(ds.every(d => d.paid >= d.used && d.paid - d.used <= 3 * 8 * 1048576), "none used before it was counted, nor much more counted");
         return `${pics} pictures stored, ${blobs.size} blobs (with small copies); ${(counted / 1048576).toFixed(1)} MB counted for ${(sent / 1048576).toFixed(1)} MB kept`;
     });
 
@@ -508,6 +518,8 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
         album.bytes = 20 * GB;
         out.album20 = (await call(A, "POST", {}, { op: "picture", id: s.body.id, secret: s.body.secret, n: 1, dataUrl: url(jpeg()) }, { ip: "10.251.0.3" })).status;
         album.bytes = 40 * GB;
+        // Used up what was set aside for it, so this one asks (26 Dec 2026).
+        { const d = S("event_album_drafts").find(x => x.id === s.body.id); d.used = d.paid; }
         const albumFull = await call(A, "POST", {}, { op: "picture", id: s.body.id, secret: s.body.secret, n: 2, dataUrl: url(jpeg()) }, { ip: "10.251.0.3" });
         out.album40 = albumFull.status;
         // An event taking a hundred has 100GB (22 Dec 2026).
@@ -804,7 +816,9 @@ async function sendAlbum(who, name, count, { retry = 0, doubleFinish = false, sm
             // forgotten while finishing
             fresh(albums);
             const d = await draft(), PF = fn("player-forget").PLACES.filter(p => /^event_(entries|album_drafts)$/.test(p.collection));
-            await Promise.all([fin(d), wait(0).then(() => Promise.all(PF.map(p => db.collection(p.collection).updateMany(p.filter("9001"), p.unlink))))]);
+            // The drafts first, as player-forget.js's forget does.
+            PF.sort((a, b) => (b.collection === "event_album_drafts") - (a.collection === "event_album_drafts"));
+            await Promise.all([fin(d), wait(0).then(async () => { for (const p of PF) await db.collection(p.collection).updateMany(p.filter("9001"), p.unlink); })]);
             assert.ok(!S("event_entries").some(x => x.from && x.from.id === "9001"), "a forgotten player's id kept");
 
             // two winners saved at once with one left; both put back and drawn as before

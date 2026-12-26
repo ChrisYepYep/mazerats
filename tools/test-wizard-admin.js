@@ -25,7 +25,7 @@ const make = () => new Function(`
         rooms: [{ id: "r", x: 10, y: 20, size: 1, rotation: 0 }, { id: "q", x: 60, y: 60, size: 1 }],
         paths: [{ id: "p", from: "r", to: "q", points: [[10, 20], [35, 40], [60, 60]] }],
         layers: [{ id: "l", x: 50, y: 50, w: 20, opacity: 1 }] };
-    const pending = new Map(), undoStack = [], UNDO_LIMIT = 60, known = new Map(), said = [], NOT_FIELDS = ["id", "kind", "createdAt", "updatedAt"], els = { inspector: { querySelector: () => null } };
+    const pending = new Map(), unanswered = new Map(), undoStack = [], UNDO_LIMIT = 60, known = new Map(), said = [], NOT_FIELDS = ["id", "kind", "createdAt", "updatedAt"], els = { inspector: { querySelector: () => null } };
     const nothing = () => {}, updateDirty = nothing, restoreSelection = nothing, drawHandles = nothing, renderInspector = nothing, renderRoomList = nothing, renderSecretList = nothing, renderMapSettings = nothing, redrawTrail = nothing, applyLayerBox = nothing, select = nothing, sayTrailLocked = nothing, syncHandles = nothing;
     const view = { getMap: () => data.map, setData: nothing, render: nothing, applyBands: nothing, redrawLayer: nothing, elementFor: () => null };
     const say = (text, kind) => { said.push([text, kind]); };
@@ -34,7 +34,7 @@ const make = () => new Function(`
     const saveOneAnswer = async () => { if (++saves === failAt) { say("Couldn't save", "bad"); return { ok: false, err: { status: 500 } }; } saveCount++; return { ok: true }; };
     const saveOne = async (k, r) => (await saveOneAnswer(k, r)).ok;
     ${carried}
-    ${["const round =", "const clamp =", "const copyOf =", "const keyFor =", "const bandInverted =", "const BAND_INVERTED ="].map(line).join("\n")}
+    ${["const round =", "const clamp =", "const copyOf =", "const listOf =", "const keyFor =", "const bandInverted =", "const BAND_INVERTED ="].map(line).join("\n")}
     ${src.slice(src.indexOf("    const alike = "), src.indexOf("\n    };", src.indexOf("    const alike = ")) + 7)}
     ${names.map(fn).join("\n")}
     for (const k of ["room", "path", "layer"]) for (const r of data[k + "s"]) { r.locked = false; remember(k, r); }

@@ -538,6 +538,13 @@ const skinConflict = doc => json(409, {
    nothing anybody can see; this instance's own save forgets it at once. */
 const SETTINGS_MEMO_MS = 3000;
 let settingsMemo = null;
+/* WHEN THE DATABASE IS SLOW OR AWAY (26 Dec 2026, the opening rush), the same
+   document stands in for SETTINGS_KEPT_MS, once a read has taken
+   SETTINGS_SLOW_MS or failed: a page that got no answer took the site to be
+   shut, and showed Maintenance. No older than the edge's own copy may be
+   (GATE_CDN_CACHE: 20 seconds and 60 more), and a save here still forgets it. */
+const SETTINGS_SLOW_MS = 2500, SETTINGS_KEPT_MS = 80000;
+let settingsSaves = 0;
 
 function settingsReply(event, doc, away, admin = false) {
     /* Through the edge, on the short gate policy — see GATE_CDN_CACHE in
@@ -612,11 +619,30 @@ async function allSpotlightsFor(event) {
     try { return await hasAccount(event); } catch (e) { return false; }
 }
 
+// Aged from when it was asked for, and not kept if a save here came between.
+async function readForMemo(open) {
+    const at = Date.now(), saves = settingsSaves;
+    const db = open || await getDb();
+    const doc = await db.collection("settings").findOne({ _id: "site" });
+    const read = { at, doc, away: await recentAway(db, doc) };
+    if (saves === settingsSaves && !(settingsMemo && settingsMemo.at > at)) settingsMemo = read;
+    return read;
+}
+
 exports.handler = async (event) => {
     const admin = event.httpMethod === "GET" ? await allSpotlightsFor(event) : false;
     if (event.httpMethod === "GET" && settingsMemo && Date.now() - settingsMemo.at < SETTINGS_MEMO_MS) {
         return settingsReply(event, settingsMemo.doc, settingsMemo.away, admin);
     }
+    const held = event.httpMethod === "GET" && settingsMemo && Date.now() - settingsMemo.at < SETTINGS_KEPT_MS ? settingsMemo : null;
+    if (held) {
+        let timer;
+        const slow = new Promise(resolve => { timer = setTimeout(() => resolve(held), SETTINGS_SLOW_MS); });
+        const kept = await Promise.race([readForMemo().catch(e => { console.error("settings: read failed; the last copy stands in", e); return held; }), slow]);
+        clearTimeout(timer);
+        return settingsReply(event, kept.doc, kept.away, admin);
+    }
+
     let db;
     try {
         db = await getDb();
@@ -629,16 +655,14 @@ exports.handler = async (event) => {
     const settings = db.collection("settings");
 
     if (event.httpMethod === "GET") {
-        let doc;
+        let read;
         try {
-            doc = await settings.findOne({ _id: "site" });
+            read = await readForMemo(db);
         } catch (e) {
             console.error("settings: read failed", e);
             return json(503, { error: "Settings couldn't be read just now." });
         }
-        const away = await recentAway(db, doc);
-        settingsMemo = { at: Date.now(), doc, away };
-        return settingsReply(event, doc, away, admin);
+        return settingsReply(event, read.doc, read.away, admin);
     }
 
     /* The write half inside one try, as the GET above already is. The save
@@ -655,7 +679,7 @@ exports.handler = async (event) => {
            (a free database read for the next ?fresh GET), and a GET
            answered during the save put the old document back for the memo's
            three seconds. */
-        if (res && res.statusCode === 200) settingsMemo = null;
+        if (res && res.statusCode === 200) { settingsMemo = null; settingsSaves++; }
         return res;
     } catch (e) {
         console.error("settings: write failed", e);

@@ -238,10 +238,12 @@ exports.handler = async (event) => {
                 const file = String(params.file || "");
                 const rec = await images.findOne({ file });
                 if (!rec) return json(404, { error: "That picture has gone already." });
-                if (isSafeKey(rec.key)) await imagesStore().delete(rec.key);
+                /* The small copy first, and its failure stops the rest (26 Dec 2026, the second scan): with the
+                   record gone nothing named it, and it stayed at its public address. Delete again finishes it. */
                 if (typeof rec.thumbKey === "string" && rec.thumbKey.startsWith("hosted/.small/") && isSafeKey(rec.thumbKey)) {
-                    await imagesStore().delete(rec.thumbKey).catch(e => console.error("hosted-images: small copy not deleted", e && e.message));
+                    await imagesStore().delete(rec.thumbKey);
                 }
+                if (isSafeKey(rec.key)) await imagesStore().delete(rec.key);
                 await images.deleteOne({ file });
                 return json(200, { deleted: file });
             }

@@ -559,6 +559,11 @@ async function handle(event) {
         // Somebody else saved it since the form opened — refused rather
         // than written over. See the same check in rooms.js.
         if (base !== null && previous && stamp(previous.updatedAt) !== base) {
+            // Unless it is this same save, landed already with its answer lost (_saved.js).
+            const { updatedAt: _new, slugAt: _address, spotlightAt: _spot, spotlightOrder: _place, ...sent } = update;
+            const mine = await require("./_saved").alreadySaved(previous.article && typeof previous.article.body === "string" && previous.article.body
+                ? { ...previous, article: cleanArticle(previous.article) } : previous, sent, { db, col: events, kind: "event" });
+            if (mine) return json(200, { ...mine, ...(previous.article ? { article: previous.article } : {}) });
             return json(409, { error: CONFLICT, conflict: true });
         }
 
@@ -685,7 +690,14 @@ async function handle(event) {
         }
         /* Nor with entries, draws or entry settings, which would be left with no
            event (26 Dec 2026, the bug scan): the same list convert.js goes by. */
-        const blockers = await blockersOf(db, "event", id);
+        let blockers;
+        try {
+            blockers = await blockersOf(db, "event", id);
+        } catch (e) {
+            // Not known is not none (26 Dec 2026, the second scan): it was deleted with its entries.
+            console.error(`events: could not check event:${id} for entries`, e);
+            return json(503, { error: "Couldn't check this event for entries just now, so nothing was deleted. Try again in a moment." });
+        }
         if (blockers.length) return json(409, { error: `This event has ${blockers.join(", ")}, so it can't be deleted. Hide it instead.`, blockers });
         const retired = await loadRetired(db, "event");
         await retireAddresses(db, "event", doomed, assignSlugs(all, "event", retired).get(id));
@@ -729,4 +741,4 @@ exports.handler = async (event) => {
 /* Failures reported to /warren's Errors tab (28 Sept 2026): see
    withErrorReporting in _errors.js. Last, so it wraps the handler as finally
    defined above; what the handler answers is unchanged. */
-exports.handler = require("./_errors").withErrorReporting("events", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("events", require("./_once").once("events", exports.handler));

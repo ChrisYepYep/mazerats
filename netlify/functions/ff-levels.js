@@ -287,11 +287,10 @@ async function writeLevel(db, id, set, { upsert = false, setOnInsert = null } = 
         if (!Number.isInteger(before.rev)) await recordVersion(versions, before, 0, stampOf(before));
         update = { $set: fields, $inc: { rev: 1 } };
     } else {
+        // Not caught, as in the POST below.
         let lastRev = -1;
-        try {
-            const last = await versions.find({ id }).sort({ rev: -1 }).limit(1).toArray();
-            if (last[0] && Number.isInteger(last[0].rev)) lastRev = last[0].rev;
-        } catch (e) { /* a fresh id, as far as anyone can tell */ }
+        const last = await versions.find({ id }).sort({ rev: -1 }).limit(1).toArray();
+        if (last[0] && Number.isInteger(last[0].rev)) lastRev = last[0].rev;
         update = { $set: { ...fields, rev: lastRev + 1 } };
         if (setOnInsert) update.$setOnInsert = setOnInsert;
     }
@@ -396,12 +395,12 @@ async function handle(event) {
            under the same name (the editor does exactly that when a save finds
            it gone) still has the old one's versions for a week, and starting
            at 0 would collide with those and leave the OLD level's numbers
-           answering for the new one. So it carries on after them. */
+           answering for the new one. So it carries on after them; and a read
+           of them that fails stops the save (26 Dec 2026, the second scan),
+           rather than being taken for "never used". */
         let lastRev = -1;
-        try {
-            const last = await versions.find({ id: level.id }).sort({ rev: -1 }).limit(1).toArray();
-            if (last[0] && Number.isInteger(last[0].rev)) lastRev = last[0].rev;
-        } catch (e) { /* a fresh id, as far as anyone can tell */ }
+        const last = await versions.find({ id: level.id }).sort({ rev: -1 }).limit(1).toArray();
+        if (last[0] && Number.isInteger(last[0].rev)) lastRev = last[0].rev;
         level.rev = lastRev + 1;
 
         await ensureUniqueIndex(levels, "id");

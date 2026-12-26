@@ -15,17 +15,28 @@ const check = (label, ok, got) => {
 };
 
 // ---- the database that isn't there ----
-const rows = { player_state: [], players: [{ id: "42", joinedAt: "2026-10-02T00:00:00Z", nick: "Tester", nickKey: "tester" }] };
-const hit = (row, q) => Object.entries(q || {}).every(([k, v]) => v && typeof v === "object" ? true : String(row[k]) === String(v));
+const rows = { player_state: [], players: [{ id: "42", joinedAt: "2026-10-02T00:00:00Z", nick: "Tester", nickKey: "tester" },
+    { id: "43", joinedAt: "2026-10-02T00:00:00Z", nick: "Friend", nickKey: "friend", profileIntroAt: "2026-10-05T00:00:00Z" }, { id: "45", joinedAt: "2026-10-02T00:00:00Z", nick: "New", nickKey: "new", profileIntroAt: "2026-10-05T00:00:00Z" }] };
+const at = (row, k) => k.split(".").reduce((o, b) => (o ? o[b] : undefined), row);
+const hit = (row, q) => Object.entries(q || {}).every(([k, v]) => Array.isArray(v) ? JSON.stringify(at(row, k)) === JSON.stringify(v) : v && typeof v === "object" ? true : String(row[k]) === String(v));
+let playersDown = false, scans = 0, beforeWrite = null;
 const chain = list => ({ sort() { return this; }, limit() { return this; }, project() { return this; }, skip() { return this; }, toArray: async () => list, async *[Symbol.asyncIterator]() { yield* list; } });
 const collection = name => new Proxy({
-    find: () => chain(name === "players" ? rows.players : []),
+    find: (q, o) => {
+        if (name !== "players") return chain([]);
+        // The ids alone are what profiles.js reads to know a link by; 45 joined since.
+        if (Object.keys((o && o.projection) || {}).join() !== "_id,id") return chain(rows.players);
+        scans++;
+        return playersDown ? { toArray: async () => { throw new Error("down"); } } : chain(rows.players.filter(p => p.id !== "45"));
+    },
     aggregate: () => chain([]),
     findOne: async q => (rows[name] || []).find(r => hit(r, q)) || null,
     countDocuments: async () => 0,
-    updateOne: async (q, u) => {
+    updateOne: async (q, u, o) => {
         if (name !== "player_state") return {};
+        if (beforeWrite) { beforeWrite(); beforeWrite = null; }
         let row = rows.player_state.find(r => hit(r, q));
+        if (!row && !(o && o.upsert)) return { matchedCount: 0 };
         if (!row) rows.player_state.push(row = {});
         for (const [k, v] of Object.entries(u.$set || {})) {
             const bits = k.split(".");
@@ -95,6 +106,55 @@ const rex = { pet: "dog", breed: 3, colour: "ff7b3a", name: "Rex" };
     check("one the filter doesn't like is never sent", JSON.parse(r.body).pets.length === 2, r.body);
     r = await data(req("PUT", { profile: { pets: [] } }));
     check("the last one can be removed", JSON.parse(r.body).profile.pets.length === 0, r.body);
+
+    // ---- a pet added on another device (26 Dec 2026) ----
+    const tom = { ...rex, name: "Tom", pet: "cat" }, bob = { ...rex, name: "Bob" };
+    const names = () => rows.player_state[0].profile.pets.map(p => p.name).join();
+    r = await data(req("PUT", { profile: { pets: [rex], petsWere: [] } }));
+    check("a save from the latest list is taken", r.statusCode === 200 && names() === "Rex", [r.statusCode, names()]);
+    check("petsWere itself is not stored", !("petsWere" in rows.player_state[0].profile));
+    await data(req("PUT", { profile: { pets: [rex, tom], petsWere: [rex] } }));
+    r = await data(req("PUT", { profile: { pets: [rex, bob], petsWere: [rex] } }));
+    check("one from an older list is refused, with the latest", r.statusCode === 409 && JSON.parse(r.body).pets.map(p => p.name).join() === "Rex,Tom", [r.statusCode, r.body]);
+    check("and nothing is wiped", names() === "Rex,Tom", names());
+    r = await data(req("PUT", { profile: { pets: [rex, tom], petsWere: [rex] } }));
+    check("the same save sent twice is taken twice", r.statusCode === 200 && names() === "Rex,Tom", [r.statusCode, names()]);
+    beforeWrite = () => { rows.player_state[0].profile.pets = [rex]; };
+    r = await data(req("PUT", { profile: { pets: [rex, tom, bob], petsWere: [rex, tom] } }));
+    check("a change landing between the read and the write is not wiped", r.statusCode === 409 && names() === "Rex", [r.statusCode, names()]);
+    r = await data(req("PUT", { profile: { pets: [rex, bob] } }));
+    check("a page from before this still saves", r.statusCode === 200 && names() === "Rex,Bob", [r.statusCode, names()]);
+    r = await data(req("PUT", { profile: { pets: [rex], petsWere: "x" } }));
+    check("a petsWere that is no list is refused", r.statusCode === 400, r.statusCode);
+
+    // ---- profile links when the players can't be read (26 Dec 2026) ----
+    const { publicIdOf } = require("../netlify/functions/_publicid");
+    const link = id => profiles({ ...req("GET", null, { p: publicIdOf(id) }), headers: {} });
+    const realNow = Date.now, quiet = console.error;
+    let ahead = 0;
+    Date.now = () => realNow() + ahead;
+    console.error = () => {};
+    playersDown = true;
+    r = await link("43");
+    check("players unreadable: the link says so", r.statusCode === 500, r.statusCode);
+    const reads = scans;
+    r = await link("43");
+    check("and goes on saying so, never 'no such profile'", r.statusCode === 503, r.statusCode);
+    check("without another read of every player", scans === reads, scans - reads);
+    playersDown = false;
+    ahead += 6000;
+    const [a, b] = await Promise.all([link("43"), link("43")]);
+    check("back a few seconds later, for two at once", a.statusCode === 200 && b.statusCode === 200, [a.statusCode, b.statusCode]);
+    check("on one read", scans === reads + 1, scans - reads);
+    r = await link("44");
+    check("nobody's id is still a 404", r.statusCode === 404, r.statusCode);
+    const cookie2 = P.COOKIE + "=" + jwt.sign({ sub: "45", name: "New" }, process.env.SESSION_SECRET, { expiresIn: 3600, audience: P.AUDIENCE });
+    check("a new player's link is not known at first", (await link("45")).statusCode === 404);
+    await profiles({ ...req("GET", null, { me: "1" }), headers: { cookie: cookie2 } });
+    r = await link("45");
+    check("a new player's link works once they've seen their profile", r.statusCode === 200, r.statusCode);
+    Date.now = realNow;
+    console.error = quiet;
 
     console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
     process.exit(failures ? 1 : 0);

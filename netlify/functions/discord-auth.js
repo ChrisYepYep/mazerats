@@ -295,9 +295,10 @@ function banView(ban, player) {
    and every `me` keep on the players row `netHash`, a keyed one-way code of
    the network the player is on — never the address — and `netHashAt`, when
    it was last seen, so the Warren can ban a signed-in troll's network. On
-   `me` it is written only when it has changed or is a day old, not on every
-   page load. Never allowed to fail the answer. */
-const NET_HASH_REFRESH_MS = 24 * 60 * 60 * 1000;
+   `me` it is written only when it has changed or is a week old, not on every
+   page load (a day until 26 Dec 2026: on an event night that was a write for
+   every player's first page, and only the code itself is ever read). Never allowed to fail the answer. */
+const NET_HASH_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 // How long `me` waits for that write — see meReply.
 const NET_HASH_WAIT_MS = 1000;
 // And for an OriginsBot lookup and what it writes — see meReply.

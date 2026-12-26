@@ -768,15 +768,19 @@ async function handle(event) {
            moved — a slightly wrong list on a changelog line, which is the
            least important thing in this function and not worth a transaction.
 
-           NOTHING HERE CAN FAIL THE SAVE. describe swallows its own errors
-           and returns null, this reads the previous document defensively, and
-           the field is only set when there is genuinely a list to set. A maze
-           that saves without its changelog line is fine; a maze that does not
-           save is not. */
+           DESCRIBE CAN'T FAIL THE SAVE: it swallows its own errors and
+           returns null, and the field is only set when there is genuinely a
+           list to set. The read itself can (26 Dec 2026, the second scan):
+           everything below goes by it, and without it the save went on and
+           lost a changed address without a word. A missing record is still
+           reported by the update below. */
         let previous = null;
         try {
             previous = await rooms.findOne({ id: body.id });
-        } catch (e) { /* the update below reports a missing record on its own */ }
+        } catch (e) {
+            console.error(`rooms: could not read maze:${body.id} before saving`, e);
+            return json(503, { error: "The maze couldn't be saved just now. Try again in a moment." });
+        }
 
         /* SOMEBODY ELSE SAVED IT FIRST. Two admins with the same maze open
            used to be last-save-wins: the second Save wrote the whole record
@@ -790,6 +794,12 @@ async function handle(event) {
            overwriting one by not sending furni it did not change. */
         if (isConverting(previous)) return json(409, { error: CONVERTING_NOW, conflict: true });
         if (base !== null && previous && stamp(previous.updatedAt) !== base) {
+            // Unless it is this same save, landed already with its answer lost (_saved.js). Furni goes by its own version.
+            const { updatedAt: _new, slugAt: _address, ...sent } = update;
+            if (sent.collab === false && previous.collab == null && previous.status !== "collab") delete sent.collab;
+            const mine = furniPatch ? null : await require("./_saved").alreadySaved(previous.article && typeof previous.article.body === "string" && previous.article.body
+                ? { ...previous, article: cleanArticle(previous.article) } : previous, sent, { db, col: rooms, kind: "maze" });
+            if (mine) return json(200, { ...mine, ...(previous.article ? { article: previous.article } : {}) });
             return json(409, { error: CONFLICT, conflict: true });
         }
 
@@ -900,4 +910,4 @@ exports.handler = async (event) => {
 /* Failures reported to /warren's Errors tab (28 Sept 2026): see
    withErrorReporting in _errors.js. Last, so it wraps the handler as finally
    defined above; what the handler answers is unchanged. */
-exports.handler = require("./_errors").withErrorReporting("rooms", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("rooms", require("./_once").once("rooms", exports.handler));

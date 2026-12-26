@@ -65,9 +65,11 @@ const MAP_ID = "map";
    a script sending its guesses in parallel was answered by many instances at
    once, each with a fresh twelve: about seven hundred a minute rather than
    twelve. Misses are now also counted in rate_limits (the site limiter's
-   collection, whose TTL index on `at` clears them), one round trip per wrong
-   guess and nothing for a right one. The memory count stays as the first
-   check, so a caught flood costs no database at all. */
+   collection, whose TTL index on `at` clears them), and the count is read
+   beside the secrets for every guess (26 Dec 2026, the second scan): only
+   wrong ones asked it, so past the limit a right code was still answered by
+   any copy that hadn't seen the misses itself. The memory count stays as the
+   first check, so a caught flood costs no database at all. */
 const UNLOCK_WINDOW_MS = 60 * 1000;
 const UNLOCK_MAX = 12;
 const unlockHits = new Map();               // address -> timestamps
@@ -929,10 +931,15 @@ async function route(event, wizard, db) {
            Every enabled secret is matched here by opens() rather than by an
            exact $in: "ends with" is not something an index can answer, and
            there are a handful of secrets, not thousands. */
-        const records = await wizard.find(
-            { kind: { $in: ["reveal", "room", "path"] } },
-            { projection: { _id: 0 } }
-        ).toArray();
+        const [records, spent] = await Promise.all([
+            wizard.find(
+                { kind: { $in: ["reveal", "room", "path"] } },
+                { projection: { _id: 0 } }
+            ).toArray(),
+            address ? sharedMisses(db, address, 0) : 0
+        ]);
+        // Out of allowance on another copy: the same refusal as above, right code or wrong. Null: not known, so memory alone.
+        if (spent >= UNLOCK_MAX) return tooMany();
         const allEnabled = records.filter(r => r.kind === "reveal" && r.enabled !== false);
         const enabledReveals = allEnabled.filter(r => typeof r.code === "string");
         const reveals = enabledReveals.filter(r => codes.some(buffer => opens(buffer, r.code)));
@@ -1386,7 +1393,7 @@ async function route(event, wizard, db) {
 /* Failures reported to /warren's Errors tab (28 Sept 2026): see
    withErrorReporting in _errors.js. Last, so it wraps the handler as finally
    defined above; what the handler answers is unchanged. */
-exports.handler = require("./_errors").withErrorReporting("wizard", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("wizard", require("./_once").once("wizard", exports.handler, ["owner", "admin", "wizard"]));
 
 // For tools/test-wizard-secrets.js, which checks the page's records against it.
 exports.publicRecordId = publicRecordId;

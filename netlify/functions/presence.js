@@ -28,7 +28,7 @@
 
      POST { id }                          countdown: still here (only while in Maintenance)
      POST { id, leaving: true }           countdown: moved to the landing page, or closed
-     POST { id, live: true, hidden? }     live count: still here (hidden: in the background)
+     POST { id, live: true, hidden?, first? }  live count: still here (hidden: in the background; first: not said before)
      POST { id, live: true, leaving: true }  live count: closed
      GET  (Warren session)                { count, kickAt, landingState, now, users, usersCapped }
 
@@ -110,9 +110,12 @@ function sameOrigin(event, required) {
     }
 }
 
+/* Not in an instance's first minute (26 Dec 2026, the opening rush): a crowd
+   starts many at once, and the index, which only clears old rows, is there. */
+const BORN = Date.now();
 let liveIndexed = false;
 async function ensureLiveTtl(col) {
-    if (liveIndexed) return;
+    if (liveIndexed || Date.now() - BORN < 60000) return;
     liveIndexed = true;
     await col.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }).catch(e => { liveIndexed = false; console.error("presence: live TTL index not made", e); });
 }
@@ -173,8 +176,10 @@ async function livePing(db, event, body) {
     await ensureLiveTtl(live);
     const fresh = body.hidden === true ? LIVE_HIDDEN_FRESH_MS : LIVE_FRESH_MS;
     const set = { $set: { at: new Date(now), expires: new Date(now + fresh + LIVE_MARGIN_MS) } };
-    // A tab already counted carries on, one write; only a new one is held to the caps.
-    if (matched(await live.updateOne({ _id: body.id }, set))) return json(200, { ok: true });
+    /* A tab already counted carries on, one write; only a new one is held to
+       the caps. One that says it is new isn't looked for first (26 Dec 2026,
+       the opening rush): it goes straight to the caps, so saying so wins nothing. */
+    if (body.first !== true && matched(await live.updateOne({ _id: body.id }, set))) return json(200, { ok: true });
     if (!(await roomForNew(live, event))) return json(200, { ok: false });
     await live.updateOne({ _id: body.id }, set, { upsert: true });
     return json(200, { ok: true });

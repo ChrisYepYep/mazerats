@@ -79,7 +79,7 @@
 const { getDb, ensureUniqueIndex } = require("./_db");
 const { publicName } = require("./_player");
 // The account or the Guest Rat playing (25 Nov 2026; _guest.js).
-const { dailyPlayerFrom, liveDailyPlayerFrom } = require("./_guest");
+const { dailyPlayerFrom, liveDailyPlayerFrom, isGuestId } = require("./_guest");
 const { today, dayIsOpen, dayClosesAt, rangeBounds } = require("./_daily");
 const { SECURITY_HEADERS } = require("./_headers");
 const { cachedJson, BOARD_CDN_CACHE } = require("./_cache");
@@ -215,12 +215,35 @@ function nonCanonical(event, params, ignored = []) {
    ids puts the rule before the cut; withoutBanned still runs after, for
    the bans and as the last word. Remembered for a minute per instance;
    a players read that fails filters nothing here and leaves it to
-   withoutBanned, which fails closed. Shared with guess-scores.js. */
+   withoutBanned, which fails closed. Shared with guess-scores.js.
+
+   A NICKNAME CHOSEN SINCE THE LIST WAS READ (26 Dec 2026, the bug scan).
+   Somebody who chose one and finished a day within the minute was shown a
+   board without them. `mine` is the player whose own read this is, straight
+   after their day was filed (freshFor): if the list lacks them, their one
+   row is read and they are added. Only on that read, and once a minute per
+   player at most, so an ordinary board request costs nothing more. */
 const NICKED_TTL_MS = 60 * 1000;
 let nickedMemo = null;
 let nickedAt = 0;
-async function nickedOnly(db) {
-    if (nickedMemo && Date.now() - nickedAt < NICKED_TTL_MS) return nickedMemo;
+const nickLooked = new Map();      // player id -> when their row was last looked up
+async function addNicked(db, id) {
+    const now = Date.now();
+    for (const [k, at] of nickLooked) if (now - at >= NICKED_TTL_MS) nickLooked.delete(k);
+    if (isGuestId(id) || nickedMemo.playerId.$in.includes(id) || nickLooked.has(id)) return;
+    nickLooked.set(id, now);
+    try {
+        const row = await db.collection("players").findOne({ id }, { projection: { _id: 0, nick: 1 } });
+        if (row && typeof row.nick === "string" && row.nick) nickedMemo = { playerId: { $in: [...nickedMemo.playerId.$in, id] } };
+    } catch (e) {
+        console.error("daily-scores: could not look up a new nickname; the board goes out without it", e);
+    }
+}
+async function nickedOnly(db, mine) {
+    if (nickedMemo && Date.now() - nickedAt < NICKED_TTL_MS) {
+        if (mine) await addNicked(db, String(mine));
+        return nickedMemo;
+    }
     try {
         const ids = await db.collection("players").distinct("id", { nick: { $type: "string", $ne: "" } });
         // And the Guest Rats, who have no account to be nicknamed (25 Nov 2026).
@@ -715,7 +738,7 @@ exports.handler = async (event) => {
             // Every span from launch day on, and every row from the launch
             // instant on — see launchCut. A day before it has no board at all.
             launch = await launchCut(db);
-            const only = await nickedOnly(db);
+            const only = await nickedOnly(db, fresh && dailyPlayerFrom(event).id);
             const before = Boolean(launch) && day < launch.day;
             [todayRows, weekRows, monthRows, allRows] = await Promise.all([
                 before ? [] : dayBoard(col, { game, day, ...afterLaunch(launch), ...only }),

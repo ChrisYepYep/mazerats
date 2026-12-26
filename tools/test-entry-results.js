@@ -71,6 +71,12 @@ function coll(name) {
                     else if (op === "$skip") r = r.slice(v);
                     else if (op === "$limit") r = r.slice(0, v);
                     else if (op === "$project") r.forEach(d => Object.keys(v).forEach(k => { const p = k.split("."), last = p.pop(), o = p.reduce((y, q) => (y == null ? y : y[q]), d); if (o) delete o[last]; }));
+                    else if (op === "$group") {
+                        const of = (d, e) => (typeof e === "string" ? get(d, e.slice(1)) : e && e.$cond ? (of(d, e.$cond[0].$eq[0]) === e.$cond[0].$eq[1] ? e.$cond[1] : e.$cond[2]) : e);
+                        const by = new Map();
+                        r.forEach(d => { const id = typeof v._id === "string" ? of(d, v._id) : Object.fromEntries(Object.entries(v._id).map(([k, e]) => [k, of(d, e)])); const key = JSON.stringify(id); if (!by.has(key)) by.set(key, { _id: id, rows: [] }); by.get(key).rows.push(d); });
+                        r = [...by.values()].map(({ _id, rows }) => { const o = { _id }; for (const [k, e] of Object.entries(v)) if (k !== "_id") { const [how, x] = Object.entries(e)[0], all = rows.map(d => of(d, x)).filter(y => y !== null && y !== undefined); o[k] = how === "$sum" ? all.reduce((a, b) => a + (Number(b) || 0), 0) : all.reduce((a, b) => (a === null || b > a ? b : a), null); } return o; });
+                    }
                     else throw new Error("the stand-in has no " + op);
                 }
                 return r;
@@ -92,9 +98,9 @@ function coll(name) {
 const db = { collection: coll };
 const fakes = {
     "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {}, ensureIndex: async () => {} },
-    "./_auth": {
+    "./_auth": { hasLiveSession: async () => true,
         hasAccount: async e => e.headers["x-admin-token"] === "admin", canWrite: async e => e.headers["x-admin-token"] === "admin",
-        refuseWrite: async () => ({ statusCode: 403, headers: {}, body: "{}" }), roleOf: async () => "owner", WRITE_SCOPES: { owner: ["site"] },
+        refuseWrite: async () => ({ statusCode: 403, headers: {}, body: "{}" }), roleOf: async () => fakes.role || "owner", WRITE_SCOPES: { owner: ["site"] },
         usernameFromToken: () => "tester", isAuthorized: e => e.headers["x-admin-token"] === "admin",
         UNAUTHORIZED: { statusCode: 401, headers: {}, body: "{}" }, AUTH_UNAVAILABLE: { statusCode: 503, headers: {}, body: "{}" }, isAuthUnavailable: () => false
     },
@@ -475,6 +481,177 @@ const row = id => store.event_entries.find(x => x.id === id);
         assert.strictEqual(r.status, 409); assert.strictEqual(r.body.stale, true);
         assert.strictEqual(store.event_entry_draws.find(x => x.id === "spin-left-0007").status, "drawn");
         console.log("what the page saw, winners left out: ok");
+    }
+    /* A winner rejected loses the win on every entry of theirs (26 Dec 2026, the owner's). */
+    {
+        const put = (id, body) => call("PUT", { id }, body);
+        const results = async () => (await call("GET", { action: "results", event: "evW" })).body;
+        const onWheel = async () => (await call("GET", { names: "1", event: "evW" })).body.entrants.map(x => x.name).sort();
+        const says = id => entries.standingFor(db, row(id));
+        const st = (...ids) => ids.map(id => row(id).status);
+        const spin = (id, slices, extra) => call("PUT", { action: "spin", id }, { eventId: "evW", slices: slices.map(([name, ...ids]) => ({ name, entryIds: ids })), ...extra });
+        const save = id => call("PUT", { action: "winner", draw: id }, { eventId: "evW" });
+        add("w1", "evW", "Kit", "reviewed"); add("w2", "evW", "Kitt", "reviewed"); add("w3", "evW", "Lou", "reviewed"); add("w4", "evW", "Moe", "reviewed");
+        row("w1").from = { id: "p1" }; row("w2").from = { id: "p1" };       // a correction under another spelling
+        await call("PUT", { action: "results", event: "evW" }, { places: 3, wheelWinners: 1, wheelLabel: "ec top 20" });
+        assert.strictEqual((await spin("spin-lost-0001", [["Kitt", "w1", "w2"]])).status, 201);
+        assert.strictEqual((await save("spin-lost-0001")).status, 200);
+        assert.deepStrictEqual(st("w1", "w2"), ["winner", "winner"]);
+        assert.strictEqual((await spin("spin-lost-0002", [["Lou", "w3"]])).status, 409, "all picked");
+
+        r = await put("w1", { status: "rejected", reason: "Copied", expect: { status: "winner" } });
+        assert.strictEqual(r.status, 200);
+        assert.deepStrictEqual(st("w1", "w2"), ["rejected", "reviewed"], "the other stays approved, no win");
+        assert.deepStrictEqual([await says("w1"), await says("w2")], ["REJECTED", "ENTRY APPROVED"]);
+        assert.strictEqual((await results()).wheelSaved, 0);
+        assert.deepStrictEqual(await onWheel(), ["Lou", "Moe"], "not their own replacement");
+        r = await spin("spin-lost-0003", [["Kitt", "w2"], ["Lou", "w3"]]); assert.strictEqual(r.body.stale, true, "a wheel filled before");
+        r = await spin("spin-lost-0004", [["Kit"], ["Lou", "w3"]]); assert.strictEqual(r.body.stale, true, "typed in");
+        // the comment changed, and back to New and rejected again: still out
+        await put("w1", { reason: "Copied it" }); await put("w1", { status: "new" }); await put("w1", { status: "rejected" });
+        assert.deepStrictEqual(await onWheel(), ["Lou", "Moe"]);
+
+        // made a winner again: as it was
+        await put("w1", { status: "winner" });
+        assert.deepStrictEqual(st("w1", "w2"), ["winner", "winner"]); assert.strictEqual(row("w1").lostWin, undefined);
+        assert.strictEqual((await results()).wheelSaved, 1);
+        // approved instead: no win, and back on the wheel
+        await put("w1", { status: "rejected" }); await put("w1", { status: "reviewed" });
+        assert.deepStrictEqual(st("w1", "w2"), ["reviewed", "reviewed"]); assert.deepStrictEqual(await onWheel(), ["Kitt", "Lou", "Moe"]);
+
+        // the win taken back by Approve or Back to New: off both, still on the wheel, and Winner again restores it
+        for (const how of ["reviewed", "new"]) {
+            await put("w1", { status: "winner" }); await put("w2", { status: "winner" });
+            await put("w1", { status: how, expect: { status: "winner" } });
+            assert.deepStrictEqual(st("w1", "w2"), [how, "reviewed"], "taken back: " + how);
+            assert.strictEqual((await results()).wheelSaved, 0); assert.strictEqual(await says("w2"), "ENTRY APPROVED");
+            assert.strictEqual((await onWheel()).length, 3, "still on the wheel");
+            await put("w1", { status: "winner" }); assert.deepStrictEqual(st("w1", "w2"), ["winner", "winner"], "restored");
+            // taken back, then rejected: not a winner rejected, so still on the wheel by the other
+            await put("w1", { status: how }); await put("w1", { status: "rejected" });
+            assert.ok((await onWheel()).includes("Kitt"));
+            await put("w1", { status: "reviewed" });
+        }
+        // deleted: off the other; an entry that isn't a winning one leaves the win
+        for (const [first, left] of [["winner", "reviewed"], ["reviewed", "winner"]]) {
+            const kept = structuredClone(row("w1"));
+            await put("w2", { status: "winner" }); row("w1").status = first;
+            assert.strictEqual((await call("DELETE", { id: "w1" })).status, 200);
+            assert.strictEqual(row("w2").status, left, "deleted while " + first);
+            await put("w2", { status: "reviewed" }); add("w1", "evW", "Kit", "reviewed"); Object.assign(row("w1"), kept);
+        }
+
+        // an entry that isn't a winning one leaves the win
+        await put("w2", { status: "winner" });
+        await put("w1", { status: "rejected" });
+        assert.deepStrictEqual(st("w1", "w2"), ["rejected", "winner"]); assert.strictEqual((await results()).wheelSaved, 1);
+        await put("w1", { status: "winner" });
+
+        // a place is only the rejected entry's to lose
+        row("w2").place = 2;
+        await put("w1", { status: "rejected" }); assert.deepStrictEqual([row("w2").status, row("w2").place], ["reviewed", 2]);
+        assert.strictEqual(await says("w2"), "2ND PLACE");
+        await put("w1", { status: "winner" }); await put("w2", { status: "rejected" });
+        assert.deepStrictEqual([row("w1").status, row("w2").place], ["reviewed", undefined]);
+        await put("w2", { status: "winner" });
+
+        // two staff, each rejecting one of the two at the same moment
+        const both = await Promise.all(["w1", "w2"].map(id => put(id, { status: "rejected", expect: { status: "winner" } })));
+        assert.ok(both.every(x => x.status === 200 || x.body.conflict === true), JSON.stringify(both.map(x => x.body)));
+        assert.ok(!st("w1", "w2").includes("winner")); assert.strictEqual((await results()).wheelSaved, 0);
+        assert.deepStrictEqual(await onWheel(), ["Lou", "Moe"]);
+
+        // rejected on one device as the wheel saves them on another
+        await put("w1", { status: "reviewed" }); await put("w2", { status: "reviewed" });
+        await spin("spin-lost-0005", [["Kitt", "w1", "w2"]]); await save("spin-lost-0005");
+        await Promise.all([put("w1", { status: "rejected" }), save("spin-lost-0005")]);
+        assert.ok(!st("w1", "w2").includes("winner"), st("w1", "w2").join()); assert.strictEqual((await results()).wheelSaved, 0);
+
+        // the replacement
+        assert.strictEqual((await spin("spin-lost-0006", [["Lou", "w3"], ["Moe", "w4"]], { leaveOutWinners: true, putBack: [] })).status, 201);
+        assert.strictEqual((await save("spin-lost-0006")).status, 200); assert.strictEqual((await results()).wheelSaved, 1);
+        console.log("a winner rejected: ok");
+
+        // "Not in the room" since the wheel was filled, on another device
+        add("n1", "evN", "Nan", "reviewed"); add("n2", "evN", "Oz", "reviewed");
+        const spinN = (id, extra) => call("PUT", { action: "spin", id }, { eventId: "evN", slices: [{ name: "Nan", entryIds: ["n1"] }], ...extra });
+        await spinN("spin-away-0001"); await call("PUT", { action: "void-draw", id: "spin-away-0001" }, { reason: "absent" });
+        r = await spinN("spin-away-0002", { putBack: [] }); assert.strictEqual(r.status, 409); assert.strictEqual(r.body.stale, true);
+        assert.strictEqual((await spinN("spin-away-0003", { putBack: ["spin-away-0001"] })).status, 201, "ticked back on");
+        console.log("not in the room, another device: ok");
+    }
+    /* An open Warren keeps up by itself (26 Dec 2026, the owner's). */
+    {
+        store.event_entries.length = 0;
+        const pulse = async () => (await call("GET", { action: "pulse" })).body;
+        const list = async qs => (await call("GET", { event: "evL", ...qs })).body;
+        const put = (id, body) => call("PUT", { id }, body);
+        add("l1", "evL", "Una", "new"); add("l2", "evL", "Vic", "new");
+        let a = await pulse(), b = await pulse();
+        assert.strictEqual(a.sig, b.sig, "nothing has changed");
+        assert.deepStrictEqual(a.groups, [{ event: "evL", status: "new", n: 2 }]);
+        const step = async (what, judged, work) => {
+            a = await pulse(); await work(); b = await pulse();
+            assert.notStrictEqual(a.sig, b.sig, what); assert.strictEqual(a.judged !== b.judged, judged, what + ": judged");
+        };
+        await step("an arrival", false, () => add("l3", "evL", "Wyn", "new"));
+        await step("an arrival under another event", false, () => add("o1", "evO", "Xan", "new"));
+        await step("approved", true, () => put("l1", { status: "reviewed" }));
+        await step("a note", true, () => put("l2", { note: "Look again" }));
+        await call("PUT", { action: "results", event: "evL" }, { places: 3 });
+        await step("a place", true, () => put("l1", { place: 2 }));
+        await step("the place taken off", true, () => put("l1", { place: 0 }));
+        await step("back to new", true, () => put("l1", { status: "new" }));
+        await step("deleted", false, () => call("DELETE", { id: "l3" }));
+
+        // the list brings the tallies, the results and the picked entry with it
+        r = await list({ status: "new", results: "1", keep: "l1" });
+        assert.strictEqual(r.pulse.sig, (await pulse()).sig); assert.strictEqual(r.results.places, 3); assert.ok(!("kept" in r), "it is in the list");
+        assert.deepStrictEqual([r.total, r.newTotal, r.counts.new], [2, 3, 2]);
+        await put("l1", { status: "reviewed" });
+        r = await list({ status: "new", keep: "l1" }); assert.strictEqual(r.kept.status, "reviewed"); assert.ok(r.kept.sentAt); assert.ok(!("results" in r));
+        assert.strictEqual((await list({ status: "new", keep: "gone" })).kept, null, "deleted");
+        r = await list({ status: "all", find: "vic" }); assert.deepStrictEqual([r.total, r.counts.new, r.counts.reviewed, r.newTotal], [1, 1, 0, 2]);
+        console.log("live: ok");
+    }
+    /* Perhaps the same person: said to whoever judges, and nothing goes by it. */
+    {
+        store.event_entries.length = 0;
+        const mk = (id, name, from, net, eventId = "evT") => { add(id, eventId, name, "new"); Object.assign(row(id), { nameKey: name.toLowerCase(), from: from ? { id: from, nick: from } : null, net }); };
+        mk("t1", "Ada", "acc1", "net-secret-1"); mk("t2", "ada", "acc2", "net-secret-2");                  // one name, two accounts
+        mk("t3", "Bo", null, "net-secret-3"); mk("t4", "Cy", null, "net-secret-3"); mk("t5", "Di", "acc5", "net-secret-3"); // one connection
+        mk("t6", "Eli", null, "net-secret-6"); mk("t7", "Eli", null, "net-secret-6");                      // an entry and its correction
+        mk("t8", "Fox", "acc8", "net-secret-8"); mk("t9", "Foxy", "acc8", "net-secret-8");                 // the same, by the account
+        mk("tA", "Ada", "acc9", "net-secret-3", "evU");                                                     // another event
+        mk("tB", "Gus", null, null); mk("tC", "Hal", null, null);                                           // the connection forgotten
+        const read = async qs => { const out = await call("GET", { status: "all", event: "evT", ...qs }); return { raw: JSON.stringify(out.body), of: id => { const x = out.body.entries.find(e => e.id === id); return x && x.twins; } }; };
+        let t = await read();
+        assert.deepStrictEqual(t.of("t1"), { name: 1, names: ["ada"] }); assert.deepStrictEqual(t.of("t2"), { name: 1, names: ["Ada"] });
+        assert.deepStrictEqual(t.of("t3"), { net: 2, nets: ["Cy", "Di"] }); assert.strictEqual(t.of("t5").net, 2);
+        ["t6", "t7", "t8", "t9", "tB", "tC"].forEach(id => assert.strictEqual(t.of(id), undefined, id));
+        assert.ok(!t.raw.includes("net-secret"), "the network is never sent");
+        fakes.role = "viewer";
+        t = await read(); fakes.role = "";
+        assert.deepStrictEqual(t.of("t1"), { name: 1, names: ["ada"] }); assert.strictEqual(t.of("t3"), undefined, "the connection is the site roles'"); assert.strictEqual(t.of("t9"), undefined);
+        assert.ok(!t.raw.includes("net-secret") && !t.raw.includes('"id":"acc'), "nor the account's id, to a view-only account");
+        console.log("perhaps the same person: ok");
+    }
+    /* A disqualified winner: said in the draw log, and not for an article. */
+    {
+        store.event_entries.length = 0;
+        const { bindWheels } = require(path.join(FN, "_article-embeds.js"));
+        add("q1", "evQ", "Ike", "reviewed"); add("q2", "evQ", "Jo", "reviewed");
+        await call("PUT", { action: "spin", id: "spin-disq-0001" }, { eventId: "evQ", slices: [{ name: "Ike", entryIds: ["q1"] }] });
+        await call("PUT", { action: "winner", draw: "spin-disq-0001" }, { eventId: "evQ" });
+        const log = async () => (await call("GET", { action: "draws", event: "evQ" })).body.draws.map(d => d.disqualified === true);
+        const block = { type: "wheel", attrs: { ref: "w", draw: "spin-disq-0001" } }, bind = before => bindWheels(db, [block], {}, before);
+        assert.deepStrictEqual(await log(), [false]); assert.ok(!(await bind()).error);
+        await call("PUT", { id: "q1" }, { status: "rejected" });
+        assert.deepStrictEqual(await log(), [true]); assert.match((await bind()).error, /disqualified/);
+        assert.ok(!(await bind({ body: "{{wheel ref=w draw=spin-disq-0001}}", embedData: {} })).error, "an article that has it can still be put right");
+        await call("PUT", { id: "q1" }, { status: "winner" });
+        assert.deepStrictEqual(await log(), [false]);
+        console.log("a disqualified winner in the log: ok");
     }
     console.log("ALL GOOD");
 })().catch(e => { console.error(e); process.exit(1); });

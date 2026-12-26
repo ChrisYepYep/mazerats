@@ -215,6 +215,11 @@ function cleanProfile(p) {
         const c = cleanPets(p.pets);
         if (c.error) return { error: c.error };
         out.pets = c.pets;
+        // The list the page had when it made this one: see PETS CHANGED ELSEWHERE.
+        if (p.petsWere !== undefined) {
+            if (!Array.isArray(p.petsWere)) return null;
+            out.petsWere = petsOf({ pets: p.petsWere });
+        }
     }
     return Object.keys(out).length ? out : null;
 }
@@ -332,7 +337,7 @@ function guessDayOpen(day) {
    Guess the Maze's as `oddStats`. `collection` and `match` say which rows;
    a row's own `rounds` is how many rounds it had (five for a row from
    before the field). */
-async function statsFor(db, playerId, collection = SCORES, match = {}) {
+async function statsFor(db, playerId, cut, collection = SCORES, match = {}) {
     /* From launch day on, as the boards and the Profile count (see launchDay
        in daily-scores.js). Without it a player who tested before launch saw
        their test days in this panel while the Profile said they had played
@@ -340,7 +345,7 @@ async function statsFor(db, playerId, collection = SCORES, match = {}) {
     /* And from the launch INSTANT, not just its day: the site opens at
        08:00 UTC, and a day cut alone counted anything played on 3 Oct
        before the doors opened — the owner's own early checks included. */
-    const launch = await launchCut(db);
+    const launch = await cut;
     const query = launch ? { ...match, playerId, day: { $gte: launch.day }, ...afterLaunch(launch) } : { ...match, playerId };
     const rows = await db.collection(collection)
         .find(query, { projection: { _id: 0, day: 1, points: 1, solved: 1, rounds: 1 } })
@@ -427,7 +432,12 @@ function daysBefore(iso, n) {
 }
 
 // Odd One Out's figures — see ODD ONE OUT TOO above.
-const oddStatsFor = (db, playerId) => statsFor(db, playerId, ODD_SCORES, { game: "odd" });
+const oddStatsFor = (db, playerId, cut) => statsFor(db, playerId, cut, ODD_SCORES, { game: "odd" });
+// Both, over one read of the launch date (26 Dec 2026, the opening rush; it was read once for each).
+function bothStats(db, playerId) {
+    const cut = launchCut(db);
+    return Promise.all([statsFor(db, playerId, cut), oddStatsFor(db, playerId, cut)]);
+}
 
 exports.handler = async (event) => {
     const player = playerFrom(event);
@@ -449,12 +459,14 @@ exports.handler = async (event) => {
     }
     const col = db.collection(COLLECTION);
     /* Only a write can make a second document, so only a write is refused
-       when the unique index cannot be confirmed; a GET reads on regardless. */
-    try {
-        await ensureIndexes(col);
-    } catch (e) {
-        console.error("player-data: unique index unavailable", e);
-        if (event.httpMethod !== "GET") return json(503, { error: "Couldn't save your progress just now" });
+       when the unique index cannot be confirmed; a GET doesn't ask for it. */
+    if (event.httpMethod !== "GET") {
+        try {
+            await ensureIndexes(col);
+        } catch (e) {
+            console.error("player-data: unique index unavailable", e);
+            return json(503, { error: "Couldn't save your progress just now" });
+        }
     }
 
     /* A banned player's progress is not written (29 Sept 2026; see _bans.js):
@@ -485,10 +497,11 @@ exports.handler = async (event) => {
             console.error("player-data: could not check the session; reading on", e);
         }
         try {
-            const [doc, stats, oddStats] = await Promise.all([
+            // ?stats=0: without the games' figures (Account.fetchState), three reads fewer.
+            const plain = (event.queryStringParameters || {}).stats === "0";
+            const [doc, both] = await Promise.all([
                 col.findOne({ playerId: player.id }, { projection: { _id: 0, walked: 1, saved: 1, guess: 1, profile: 1, gta: 1, style: 1 } }),
-                statsFor(db, player.id),
-                oddStatsFor(db, player.id)
+                plain ? null : bothStats(db, player.id)
             ]);
             return json(200, {
                 walked: (doc && doc.walked) || [],
@@ -497,8 +510,7 @@ exports.handler = async (event) => {
                 profile: profileOf(doc),
                 gta: gtaOf(doc),
                 style: styleOf(doc),
-                stats,
-                oddStats
+                ...(both ? { stats: both[0], oddStats: both[1] } : {})
             });
         } catch (e) {
             console.error("player-data: read failed", e);
@@ -600,6 +612,9 @@ exports.handler = async (event) => {
                devices ticking different mazes at the same time both keep
                their ticks, and re-sending the same list changes nothing. */
             const update = { $set: set };
+            // The pets this save read as stored: see PETS CHANGED ELSEWHERE below.
+            let petsHeld = null;
+            const petsMoved = doc => json(409, { error: "Your pets were changed in another tab or on another device, so this wasn't saved.", pets: petsOf(doc && doc.profile) });
             const add = {};
             /* $slice caps the array ITSELF, not just this request.
 
@@ -641,6 +656,22 @@ exports.handler = async (event) => {
                 if ("badge" in profile) set["profile.badge"] = profile.badge;
                 if ("hidden" in profile) set["profile.hidden"] = profile.hidden;
                 if ("pets" in profile) set["profile.pets"] = profile.pets;
+                /* PETS CHANGED ELSEWHERE (26 Dec 2026, the bug scan). A save
+                   sends the whole list, so one from a page opened before a
+                   pet was added on another device wiped that pet without a
+                   word. The page now says which list it started from, and a
+                   save made on an old one is refused with the list as it is
+                   now. One already stored as sent (a save whose answer was
+                   lost, pressed again) is let through. The write itself
+                   names the list it read, so two saves at once can't both
+                   land. A page from before this sends no petsWere and saves
+                   as it did. */
+                if (profile.petsWere) {
+                    const now = JSON.stringify(petsOf(current.profile));
+                    if (now !== JSON.stringify(profile.petsWere) && now !== JSON.stringify(profile.pets)) return petsMoved(current);
+                    const held = current.profile && current.profile.pets;
+                    if (Array.isArray(held)) petsHeld = held;
+                }
             }
 
             /* The day's game is never walked BACKWARDS. It used to be
@@ -687,12 +718,14 @@ exports.handler = async (event) => {
                 if (!Object.keys(add).length) delete update.$push;
             }
 
-            await col.updateOne({ playerId: player.id }, update, { upsert: true });
+            if (petsHeld) {
+                const done = await col.updateOne({ playerId: player.id, "profile.pets": petsHeld }, update);
+                if (done && done.matchedCount === 0) return petsMoved(await col.findOne({ playerId: player.id }, { projection: { _id: 0, profile: 1 } }));
+            } else await col.updateOne({ playerId: player.id }, update, { upsert: true });
 
-            const [doc, stats, oddStats] = await Promise.all([
+            const [doc, [stats, oddStats]] = await Promise.all([
                 col.findOne({ playerId: player.id }, { projection: { _id: 0, walked: 1, saved: 1, guess: 1, profile: 1, gta: 1, style: 1 } }),
-                statsFor(db, player.id),
-                oddStatsFor(db, player.id)
+                bothStats(db, player.id)
             ]);
             return json(200, {
                 walked: (doc && doc.walked) || [],

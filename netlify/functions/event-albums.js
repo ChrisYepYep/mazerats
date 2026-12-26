@@ -11,11 +11,16 @@
               two entries an event. Nothing is an entry yet, only a draft.
               `ref` (24 Dec 2026): 32 hex digits, new at each press of Send.
               Asked again with it (the answer was lost), the same draft.
+              Turned away for now (a limit a wait clears, or no answer from the
+              database), the refusal has `pressed`: when this Send came in, signed.
+              Sent back in the next `start` of the same ref, it is the Send time.
      picture  { id, secret, n, dataUrl, small }  ->  200 { n }
               Picture n of count, PNG or JPG, 4MB at most, as event-entries
               takes; `small` is the page's own little copy for the grid, left
               out if it isn't a fair one. Sent again, it is written again: a
               retry never does harm.
+     pictures { id, secret, list: [{ n, dataUrl, small }, ...] }  ->  200 { sent }
+              Up to eight in one request, 5.75MB of it: all taken, or none.
      finish   { id, secret }  ->  201 { token, count, event, correction }
               Or 409 { missing: [n, ...] }. The entry is made here and the
               link works from now on. It is final: the draft takes no more
@@ -33,6 +38,7 @@
    and a picture sent again as a different one moves it to then, so a time
    can't be taken first and the pictures swapped after. `createdAt` is still
    when the last arrived: the limits and the deletion dates count from it.
+   `album.lastAt` is when the last of its pictures did, for the Warren.
 
    SEEING
    GET ?mine=1      The signed-in player's own albums, newest first.
@@ -40,7 +46,7 @@
    GET ?a=<token>&n=<n>[&small=1]   One picture. */
 const crypto = require("crypto");
 const { isHidden } = require("./_hidden");
-const { getDb, ensureUniqueIndex, ensureIndex } = require("./_db");
+const { getDb, patient, ensureUniqueIndex, ensureIndex } = require("./_db");
 const { livePlayerFrom, playerFrom } = require("./_player");
 const { clientIp, clientNet } = require("./_net");
 const { writeRefusal } = require("./_bans");
@@ -49,6 +55,9 @@ const { imagesStore } = require("./_images");
 const { strip } = require("./_strip-image");
 const A = require("./_albums");
 const E = require("./event-entries");
+
+// A busy database is waited for (_db.js); the tests' stand-in has no such thing.
+if (patient) patient();
 
 const json = (statusCode, data) => ({
     statusCode,
@@ -97,6 +106,36 @@ const ID = /^[0-9a-f-]{36}$/;
 const REF = /^[0-9a-f]{32}$/;
 // A press's draft id, the same each time it is asked, so the unique index keeps it to one.
 const idOf = ref => crypto.createHash("sha256").update("event-album:" + ref).digest("hex").slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+/* A SEND TURNED AWAY KEEPS ITS TIME (26 Dec 2026, the second scan). A limit or
+   a busy database at `start` left nothing behind, so the entrant's next Send
+   was their first. The time this server saw goes back with the refusal, signed
+   for that sender, press (ref), name, number of pictures and event, and good
+   for as long as a draft is. Only this server can make one, and it holds the
+   moment a real Send came in, so nobody can be earlier than they were; one
+   from before the event opened, or for another event, is not taken (start). */
+const pressMac = (event, body, at, ev) => {
+    const secret = process.env.SESSION_SECRET, player = playerFrom(event), net = clientNet(event);
+    if (!secret || !(player || net) || typeof body.ref !== "string" || !REF.test(body.ref)) return null;
+    const claims = JSON.stringify([player ? `p:${player.id}` : `n:${net}`, body.ref, E.habboNameOf(body.habboName).name || "", body.count, at, ev]);
+    return crypto.createHmac("sha256", secret).update("mazerats-entry-press:1:" + claims).digest("hex");
+};
+// `ev`: the event's id, "" while the database hasn't said which.
+function signPress(event, body, press) {
+    const mac = pressMac(event, body, press.at, press.ev);
+    return mac && [press.at, mac, encodeURIComponent(press.ev)].join(".");
+}
+function readPress(event, body, now) {
+    const m = typeof body.pressed === "string" && /^(\d{13})\.([0-9a-f]{64})\.([^.]{0,600})$/.exec(body.pressed);
+    if (!m) return null;
+    const at = Number(m[1]);
+    let ev;
+    try { ev = decodeURIComponent(m[3]); } catch (e) { return null; }
+    const mac = pressMac(event, body, at, ev);
+    if (!mac || !crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(m[2]))) return null;
+    return at <= now && now - at < DRAFT_MS ? { at, ev } : null;
+}
+// Longer than this and `start` answers without the rest, while it still can: a function is stopped at sixty seconds.
+const START_MS = 45 * 1000;
 const UNSAVED = "Your pictures couldn't be saved just now. Try again in a minute.";
 const LOST = "That took too long, so it has to be sent again from the start.";
 
@@ -107,12 +146,21 @@ const same = (a, b) => typeof a === "string" && typeof b === "string" && SECRET.
 let indexing = null;
 function ensureIndexes(db) {
     if (!indexing) {
-        const attempt = p => Promise.resolve().then(p).catch(e => console.error("event-albums: index unavailable", e && e.message));
-        indexing = Promise.all([
-            attempt(() => ensureUniqueIndex(db.collection(A.DRAFTS), "id")),
-            attempt(() => ensureIndex(db.collection(A.DRAFTS), { createdAt: 1 })),
-            attempt(() => ensureIndex(db.collection(E.COLLECTION), { "album.token": 1 }))
-        ]);
+        const drafts = db.collection(A.DRAFTS);
+        indexing = E.indexesOnce(db, "albums", async () => {
+            let all = true;
+            const attempt = p => Promise.resolve().then(p).catch(e => { all = false; console.error("event-albums: index unavailable", e && e.message); });
+            await Promise.all([
+                attempt(() => ensureUniqueIndex(drafts, "id")),
+                attempt(() => ensureIndex(drafts, { createdAt: 1 })),
+                // Open ones, for each start: hundreds are on the way on an opening night.
+                attempt(() => ensureIndex(drafts, { net: 1, createdAt: 1 })),
+                attempt(() => ensureIndex(drafts, { "from.id": 1, createdAt: 1 })),
+                attempt(() => ensureIndex(db.collection(E.COLLECTION), { "album.token": 1 })),
+                attempt(async () => { if (!await E.buildIndexes(db)) all = false; })
+            ]);
+            return all;
+        }).catch(() => {});
     }
     return indexing;
 }
@@ -132,7 +180,7 @@ async function makeRoom(db, rows, limit, owns, quiet) {
     let over = rows.length - limit + 1;
     for (const d of mayGo) {
         if (over <= 0) break;
-        if (await drop(db, d)) over--;
+        if (await drop(db, d)) { d.gone = true; over--; }
     }
     return over <= 0;
 }
@@ -145,11 +193,8 @@ async function makeRoom(db, rows, limit, owns, quiet) {
    is no way round the ceilings. */
 async function drop(db, d) {
     const drafts = db.collection(A.DRAFTS);
-    // Made an entry, and only the draft's own `done` was missed.
-    if (await db.collection(E.COLLECTION).findOne({ id: d.id }, { projection: { _id: 0, id: 1 } })) {
-        await drafts.updateOne({ id: d.id }, { $set: { done: true } });
-        return true;
-    }
+    // Made an entry, but perhaps never checked against the limits: its own finish decides (26 Dec 2026).
+    if (await db.collection(E.COLLECTION).findOne({ id: d.id }, { projection: { _id: 0, id: 1 } })) return false;
     const res = await drafts.updateOne({
         id: d.id, done: { $exists: false }, dropped: { $exists: false },
         $or: [{ finishing: { $exists: false } }, { finishing: { $lt: new Date(Date.now() - FINISH_MS) } }]
@@ -159,7 +204,11 @@ async function drop(db, d) {
     return true;
 }
 
-async function start(event, db, body, pressedAt) {
+// `again`: they have an entry in already, so the page warns them before it sends (26 Dec 2026).
+const begun = d => ({ id: d.id, secret: d.secret, ...(d.again ? { again: true } : {}) });
+/* `press`: { at, ev }, this Send's time, moved back to the first one's when the
+   page has it signed. `wait` is set on it when a refusal is one to wait out. */
+async function start(event, db, body, press) {
     const ref = typeof body.ref === "string" && REF.test(body.ref) ? body.ref : null;
     const player = playerFrom(event);
     /* The same press, its answer lost on the way: its draft as it was begun,
@@ -168,13 +217,17 @@ async function start(event, db, body, pressedAt) {
         const d = ref && await db.collection(A.DRAFTS).findOne({ id: idOf(ref) });
         if (!d) return null;
         const theirs = d.count === body.count && d.habboName === E.habboNameOf(body.habboName).name && (d.from ? d.from.id : null) === (player ? player.id : null);
-        return theirs && await draftOf(db, { id: d.id, secret: d.secret }) ? json(201, { id: d.id, secret: d.secret }) : json(410, { error: LOST, restart: true });
+        return theirs && inTime(d) ? json(201, begun(d)) : json(410, { error: LOST, restart: true });
     };
-    const prior = await already();
-    if (prior) return prior;
-
     // Open or closed as it was when Send was pressed, however long the database took to answer (26 Dec 2026).
-    const state = await E.entryState(db, pressedAt.getTime());
+    const first = readPress(event, body, press.at);
+    let [prior, state] = await Promise.all([already(), E.entryState(db, first ? first.at : press.at)]);
+    if (prior) return prior;
+    if (first && (state.closed || (first.ev && first.ev !== (state.ev ? state.ev.id : "none")))) {
+        // Not open then, or for another event: this Send is the first that counts.
+        state = await E.entryState(db, press.at);
+    } else if (first) press.at = first.at;
+    press.ev = state.ev ? state.ev.id : "none";
     if (state.closed) return json(403, { error: state.message, closed: true });
     if (!state.album) return json(409, { error: "This event takes one picture now. Choose it and send again.", album: false });
     // A quiet success for the honeypot; its pictures find no draft.
@@ -187,13 +240,9 @@ async function start(event, db, body, pressedAt) {
     // `album` has the form ask again how many it may be: the Warren may have just lowered it.
     if (count > state.album) return json(409, { error: `You can send up to ${state.album} pictures. Remove some and send again.`, album: true });
 
-    const refusal = await writeRefusal(db, event, player ? player.id : null, { game: true });
-    if (refusal) return refusal;
-
     const ip = clientIp(event), net = clientNet(event);
-    const caps = E.capsFor(db, { player, net, ev: state.ev, habboName: named.name });
-    const over = await caps.before();
-    if (over) return over;
+    // A page that sends `pressed`, even empty, keeps the time: its refusal may say so.
+    const caps = E.capsFor(db, { player, net, ev: state.ev, habboName: named.name, keeps: typeof body.pressed === "string" && !!signPress(event, body, press) });
     const drafts = db.collection(A.DRAFTS);
     const since = { $gte: new Date(Date.now() - DRAFT_MS) };
     const open = { createdAt: since, done: { $exists: false }, dropped: { $exists: false } };
@@ -203,19 +252,29 @@ async function start(event, db, body, pressedAt) {
     const FULL = player ? BUSY : "Lots of submissions are being sent from your network just now. Sign in to send yours, or try again in a little while.";
     const owns = player ? d => !!(d.from && d.from.id === player.id) : d => !d.from && d.nameKey === caps.nameKey;
     const quiet = d => !player && !d.from && !(d.heldAt && Date.now() - new Date(d.heldAt).getTime() < HELD_MS);
-    const openNow = async filter => drafts.find(filter, { projection: { _id: 0, id: 1, count: 1, "from.id": 1, nameKey: 1, createdAt: 1, touchedAt: 1, heldAt: 1 } }).limit(100).toArray();
+    // The sender's own and the network's, in one read (26 Dec 2026, the opening rush).
+    const either = [...(player ? [{ "from.id": player.id }] : []), ...(net ? [{ net }] : [])];
+    const openNow = async () => (either.length ? drafts.find({ ...open, $or: either }, { projection: { _id: 0, id: 1, count: 1, net: 1, "from.id": 1, nameKey: 1, createdAt: 1, touchedAt: 1, heldAt: 1 } })
+        .sort({ createdAt: 1, id: 1 }).limit(E.ROWS_MAX).toArray() : []);
+    const isMine = d => (player ? !!d.from && d.from.id === player.id : !d.from && d.net === net);
+    const onNet = d => !!net && d.net === net;
+    // Asked together, to be answered sooner; a ban is still said first.
+    const [refusal, over, rows] = await Promise.all([writeRefusal(db, event, player ? player.id : null, { game: true }), caps.before(), openNow()]);
+    if (refusal) return refusal;
+    if (over) { press.wait = caps.canWait; return over; }
+    const later = error => { press.wait = true; return json(429, { error }); };
     if (mine) {
-        const rows = await openNow(mine);
-        if (rows.length >= DRAFTS_MINE) {
-            if (await drafts.countDocuments({ ...mine, dropped: true }) >= DROPPED_MAX) return json(429, { error: BUSY });
-            if (!await makeRoom(db, rows, DRAFTS_MINE, owns, quiet)) return json(429, { error: FULL });
+        const theirs = rows.filter(isMine);
+        if (theirs.length >= DRAFTS_MINE) {
+            if (await drafts.countDocuments({ ...mine, dropped: true }) >= DROPPED_MAX) return later(BUSY);
+            if (!await makeRoom(db, theirs, DRAFTS_MINE, owns, quiet)) return later(FULL);
         }
     }
     if (net) {
-        const rows = await openNow({ ...open, net });
-        if (rows.length >= DRAFTS_NET) {
-            if (await drafts.countDocuments({ ...open, net, dropped: true }) >= DROPPED_MAX) return json(429, { error: BUSY });
-            if (!await makeRoom(db, rows, DRAFTS_NET, owns, quiet)) return json(429, { error: player ? "Lots of submissions are being sent from your network just now. Try again in a little while." : FULL });
+        const theirs = rows.filter(d => onNet(d) && !d.gone);
+        if (theirs.length >= DRAFTS_NET) {
+            if (await drafts.countDocuments({ ...open, net, dropped: true }) >= DROPPED_MAX) return later(BUSY);
+            if (!await makeRoom(db, theirs, DRAFTS_NET, owns, quiet)) return later(player ? "Lots of submissions are being sent from your network just now. Try again in a little while." : FULL);
         }
     }
 
@@ -228,9 +287,10 @@ async function start(event, db, body, pressedAt) {
         count,
         most: state.album,          // what the event took when it began, for the day's limit (quotaFor)
         pictures: {},
+        ...(caps.again ? { again: true } : {}),
         from: player ? { id: player.id, name: player.name, username: player.username || null, nick: player.nick || null, verified: true } : null,
         ip, net,
-        pressedAt,
+        pressedAt: new Date(press.at),
         createdAt: new Date()
     };
     try {
@@ -244,21 +304,45 @@ async function start(event, db, body, pressedAt) {
     /* Counted again now it's in (16 Dec 2026, the stress test): ten started at
        once all counted none before them and opened 5 to 9. The earliest keep
        theirs (event-entries.js keepsPlace); the rest are taken back. */
-    const kept = (!mine || await E.keepsPlace(drafts, mine, draft.id, DRAFTS_MINE)) &&
-        (!net || await E.keepsPlace(drafts, { ...open, net }, draft.id, DRAFTS_NET));
-    if (!kept) {
+    if (either.length && (await E.keepsPlaces(openNow, draft.id, [...(mine ? [{ of: isMine, limit: DRAFTS_MINE }] : []), { of: onNet, limit: DRAFTS_NET }])).rule) {
         await drafts.deleteOne({ id: draft.id });
-        return json(429, { error: FULL });
+        return later(FULL);
     }
-    return json(201, { id: draft.id, secret: draft.secret });
+    return json(201, begun(draft));
+}
+
+/* `start`, and the Send time with any refusal that a wait clears, however it
+   came about: thrown, answered 503, or not answered in START_MS. */
+async function startOrWait(event, body, now) {
+    const press = { at: now.getTime(), ev: "" };
+    // Turned away before the first one's time was looked at: it is handed back as it was.
+    const known = readPress(event, body, press.at);
+    let timer, res;
+    try {
+        res = await Promise.race([
+            getDb().then(async db => { await ensureIndexes(db); return start(event, db, body, press); }),
+            new Promise(r => { timer = setTimeout(r, START_MS, null); })
+        ]);
+        if (!res) console.error("event-albums: start took too long");
+    } catch (e) {
+        console.error("event-albums: request failed", e);
+    } finally {
+        clearTimeout(timer);
+    }
+    if (!res) res = json(503, { error: UNSAVED });
+    if (res.statusCode !== 503 && !(res.statusCode === 429 && press.wait)) return res;
+    const pressed = signPress(event, body, press.ev || !known ? press : known);
+    return pressed ? { ...res, body: JSON.stringify({ ...JSON.parse(res.body), pressed }) } : res;
 }
 
 async function draftOf(db, body) {
     if (typeof body.id !== "string" || !ID.test(body.id)) return null;
     const draft = await db.collection(A.DRAFTS).findOne({ id: body.id });
-    if (!draft || !same(draft.secret, body.secret)) return null;
+    return draft && same(draft.secret, body.secret) && inTime(draft) ? draft : null;
+}
+function inTime(draft) {
     // Its place went to a newer one (makeRoom): the send starts again.
-    if (draft.dropped) return null;
+    if (draft.dropped) return false;
     /* Not one the hourly sweep may be deleting (16 Dec 2026, the bug scan):
        it takes drafts past DRAFT_MS, and one still taking pictures, or being
        finished, as it ran lost them after the entry had its link. A minute
@@ -267,177 +351,259 @@ async function draftOf(db, body) {
     const now = Date.now();
     const quiet = now - new Date(draft.touchedAt || draft.createdAt).getTime();
     const age = now - new Date(draft.createdAt).getTime();
-    if (!draft.done && !(quiet < DRAFT_MS - 60 * 1000 && age < DRAFT_LONGEST_MS - 60 * 1000)) return null;
-    return draft;
+    return !!draft.done || (quiet < DRAFT_MS - 60 * 1000 && age < DRAFT_LONGEST_MS - 60 * 1000);
 }
 
+/* Set aside from the day's bytes at a time (26 Dec 2026, the opening rush):
+   the two day counters were written for every picture, half of all the calls
+   an entry made. A draft now takes some for the pictures to come, about what
+   the rest would need at this one's size and no more than this, and asks again
+   when they are used. `paid` and `used` on the draft; never used before paid. */
+const SET_ASIDE = 8 * 1024 * 1024;
 const MAX_SENDS = 6;        // sends of one picture to one draft
 const DATA_URL = /^data:[^;,]+;base64,([A-Za-z0-9+/=]*)$/;
 const bytesOf = dataUrl => { const m = DATA_URL.exec(E.text(dataUrl)); return m ? Buffer.from(m[1], "base64") : null; };
 
-async function picture(event, db, body) {
-    const draft = await draftOf(db, body);
-    if (!draft) return json(410, { error: LOST, restart: true });
-    if (draft.done) return json(409, { error: "That submission has been sent already." });
-    const n = body.n;
-    if (!Number.isInteger(n) || n < 1 || n > draft.count) return json(400, { error: "Invalid request body" });
-
-    const raw = bytesOf(body.dataUrl);
-    if (!raw || !raw.length) return json(400, { error: `Picture ${n} is empty.`, n });
-    if (raw.length > E.IMAGE_MAX_BYTES) return json(400, { error: `Picture ${n} is too big. Keep each under 4MB.`, n });
+/* One picture as it was sent, read through and cleaned, or { error } in words
+   for the entrant. Before the database is asked anything: a bad one costs it nothing. */
+function readPicture(p) {
+    const n = p && p.n;
+    if (!Number.isInteger(n) || n < 1 || n > A.ALBUM_CEILING) return { error: "Invalid request body" };
+    const raw = bytesOf(p.dataUrl);
+    if (!raw || !raw.length) return { error: `Picture ${n} is empty.`, n };
+    if (raw.length > E.IMAGE_MAX_BYTES) return { error: `Picture ${n} is too big. Keep each under 4MB.`, n };
     const kind = E.sniff(raw);
     const clean = kind && strip(raw, kind.mime);
-    if (!clean) return json(400, { error: `Picture ${n} couldn't be read. Use PNG or JPG.`, n });
-    const littleRaw = bytesOf(body.small);
+    if (!clean) return { error: `Picture ${n} couldn't be read. Use PNG or JPG.`, n };
+    const littleRaw = bytesOf(p.small);
     const littleSniff = littleRaw && littleRaw.length <= SMALL_MAX ? E.sniff(littleRaw) : null;
     /* Stripped as the full picture is (13 Dec 2026, the bug scan): the small
        copy is served by the same public link, and went out with whatever
        notes (a camera's place, say) the sender's file carried. */
     const little = littleSniff ? strip(littleRaw, littleSniff.mime) : null;
-    const littleKind = little ? littleSniff : null;
+    return { n, clean, type: kind.mime, sum: crypto.createHash("sha256").update(clean).digest("hex"), little, littleType: little ? littleSniff.mime : null };
+}
 
+/* `body.list`: several pictures in one request (26 Dec 2026, the opening
+   rush), or the one picture of `body` itself. Taken together or not at all;
+   the calls to the database are the same for eight as for one. */
+const LIST_MAX = 8;
+async function pictures(event, getDatabase, body) {
+    const list = body.op === "pictures" ? body.list : [body];
+    if (!Array.isArray(list) || !list.length || list.length > LIST_MAX) return json(400, { error: "Invalid request body" });
+    const read = list.map(readPicture);
+    const db = await getDatabase();
+    const asked = Date.now();
+    const draft = await draftOf(db, body);
+    if (!draft) return json(410, { error: LOST, restart: true });
+    if (draft.done) return json(409, { error: "That submission has been sent already." });
+    if (read.some(p => p.n > draft.count) || new Set(read.map(p => p.n)).size !== read.length) return json(400, { error: "Invalid request body" });
+    const bad = read.find(p => p.error);
+    if (bad) return json(400, bad);
+
+    const had = draft.pictures || {};
     /* A picture sent again (the console retries one whose answer was lost) is
        counted for only what it adds (16 Dec 2026, the bug scan): it replaces
-       the one already written, which was counted when it came. */
-    const before = draft.pictures && draft.pictures[n] && Number(draft.pictures[n].bytes) > 0 ? Number(draft.pictures[n].bytes) : 0;
-    /* But not without end (20 Dec 2026, the bug scan): each send is written
+       the one already written, which was counted when it came.
+       But not without end (20 Dec 2026, the bug scan): each send is written
        out again, while only its growth was counted, so one slot could be sent
-       over and over for free. The console itself tries a picture 3 times. */
-    const sends = draft.pictures && draft.pictures[n] ? (Number(draft.pictures[n].sends) || 1) : 0;
-    if (sends >= MAX_SENDS) return json(429, { error: `Picture ${n} has been sent too many times. Start the submission again.`, n, restart: true });
-    const charge = Math.max(0, clean.length - before);
-    const quota = charge ? await E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, charge, quotaFor(draft)) : () => Promise.resolve();
-    if (typeof quota !== "function") {
-        return json(429, { error: quota.over === "site" ? "Lots of pictures have arrived today, so the site is full up for now. Try again later."
-            : "That's as many pictures as can be sent today. Try again tomorrow." });
+       over and over for free. */
+    const worn = read.find(p => had[p.n] && (Number(had[p.n].sends) || 1) >= MAX_SENDS);
+    if (worn) return json(429, { error: `Picture ${worn.n} has been sent too many times. Start the submission again.`, n: worn.n, restart: true });
+    const charge = read.reduce((sum, p) => sum + Math.max(0, p.clean.length - (had[p.n] && Number(had[p.n].bytes) || 0)), 0);
+    const ask = bytes => E.withinByteQuota(db, draft.from ? `p:${draft.from.id}` : draft.net, bytes, quotaFor(draft));
+    const full = quota => json(429, { error: quota.over === "site" ? "Lots of pictures have arrived today, so the site is full up for now. Try again later."
+        : "That's as many pictures as can be sent today. Try again tomorrow." });
+    const need = charge - Math.max(0, (Number(draft.paid) || 0) - (Number(draft.used) || 0));
+    let aside = 0, quota = () => Promise.resolve();
+    if (need > 0) {
+        const rest = Math.max(1, draft.count - Object.keys(had).length);
+        aside = Math.max(need, Math.min(SET_ASIDE, Math.ceil(charge / read.length) * rest));
+        quota = await ask(aside);
+        // Near the limit there may be room for these alone.
+        if (typeof quota !== "function" && aside > need) quota = await ask(aside = need);
+        if (typeof quota !== "function") return full(quota);
     }
+    /* The database failing from here on gives back what was set aside (26 Dec
+       2026, the review): it stayed counted, up to 8MB a try, until the sender's
+       day was spent on pictures never kept. */
     try {
-        await A.storePictures(imagesStore(), [
-            { key: A.pictureKey(draft.id, n, false), bytes: clean, contentType: kind.mime },
-            ...(littleKind ? [{ key: A.pictureKey(draft.id, n, true), bytes: little, contentType: littleKind.mime }] : [])
-        ]);
+        const drafts = db.collection(A.DRAFTS);
+        /* Another picture in the place of one already here: it wasn't chosen when
+           Send was pressed. Its time is moved before it is stored, and not while
+           the send is being finished (26 Dec 2026, the second scan: one that landed
+           as `finish` ran had the old time). */
+        if (read.some(p => had[p.n] && had[p.n].sum && had[p.n].sum !== p.sum)) {
+            const moved = await drafts.updateOne({
+                id: draft.id, done: { $exists: false }, dropped: { $exists: false },
+                $or: [{ finishing: { $exists: false } }, { finishing: { $lt: new Date(Date.now() - FINISH_MS) } }]
+            }, { $set: { pressedAt: new Date() } });
+            if (!moved.matchedCount) { await quota(); return json(409, { error: "That submission has been sent already." }); }
+        }
+        let ms = Date.now() - asked;
+        try {
+            await A.storePictures(imagesStore(), read.flatMap(p => [
+                { key: A.pictureKey(draft.id, p.n, false), bytes: p.clean, contentType: p.type },
+                ...(p.little ? [{ key: A.pictureKey(draft.id, p.n, true), bytes: p.little, contentType: p.littleType }] : [])
+            ]));
+        } catch (e) {
+            await quota();
+            console.error("event-albums: picture store failed", e && e.message);
+            return json(503, { error: UNSAVED });
+        }
+        const set = { touchedAt: new Date() };
+        for (const p of read) {
+            const was = had[p.n];
+            set[`pictures.${p.n}`] = { type: p.type, bytes: p.clean.length, small: Boolean(p.little), sends: (was ? Number(was.sends) || 1 : 0) + 1, sum: p.sum, at: was && was.sum === p.sum && was.at ? was.at : new Date() };
+        }
+        const wrote = Date.now();
+        const now = await drafts.findOneAndUpdate({ id: draft.id }, { $set: set, $inc: { used: charge, paid: aside } }, { returnDocument: "after", projection: { _id: 0, used: 1, paid: 1 } });
+        ms += Date.now() - wrote;
+        quota = () => Promise.resolve();        // on the draft now, as `paid`
+        // Several arriving together counted on the same bytes: the rest is asked for now, and without it these aren't kept.
+        const owed = now ? now.used - now.paid : 0;
+        if (owed > 0) {
+            const more = await ask(owed);
+            if (typeof more !== "function") {
+                await drafts.updateOne({ id: draft.id }, { $unset: Object.fromEntries(read.map(p => [`pictures.${p.n}`, ""])), $inc: { used: -charge } });
+                return full(more);
+            }
+            quota = more;
+            await drafts.updateOne({ id: draft.id }, { $inc: { paid: owed } });
+        }
+        // `ms`: how long the database took, for the page to go slower when it is busy (js/console-album.js).
+        return json(200, { ...(body.op === "pictures" ? { sent: read.map(p => p.n) } : { n: read[0].n }), ms });
     } catch (e) {
         await quota();
-        console.error("event-albums: picture store failed", e && e.message);
-        return json(503, { error: UNSAVED });
+        throw e;
     }
-    // Another picture in the place of one already here: it wasn't chosen when Send was pressed.
-    const sum = crypto.createHash("sha256").update(clean).digest("hex");
-    const was = draft.pictures && draft.pictures[n];
-    const swapped = !!(was && was.sum && was.sum !== sum);
-    await db.collection(A.DRAFTS).updateOne({ id: draft.id }, {
-        $set: { [`pictures.${n}`]: { type: kind.mime, bytes: clean.length, small: Boolean(littleKind), sends: sends + 1, sum }, touchedAt: new Date(), ...(swapped ? { pressedAt: new Date() } : {}) }
-    });
-    return json(200, { n });
 }
 
-/* Asked again while the first is still being checked against the limits (26
-   Dec 2026, the bug scan): its entry is there, but may yet be taken back, and
-   the link given was then a dead one. Waits a little for it: the entry once
-   it is settled, null if it was taken back, undefined if it still isn't (the
-   console asks again). One whose finish stopped half way counts as settled
-   after SETTLE_MS. */
+/* ONE FINISH AT A TIME, AND ONLY IT DECIDES (26 Dec 2026, the second scan).
+   Pressed twice, the second waits for what the first decides: a link given
+   while it was still being checked was a dead one when the entry was taken
+   back. Whoever is finishing holds the draft (`finishing`, `claim`) and marks
+   it `done` once the entry has passed every limit; only then is a link given.
+   One that stopped half way loses its hold after SETTLE_MS, and the next takes
+   up the entry it left and checks it itself, so none is kept unchecked; the
+   slow one, back later, finds its hold gone and changes nothing. */
 const SETTLE_MS = 15 * 1000;
-async function settled(db, id) {
-    for (let go = 0; go < 12; go++) {
-        if (go) await new Promise(r => setTimeout(r, 250));
-        // The draft first: once it is done, the entry read after it is the last word.
-        const d = await db.collection(A.DRAFTS).findOne({ id }, { projection: { _id: 0, done: 1, finishing: 1 } });
-        const row = await db.collection(E.COLLECTION).findOne({ id });
-        if (!row) return null;
-        if (!d || d.done || !d.finishing || Date.now() - new Date(d.finishing).getTime() > SETTLE_MS) return row;
-    }
-    return undefined;
-}
 
 async function finish(event, db, body) {
     const draft = await draftOf(db, body);
     if (!draft) return json(410, { error: LOST, restart: true });
     const entries = db.collection(E.COLLECTION);
     const drafts = db.collection(A.DRAFTS);
+    const again = () => json(503, { error: UNSAVED });
     const answer = row => json(201, {
         token: row.album.token, count: row.album.count,
         event: row.eventId ? { id: row.eventId, title: row.eventTitle || row.eventId } : null,
         ...(row.eventId ? { correction: row.correction === true } : {})
     });
-    const made = await entries.findOne({ id: draft.id });
-    if (made && made.album) {
-        const row = await settled(db, draft.id);
-        if (row) return answer(row);
-        if (row === undefined) return json(503, { error: UNSAVED });
-        // Taken back: asked afresh below, for the refusal in its own words.
-    }
-    if (draft.done) return json(410, { error: "That submission has been deleted." });
+    const sent = async () => {
+        const row = await entries.findOne({ id: draft.id });
+        return row && row.album ? answer(row) : json(410, { error: "That submission has been deleted." });
+    };
+    if (draft.done) return sent();
 
     const missing = [];
-    let bytes = 0;
-    const small = [];
-    for (let n = 1; n <= draft.count; n++) {
-        const p = draft.pictures && draft.pictures[n];
-        if (!p) { missing.push(n); continue; }
-        bytes += p.bytes || 0;
-        if (p.small) small.push(n);
-    }
+    for (let n = 1; n <= draft.count; n++) if (!(draft.pictures && draft.pictures[n])) missing.push(n);
     if (missing.length) return json(409, { error: "Some of the pictures didn't arrive.", missing });
 
     // Banned, or signed out, since it started.
     const refusal = await writeRefusal(db, event, draft.from ? draft.from.id : null, { game: true });
     if (refusal) return refusal;
 
-    // Claimed, so that it can't be replaced while it becomes an entry (drop).
-    const claim = await drafts.updateOne({ id: draft.id, dropped: { $exists: false } }, { $set: { finishing: new Date() } });
-    if (!claim.matchedCount) return json(410, { error: LOST, restart: true });
+    // Held, so that it can't be replaced while it becomes an entry (drop) and nobody else finishes it.
+    const claim = crypto.randomBytes(12).toString("hex");
+    let held = null;
+    for (let go = 0; go < 10 && !held; go++) {
+        if (go) {
+            await new Promise(r => setTimeout(r, 300));
+            const d = await drafts.findOne({ id: draft.id }, { projection: { _id: 0, done: 1, dropped: 1 } });
+            if (!d || d.dropped) return json(410, { error: LOST, restart: true });
+            if (d.done) return sent();
+        }
+        held = await drafts.findOneAndUpdate({
+            id: draft.id, done: { $exists: false }, dropped: { $exists: false },
+            $or: [{ finishing: { $exists: false } }, { finishing: { $lt: new Date(Date.now() - SETTLE_MS) } }]
+        }, { $set: { finishing: new Date(), claim } }, { returnDocument: "after" });
+    }
+    if (!held) return again();
+    const mine = { id: draft.id, claim, done: { $exists: false } };
+    // Let go, for whoever asks next. `set`: what else it leaves on the draft.
+    const letGo = set => drafts.updateOne(mine, { ...(set ? { $set: set } : {}), $unset: { finishing: "", claim: "" } });
 
-    const caps = E.capsFor(db, { player: draft.from, net: draft.net, ev: draft.ev, habboName: draft.habboName, keeps: true });
-    const entry = {
-        id: draft.id,
-        habboName: draft.habboName,
+    let bytes = 0, lastAt = null;
+    const small = [];
+    for (let n = 1; n <= held.count; n++) {
+        const p = held.pictures[n];
+        // Taken out since it was looked at (the day's bytes ran out).
+        if (!p) { await letGo(); return json(409, { error: "Some of the pictures didn't arrive.", missing: [n] }); }
+        bytes += p.bytes || 0;
+        if (p.small) small.push(n);
+        if (p.at && (!lastAt || p.at > lastAt)) lastAt = p.at;
+    }
+    const caps = E.capsFor(db, { player: held.from, net: held.net, ev: held.ev, habboName: held.habboName, keeps: true });
+    let entry = {
+        id: held.id,
+        habboName: held.habboName,
         nameKey: caps.nameKey,
-        eventId: draft.ev ? draft.ev.id : null,
-        eventTitle: draft.ev ? draft.ev.title : null,
-        image: { key: A.pictureKey(draft.id, 1, small.includes(1)), contentType: draft.pictures[1].type, bytes: draft.pictures[1].bytes },
-        // `small`: the pictures that have a little copy.
-        album: { token: A.newToken(), count: draft.count, bytes, small },
-        from: draft.from,
-        ip: draft.ip,
-        net: draft.net,
+        eventId: held.ev ? held.ev.id : null,
+        eventTitle: held.ev ? held.ev.title : null,
+        image: { key: A.pictureKey(held.id, 1, small.includes(1)), contentType: held.pictures[1].type, bytes: held.pictures[1].bytes },
+        // `small`: the pictures that have a little copy. `lastAt`: when the last picture came in.
+        album: { token: A.newToken(), count: held.count, bytes, small, ...(lastAt ? { lastAt } : {}) },
+        from: held.from,
+        ip: held.ip,
+        net: held.net,
         status: "new",
         note: "",
         // When they pressed Send (WHEN IT WAS SENT, above): forty pictures take a while to arrive.
-        startedAt: draft.pressedAt || draft.createdAt || null,
+        startedAt: held.pressedAt || held.createdAt || null,
         createdAt: new Date()
     };
     try {
         await entries.insertOne({ ...entry });
     } catch (e) {
-        // Pressed twice: the other one made it.
-        if (!e || e.code !== 11000) throw e;
-        const row = await settled(db, draft.id);
-        return row && row.album ? answer(row) : json(503, { error: UNSAVED });
+        // Left there by one that stopped half way: taken up as it is, and checked like any other.
+        const left = e && e.code === 11000 ? await entries.findOne({ id: held.id }) : null;
+        if (!left || !left.album) { await letGo().catch(() => {}); throw e; }
+        entry = left;
     }
     /* Taken back, the entrant's other entry is marked again (16 Dec 2026, the
-       stress test): it may have been marked the correction of this one. */
-    const takeBack = () => entries.deleteOne({ id: entry.id }).then(() => caps.remark().catch(() => {}));
+       stress test): it may have been marked the correction of this one. False
+       when the hold is gone, and the entry somebody else's to decide. */
+    const takeBack = async () => {
+        const res = await drafts.updateOne(mine, { $set: { finishing: new Date() } });
+        if (!res.matchedCount) return false;
+        const go = () => entries.deleteOne({ id: entry.id });
+        await go().catch(() => new Promise(r => setTimeout(r, 400)).then(go));
+        await caps.remark().catch(() => {});
+        return true;
+    };
     let over;
     try {
         over = await caps.after(entry);
     } catch (e) {
-        await takeBack().catch(() => {});
+        await takeBack().then(ok => ok && letGo()).catch(() => {});
         throw e;
     }
     // Its pictures go with the draft, at the next sweep.
     if (over) {
-        await takeBack();
+        if (!await takeBack()) return again();
         // To be sent again after a wait: the draft keeps its pictures and Send time, its two hours count from now.
-        if (caps.canWait) await drafts.updateOne({ id: draft.id }, { $set: { touchedAt: new Date(), heldAt: new Date() } }).catch(() => {});
+        await letGo(caps.canWait ? { touchedAt: new Date(), heldAt: new Date() } : null).catch(() => {});
         return over;
     }
+    /* Marked before its link is given. Not marked, it is asked for again: the
+       next finish finds the entry here and checks it. */
+    const mark = () => drafts.findOneAndUpdate(mine, { $set: { done: true } }, { returnDocument: "after", projection: { _id: 0, from: 1 } });
+    const now = await mark().catch(() => mark());
+    if (!now) return again();
     /* Forgotten (player-forget.js) while it was finishing (26 Dec 2026, the bug
        scan): the draft has lost whose it was, so the entry does too. */
-    try {
-        const now = await drafts.findOneAndUpdate({ id: draft.id }, { $set: { done: true } }, { returnDocument: "after", projection: { _id: 0, from: 1 } });
-        if (entry.from && now && !now.from) await entries.updateOne({ id: entry.id }, { $set: { from: null } });
-    } catch (e) { console.error("event-albums: the draft wasn't marked done", e && e.message); }
+    if (entry.from && !now.from) await entries.updateOne({ id: entry.id }, { $set: { from: null } }).catch(e => console.error("event-albums: a forgotten player's entry kept its name", e && e.message));
     return answer(entry);
 }
 
@@ -530,8 +696,8 @@ exports.handler = async (event) => {
     // Before anything is waited for: a busy database is no part of how fast they were.
     const now = new Date();
     try {
-        const db = await getDb();
         if (method === "GET") {
+            const db = await getDb();
             if (q.mine === "1") return await mine(event, db);
             return await see(db, q);
         }
@@ -542,11 +708,12 @@ exports.handler = async (event) => {
         let body;
         try { body = JSON.parse(raw || "{}"); } catch (e) { return json(400, { error: "Invalid request body" }); }
         if (!body || typeof body !== "object" || Array.isArray(body)) return json(400, { error: "Invalid request body" });
-        if (body.op === "picture") return await picture(event, db, body);
-        await Promise.all([ensureIndexes(db), E.ensureIndexes(db)]);
-        if (body.op === "start") return await start(event, db, body, now);
-        if (body.op === "finish") return await finish(event, db, body);
-        return json(400, { error: "Invalid request body" });
+        if (body.op === "start") return await startOrWait(event, body, now);
+        if (!["picture", "pictures", "finish"].includes(body.op)) return json(400, { error: "Invalid request body" });
+        if (body.op === "picture" || body.op === "pictures") return await pictures(event, getDb, body);
+        const db = await getDb();
+        await ensureIndexes(db);
+        return await finish(event, db, body);
     } catch (e) {
         console.error("event-albums: request failed", e);
         return json(503, { error: method === "GET" ? "The submission couldn't be opened just now. Try again in a minute." : UNSAVED });
@@ -555,6 +722,20 @@ exports.handler = async (event) => {
 
 /* Failures reported to /warren's Errors tab: see withErrorReporting in
    _errors.js. Last, so it wraps the handler as finally defined above. */
-exports.handler = require("./_errors").withErrorReporting("event-albums", exports.handler);
+/* Once a minute an instance (26 Dec 2026, the opening rush): a report is half
+   a dozen calls to the database, and a 503 here is mostly that database being
+   busy, so hundreds of them made it busier. */
+const REPORT_EVERY_MS = 60 * 1000;
+let failedAt = -Infinity;
+const answered = async (event, ...rest) => {
+    const res = await handle(event, ...rest);
+    if (res.statusCode >= 500) failedAt = Date.now();
+    return res;
+};
+const handle = exports.handler;
+const reporting = require("./_errors").withErrorReporting("event-albums", answered);
+exports.handler = async (event, ...rest) => (Date.now() - failedAt < REPORT_EVERY_MS
+    ? await require("./_ratelimit").checkRateLimit("event-albums", event) || answered(event, ...rest)
+    : reporting(event, ...rest));
 exports.DRAFT_MS = DRAFT_MS;
 exports.DRAFT_LONGEST_MS = DRAFT_LONGEST_MS;

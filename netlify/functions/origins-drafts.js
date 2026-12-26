@@ -203,7 +203,11 @@ exports.handler = async (event) => {
             if (!ID.test(id)) return json(400, { error: "Missing draft id" });
             const before = await drafts.findOne({ id });
             if (!before) return json(404, { error: "That draft has gone - reload the list." });
-            if (body._baseRev !== undefined && body._baseRev !== null && Number(body._baseRev) !== revOf(before)) return json(409, { error: CONFLICT });
+            if (body._baseRev !== undefined && body._baseRev !== null && Number(body._baseRev) !== revOf(before)) {
+                // Unless it is this same save, landed already with its answer lost (_saved.js).
+                const mine = await require("./_saved").alreadySaved(before, draft);
+                return mine ? json(200, mine) : json(409, { error: CONFLICT });
+            }
             const update = { ...draft, updatedAt: now, updatedBy: who, rev: revOf(before) + 1 };
             if (!before.previewKey) update.previewKey = newKey();
             const result = await drafts.findOneAndUpdate(
@@ -226,4 +230,4 @@ exports.handler = async (event) => {
 
 exports.CATEGORIES = CATEGORIES;
 /* Failures reported to /warren's Errors tab: see withErrorReporting in _errors.js. */
-exports.handler = require("./_errors").withErrorReporting("origins-drafts", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("origins-drafts", require("./_once").once("origins-drafts", exports.handler));

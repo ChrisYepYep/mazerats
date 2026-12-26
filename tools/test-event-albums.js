@@ -88,6 +88,12 @@ function coll(name) {
                     else if (op === "$skip") r = r.slice(v);
                     else if (op === "$limit") r = r.slice(0, v);
                     else if (op === "$project") r.forEach(d => Object.keys(v).forEach(k => { const p = k.split("."), last = p.pop(), o = p.reduce((y, q) => (y == null ? y : y[q]), d); if (o) delete o[last]; }));
+                    else if (op === "$group") {
+                        const of = (d, e) => (typeof e === "string" ? get(d, e.slice(1)) : e && e.$cond ? (of(d, e.$cond[0].$eq[0]) === e.$cond[0].$eq[1] ? e.$cond[1] : e.$cond[2]) : e);
+                        const by = new Map();
+                        r.forEach(d => { const id = typeof v._id === "string" ? of(d, v._id) : Object.fromEntries(Object.entries(v._id).map(([k, e]) => [k, of(d, e)])); const key = JSON.stringify(id); if (!by.has(key)) by.set(key, { _id: id, rows: [] }); by.get(key).rows.push(d); });
+                        r = [...by.values()].map(({ _id, rows }) => { const o = { _id }; for (const [k, e] of Object.entries(v)) if (k !== "_id") { const [how, x] = Object.entries(e)[0], all = rows.map(d => of(d, x)).filter(y => y !== null && y !== undefined); o[k] = how === "$sum" ? all.reduce((a, b) => a + (Number(b) || 0), 0) : all.reduce((a, b) => (a === null || b > a ? b : a), null); } return o; });
+                    }
                     else throw new Error("the stand-in has no " + op);
                 }
                 return r;
@@ -120,7 +126,7 @@ const isAdmin = e => e.headers["x-admin-token"] === "admin";
 const fakes = {
     "./_db": { getDb: async () => db, ensureUniqueIndex: async () => {}, ensureIndex: async () => {} },
     "./_images": { imagesStore: () => store },
-    "./_auth": {
+    "./_auth": { hasLiveSession: async () => true,
         hasAccount: async e => isAdmin(e), canWrite: async e => isAdmin(e),
         refuseWrite: async () => ({ statusCode: 403, headers: {}, body: "{}" }), roleOf: async () => "owner", WRITE_SCOPES: { owner: ["site"] },
         usernameFromToken: () => "tester", isAuthorized: isAdmin,
@@ -146,7 +152,7 @@ async function call(name, method, qs, body, { ip = "203.0.113.5", admin = false,
     return { status: r.statusCode, headers: r.headers, raw: r.isBase64Encoded ? Buffer.from(r.body, "base64") : null, body: r.isBase64Encoded ? null : (() => { try { return JSON.parse(r.body); } catch (e) { return r.body; } })() };
 }
 
-module.exports = { rows, blobs, call, fn, cookieOf };
+module.exports = { rows, blobs, call, fn, cookieOf, db, store, fakes, url: (b, t = "image/jpeg") => `data:${t};base64,${b.toString("base64")}` };
 if (require.main !== module) return;
 
 // ------------------------------------------------------------- pictures
@@ -520,6 +526,31 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
     assert.strictEqual((await half({ ip: "203.0.113.98", player: "102" })).status, 201, "another network's is their own");
     assert.deepStrictEqual(rows.event_entries.filter(x => x.habboName === "Halfway" && x.ip === hw.ip).map(x => !!x.correction), [false, true]);
 
+
+    // ---- a second is owned up to at the start, for the page to ask first (26 Dec 2026)
+    {
+        const one = o => call(E, "POST", {}, { habboName: "Asked", dataUrl: url(png(), "image/png"), ...o }, { ip: "203.0.113.171" });
+        const n = () => rows.event_entries.filter(x => x.habboName === "Asked").length;
+        assert.strictEqual((await one({ ask: true, clientRef: "asked-1" })).status, 201);
+        assert.strictEqual((await one({ ask: true, clientRef: "asked-1" })).status, 200, "the same send again isn't a second");
+        r = await one({ ask: true, clientRef: "asked-2" });
+        assert.deepStrictEqual([r.status, r.body.again, n()], [409, true, 1]);
+        assert.strictEqual((await one({ clientRef: "asked-2" })).body.correction, true, "told, and sent all the same");
+        await call(E, "PUT", { action: "album", event: "ev1" }, { album: true }, { admin: true });
+        const begin = (name, w, ref) => call(A, "POST", {}, { op: "start", habboName: name, count: 1, ref }, w);
+        const here = { ip: "203.0.113.172" }, me = { ip: "203.0.113.173", player: "88" };
+        r = await begin("Asked2", here, "1".repeat(32)); assert.strictEqual(r.status, 201); assert.ok(!("again" in r.body));
+        const go = async (s, w) => { await call(A, "POST", {}, { op: "picture", id: s.id, secret: s.secret, n: 1, dataUrl: url(jpeg(1)) }, w); return call(A, "POST", {}, { op: "finish", id: s.id, secret: s.secret }, w); };
+        assert.strictEqual((await go(r.body, here)).status, 201);
+        r = await begin("asked2", here, "2".repeat(32)); assert.deepStrictEqual([r.status, r.body.again], [201, true]);
+        assert.deepStrictEqual((await begin("asked2", here, "2".repeat(32))).body, r.body, "its answer lost on the way: the same one");
+        assert.ok(!("again" in (await begin("Asked3", here, "3".repeat(32))).body), "somebody else on the connection");
+        assert.ok(!("again" in (await begin("Asked2", { ip: "203.0.113.174" }, "4".repeat(32))).body), "or elsewhere");
+        r = await begin("Asked4", me, "5".repeat(32)); assert.ok(!("again" in r.body)); assert.strictEqual((await go(r.body, me)).status, 201);
+        assert.strictEqual((await begin("Other", { ip: "203.0.113.175", player: "88" }, "6".repeat(32))).body.again, true, "the account, wherever it is");
+        rows.event_entries = rows.event_entries.filter(x => !/^asked/i.test(x.habboName));
+        await call(E, "PUT", { action: "album", event: "ev1" }, { album: false }, { admin: true });
+    }
     // ================= the bug scan of 26 Dec 2026
     // ---- an odd secret is a wrong one, not a fault
     await call(E, "PUT", { action: "album", event: "ev1" }, { album: true }, { admin: true });
@@ -552,7 +583,7 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
     // ---- open or closed as it was when Send was pressed, whatever the database takes
     {
         const c0 = db.collection, saved = rows.events;
-        const slowly = ms => { db.collection = n => { const c = c0(n); return n !== "event_entries_config" ? c : { ...c, async findOne(...a) { await new Promise(d => setTimeout(d, ms)); return c.findOne(...a); } }; }; };
+        const slowly = ms => { db.collection = n => { const c = c0(n); return n !== "event_entries_config" ? c : { ...c, find(...a) { const cur = c.find(...a), get = cur.toArray; cur.toArray = async () => { await new Promise(d => setTimeout(d, ms)); return get(); }; return cur; }, async findOne(...a) { await new Promise(d => setTimeout(d, ms)); return c.findOne(...a); } }; }; };
         const runs = (a, b) => { rows.events = [{ id: "ev1", title: "Album Night", date: iso(a), endDate: iso(b) }]; };
         await call(E, "PUT", { action: "open" }, { mode: "event", eventId: "ev1" }, { admin: true });
         slowly(400);
@@ -598,7 +629,7 @@ const H = 3600000, D = 24 * H, iso = ms => new Date(ms).toISOString();
         assert.ok(!rows.event_entries.some(x => x.habboName === "Sixth")); assert.strictEqual(has(sixth.body.id), 2, "its pictures stay");
         assert.ok(draft().heldAt, "held while it waits");
         assert.ok(draft().pressedAt.getTime() === pressed && !draft().done && !draft().dropped);
-        // refused at the start: no draft, so no Send time
+        // refused at the start: no draft, but the Send time goes back signed (tools/test-entry-rush.js)
         r = await start({ habboName: "Seventh", count: 1 }, { player: "77", ip });
         assert.strictEqual(r.status, 429); assert.strictEqual(r.body.error, "Only 5 entries can be sent from one internet connection in ten minutes, counting everyone who uses it. Try again in 7 minutes.");
         assert.ok(!rows.event_album_drafts.some(x => x.habboName === "Seventh"));

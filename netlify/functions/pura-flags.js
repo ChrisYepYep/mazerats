@@ -67,7 +67,6 @@ const crypto = require("crypto");
 const { getDb } = require("./_db");
 const { hasAccount, roleOf, refuseWrite, WRITE_SCOPES, usernameFromToken, sessionOf, UNAUTHORIZED, AUTH_UNAVAILABLE, isAuthUnavailable } = require("./_auth");
 const { record } = require("./_audit");
-const { nickedAmong } = require("./_publicid");
 const { SECURITY_HEADERS } = require("./_headers");
 const { withoutBanned } = require("./_bans");
 
@@ -217,12 +216,21 @@ async function judgeAll(db, rows, fieldOf) {
 
 /* Names as pura-stats.js shows them: a reader without the "site" scope gets
    "A player with no nickname" for an account not nicknamed now (Discord
-   names stay with the accounts that can act on them). */
+   names stay with the accounts that can act on them). One nicknamed is shown
+   by the nickname as it is now, not the name kept with the row: a decision
+   made before they chose one kept their Discord name (26 Dec 2026, the bug
+   scan). */
 async function namer(db, event, ids) {
     const seesIds = (WRITE_SCOPES[await roleOf(event)] || []).includes("site");
-    let nicked = null;
-    if (!seesIds) nicked = await nickedAmong(db, ids.filter(id => id && !isGuest(String(id))));
-    return (playerId, name) => (seesIds || !playerId || isGuest(String(playerId)) || (nicked && nicked.has(String(playerId))) ? (name || "Someone") : "A player with no nickname");
+    const nicks = new Map();
+    const want = seesIds ? [] : [...new Set(ids.filter(id => id && !isGuest(String(id))).map(String))];
+    if (want.length) {
+        try {
+            const rows = await db.collection("players").find({ id: { $in: want } }, { projection: { _id: 0, id: 1, nick: 1 } }).toArray();
+            rows.forEach(p => { if (typeof p.nick === "string" && p.nick) nicks.set(String(p.id), p.nick); });
+        } catch (e) { console.error("pura-flags: could not read nicknames; none shown", e); }
+    }
+    return (playerId, name) => (seesIds || !playerId || isGuest(String(playerId)) ? (name || "Someone") : nicks.get(String(playerId)) || "A player with no nickname");
 }
 
 async function report(db, event) {

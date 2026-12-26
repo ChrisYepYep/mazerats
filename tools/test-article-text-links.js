@@ -33,6 +33,9 @@ assert.strictEqual(G.inline("[Theme Maze](https://www.mazerats.net/maze/theme-ma
 assert.strictEqual(G.inline("[Theme Maze](https://MazeRats.net/maze/Theme-Maze)"), mazeLink);
 assert.strictEqual(G.inline("[V](https://mazerats.net/event/vermins-vault)"),
     '<a class="guide-link" href="/event/vermins-vault" data-guide-event="vermins-vault">V</a>');
+// A guide too (26 Dec 2026): it loaded the page again, and closing it went home, not back to the article.
+assert.strictEqual(G.inline("[B](https://mazerats.net/guides/maze-basics)"), '<a class="guide-link" href="/guides/maze-basics" data-guide-guide="maze-basics">B</a>');
+assert.strictEqual(G.inline("[B](https://mazerats.net/guides)"), '<a class="guide-link" href="/guides">B</a>');
 // Other pages of the site: same tab, by path.
 assert.strictEqual(G.inline("[Hallway](https://mazerats.net/hallway)"), '<a class="guide-link" href="/hallway">Hallway</a>');
 assert.strictEqual(G.inline("[x](https://mazerats.net/maze/theme-maze#top)"), '<a class="guide-link" href="/maze/theme-maze#top">x</a>');

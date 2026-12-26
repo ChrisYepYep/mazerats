@@ -37,13 +37,14 @@
                          out, the browser keeps that too.
    With the Warren's admin token (the x-admin-token header, as every Warren
    call sends it; this said Authorization, 26 Oct 2026), ?admin=1:
-     GET                 the latest LIST_MAX sent, each with how many have
-                         seen it, and for chosen players who they were.
+     GET                 the latest LIST_MAX sent and the latest
+                         ENTRY_LIST_MAX entry approvals, each with how many
+                         have seen it, and for chosen players who they were.
      POST { text, audience, to }   sends one.
      DELETE &nid=        withdraws one: nobody who has not seen it will. */
 const crypto = require("crypto");
 const { getDb, ensureUniqueIndex, ensureIndex } = require("./_db");
-const { livePlayerFrom } = require("./_player");
+const { livePlayerFrom, playerFrom, sessionRevoked } = require("./_player");
 const { isAuthorized, canWrite, refuseWrite, usernameFromToken, sessionOf, roleOf, forbidden, WRITE_SCOPES, UNAUTHORIZED, AUTH_UNAVAILABLE, isAuthUnavailable } = require("./_auth");
 const { record } = require("./_audit");
 const { SECURITY_HEADERS } = require("./_headers");
@@ -54,6 +55,7 @@ const TEXT_MAX = 300;
 const TO_MAX = 200;
 const SEEN_KEEP = 200;
 const LIST_MAX = 60;
+const ENTRY_LIST_MAX = 30;
 const BROADCAST_DAYS = 30;
 const HISTORY_MAX = 30;
 const MAX_BODY = 16 * 1024;
@@ -158,7 +160,16 @@ const PUBLIC_CDN_CACHE = "public, durable, s-maxage=60, stale-while-revalidate=3
 
 async function mine(event, db) {
     const isPublic = (event.queryStringParameters || {}).public === "1";
-    const player = isPublic ? null : await livePlayerFrom(db, event);
+    /* The session and their lists in one read of the row (26 Dec 2026, the
+       opening rush; it was two), judged as livePlayerFrom judges it: a revoked
+       session, or a row that can't be read, is answered as signed out. */
+    let player = isPublic ? null : playerFrom(event), row = null;
+    if (player) {
+        try {
+            row = await db.collection("players").findOne({ id: String(player.id) }, { projection: { _id: 0, sv: 1, svStrict: 1, noticesSeen: 1, noticesDeleted: 1, joinedAt: 1, nick: 1, habbo: 1 } });
+            if (sessionRevoked(player, row)) player = row = null;
+        } catch (e) { player = null; }
+    }
     const col = db.collection(COLLECTION);
     const since = broadcastSince();
     const now = new Date().toISOString();
@@ -173,7 +184,6 @@ async function mine(event, db) {
     // Their own lists first: what they have deleted is left out IN the
     // query (5 Oct 2026, the bug scan), so deleted notices do not use up
     // the fifty and push an older unread one out of reach.
-    const row = player ? await db.collection("players").findOne({ id: String(player.id) }, { projection: { _id: 0, noticesSeen: 1, noticesDeleted: 1, joinedAt: 1, nick: 1, habbo: 1 } }) : null;
     const joined = row && Date.parse(row.joinedAt);
     const hasNick = !!(row && typeof row.nick === "string" && row.nick);
     const verified = !!(row && row.habbo && typeof row.habbo.name === "string" && row.habbo.name);
@@ -302,7 +312,11 @@ async function adminReaders(db, nid, seesIds) {
 
 async function adminList(db, seesIds) {
     await ensureIndexes(db);
-    const rows = await db.collection(COLLECTION).find({}, { projection: { _id: 0 } }).sort({ at: -1 }).limit(LIST_MAX).toArray();
+    /* Apart (26 Dec 2026, the bug scan): sixty entries approved in an evening
+       pushed a notice to everyone off the list, live and past withdrawing. */
+    const latest = (which, max) => db.collection(COLLECTION).find(which, { projection: { _id: 0 } }).sort({ at: -1 }).limit(max).toArray();
+    const rows = (await Promise.all([latest({ kind: { $ne: "entry" } }, LIST_MAX), latest({ kind: "entry" }, ENTRY_LIST_MAX)])).flat()
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)));
     const players = db.collection("players");
     const ids = [...new Set(rows.filter(r => r.audience === "players").flatMap(r => r.to || []))];
     const named = ids.length
@@ -479,4 +493,4 @@ exports.notifyPlayers = notifyPlayers;
 
 /* Failures reported to /warren's Errors tab: see withErrorReporting in
    _errors.js. Last, so it wraps the handler as finally defined above. */
-exports.handler = require("./_errors").withErrorReporting("notifications", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("notifications", require("./_once").once("notifications", exports.handler));

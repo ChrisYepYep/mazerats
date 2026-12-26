@@ -338,13 +338,31 @@ function openStore() {
    answer (this function's own GET, from the Warren's card and the room editor,
    and Refresh now) do the refreshing, and a copy a little older is still right
    to within a release or two. */
+/* A STORED COPY THAT CAN'T BE READ IS NOT "NONE" (26 Dec 2026, the second
+   scan). It was taken for none, so one store timeout refreshed the older copy
+   that ships with the site and saved it over the good one, dropping furni
+   listed since. Now nothing is refreshed or saved: the last copy this instance
+   read, or the shipped one, is served and marked `unread`, and Refresh now is
+   told to try again. */
+let lastRead = null;
 async function getCatalogue({ force = false, wait = true } = {}) {
     const store = openStore();
-    let state = store ? await store.get(CACHE_KEY, { type: "json" }).catch(() => null) : null;
+    let state = null, unread = null;
+    try { state = store ? await store.get(CACHE_KEY, { type: "json" }) : null; } catch (e) { unread = e; }
+    if (unread) {
+        console.warn("furni-catalogue: the stored copy couldn't be read -", unread.message);
+        if (force) throw Object.assign(new Error("the stored copy couldn't be read"), { unread: true });
+        state = lastRead;
+    }
     if (!(state && state.v === 2 && state.furni)) state = null;
+    lastRead = state;
     const shipped = seed();
     // A seed newer than the stored copy (a redeploy after a rebuild) wins.
     if (shipped && (!state || (state.fetchedAt || 0) < (shipped.fetchedAt || 0))) state = shipped;
+    if (unread) {
+        if (!state) throw unread;
+        return { ...itemsOf(state), unread: true };
+    }
     const fresh = state && Date.now() - state.fetchedAt < MAX_AGE_MS && !state.pending;
     if (!force && fresh) return itemsOf(state);
     if (!force && state && Date.now() - lastFailureAt < RETRY_AFTER_FAILURE_MS) return itemsOf(state);
@@ -534,7 +552,8 @@ exports.handler = async (event) => {
            Not a ?refresh=1 either — that is the owner's, and its answer
            must never be stored for the next caller of the same URL (see
            uncached() in furni-meta.js for how that went wrong there). */
-        if (!q && params.refresh !== "1") {
+        // Nor one made while the stored copy couldn't be read (`unread`): the next ask may have the real one.
+        if (!q && params.refresh !== "1" && !catalogue.unread) {
             /* Keyed on the parameters this reads and no others (2 Oct 2026;
                see `vary` in _cache.js), so a junk parameter can't skip the
                edge for the ~930KB answer. The Warren's card asks ?info=1
@@ -551,6 +570,7 @@ exports.handler = async (event) => {
     } catch (err) {
         // The detailed reason stays in the function log, not a public response.
         console.error("furni-catalogue:", err.message);
+        if (err.unread) return json(503, { error: "The stored furni catalogue couldn't be read just now, so nothing was changed. Try again in a moment." });
         return json(502, { error: "The furni catalogue couldn't be reached just now." });
     }
 };

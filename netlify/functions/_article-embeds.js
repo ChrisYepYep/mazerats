@@ -178,6 +178,11 @@ async function bindWheels(db, blocks, embedData, before) {
         if (!row || row.status !== "saved") {
             return { error: "A {{wheel}} block's draw isn't saved as the winner in the draw log. Put the draw in again with the Wheel draw button." };
         }
+        /* Rejected since they won (26 Dec 2026, the owner's). An article that
+           has the draw already can still be saved, to put that right. */
+        if (![...beforeDraw.values()].includes(drawId) && (await require("./event-entries").disqualifiedIn(db, [row])).size) {
+            return { error: "That draw's winner has been disqualified, so it can't go in an article." };
+        }
         let snap = null;
         if (!row.replay && beforeDraw.get(ref) === drawId && beforeData[ref]) snap = beforeData[ref];
         else {

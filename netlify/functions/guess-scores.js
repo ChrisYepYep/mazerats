@@ -366,7 +366,7 @@ exports.handler = async (event) => {
             // instant on (launchCut); a day before it has no board.
             launch = await launchCut(db);
             // Nicknamed players only, before the cut: see nickedOnly in daily-scores.js.
-            const only = await nickedOnly(db);
+            const only = await nickedOnly(db, fresh && dailyPlayerFrom(event).id);
             const before = Boolean(launch) && day < launch.day;
 
             /* All four boards in one request rather than one per tab. They

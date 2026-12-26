@@ -37,7 +37,7 @@
    gave no address for (nothing to count it by; a shared "unknown" bucket
    would let strangers limit each other), and CORS preflights.
 
-   ONE ROUND TRIP. A counter document per (budget, network, minute), bumped
+   ONE ROUND TRIP, and for reads one in ten (READS IN TENS, below). A counter document per (budget, network, minute), bumped
    and read back in one atomic findOneAndUpdate, so a parallel burst cannot
    all see room together. And a network found over its budget is
    remembered by this warm instance until the minute turns, so a flood
@@ -180,8 +180,12 @@ function keyOf(event) {
         .update(`limits|${day}|${net}`).digest("base64").replace(/[+/=]/g, "").slice(0, 20);
 }
 
+/* Not in an instance's first minute (26 Dec 2026, the opening rush): a crowd
+   starts many at once, and these indexes, which only clear old rows, are there. */
+const BORN = Date.now();
 let indexed = null;
 function ensureIndexes(db) {
+    if (!testDb && Date.now() - BORN < MINUTE_MS) return null;
     if (!indexed) {
         const col = db.collection(COLLECTION);
         indexed = Promise.all([
@@ -202,6 +206,14 @@ const caught = new Map();
 // The picture budget's counts, by the same id (see checkRateLimit).
 const localCounts = new Map();
 const CAUGHT_MAX = 5000;
+const READ_STEP = 10;           // see READS IN TENS
+function keepCount(id, n, minute) {
+    if (localCounts.size >= CAUGHT_MAX) {
+        for (const k of localCounts.keys()) if (!k.endsWith(`:${minute}`)) localCounts.delete(k);
+        if (localCounts.size >= CAUGHT_MAX) localCounts.clear();
+    }
+    localCounts.set(id, n);
+}
 
 /* A live session, not just a good signature. No token asks nothing of the
    database; a database that can't be asked counts the admin as anyone else.
@@ -255,10 +267,10 @@ async function tallyRefusal(db, name) {
     );
 }
 
-async function count(db, id, minute) {
+async function count(db, id, minute, add) {
     const bump = () => db.collection(COLLECTION).findOneAndUpdate(
         { _id: id },
-        { $inc: { n: 1 }, $setOnInsert: { at: new Date(minute) } },
+        { $inc: { n: add }, $setOnInsert: { at: new Date(minute) } },
         { upsert: true, returnDocument: "after", projection: { n: 1 } }
     );
     let doc;
@@ -306,18 +318,29 @@ async function checkRateLimit(name, event) {
            and costs nothing; a picture refusal is not tallied for the tab. */
         if (budget === "media" || signedOutMe(name, event)) {
             const n = (localCounts.get(id) || 0) + 1;
-            if (localCounts.size >= CAUGHT_MAX) {
-                for (const k of localCounts.keys()) if (!k.endsWith(`:${minute}`)) localCounts.delete(k);
-                if (localCounts.size >= CAUGHT_MAX) localCounts.clear();
-            }
-            localCounts.set(id, n);
+            keepCount(id, n, minute);
             return n <= LIMITS[budget] ? null : refusal(budget, retryInMs);
+        }
+
+        /* READS IN TENS (26 Dec 2026, the opening rush): one page load asks
+           each function once or twice, and the counter was a third of what a
+           signed-in visit asked of the database. So an instance counts reads
+           here and adds them ten at a time: an ordinary visitor never gets
+           there, and a script is counted in full, less nine at most an
+           instance. Anything that changes something, and a search, is
+           counted one by one as before. */
+        let add = 1;
+        if ((budget === "read" || budget === "signin") && method === "GET") {
+            const waiting = (localCounts.get(id) || 0) + 1;
+            keepCount(id, waiting % READ_STEP, minute);
+            if (waiting < READ_STEP) return null;
+            add = READ_STEP;
         }
 
         const verdict = await settle((async () => {
             const db = testDb || await getDb();
             ensureIndexes(db);
-            const n = await count(db, id, minute);
+            const n = await count(db, id, minute, add);
             if (n <= LIMITS[budget]) return null;
             // The first refusal of the minute is tallied; the rest are caught here.
             if (caught.size >= CAUGHT_MAX) {

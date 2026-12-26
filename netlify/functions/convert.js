@@ -100,17 +100,20 @@ function newFields(to, f, kept) {
 }
 
 // What would stop an event becoming a maze (the owner's call: refused, with the reason).
+/* Throws when any of it can't be read (26 Dec 2026, the second scan): a failed
+   count used to read as none, so an event with entries was moved, or deleted
+   (events.js asks this too), and its entries were left with no event. */
 async function blockersOf(db, from, id) {
     if (from !== "event") return [];
     const out = [];
-    const count = (c, q) => db.collection(c).countDocuments(q).catch(() => 0);
+    const count = (c, q) => db.collection(c).countDocuments(q);
     const [entries, albums, draws, prize, open, albumCfg, drafts] = await Promise.all([
         count("event_entries", { eventId: id }),
         count("event_entries", { eventId: id, album: { $exists: true } }),
         count("event_entry_draws", { eventId: id }),
-        db.collection("event_entry_prizes").findOne({ _id: id }).catch(() => null),
-        db.collection("event_entries_config").findOne({ _id: "open", eventId: id }).catch(() => null),
-        db.collection("event_entries_config").findOne({ _id: "albums", events: id }).catch(() => null),
+        db.collection("event_entry_prizes").findOne({ _id: id }),
+        db.collection("event_entries_config").findOne({ _id: "open", eventId: id }),
+        db.collection("event_entries_config").findOne({ _id: "albums", events: id }),
         count("event_album_drafts", { "ev.id": id })
     ]);
     if (entries) out.push(`${entries} ${entries === 1 ? "entry" : "entries"}${albums ? ` (${albums} with albums)` : ""}`);
@@ -126,8 +129,9 @@ async function blockersOf(db, from, id) {
     return out;
 }
 
+// Throws too: read as "nothing put aside", the move went on without its furni and then deleted them.
 async function stashRow(db, kind, id) {
-    return await db.collection(STASH).findOne({ _id: `${kind}:${id}` }).catch(() => null);
+    return await db.collection(STASH).findOne({ _id: `${kind}:${id}` });
 }
 async function stashFor(db, kind, id) {
     const row = await stashRow(db, kind, id);
@@ -239,10 +243,16 @@ async function handler(event) {
         return json(409, { error: `Someone saved this ${from} since you opened the list. Reload it, then convert.`, conflict: true });
     }
     if (from === "event" && isHidden(old)) return json(409, { error: "This event is hidden, and a maze can't be. Show it first, then convert it." });
-    const blockers = await blockersOf(db, from, id);
+    let blockers, kept;
+    try {
+        blockers = await blockersOf(db, from, id);
+        kept = await stashFor(db, from, id);
+    } catch (e) {
+        console.error("convert: could not check what it holds", e);
+        return json(503, { error: `This ${from} couldn't be checked just now, so nothing was changed. Try again in a moment.` });
+    }
     if (blockers.length) return json(409, { error: `This event has ${blockers.join(", ")}, so it can't become a maze.`, blockers });
 
-    const kept = await stashFor(db, from, id);
     const fields = newFields(to, body.fields && typeof body.fields === "object" ? body.fields : {}, kept);
     if (fields.error) return json(400, { error: fields.error });
 
@@ -339,8 +349,9 @@ async function moveClaimed({ db, from, to, id, old, src, dst, kept, fields, clai
     const leaving = {};
     OWN[from].forEach(k => { if (gone[k] !== undefined) leaving[k] = gone[k]; });
     try {
-        await db.collection(STASH).deleteOne({ _id: `${from}:${id}` });
+        // The new one first, so a delete that fails can't lose it (26 Dec 2026, the second scan).
         await db.collection(STASH).updateOne({ _id: `${to}:${newId}` }, { $set: { kind: from, fromId: id, kept: leaving, at } }, { upsert: true });
+        await db.collection(STASH).deleteOne({ _id: `${from}:${id}` });
     } catch (e) { console.error("convert: stash", e); }
 
     const refs = await moveRefs(db, from, id, to, newId);

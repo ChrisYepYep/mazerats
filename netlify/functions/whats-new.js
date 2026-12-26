@@ -240,7 +240,13 @@ exports.handler = async (event) => {
             const id = "o:" + c.fields.target;
             const hasBase = Object.prototype.hasOwnProperty.call(body.override, "_baseUpdatedAt");
             const base = hasBase && typeof body.override._baseUpdatedAt === "string" ? body.override._baseUpdatedAt : null;
-            const refuse = async () => json(409, { error: CONFLICT, conflict: true, current: await col.findOne({ id }, { projection: { _id: 0 } }) });
+            const refuse = async () => {
+                const current = await col.findOne({ id }, { projection: { _id: 0 } });
+                // This same save, landed already with its answer lost (_saved.js): what is stored says just this, no more and no less.
+                const { id: _i, type: _t, updatedAt: _u, ...now_ } = current || {};
+                if (current && !c.empty && await require("./_saved").alreadySaved(c.fields, now_) && await require("./_saved").alreadySaved(now_, c.fields)) return json(200, { override: current });
+                return json(409, { error: CONFLICT, conflict: true, current });
+            };
             if (c.empty) {
                 const gone = await col.deleteOne(hasBase ? { id, updatedAt: base } : { id });
                 // Nothing deleted and nothing there is what was asked for; a row still there has moved on.
@@ -289,6 +295,8 @@ exports.handler = async (event) => {
             );
             if (!res) {
                 const current = hasBase ? await col.findOne({ id: body.id, type: "post" }, { projection: { _id: 0 } }) : null;
+                // This same save, landed already with its answer lost (_saved.js).
+                if (current && await require("./_saved").alreadySaved(current, c.fields)) return json(200, current);
                 if (current) return json(409, { error: CONFLICT, conflict: true, current });
                 return json(404, { error: "That post has been deleted." });
             }
@@ -305,7 +313,7 @@ exports.handler = async (event) => {
 
 /* Failures reported to /warren's Errors tab: see withErrorReporting in
    _errors.js. Last, so it wraps the handler as finally defined above. */
-exports.handler = require("./_errors").withErrorReporting("whats-new", exports.handler);
+exports.handler = require("./_errors").withErrorReporting("whats-new", require("./_once").once("whats-new", exports.handler));
 // For the tests.
 exports._cleanPost = cleanPost;
 exports._cleanOverride = cleanOverride;

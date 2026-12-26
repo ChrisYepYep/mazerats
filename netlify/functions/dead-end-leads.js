@@ -287,7 +287,8 @@ async function forgetOldSenders(db) {
    are deleted side by side rather than one after another, so a batch costs
    about one round trip. The blob goes first: a record without its blob is
    harmless, a blob with no record pointing at it is exactly the litter this
-   exists to prevent. */
+   exists to prevent. So one whose delete fails keeps its record, and is
+   tried again by a later sweep (26 Dec 2026, the second scan). */
 async function sweepOrphans(db, limit = SWEEP_BATCH) {
     const uploads = db.collection("dead_end_uploads");
     const cutoff = new Date(Date.now() - ORPHAN_AGE_MS);
@@ -304,9 +305,22 @@ async function sweepOrphans(db, limit = SWEEP_BATCH) {
         }
     }
     if (!stale.length) return;
-    const store = imagesStore();
-    await Promise.all(stale.map(u => Promise.resolve().then(() => store.delete(u.key)).catch(() => { /* already gone */ })));
-    await uploads.deleteMany({ key: { $in: stale.map(u => u.key) } });
+    const { gone } = await deleteBlobs(stale.map(u => u.key));
+    if (gone.length) await uploads.deleteMany({ key: { $in: gone } });
+}
+
+/* The pictures out of the store, side by side: which went and which didn't.
+   One already gone counts as gone (the store answers it without throwing), so
+   a throw is the store not answering. */
+async function deleteBlobs(keys) {
+    const store = imagesStore(), gone = [], kept = [];
+    await Promise.all(keys.map(async key => {
+        try { await store.delete(key); gone.push(key); } catch (e) {
+            console.error("dead-end-leads: could not delete a picture", key, e && e.message);
+            kept.push(key);
+        }
+    }));
+    return { gone, kept };
 }
 
 /* Bumps today's byte counters for one upload — the player's and everybody's
@@ -334,13 +348,17 @@ async function withinByteQuota(db, playerId, bytes) {
     return mine > PLAYER_BYTES_PER_DAY ? "mine" : "site";
 }
 
+/* A lead's pictures, for good. One the store didn't take away is handed back to
+   sweepOrphans as nobody's, with its record: that was deleted all the same, and
+   the sender's screenshot stayed in the store with nothing naming it (26 Dec
+   2026, the second scan). Answers how many went. */
 async function deleteImages(db, keys) {
-    if (!keys.length) return;
-    const store = imagesStore();
-    for (const key of keys) {
-        try { await store.delete(key); } catch (e) { /* already gone */ }
-    }
-    await db.collection("dead_end_uploads").deleteMany({ key: { $in: keys } });
+    if (!keys.length) return 0;
+    const uploads = db.collection("dead_end_uploads");
+    const { gone, kept } = await deleteBlobs(keys);
+    if (kept.length) await uploads.updateMany({ key: { $in: kept } }, { $set: { claimed: false }, $unset: { claimedAt: "", claimRef: "" } });
+    if (gone.length) await uploads.deleteMany({ key: { $in: gone } });
+    return gone.length;
 }
 
 // Best-effort, exactly as contact.js's is: a lead is saved whether or not
@@ -1032,8 +1050,7 @@ async function handleReview(event, db) {
 
     // Rejecting throws the screenshots away; the words stay for the record.
     if (status === "rejected" && lead.images && lead.images.length) {
-        await deleteImages(db, lead.images.map(i => i.key));
-        out.imagesDeleted = lead.images.length;
+        out.imagesDeleted = await deleteImages(db, lead.images.map(i => i.key));
     }
 
     /* On a reject the per-item lists are emptied as well as the flat one.
