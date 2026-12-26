@@ -47,6 +47,7 @@
     'use strict';
 
     var STORE_KEY = 'mazerats.quiz.v1';
+    var ASIDE_KEY = 'mazerats.quiz.aside.v1';   // see setAside
     /* 2, not 1: `order` used to hold "cat:index" keys and now holds text
        hashes, so a quiz saved by the previous version points at nothing. It is
        discarded rather than migrated — the indices it holds cannot be mapped
@@ -202,12 +203,40 @@
        there is anything of its own left to save (18 Dec 2026, the bug scan). */
     var savedText = null;
 
+    /* TWO QUIZZES AT ONCE (26 Dec 2026, the bug scan). One place to save meant
+       that with a quiz open in each of two tabs, a tap in one wrote over the
+       other's copy, and only the last tapped could be resumed. Now the one
+       about to be written over is moved to a second place first, and comes
+       back when the first is finished with (offerResume). A third takes the
+       place of the older of the two. */
+    function setAside() {
+        var kept = load();
+        if (!kept || kept.startedAt === state.startedAt || !begun(kept)) { return; }
+        try { localStorage.setItem(ASIDE_KEY, JSON.stringify(kept)); } catch (err) { /* as in save */ }
+    }
+
+    // Forgets the one moved aside, if it is the quiz started at `startedAt`.
+    function dropAside(startedAt) {
+        var kept = load(ASIDE_KEY);
+        if (!kept || kept.startedAt !== startedAt) { return; }
+        try { localStorage.removeItem(ASIDE_KEY); } catch (err) { /* fine */ }
+    }
+
+    // Somebody has begun it: untouched on its first question it has nothing to lose.
+    function begun(kept) {
+        return kept.idx > 0 ||
+            ['awards', 'adjust', 'picks', 'shown'].some(function (k) { return Object.keys(kept[k]).length > 0; }) ||
+            Object.keys(kept.life).some(function (id) { return Object.keys(kept.life[id] || {}).length > 0; });
+    }
+
     function save() {
         if (!state) { return; }
+        setAside();
         var text = JSON.stringify(state);
         try {
             localStorage.setItem(STORE_KEY, text);
             savedText = text;
+            dropAside(state.startedAt);     // an older copy of this same quiz
         } catch (err) {
             /* Nothing to do about it and nothing worth interrupting the host
                with mid-question. The quiz carries on from memory. */
@@ -230,10 +259,10 @@
         save();
     }
 
-    function load() {
+    function load(key) {
         var raw;
         try {
-            raw = localStorage.getItem(STORE_KEY);
+            raw = localStorage.getItem(key || STORE_KEY);
         } catch (err) {
             return null;
         }
@@ -756,14 +785,11 @@
        that somebody has begun: the one Resume offers, or one started since in
        another tab. Read from storage, not from the Resume card, which is only
        drawn as the page loads (26 Dec 2026, the bug scan: Start wrote over
-       another tab's quiz without a word). One still untouched on its first
-       question has nothing in it to lose. */
+       another tab's quiz without a word). */
     function otherQuizBegun() {
         var kept = load();
         if (!kept || (state && kept.startedAt === state.startedAt)) { return false; }
-        return kept.idx > 0 ||
-            ['awards', 'adjust', 'picks', 'shown'].some(function (k) { return Object.keys(kept[k]).length > 0; }) ||
-            Object.keys(kept.life).some(function (id) { return Object.keys(kept.life[id] || {}).length > 0; });
+        return begun(kept);
     }
 
     el.start.addEventListener('click', function () {
@@ -815,6 +841,9 @@
             if (!go) { return; }
         }
 
+        // What is saved goes: this tab's last quiz, or one the host has just agreed to lose.
+        clearStore();
+        if (state) { dropAside(state.startedAt); }
         state = blankState();
         savedText = null;
         state.players = players;
@@ -1527,15 +1556,15 @@
     function abandon() {
         // This tab's own quiz, never one begun since in another tab: that one
         // is offered on the setup screen instead (offerResume, below).
-        var keepOther = otherQuizBegun();
-        if (!keepOther) { clearStore(); }
+        if (!otherQuizBegun()) { clearStore(); }
+        if (state) { dropAside(state.startedAt); }
         stopSound();
         state = null;
         savedText = null;
         releaseWakeLock();
         closeSheets();
         el.resume.hidden = true;
-        if (keepOther) { offerResume(); }
+        offerResume();
         /* The setup card was last drawn before this quiz ran, so its unasked
            count and its reset button are both stale by however many questions
            were just read out. Redraw before showing it again. */
@@ -1803,17 +1832,34 @@
                ' of ' + saved.order.length;
     }
 
-    // The Resume card, when there is a quiz saved to go back to.
+    /* The Resume card, when there is a quiz saved to go back to: the last one
+       saved, or else the one moved aside, which takes its place. */
+    var offered = null;     // when the quiz on the card was started
     function offerResume() {
         var saved = load();
+        if (!saved && (saved = load(ASIDE_KEY))) {
+            try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (err) { return; }
+            dropAside(saved.startedAt);
+        }
         if (!saved) { return; }
+        offered = saved.startedAt;
         el.resumeDetail.textContent = describe(saved);
         el.resume.hidden = false;
+    }
+
+    /* Another tab can have saved a different quiz since the card was drawn:
+       it is shown that one rather than opening or discarding it unseen. */
+    function cardIsOld() {
+        var now = load();
+        if (!now || now.startedAt === offered) { return false; }
+        offerResume();
+        return true;
     }
 
     el.resumeGo.addEventListener('click', function () {
         /* Read again: another tab may have played on, or thrown it
            away, since this card was drawn (18 Dec 2026). */
+        if (cardIsOld()) { return; }
         var now = load();
         el.resume.hidden = true;
         if (!now) { return; }
@@ -1829,10 +1875,17 @@
     });
 
     el.resumeDrop.addEventListener('click', function () {
+        if (cardIsOld()) { return; }
         if (window.confirm('Discard the saved quiz and its scores?')) {
-            clearStore();
-            el.resume.hidden = true;
-            goToTop(el.title);
+            /* A moment later: another tab's save made while the question was up
+               isn't seen until this one has been let go, and that quiz stays. */
+            window.setTimeout(function () {
+                if (state || cardIsOld()) { return; }
+                clearStore();
+                el.resume.hidden = true;
+                offerResume();
+                goToTop(el.title);
+            }, 300);
         }
     });
 
