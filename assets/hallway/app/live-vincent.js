@@ -378,7 +378,7 @@
     }
 
     /* ---------- drawing him: as hustle is, from his saved frames, cut and tinted once per spot and light ---------- */
-    const imgs = new Map(); const img = (dir, act, f) => { const k = "art/npc/vincent/s-" + dir + "-" + act + "-" + f + ".png"; let i = imgs.get(k); if (!i) { i = new Image(); i.onload = () => LIVE.wake(); i.src = k; imgs.set(k, i); } return i; };
+    const imgs = new Map(); const img = (dir, act, f) => { const k = "art/npc/vincent/s-" + dir + "-" + act + "-" + f + ".png"; let i = imgs.get(k); if (!i) { i = new Image(); i.onload = () => LIVE.wake(); LIVE.loadPic(i, k); imgs.set(k, i); } return i; };
     for (let d = 0; d < 8; d++) { img(d, "std", 0); img(d, "sit", 0); for (let f = 0; f < 4; f++) img(d, "wlk", f); }
     const cv = document.createElement("canvas"); cv.width = 33; cv.height = 56; const g = cv.getContext("2d", { willReadFrequently: true });
     /* a level from an older copy of the map (an undo makes new ones) found again by its id */

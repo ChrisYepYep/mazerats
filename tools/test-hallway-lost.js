@@ -15,7 +15,7 @@ let inserts = 0;
 const clone = x => x == null ? x : JSON.parse(JSON.stringify(x));
 /* dotted paths ("lost.points") as Mongo has them, $unset, and $addToSet with $each (29 Nov launch scan) */
 const at = (d, k) => { const p = k.split("."), last = p.pop(); let o = d; for (const q of p) { if (!o[q] || typeof o[q] !== "object") o[q] = {}; o = o[q]; } return [o, last]; };
-const upd = (d, u) => { for (const [k, v] of Object.entries(u.$set || {})) { const [o, l] = at(d, k); o[l] = v; } for (const k of Object.keys(u.$unset || {})) { const [o, l] = at(d, k); delete o[l]; } for (const [k, v] of Object.entries(u.$inc || {})) { const [o, l] = at(d, k); o[l] = (o[l] || 0) + v; } for (const [k, v] of Object.entries(u.$max || {})) { const [o, l] = at(d, k); o[l] = Math.max(o[l] || 0, v); } for (const [k, v] of Object.entries(u.$push || {})) { d[k] = d[k] || []; d[k].push(...(v && v.$each ? v.$each : [v])); if (v && v.$slice) d[k] = d[k].slice(0, v.$slice); } for (const [k, v] of Object.entries(u.$addToSet || {})) { d[k] = d[k] || []; for (const x of v && v.$each ? v.$each : [v]) if (!d[k].includes(x)) d[k].push(x); } };
+const upd = (d, u) => { for (const [k, v] of Object.entries(u.$set || {})) { const [o, l] = at(d, k); o[l] = v; } for (const k of Object.keys(u.$unset || {})) { const [o, l] = at(d, k); delete o[l]; } for (const [k, v] of Object.entries(u.$inc || {})) { const [o, l] = at(d, k); o[l] = (o[l] || 0) + v; } for (const [k, v] of Object.entries(u.$max || {})) { const [o, l] = at(d, k); o[l] = Math.max(o[l] || 0, v); } for (const [k, v] of Object.entries(u.$push || {})) { d[k] = d[k] || []; d[k].push(...(v && v.$each ? v.$each : [v])); if (v && v.$slice) d[k] = d[k].slice(0, v.$slice); } for (const [k, v] of Object.entries(u.$addToSet || {})) { const [o, l] = at(d, k); o[l] = o[l] || []; for (const x of v && v.$each ? v.$each : [v]) if (!o[l].includes(x)) o[l].push(x); } };
 const coll = name => ({
     find(q) { let rows = store[name].filter(d => matches(d, q)); const api = { sort(s) { const [[k, dir]] = Object.entries(s); rows = rows.sort((a, b) => (a[k] - b[k]) * dir); return api; }, limit(n) { rows = rows.slice(0, n); return api; }, toArray: async () => clone(rows) }; return api; },
     async findOne(q) { return clone(store[name].find(d => matches(d, q))); },
@@ -68,7 +68,14 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     clock += 300e3; r = await call("POST", { act: "hint" }); assert.equal(r.body.hints, 1); clock += 60e3;
     r = await findIt(o1); assert.equal(r.status, 200); assert.equal(r.body.secs, 360); assert.equal(r.body.points, pointsFor(360, 1), "clues counted here");
     const first = r.body.points;
-    r = await findIt(o1); assert.equal(r.status, 409, "a find pays once");
+    /* (26 Dec 2026, the bug scan) the answer lost on its way and asked again: the first answer, counted once, and the duck on the shelf */
+    { const was = r.body, recWas = clone(store.hallway_progress), boardWas = clone(store.hallway_lost); clock += 90e3; r = await findIt(o1);
+      assert.equal(r.status, 200, "a retry gets the first answer"); assert.equal(r.body.repeat, true); assert.deepStrictEqual({ ...r.body, repeat: undefined }, { ...was, repeat: undefined }, "the same points and time");
+      assert.deepStrictEqual(store.hallway_lost, boardWas, "a find pays once on the board"); assert.deepStrictEqual(store.hallway_progress, recWas, "and on the record");
+      assert.deepStrictEqual(store.hallway_progress.find(d => d.playerId === "p1").lost.shelf, [o1.k], "the server put it on the shelf itself");
+      r = await call("POST", { act: "found", k: o1.k, at: { level: o1.spot.level, x: o1.spot.x + 1, y: o1.spot.y } }); assert.equal(r.status, 409, "a retry from another spot isn't it");
+      r = await call("POST", { act: "start" }); assert.deepStrictEqual(r.body.shelf, [o1.k], "a start names the ducks handed in, for a page whose shelf missed one"); r = await call("POST", { act: "start" }); assert.deepStrictEqual(r.body.shelf, [o1.k], "resumed too");
+      store.hallway_lost_open.length = 0; store.hallway_lost_log.splice(store.hallway_lost_log.findIndex(l => l.t0 > clock - 5e3), 1); }
     /* (29 Nov 2026, his) only ducks and Habloon coins: every duck in the list, the three coins, nothing else */
     { const { DUCKS, COINS } = fn._for; assert.ok(DUCKS.length >= 40, "every Origins duck: " + DUCKS.length); assert.deepStrictEqual(COINS.map(t => t.k).sort(), ["CF_10_coin_gold", "CF_1_coin_bronze", "CF_5_coin_silver"]); assert.equal(DUCKS.length + COINS.length, THINGS.length, "nothing but ducks and coins");
       assert.ok(!THINGS.some(t => t.k === "ff_tile_duck"), "the duck tile is a floor tile, not a duck"); assert.ok(THINGS.every(t => t.name && t.name.trim()), "every one named"); }
@@ -97,7 +104,12 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
     /* start again while it's open: the same search, clock running (9 Nov scan, finding 2) */
     const before = r.body; assert.equal(before.swapsLeft, 2); clock += 50e3; r = await call("POST", { act: "start" }); assert.equal(r.body.k, before.k, "asking again gives the same thing"); assert.deepStrictEqual(r.body.spot, before.spot); assert.equal(r.body.resumed, true); assert.equal(r.body.left, 850e3, "on its own clock");
     /* swap: something else, on the same clock, twice at most (a coin may be the same kind, somewhere else) */
-    clock += 50e3; r = await call("POST", { act: "swap" }); assert.ok(r.body.k !== before.k || r.body.spot.x !== before.spot.x || r.body.spot.y !== before.spot.y || r.body.spot.level !== before.spot.level, "a different one"); assert.equal(r.body.left, 800e3, "the clock keeps going"); assert.equal(r.body.swapsLeft, 1); const sw = r.body; r = await call("POST", { act: "found", k: before.k, at: before.spot }); assert.equal(r.status, 409, "the old one's gone");
+    clock += 50e3; r = await call("POST", { act: "swap" }); assert.ok(r.body.k !== before.k || r.body.spot.x !== before.spot.x || r.body.spot.y !== before.spot.y || r.body.spot.level !== before.spot.level, "a different one"); assert.equal(r.body.left, 800e3, "the clock keeps going"); assert.equal(r.body.swapsLeft, 1); const sw = r.body;
+    /* (26 Dec) even when their last hand-in was the same kind of coin at the same spot: that answer isn't given for a search begun since */
+    { const row = store.hallway_lost_seen.find(x => x.playerId === "p1"); const gone = ["CF_1_coin_bronze", "CF_5_coin_silver"].find(k => k !== sw.k);
+      row.last = { k: gone, spot: before.spot, answer: { points: 900, secs: 70 } };
+      r = await call("POST", { act: "found", k: gone, at: before.spot }); assert.equal(r.status, 409, "an older hand-in's answer isn't given while a newer search is on"); }
+    r = await call("POST", { act: "found", k: before.k, at: before.spot }); assert.equal(r.status, 409, "the old one's gone");
     r = await call("POST", { act: "swap" }); assert.equal(r.status, 200); assert.equal(r.body.swapsLeft, 0); const sw2 = r.body;
     r = await call("POST", { act: "swap" }); assert.equal(r.status, 409, "no third swap"); assert.equal(r.body.noSwaps, true);
     r = await call("POST", { act: "found", k: sw.k, at: sw.spot }); assert.equal(r.status, 409, "the swapped-away one's gone too");      // posted as it is: findIt would wait out the closed desk on the clock
@@ -180,6 +192,10 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
             r = await call("POST", { act: "found", k: o.k, at: { level: o.spot.level, x: o.spot.x, y: o.spot.y }, v }); assert.equal(r.status, 200); pts += r.body.points; }
         assert.equal(prog("n1").lost.streak, 3, "all three on the account"); assert.equal(prog("n1").lost.points, pts); assert.ok(prog("n1").lost.best > 0);
         assert.equal(prog("visitor:" + readV(v)), undefined); assert.ok(!store.hallway_lost.some(x => x.playerId === "n1"), "the board row is the Visitor's"); assert.equal(store.hallway_lost.find(x => x.playerId === "visitor:" + readV(v)).finds, 3);
+        /* (26 Dec 2026) a page whose shelf missed one is told them, as anybody is: this Visitor's list is what they're dealt from */
+        { const row = store.hallway_lost_seen.find(x => x.playerId === "visitor:" + readV(v)), mine = row.ks.filter(k => isDuck(k)).sort(); assert.equal(mine.length, 3);
+          r = await call("POST", { act: "start", v }); assert.deepStrictEqual(r.body.shelf.slice().sort(), mine, "no nickname: their ducks are named too"); await call("POST", { act: "cancel", v });
+          row.foldedInto = "somebody"; r = await call("POST", { act: "start", v }); assert.deepStrictEqual(r.body.shelf, [], "not once they're another account's"); await call("POST", { act: "cancel", v }); delete row.foldedInto; }
         players.n1.nick = "Named"; r = await call("POST", { act: "start", v }); assert.equal(r.body.name, "Named"); assert.equal(prog("n1").lost.streak, 3, "a nickname adds nothing"); assert.equal(prog("n1").lost.points, pts); assert.equal(seenOf("n1").ks.length, 3, "what was found comes along");
         r = await findIt(r.body, { v }); assert.equal(r.status, 200); assert.equal(prog("n1").lost.streak, 4, "then one more, once");
         const before = store.hallway_progress.length; me = null; net = "netO"; r = await call("POST", { act: "start" }); clock += 70e3; r = await findIt(r.body, { v: r.body.v }); assert.equal(r.status, 200); assert.equal(store.hallway_progress.length, before, "signed out: nobody's record"); }
@@ -213,7 +229,7 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
       me = { id: "g3", iat: Math.floor(clock / 1000) }; r = await call("POST", { act: "found", k: ms.k, at: ms.spot, v: mv }); assert.equal(r.status, 200, "handed in on the account, not 'Not counted'"); assert.ok(r.body.points > 0, "and it scores");
       assert.equal(r.body.hints, 1, "its clue came with it"); assert.equal(r.body.secs, Math.round((clock - mt0) / 1000), "on its own clock"); assert.equal(openOf(mvid), undefined, "gone from the guest");
       assert.ok(seenOf("g3").ks.includes(ms.k), "on the account's found list"); assert.equal(prog("g3").lost.streak, 1, "and in the account's record");
-      r = await call("POST", { act: "found", k: ms.k, at: ms.spot, v: mv }); assert.equal(r.status, 409, "only once");
+      r = await call("POST", { act: "found", k: ms.k, at: ms.spot, v: mv }); assert.equal(r.status, 200); assert.equal(r.body.repeat, true, "asked again: the same answer"); assert.equal(prog("g3").lost.streak, 1, "only once");
       /* the account's own search stands: the guest's stays the guest's */
       me = null; r = await call("POST", { act: "start", v: mv }); const ms2 = r.body; assert.ok(openOf(mvid), "a second guest search");
       me = { id: "g4" }; r = await call("POST", { act: "start" }); const own = r.body; r = await call("POST", { act: "hint", v: mv }); assert.equal(openOf("g4").k, own.k, "their own search is kept"); assert.ok(openOf(mvid), "the guest's isn't taken over it");
@@ -233,6 +249,7 @@ const readV = t => JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString
       me = null; r = await call("POST", { act: "start", v: rolls[0].v }); const pre = r.body; clock += 20e3;
       me = { id: "g5", iat: Math.floor(clock / 1000) }; clock += 110e3; r = await call("POST", { act: "found", k: pre.k, at: pre.spot, v: rolls[0].v }); assert.equal(r.status, 200, "a search from before this sign-in still comes with them"); assert.equal(openOf(rolls[0].vid), undefined);
       me = null; r = await call("POST", { act: "start", v: rolls[1].v }); clock += 130e3; const noIat = r.body;
+      { const row = store.hallway_lost_seen.find(x => x.playerId === "g5"); if (row) delete row.last; }      // or, now and then, it's their own last hand-in, the same coin at the same spot
       me = { id: "g5" }; r = await call("POST", { act: "found", k: noIat.k, at: noIat.spot, v: rolls[1].v }); assert.equal(r.status, 409, "a session that can't say when it began carries nothing");
       me = { id: "p1" }; net = "netA"; }
     /* (29 Nov 2026, his) hustle's seat: one clock for everybody, a new seat every 60 to 120 minutes, never the same one twice running */

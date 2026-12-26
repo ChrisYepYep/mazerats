@@ -1624,6 +1624,8 @@ let lastActive = performance.now(); const markActive = () => { lastActive = perf
 for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) document.addEventListener(ev, markActive, { capture: true, passive: true });
 window.HallwayLive = {
     get pieceLoads() { return pieceLoads; },
+    /* the live files' own pictures, asked for again as the map's are; six more tries, then it's left (26 Dec 2026) */
+    loadPic(i, src) { askAgain(i, src, true); i.src = src; },
     add(l) { liveLayers.add(l); wakeLive(); return () => liveLayers.delete(l); }, wake() { wakeLive(); if (map) paint(); },
     onFloor(f) { floorWatchers.add(f); return () => floorWatchers.delete(f); }, get floor() { return floorIn; },
     get idleFor() { return performance.now() - lastActive; }, get tileGen() { return tileGen; }, get walker() { return walker; }, get map() { return map; },
@@ -2093,7 +2095,7 @@ const pieceOf = p => {
     return { fp, f, dx, dy, flip, up: p.k === "tablelamp" ? 0 : (p.z || 0), lights: fp.lights || null };
 };
 let pieceLoads = 0;      // furniture pictures loaded so far: a live layer's cut worked out before one arrived is worked out again (10 Nov scan b, live 6)
-const floorPiece = k => (window.FLOOR_PIECES || {})[k] || null, pieceImgs = new Map(), pieceImg = f => { if (!pieceImgs.has(f)) { const i = new Image(); i.onload = () => { pieceLoads++; paint(); }; i.src = "art/wall/" + f; pieceImgs.set(f, i); } return pieceImgs.get(f); };
+const floorPiece = k => (window.FLOOR_PIECES || {})[k] || null, pieceImgs = new Map(), pieceImg = f => { if (!pieceImgs.has(f)) { const i = new Image(); i.onload = () => { pieceLoads++; if (artLate) tileGen++; paint(); }; askAgain(i, "art/wall/" + f); i.src = "art/wall/" + f; pieceImgs.set(f, i); } return pieceImgs.get(f); };
 const ropeCache = new Map();
 /* the rope barrier and the rope railing (27 Nov 2026) are drawn by the same file, render/rope-barrier.js */
 function isRope(k) { return k === "rope" || k === "roperail"; }
@@ -4480,12 +4482,19 @@ function preloadAvatar() { if (window.HALLWAY_PLAY) { const stand = []; for (let
    sort these for real. This is here so walking looks the way it will. */
 let REGS = null;
 /* a Hallway II sprite ("h2_" + name, furni-parts.js) sits where its original does (28 Nov 2026) */
-fetch("art/regs.json").then(r => r.json()).then(j => { for (const k of Object.keys(j.hall || {})) j.hall["h2_" + k] = j.hall[k]; REGS = j; });
+/* asked again if it doesn't come (26 Dec 2026, the bug scan): one failed request left the Habbo drawn over all the furniture for the visit */
+let artLate = false;      // something didn't come first time: what's cut round a picture arriving now (tileGen) is worked out again
+(function readRegs(n) {
+    fetch("art/regs.json").then(r => r.ok ? r.json() : Promise.reject(new Error("regs.json: " + r.status))).then(j => { for (const k of Object.keys(j.hall || {})) j.hall["h2_" + k] = j.hall[k]; REGS = j; if (artLate) tileGen++; if (map) paint(); })
+        .catch(e => { artLate = true; if (n === 0) console.warn(e); setTimeout(() => readRegs(n + 1), Math.min(60e3, 2000 * 2 ** n)); });
+})(0);
+/* a picture that failed is asked for again after 2, 4, 8, 16, 32 and 60 s (26 Dec 2026): it was missing till the page was reloaded */
+function askAgain(i, src, live) { let n = 0; i.addEventListener("error", () => { if (!live) artLate = true; if (n < 6) setTimeout(() => { i.src = src; }, Math.min(60e3, 2000 * 2 ** n++)); }); }
 const spriteImgs = {};
-function spriteImg(path) { let i = spriteImgs[path]; if (!i) { i = spriteImgs[path] = new Image(); i.onload = () => { spriteLoads++; paint(); }; i.src = path; } return i; }      // spriteLoads: the selector's cut is worked out again
+function spriteImg(path) { let i = spriteImgs[path]; if (!i) { i = spriteImgs[path] = new Image(); i.onload = () => { spriteLoads++; if (artLate) tileGen++; paint(); }; askAgain(i, path); i.src = path; } return i; }      // spriteLoads: the selector's cut is worked out again
 const avCanvas = document.createElement("canvas"); avCanvas.width = 33; avCanvas.height = 56;
 const avCtx = avCanvas.getContext("2d", { willReadFrequently: true });
-let theatreCurtain = null; const theatreCurtainImg = () => { if (!theatreCurtain) { theatreCurtain = new Image(); theatreCurtain.onload = () => { spriteLoads++; paint(); };      /* spriteLoads: the selector's cut, kept per tile, is worked out again with the curtains in (29 Nov launch scan) */ theatreCurtain.src = "art/wall/i_theatre_curtains.png"; } return theatreCurtain; };
+let theatreCurtain = null; const theatreCurtainImg = () => { if (!theatreCurtain) { theatreCurtain = new Image(); theatreCurtain.onload = () => { spriteLoads++; paint(); };      /* spriteLoads: the selector's cut, kept per tile, is worked out again with the curtains in (29 Nov launch scan) */ askAgain(theatreCurtain, "art/wall/i_theatre_curtains.png"); theatreCurtain.src = "art/wall/i_theatre_curtains.png"; } return theatreCurtain; };
 function cutSprite(c, img, x, y, flip) {
     if (!img.complete || !img.naturalWidth) return;
     c.save();
@@ -5414,6 +5423,7 @@ function buildUI() {
         const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
         if (nudge && selected && nudgeSelected(nudge[0], nudge[1])) { e.preventDefault(); return; }
         const k = { ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60] }[e.key];
+        if (k && roomSession) { e.preventDefault(); return; }      // in a room the hallway's hidden: its view stays where it was (26 Dec 2026, the bug scan)
         if (k) { e.preventDefault(); cam.x += k[0]; cam.y += k[1]; clampCam(); paint(); followNow(); }
     });
     document.addEventListener("keyup", e => { if (e.key === "Shift" && shiftAlone) { shiftAlone = false; if (placingNow()) turnHeld(); } if (e.code === "Space") { spaceHeld = false; if (spaceTap && window.HALLWAY_PLAY && tool === "walk" && !roomSession && mapFocused()) useAhead(); spaceTap = false; } if (e.key.toLowerCase() === "x") setCut(null); if (e.key.toLowerCase() === "b" && backHeld) { backHeld = false; paint(); } });

@@ -18,6 +18,8 @@
                                 Since 29 Nov 2026 only ducks and Habloon coins
                                 go missing: a duck you haven't handed in while
                                 there are any, then only coins (choose()).
+                                A start also says `shelf`: every duck handed
+                                in so far, for a page whose shelf missed one.
    POST {act: "swap", v?}       "ask for a different one": another thing, on
                                 the same clock, MAX_SWAPS times a search; then
                                 409 { noSwaps: true }.
@@ -32,6 +34,9 @@
                                 put it, only once; the points are worked out
                                 here from its own clock and its own count of
                                 clues.
+                                Asked again (the answer was lost on its way),
+                                it gets the first answer back with repeat:
+                                true, and nothing is counted twice.
    POST {act: "cancel", v?}     you left the Hallway: the search ends, no
                                 points and no miss (his: come back and ask
                                 hustle again).
@@ -302,9 +307,11 @@ async function carrySearch(db, opens, pid, pname, tok, now, iat) {
    Property save (a guest's browser coming in at sign-in); after that this count alone stands (hallway-progress.js mergeInto). `rev` goes up too, so a progress save that read the row before this retries rather than
    writing over it (hallway-progress.js). A failure here is logged, never the hand-in's: the board has it. */
 const COIN_KS = ["CF_1_coin_bronze", "CF_5_coin_silver", "CF_10_coin_gold"];
+/* The thing goes on the shelf here too (26 Dec 2026): only the page put it there, after the answer, so an answer lost on its way left the
+   duck off the shelf for good, never to be sent for again. */
 async function recordAdd(db, pid, k, points) {
     const inc = { "lost.streak": 1, rev: 1, ...(points > 0 ? { "lost.points": points } : {}), ...(COIN_KS.includes(k) ? { ["lost.coins." + k]: 1 } : {}) };
-    const u = { $inc: inc, ...(points > 0 ? { $max: { "lost.best": points } } : {}), $set: { updatedAt: new Date().toISOString() } };
+    const u = { $inc: inc, ...(points > 0 ? { $max: { "lost.best": points } } : {}), $addToSet: { "lost.shelf": k }, $set: { updatedAt: new Date().toISOString() } };
     const prog = db.collection("hallway_progress");
     try {
         try { await prog.updateOne({ playerId: pid }, u, { upsert: true }); }
@@ -457,12 +464,16 @@ async function handler(event) {
             const was = await opens.findOne({ playerId: id }, { projection: { _id: 0, k: 1, spot: 1, t0: 1, hints: 1, swaps: 1, cancelled: 1 } });
             const live = was && was.t0 && now - was.t0 <= (LIMIT_SECS + GRACE_SECS) * 1000 ? was : null;
             /* what they've handed in: ducks first, then coins (29 Nov 2026). ducksLeft goes back with every search, so the page knows which */
-            const seenRow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1 } }), seen = new Set((seenRow && seenRow.ks) || []);
+            const seenRow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1, foldedInto: 1 } }), seen = new Set((seenRow && seenRow.ks) || []);
             const answer = (o, extra) => { const out = { k: o.k, spot: o.spot, left: Math.max(0, LIMIT_SECS * 1000 - (now - o.t0)), limit: LIMIT_SECS, grace: GRACE_SECS, name: who.name, hints: o.hints || 0, swapsLeft: Math.max(0, MAX_SWAPS - (o.swaps || 0)), ducksLeft: ducksLeft(seen), ...(extra || {}) }; if (who.token) out.v = who.token; return json(200, out); };
+            /* The ducks they've handed in, from the row just read (26 Dec 2026): the page adds any its shelf is missing.
+               A Visitor's not once they've been taken into an account, unless it's this one, or they'd land on whoever uses this browser next.
+               Signed in with no nickname they play as the Visitor, so its list is what they're dealt from, and what's on it is never sent for again */
+            const onShelf = () => !who.player && seenRow && seenRow.foldedInto && seenRow.foldedInto !== acct ? [] : DUCKS.filter(t => seen.has(t.k)).map(t => t.k);
             if (act === "swap" && (!live || live.cancelled)) return json(409, { error: "No search open" });
             /* a search given up is taken up again on its own clock, the same thing at the same spot (10 Nov scan, server finding 4: start,
                cancel, start re-rolled the thing, the spot and the clock as often as anyone liked) */
-            if (act === "start" && live && live.k && live.spot) { if (live.cancelled) await opens.updateOne({ playerId: id, t0: live.t0 }, { $set: { cancelled: 0 } }); await log.logResume(db, id, live.t0, now); return answer(live, { resumed: true }); }
+            if (act === "start" && live && live.k && live.spot) { if (live.cancelled) await opens.updateOne({ playerId: id, t0: live.t0 }, { $set: { cancelled: 0 } }); await log.logResume(db, id, live.t0, now); return answer(live, { resumed: true, shelf: onShelf() }); }
             if (act === "swap" && (live.swaps || 0) >= MAX_SWAPS) return json(409, { error: "No more swaps for this one", noSwaps: true, swapsLeft: 0 });
             const pick = choose(uncovered(await liveSpots(), await require("./_hallway-open").hallwayXmas(db)), seen, was && was.k, act === "swap", act === "swap" && live ? live.spot : null);
             /* (29 Nov launch scan) a swap with nothing else to give (the last duck still out, or a coin with one spot to put it) isn't the
@@ -478,7 +489,7 @@ async function handler(event) {
             const r = await opens.updateOne(f, { $set: { playerId: id, ...row } }, { upsert: act === "start" });
             if (act === "swap" && !r.matchedCount) return json(409, { error: "No more swaps for this one", noSwaps: true, swapsLeft: 0 });
             if (act === "swap") await log.logSwap(db, id, live.t0, row.k, row.spot, now); else await log.logStart(db, who, row, now);
-            return answer(row);
+            return answer(row, act === "start" ? { shelf: onShelf() } : null);
         }
         if (act === "hint") {
             /* (29 Nov launch scan) only the search that's on: a clue asked for after leaving (cancelled) or after the clock ran out was counted
@@ -497,26 +508,38 @@ async function handler(event) {
         /* found: only the search that's open, at the spot it was put, and only once */
         const at = { level: body.at.level === null || typeof body.at.level === "string" ? body.at.level : undefined, x: body.at.x, y: body.at.y };
         const open = await opens.findOne({ playerId: id, k });
-        if (!open || !open.t0 || open.cancelled) return json(409, { error: "No search open for that" });
+        /* HANDED IN ALREADY, AND ASKED AGAIN (26 Dec 2026). The answer was lost on its way, or is still on it: the retry was told "No search
+           open for that" and the page said it wasn't counted, though it was. Each hand-in's answer is kept on the player's found row, the
+           last one only, and given again. Read only when no search is open for it, so an ordinary hand-in costs nothing more.
+           Not once another search has begun: a coin swapped away can be the same kind at the same spot as the last one handed in. */
+        const again = async () => {
+            const [r, newer] = await Promise.all([seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1, last: 1 } }), opens.findOne({ playerId: id }, { projection: { _id: 0, k: 1 } })]), l = r && r.last;
+            if (newer || !l || l.k !== k || !l.answer || !sameSpot(l.spot, at)) return json(409, { error: "No search open for that" });
+            return json(200, { ...l.answer, ducksLeft: ducksLeft(new Set(r.ks || [])), repeat: true });
+        };
+        if (!open) return await again();
+        if (!open.t0 || open.cancelled) return json(409, { error: "No search open for that" });
         if (!sameSpot(open.spot, at)) return json(409, { error: "That isn't where it was" });
         /* the desk is shut for the first HANDIN_MIN_SECS of a search (15 Nov 2026, the owner's, not announced): the search stays open and the
            page says when to come back. A script posting the moment it starts gets nothing until then. */
         const wait = HANDIN_MIN_SECS * 1000 - (now - open.t0);
         if (wait > 0) return json(409, { error: "The desk is closed", closed: true, wait });
-        const gone =await opens.findOneAndDelete({ playerId: id, k, t0: open.t0 });
+        const gone = await opens.findOneAndDelete({ playerId: id, k, t0: open.t0 });
         const o = gone && (gone.value !== undefined ? gone.value : gone);
-        if (!o) return json(409, { error: "No search open for that" });
+        if (!o) return await again();
         taken = o;
+        const secs = Math.round((now - o.t0) / 1000), points = pointsFor(secs, o.hints), today = new Date(now).toISOString().slice(0, 10);
+        const was = points ? await col.findOne({ playerId: id, week: wk.week }, { projection: { _id: 0, day: 1, dayFinds: 1 } }) : null;
+        const dayFinds = was && was.day === today ? (was.dayFinds || 0) : 0, capped = !!points && dayFinds >= DAY_CAP;
+        const answer = !points ? { points: 0, secs, late: true, week: wk.week } : { points, secs, hints: o.hints, ...(capped ? { capped: true } : {}), week: wk.week };
+        const last = { k, spot: o.spot, answer };
         /* `at` (the 60-day expiry) on a Visitor's row only (29 Nov launch scan, his approval): a signed-in player away for two months lost
            their found list, and was sent for ducks already on their shelf */
-        await seenCol.updateOne({ playerId: id }, who.player ? { $addToSet: { ks: k }, $unset: { at: "" } } : { $addToSet: { ks: k }, $set: { at: new Date(now) } }, { upsert: true });
+        const kept = await seenCol.findOneAndUpdate({ playerId: id }, who.player ? { $addToSet: { ks: k }, $set: { last }, $unset: { at: "" } } : { $addToSet: { ks: k }, $set: { last, at: new Date(now) } }, { upsert: true, returnDocument: "after", projection: { _id: 0, ks: 1 } });
         /* how many ducks are still out, now this one's in: at 0 the page has hustle thank them, and coins come next (29 Nov 2026) */
-        const seenNow = await seenCol.findOne({ playerId: id }, { projection: { _id: 0, ks: 1 } }), left = ducksLeft(new Set((seenNow && seenNow.ks) || [k]));
-        const secs = Math.round((now - o.t0) / 1000), points = pointsFor(secs, o.hints);
-        if (!points) { if (acct) await recordAdd(db, acct, k, 0); await log.logEnd(db, id, o.t0, "late", secs, 0, now); return json(200, { points: 0, secs, late: true, week: wk.week, ducksLeft: left }); }
-        const today = new Date(now).toISOString().slice(0, 10), was = await col.findOne({ playerId: id, week: wk.week }, { projection: { _id: 0, day: 1, dayFinds: 1 } });
-        const dayFinds = was && was.day === today ? (was.dayFinds || 0) : 0;
-        if (dayFinds >= DAY_CAP) { if (acct) await recordAdd(db, acct, k, 0); await log.logEnd(db, id, o.t0, "capped", secs, 0, now); return json(200, { points, secs, hints: o.hints, capped: true, week: wk.week, ducksLeft: left }); }
+        const seenNow = kept && (kept.value !== undefined ? kept.value : kept), left = ducksLeft(new Set((seenNow && seenNow.ks) || [k]));
+        if (!points) { if (acct) await recordAdd(db, acct, k, 0); await log.logEnd(db, id, o.t0, "late", secs, 0, now); return json(200, { ...answer, ducksLeft: left }); }
+        if (capped) { if (acct) await recordAdd(db, acct, k, 0); await log.logEnd(db, id, o.t0, "capped", secs, 0, now); return json(200, { ...answer, ducksLeft: left }); }
         await col.updateOne({ playerId: id, week: wk.week }, {
             $inc: { points, finds: 1 }, $max: { best: points },
             $set: { name: who.name, day: today, dayFinds: dayFinds + 1, at: new Date(now).toISOString() }
@@ -527,7 +550,7 @@ async function handler(event) {
            recordAdd never throws (it logs its own failure), so nothing after the board can put the search back now */
         if (acct) await recordAdd(db, acct, k, points);
         await log.logEnd(db, id, o.t0, "handed", secs, points, now);
-        return json(200, { points, secs, hints: o.hints, week: wk.week, ducksLeft: left });
+        return json(200, { ...answer, ducksLeft: left });
     } catch (e) {
         console.error("hallway-lost: write failed", e);
         /* A hand-in that failed after its search was taken off the open list put the search back (1 Dec 2026, the bug scan): the

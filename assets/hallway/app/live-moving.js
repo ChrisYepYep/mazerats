@@ -12,7 +12,8 @@
     const RAT_EVERY = window.HALLWAY_RAT_EVERY || [120000, 240000], RAT_SPEED = 7.5, IN_WALL = 1.1;
     let rat = null, ratDue = performance.now() + rand(20000, 60000), sheet = null, sheetImg = null;
     const ratCanvas = document.createElement("canvas"); ratCanvas.width = 33; ratCanvas.height = 56; const ratCtx = ratCanvas.getContext("2d", { willReadFrequently: true });
-    function loadRat() { if (sheet !== null) return; sheet = false; const img = new Image(); img.onload = () => { sheetImg = img; }; img.src = "art/ideas/rat.png"; fetch("art/ideas/rat.json").then(r => r.json()).then(j => { sheet = j; }).catch(() => { sheet = false; }); }
+    function loadRat() { if (sheet !== null) return; sheet = false; const img = new Image(); img.onload = () => { sheetImg = img; }; LIVE.loadPic(img, "art/ideas/rat.png");
+        (function frames(n) { fetch("art/ideas/rat.json").then(r => r.ok ? r.json() : Promise.reject(new Error(r.status))).then(j => { sheet = j; }).catch(() => { if (n < 6) setTimeout(() => frames(n + 1), Math.min(60e3, 2000 * 2 ** n)); }); })(0); }
     const front = q => q.axis === "y" ? [q.line, Math.floor(q.at)] : [Math.floor(q.at), q.line];
     /* the fewest turns: a step costs 2, a turn 3 more, tiles of the floor only and no climbing */
     function tileRoute(l, a, b, limit) {

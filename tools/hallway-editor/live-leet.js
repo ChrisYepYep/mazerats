@@ -53,7 +53,7 @@
 
     /* a picture's slip, as it is drawn on screen (flipped already where it is), once per picture and way round */
     const slips = new Map(), imgs = new Map();
-    const img = f => { if (!imgs.has(f)) { const i = new Image(); i.onload = () => LIVE.wake(); i.src = "art/wall/" + f; imgs.set(f, i); } return imgs.get(f); };
+    const img = f => { if (!imgs.has(f)) { const i = new Image(); i.onload = () => LIVE.wake(); LIVE.loadPic(i, "art/wall/" + f); imgs.set(f, i); } return imgs.get(f); };
     function slipOf(f, flip) {
         const key = f + (flip ? "|f" : ""); if (slips.has(key)) return slips.get(key);
         const im = img(f); if (!im.complete || !im.naturalWidth) return null;

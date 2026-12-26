@@ -8,7 +8,7 @@
     const LIVE = window.HallwayLive; if (!LIVE) return;
     const prog = () => window.HallwayProgress, win = () => window.HallwayWindow;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-    const img = (() => { const m = new Map(); return src => { let i = m.get(src); if (!i) { i = new Image(); i.onload = () => LIVE.wake(); i.src = src; m.set(src, i); } return i; }; })();
+    const img = (() => { const m = new Map(); return src => { let i = m.get(src); if (!i) { i = new Image(); i.onload = () => LIVE.wake(); LIVE.loadPic(i, src); m.set(src, i); } return i; }; })();
     const NOTE = "art/ideas/scrap.png", KEY = "art/wall/i_key.png", KEY_ANCHOR = [8, 8], cv = document.createElement("canvas"); cv.width = 33; cv.height = 56; const g = cv.getContext("2d", { willReadFrequently: true });
     /* both maps' (12 Nov 2026, the Events Gallery): a hunt's clues may lead through to the gallery */
     const rootNow = () => LIVE.root || LIVE.map, both = k => { const r = rootNow(); return r ? [...(r[k] || []), ...((r.gallery && r.gallery[k]) || [])] : []; };

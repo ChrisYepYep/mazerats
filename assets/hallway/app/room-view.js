@@ -11,13 +11,19 @@
     const imgs = new Map();
     /* a picture arriving repaints whatever shows rooms: the Rooms editor (onArt) and a room being walked, which no longer repaints every frame */
     const artWatchers = new Set(), artArrived = () => { if (RoomView.onArt) RoomView.onArt(); for (const f of artWatchers) f(); };
-    const img = n => { let i = imgs.get(n); if (!i) { i = new Image(); i.onload = artArrived; i.src = ART + n + ".png"; imgs.set(n, i); } return i; };
+    /* a picture, asked for again after 2, 4, 8, 16, 32 and 60 s if it fails (26 Dec 2026, the bug scan): it was missing till a reload */
+    const picture = src => { const i = new Image(); let n = 0; i.onload = artArrived; i.addEventListener("error", () => { if (n < 6) setTimeout(() => { i.src = src; }, Math.min(60e3, 2000 * 2 ** n++)); }); i.src = src; return i; };
+    /* stands in for one that has failed, till it comes: drawing a broken picture throws, and that stopped the whole room, your Habbo too */
+    const NONE = new Image();
+    /* where each hallway sprite sits: a failed read is asked again behind the room, which doesn't wait for it */
+    const readRegs = n => fetch("art/regs.json").then(q => q.ok ? q.json() : Promise.reject(new Error("regs.json: " + q.status))).then(j => { RoomView.regs = j; if (n) artArrived(); }).catch(() => { setTimeout(() => readRegs(n + 1), Math.min(60e3, 2000 * 2 ** n)); });
+    const img = n => { let i = imgs.get(n); if (!i) { i = picture(ART + n + ".png"); imgs.set(n, i); } return i.complete && !i.naturalWidth ? NONE : i; };
     const load = () => ready || (ready = fetch(ART + "index.json").then(r => r.json()).then(async j => {
         index = j;
         const names = [...Object.keys(j.sprites), "lamp", "lampglow", "rug-round", "slate", "window-l", "window-r"];
         for (const i of [1, 2, 3, 4, 5, 6, 19, 20, 21, 22, 23, 24, 25, 26, 27]) names.push("shelf" + i);
-        RoomView.regs = await fetch("art/regs.json").then(q => q.json()).catch(() => null);
-        await Promise.all(names.map(n => new Promise(res => { const i = img(n); if (i.complete && i.naturalWidth) res(); else { i.addEventListener("load", res, { once: true }); i.addEventListener("error", res, { once: true }); } })));
+        await readRegs(0);
+        await Promise.all(names.map(n => new Promise(res => { const i = img(n); if (i.complete) res(); else { i.addEventListener("load", res, { once: true }); i.addEventListener("error", res, { once: true }); } })));
         slate = (() => { const c = document.createElement("canvas"); c.width = 64; c.height = 32; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img("slate"), 0, 0); return x.getImageData(0, 0, 64, 32).data; })();
     }).catch(e => { ready = null; throw e; }));      // a failed read is asked again next time (4 Dec 2026, the bug scan): kept, one blip left every room undrawn for the visit
     let slate = null;
@@ -131,7 +137,7 @@
         return got.get(it) || null;
     }
     const wallPics = new Map();
-    function wallPic(url) { let i = wallPics.get(url); if (!i) { i = new Image(); i.onload = artArrived; i.src = url; wallPics.set(url, i); } return i; }
+    function wallPic(url) { let i = wallPics.get(url); if (!i) { i = picture(url); wallPics.set(url, i); } return i; }
     /* The albums a maze needs: a stretch of pictures to each table it has */
     function albumsOf(r, facts) {
         const tables = r.items.filter(it => it.k === "album"); if (!facts || !tables.length) return new Map();
@@ -148,7 +154,7 @@
        poster before any maze door threw here on every frame and stayed black (29 Nov scan, rooms) */
     function spriteAt(ctx, name, r, x, y, z, flip) { const s = index && index.sprites[name]; if (!s) return; const p = scr(r, x, y, z || 0), ax = flip ? s.w - s.ax - 32 : s.ax; mirrored(ctx, img(name), p[0] - 16 - ax, p[1] + 8 - s.ay, flip); }
     const hallImgs = new Map();
-    const hallImg = n => { let i = hallImgs.get(n); if (!i) { i = new Image(); i.onload = artArrived; i.src = n; hallImgs.set(n, i); } return i; };
+    const hallImg = n => { let i = hallImgs.get(n); if (!i) { i = picture(n); hallImgs.set(n, i); } return i; };
     const TALL_BY = 64;
     function drawHall(ctx, r, it) {
         if (it.p === "trophy") { const fp = window.FLOOR_PIECES && window.FLOOR_PIECES.trophy, i = hallImg("art/wall/i_trophy.png"), m = scr(r, it.x + .25, it.y + .25); if (fp && i.complete && i.naturalWidth) ctx.drawImage(i, m[0] - fp.ox, m[1] - fp.oy); return; }
@@ -231,7 +237,7 @@
         for (const it of r.items) { if (it.k === "sconce") { const p = it.wall === "l" ? scr(r, .6, it.at) : scr(r, it.at, .6); glow(p[0], p[1], 60, "rgba(90,78,56,1)"); } if (it.k === "lamp" || (it.k === "hall" && it.p === "lamp")) { const p = scr(r, it.x + .5, it.y + .5); glow(p[0], p[1] - 6, 90, "rgba(96,84,60,1)"); } if (it.k === "window") { const p = it.wall === "l" ? scr(r, 1.6, it.at + 1) : scr(r, it.at + 1, 1.6); glow(p[0], p[1], 64, "rgba(30,62,56,1)"); } }
         lightMaps.set(key, c); return c;
     }
-    const AVATAR = n => { const k = window.hallwayAvatarSrc ? window.hallwayAvatarSrc(n) : "art/av/" + n + ".png"; let i = imgs.get(k); if (!i) { i = new Image(); i.onload = artArrived; i.src = k; imgs.set(k, i); } return i; };
+    const AVATAR = n => { const k = window.hallwayAvatarSrc ? window.hallwayAvatarSrc(n) : "art/av/" + n + ".png"; let i = imgs.get(k); if (!i) { i = picture(k); imgs.set(k, i); } return i; };
     /* behind-first: a thing is behind another when it ends before the other starts, on either axis */
     function ordered(list) {
         const n = list.length, after = list.map(() => []), need = new Array(n).fill(0);
@@ -536,10 +542,12 @@
     /* A picture, in one of the site's windows, at its own size (smaller only to fit the screen) with every pixel kept hard */
     function pictureWindow(host, p, title, onClose) {
         const back = el("div", "mr-overlay rb-picture"), win = el("div", "mr-window"), bar = el("div", "mr-titlebar"), x = el("button", "mr-close"), frame = el("div", "mr-frame"), i = el("img"), close = document.createElement("img");
-        back.setAttribute("role", "dialog"); back.setAttribute("aria-label", p.label || title); back.hidden = true;
+        back.setAttribute("role", "dialog"); back.setAttribute("aria-modal", "true"); back.setAttribute("aria-label", p.label || title); back.hidden = true;
         bar.appendChild(el("h2", "", p.label || title)); x.type = "button"; x.setAttribute("aria-label", "Close"); close.src = "art/rooms/modal_topclose_x.png"; close.alt = ""; x.appendChild(close); bar.appendChild(x);
         i.alt = p.label || ""; frame.appendChild(i); win.append(bar, frame); back.appendChild(win); host.appendChild(back);
-        const shut = () => { back.remove(); document.removeEventListener("keydown", key, true); removeEventListener("resize", fitPic); if (onClose) onClose(); };
+        const before = document.activeElement;
+        /* the keyboard back where it was (26 Dec 2026, the bug scan: it never came into the picture, so Tab went round the book behind it) */
+        const shut = () => { back.remove(); document.removeEventListener("keydown", key, true); removeEventListener("resize", fitPic); if (onClose) onClose(); if (before && before.isConnected && before.focus) try { before.focus({ preventScroll: true }); } catch (e) { /* gone */ } };
         /* half size, but never wider or taller than the screen: on a phone it opened 986 px wide with its X off the edge (15 Nov scan, rooms 3).
            The window round it takes 24 + 15 a side, and its title bar 16 more */
         /* at its own size (29 Nov 2026, his: half size read as "a scaled down version of the image"), only made smaller to fit the screen */
@@ -548,11 +556,11 @@
         /* no Escape on a phone: a tap on the picture shuts it */
         if (matchMedia("(pointer: coarse)").matches) i.addEventListener("click", shut);
         /* Esc works while the photo is still loading too, and a photo that never comes shuts after 10 seconds, so the room is never stuck (10 Nov scan b, rooms 11) */
-        const key = e => { if (back.hidden) { if (e.key === "Escape") { e.stopImmediatePropagation(); shut(); } return; } e.stopImmediatePropagation(); if (e.key === "Escape") shut(); };
+        const key = e => { if (back.hidden) { if (e.key === "Escape") { e.stopImmediatePropagation(); shut(); } return; } e.stopImmediatePropagation(); if (e.key === "Escape") shut(); if (e.key === "Tab") { e.preventDefault(); x.focus(); } };      // Close is the only thing to Tab to
         const slow = setTimeout(() => { if (back.hidden && back.isConnected) shut(); }, 10000);
         document.addEventListener("keydown", key, true);
         x.addEventListener("click", shut); back.addEventListener("click", e => { if (e.target === back) shut(); });
-        i.onload = () => { clearTimeout(slow); fitPic(); back.hidden = false; };
+        i.onload = () => { clearTimeout(slow); fitPic(); const first = back.hidden; back.hidden = false; if (first) x.focus({ preventScroll: true }); };
         i.onerror = shut; i.src = p.url;
         return shut;
     }

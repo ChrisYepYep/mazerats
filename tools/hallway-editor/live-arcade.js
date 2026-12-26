@@ -86,7 +86,7 @@
             const x0 = Math.min(...pts.map(p => p[0])); screens[id] = { w: W, pts: pts.map(([x, y]) => ({ x, y, u: x - x0, v: y - top[x] })) };
             if (LIVE.wake) LIVE.wake();
         };
-        im.src = "art/wall/i_arcade_" + id + ".png"; return null;
+        LIVE.loadPic(im, "art/wall/i_arcade_" + id + ".png"); return null;
     }
     /* where a cabinet's picture sits on the map, as hw3.js draws it */
     const placeOf = (l, p) => { const fp = (window.FLOOR_PIECES || {})[p.k]; if (!fp) return null; const z = LIVE.nodeZ(l, p.x, p.y) || 0, a = LIVE.mapPoint(p.x + .25, p.y + .25, z), flip = !!((p.rot || 0) & 1); return { fp, z, flip, x0: flip ? a[0] + fp.ox - fp.w + 1 : a[0] - fp.ox, y0: a[1] - fp.oy }; };      // turned: one pixel right, as hw3 mirrors it (10 Nov scan b, live 4)

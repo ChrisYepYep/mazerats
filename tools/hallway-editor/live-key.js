@@ -63,7 +63,7 @@
         if (!LIVE.walker && !tabOpen()) return null;      // in the editor: while walking, or with the Map tab open to see where it is
         const s = now(); if (s && refused && refused.from === s.from && same(refused, s)) return null; return s && LIVE.map && LIVE.map.levels.includes(s.l) ? s : null;
     }
-    const img = new Image(); img.onload = () => LIVE.wake(); img.src = "art/wall/i_key.png";
+    const img = new Image(); img.onload = () => LIVE.wake(); LIVE.loadPic(img, "art/wall/i_key.png");
     const cv = document.createElement("canvas"); cv.width = 33; cv.height = 56; const g = cv.getContext("2d", { willReadFrequently: true });
     const underFurni = s => LOST() && LOST().underFurni ? LOST().underFurni(s) : !LIVE.tileFree(s.l)(s.x, s.y);
     const where = s => { const z = (LIVE.nodeZ(s.l, s.x, s.y) || 0) + (s.up || 0), p = LIVE.mapPoint(s.x + .5, s.y + .5, z); return { z, X: Math.round(p[0]), Y: Math.round(p[1]) }; };

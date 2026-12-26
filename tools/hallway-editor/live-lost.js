@@ -99,7 +99,14 @@
         const coins = (things || []).filter(isCoin); if (!coins.length) return null; let n = Math.random() * coins.reduce((s, t) => s + (COIN_WEIGHT[t.coin] || 0), 0), t = coins[0]; for (const c of coins) { n -= COIN_WEIGHT[c.coin] || 0; if (n < 0) { t = c; break; } }
         const fit = sp.filter(s => !s.skip.includes(t.k)); return { thing: t, spot: rnd(fit.length ? fit : sp) }; }
     /* a search from the server's answer */
-    function fromServer(r) { const map = LIVE.map, thing = things && things.find(t => t.k === r.k), l = map && levelOf(map, { level: r.spot.level, name: r.spot.name }); if (typeof r.ducksLeft === "number") ducksLeftSrv = r.ducksLeft; if (!thing || !l) return null; if (r.v) { try { localStorage.setItem(VISITOR, r.v); } catch (e) { /* only this visit */ } } if (r.name) myName = r.name; return { thing, spot: { l, x: r.spot.x, y: r.spot.y, skip: [] }, hints: r.hints | 0, t0: Date.now() - (LIMIT_MS - (typeof r.left === "number" ? r.left : LIMIT_MS)), swapsLeft: typeof r.swapsLeft === "number" ? r.swapsLeft : MAX_SWAPS, resumed: !!r.resumed }; }
+    function fromServer(r) { const map = LIVE.map, thing = things && things.find(t => t.k === r.k), l = map && levelOf(map, { level: r.spot.level, name: r.spot.name }); if (typeof r.ducksLeft === "number") ducksLeftSrv = r.ducksLeft; if (!thing || !l) return null; if (r.v) { try { localStorage.setItem(VISITOR, r.v); } catch (e) { /* only this visit */ } } if (r.name) myName = r.name; return { thing, spot: { l, x: r.spot.x, y: r.spot.y, skip: [] }, hints: r.hints | 0, t0: Date.now() - (LIMIT_MS - (typeof r.left === "number" ? r.left : LIMIT_MS)), swapsLeft: typeof r.swapsLeft === "number" ? r.swapsLeft : MAX_SWAPS, resumed: !!r.resumed, shelf: r.shelf }; }
+    /* a duck the server has as handed in and this shelf hasn't (26 Dec 2026, the bug scan): its answer was lost on the way, and it's never
+       sent for again, so the shelf could never be filled. Put on it at the next search */
+    function fillShelf(ks) {
+        const p = prog(), lost = p && p.get() && p.get().lost; if (!lost || !Array.isArray(ks)) return;
+        const have = shelfSet(), missing = ks.filter(k => typeof k === "string" && !have.has(k)); if (!missing.length) return;
+        p.save({ lost: { ...lost, day: lost.day || today(), shelf: [...(lost.shelf || []), ...missing] } });
+    }
     let myName = null;
     async function newSearch(swap) {
         let pick;
@@ -109,12 +116,12 @@
             /* a thing this page's list doesn't know (the two lists drifted apart): swapped for one it does, on the same clock (10 Nov scan, server finding 21) */
             if (!pick && r.swapsLeft > 0) { const r2 = await lostPost({ act: "swap" }); if (r2 && !r2.error) pick = fromServer(r2); } }
         else { const was = swap && wanted(); if (was && was.swapsLeft === 0) return "noswaps"; const c = chooseHere(was && was.thing.k, !!swap); if (!c && was && ducks().filter(t => !shelfSet().has(t.k)).length === 1 && !isCoin(was.thing)) { was.onlyOne = true; return "onlyone"; } if (c) pick = { ...c, hints: 0, t0: was ? was.t0 : Date.now() + START_WAIT_MS, swapsLeft: was ? (was.swapsLeft === undefined ? MAX_SWAPS : was.swapsLeft) - 1 : MAX_SWAPS }; }
-        if (!pick) return null; round = pick; saveRound(); tellTabs(swap ? "swap" : "start"); window.hwTrack(swap ? "hallway_lost_swap" : "hallway_lost_start"); thingImg(pick.thing.f); tick(); LIVE.wake(); return pick;
+        if (!pick) return null; if (PLAY) fillShelf(pick.shelf); round = pick; saveRound(); tellTabs(swap ? "swap" : "start"); window.hwTrack(swap ? "hallway_lost_swap" : "hallway_lost_start"); thingImg(pick.thing.f); tick(); LIVE.wake(); return pick;
     }
     /* coming back: a search you left has ended (his: go back to hustle). What you were carrying you still have. */
     function restore() { let polls = 0; const wait = setInterval(() => { if (!LIVE.map) { if (++polls > 600) clearInterval(wait); return; } clearInterval(wait);
         /* not a search this page has just started (29 Nov launch scan): with the list late, restore() runs from the start's own loadThings(), and a quick start was cancelled */
-        try { if (sessionStorage.getItem(ROUND) && !round) { sessionStorage.removeItem(ROUND); if (!otherTabBusy()) lostPost({ act: "cancel" }); }      /* not while another tab still has it */ try { localStorage.removeItem(ROUND); } catch (e) { /* the old shared flag */ } const c = localStorage.getItem(CARRY), t = c && things.find(q => q.k === c); if (t) { setCarry(t); carryPts = +localStorage.getItem(CARRY + "-pts") || 0; try { const m = JSON.parse(localStorage.getItem(CARRY + "-at") || "null"); carryMeta = m && m.k === t.k && m.at && m.t0 ? m : null; } catch (e) { carryMeta = null; } } } catch (e) { /* start afresh */ } tick(); }, 200); }
+        try { if (sessionStorage.getItem(ROUND) && !round) { sessionStorage.removeItem(ROUND); if (!otherTabBusy()) lostPost({ act: "cancel" }); }      /* not while another tab still has it */ try { localStorage.removeItem(ROUND); } catch (e) { /* the old shared flag */ } const c = localStorage.getItem(CARRY), t = c && things.find(q => q.k === c); if (t) { setCarry(t); carryPts = +localStorage.getItem(CARRY + "-pts") || 0; try { const m = JSON.parse(localStorage.getItem(CARRY + "-at") || "null"); carryMeta = m && m.k === t.k && m.at && m.t0 ? m : null; carrySaved = !!carryMeta; } catch (e) { carryMeta = null; } } } catch (e) { /* start afresh */ } tick(); }, 200); }
     /* leaving: the search ends on the server too */
     /* not when the page is only being kept for Back and Forward (e.persisted): brought back, it's still mid-search, and so is the server
        (scan 18 Nov evening). If it's thrown away instead, the next visit's restore() ends the search */
@@ -166,7 +173,7 @@
         held = s; return s;
     }
     const npcCv = document.createElement("canvas"); npcCv.width = 33; npcCv.height = 56; const ng = npcCv.getContext("2d", { willReadFrequently: true });
-    const npcImg = (dir, act) => { const f = "art/npc/hustle/s-" + dir + "-" + act + "-0.png"; let i = imgs.get(f); if (!i) { i = new Image(); i.onload = () => LIVE.wake(); i.src = f; imgs.set(f, i); } return i; };
+    const npcImg = (dir, act) => { const f = "art/npc/hustle/s-" + dir + "-" + act + "-0.png"; let i = imgs.get(f); if (!i) { i = new Image(); i.onload = () => LIVE.wake(); LIVE.loadPic(i, f); imgs.set(f, i); } return i; };
     let lastHead = null, hustleHit = null, npcKey = "";
     function drawHustle(c, ox, oy, nearer) {
         const s = hustleSeat(); if (!s) { lastHead = null; hustleHit = null; npcKey = ""; return; } if (inFront(s.l, s.x, s.y) !== nearer) return;
@@ -198,8 +205,18 @@
         say("You", "Got it! That's " + the(t.thing) + ".", false, 5000); flash("Found it!", fmt(secs * 1000) + " to find" + (t.hints ? ", " + t.hints + (t.hints === 1 ? " clue" : " clues") : ", no clues") + ". Hand it in at the desk.");
         saveCarryPts(); tellTabs("found", t.t0); tick();
     }
-    let carryMeta = null;
-    const saveCarryPts = () => { try { if (carrying) { localStorage.setItem(CARRY + "-pts", String(carryPts)); if (carryMeta) localStorage.setItem(CARRY + "-at", JSON.stringify(carryMeta)); } else { localStorage.removeItem(CARRY + "-pts"); localStorage.removeItem(CARRY + "-at"); } } catch (e) { /* this visit */ } };
+    let carryMeta = null, carrySaved = false;      // carrySaved: the browser took it, so its going means another tab handed it in
+    const saveCarryPts = () => { try { if (carrying) { localStorage.setItem(CARRY + "-pts", String(carryPts)); if (carryMeta) { localStorage.setItem(CARRY + "-at", JSON.stringify(carryMeta)); carrySaved = true; } } else { carrySaved = false; localStorage.removeItem(CARRY + "-pts"); localStorage.removeItem(CARRY + "-at"); } } catch (e) { /* this visit */ } };
+
+    /* THE SAME FIND IN TWO TABS (26 Dec 2026, the bug scan). A second tab opened while something's carried carries it too. Handed in by one,
+       the other let go of it only on a reload: its own hand-in said "Not counted", and cleared whatever the first had picked up since.
+       Now it lets go as soon as the browser's copy isn't its own, and leaves that copy alone */
+    function handedElsewhere() {
+        if (!carrying || !carryMeta || !carrySaved || handing) return false;
+        try { const m = JSON.parse(localStorage.getItem(CARRY + "-at") || "null"); if (m && m.t0 === carryMeta.t0) return false; } catch (e) { return false; }
+        carryPts = 0; carryMeta = null; carrySaved = false; carrying = null; window.HallwayCarry.item = null; tellTabs("here"); tick(); LIVE.wake(); return true;
+    }
+    if (PLAY) addEventListener("storage", e => { if (e.key === CARRY + "-at") handedElsewhere(); });
 
     LIVE.onClick((px, py) => {
         const t = showing(); if (t && t !== preview && t.thing && onThisMap(t.spot.l)) { const q = where(t), hw = (t.thing.w >> 1) + 3; if (Math.abs(px - q.X) <= hw && py <= q.Y + 5 && py >= q.Y - t.thing.h - 4) { const w = LIVE.walker, from = reachFrom(t.spot).sort((a, b) => Math.hypot(a[0] - w.x, a[1] - w.y) - Math.hypot(b[0] - w.x, b[1] - w.y)); if (!w.walking && w.l === t.spot.l && from.some(([x, y]) => Math.round(w.x) === x && Math.round(w.y) === y)) { pick(); return true; } for (const [x, y] of from) if (LIVE.walkTo(t.spot.l, x, y, pick)) return true;
@@ -254,8 +271,9 @@
     }
     async function handIn(desk, clicked) {
         if (!carrying || handing) return;
+        if (handedElsewhere()) { flash("Already handed in", "You took it to the desk in another tab."); return; }
         const hadAll = allDucksIn();      // before the desk's answer, which says how many are left now
-        let pts = carryPts || 0, note = null, refused = false;
+        let pts = carryPts || 0, note = null, refused = false, onRecord = false;
         /* on the site: the desk is shut for the search's first minute, and then the server counts it. A thing carried from before this (no
            carryMeta) was counted when it was picked up, the old way, and is just handed in */
         if (PLAY && carryMeta) {
@@ -281,11 +299,13 @@
             else if (r && r.late) { pts = 0; note = ["Not counted", "Handed in, but its search had run out of time"]; }
             else if (r && typeof r.points === "number") pts = r.points;
             if (r && typeof r.ducksLeft === "number") ducksLeftSrv = r.ducksLeft;
+            /* asked again after a lost answer (26 Dec 2026): the account's record, read just before, already has this one in its totals */
+            onRecord = !!(r && r.repeat && prog() && prog().signedIn);
         }
-        ding(); const p = prog(), st = p && p.get(), lost = (st && st.lost) || { shelf: [] }, total = (lost.streak || 0) + 1, got = carrying;
+        ding(); const p = prog(), st = p && p.get(), lost = (st && st.lost) || { shelf: [] }, total = (lost.streak || 0) + (onRecord ? 0 : 1), got = carrying;
         /* a coin is counted by kind, as many as are handed in (29 Nov 2026, his: "The record counts each kind") */
-        const coins = { ...(lost.coins || {}) }; if (isCoin(got)) coins[got.k] = (coins[got.k] || 0) + 1;
-        if (p && !refused) p.save({ lost: { day: today(), streak: total, shelf: [...new Set([...(lost.shelf || []), got.k])], points: (lost.points || 0) + pts, best: Math.max(lost.best || 0, pts), missed: lost.missed || 0, coins, told: !!lost.told } });
+        const coins = { ...(lost.coins || {}) }; if (isCoin(got) && !onRecord) coins[got.k] = (coins[got.k] || 0) + 1;
+        if (p && !refused) p.save({ lost: { day: today(), streak: total, shelf: [...new Set([...(lost.shelf || []), got.k])], points: (lost.points || 0) + (onRecord ? 0 : pts), best: Math.max(lost.best || 0, pts), missed: lost.missed || 0, coins, told: !!lost.told } });
         carryPts = 0; carryMeta = null; setCarry(null); saveCarryPts(); tellTabs("here"); window.hwTrack("hallway_lost_handed");
         say("You", "Here's " + the(got) + ", for Lost Property.");
         const lastDuck = !hadAll && !isCoin(got) && allDucksIn();

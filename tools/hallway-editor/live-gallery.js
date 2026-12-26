@@ -69,7 +69,7 @@
         const im = new Image(); art.set(f, null); im.onload = () => {
             const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0);
             art.set(f, { w: c.width, h: c.height, d: g.getImageData(0, 0, c.width, c.height).data }); LIVE.wake();
-        }; im.src = "art/wall/" + f; return null;
+        }; LIVE.loadPic(im, "art/wall/" + f); return null;
     }
     const isCol = (d, q, col) => d[q + 3] > 128 && d[q] === col[0] && d[q + 1] === col[1] && d[q + 2] === col[2];
     const mapMemo = new Map();

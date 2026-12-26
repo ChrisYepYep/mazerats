@@ -181,7 +181,7 @@
         const rnd = n => { const v = Math.sin(n * 12.9898 + k.length * 78.233) * 43758.5453; return v - Math.floor(v); };
         const list = fp.bulbs.map((b, i) => ({ x: b[0], y: b[1], c: [Math.round(b[2] * .6 + 255 * .4), Math.round(b[3] * .6 + 180 * .4), Math.round(b[4] * .6 + 90 * .4)], ph: rnd(i + 1), per: 2.6 + rnd(i + 7) * 3.8, sp: rnd(i + 13) < .14 }));
         /* the star: the middle of the gold at the top of the tree's lights */
-        let sx = fp.ox, sy = 6, n = 0, X = 0, Y = 0; const im = new Image(); im.src = "art/wall/" + fp.lights;
+        let sx = fp.ox, sy = 6, n = 0, X = 0, Y = 0; const im = new Image(); LIVE.loadPic(im, "art/wall/" + fp.lights);
         const o = { list, star: [sx, sy], big: k === "bigtree" };
         im.onload = () => { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = Math.min(im.naturalHeight, o.big ? 34 : 18); const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data;
             for (let j = 0; j < c.height; j++) for (let i = 0; i < c.width; i++) { const q = (j * c.width + i) * 4; if (!d[q + 3] || d[q] + d[q + 1] < 400 || d[q + 2] > d[q + 1]) continue; n++; X += i; Y += j; }
