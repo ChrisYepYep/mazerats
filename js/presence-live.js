@@ -8,7 +8,7 @@
 
    HOW OFTEN (14 Nov 2026, the bug scan: every check-in is a function run and a database write, and a tab left open overnight sent one a
    minute all night):
-     looked at          once a minute, and on coming back to the tab, but never twice within MIN_GAP_MS;
+     looked at          5 to 60 seconds in, then once a minute, and on coming back to the tab, but never twice within MIN_GAP_MS;
      in the background  every HIDDEN_MS, telling the server so (it counts that check-in for longer);
      hidden for good    nothing after STOP_HIDDEN_MS in the background, so the tab drops out of the count until it is looked at again.
    And not at all with Do Not Track or Global Privacy Control on, as js/track.js, or for a bot or a crawler that runs scripts, or with the
@@ -34,7 +34,18 @@
         return Array.from(b, n => (n % 36).toString(36)).join("") + Date.now().toString(36).slice(-4);
     }
     try { id = newId(); } catch (e) { return; }
-    let here = false, last = 0, timer = 0;
+    // `isNew` until this id's first check-in is answered: the server needn't look for it.
+    let here = false, last = 0, timer = 0, isNew = true;
+    /* NOT AT ONCE, NOR DURING AN ENTRY (26 Dec 2026, the opening rush): the
+       first check-in comes 5 to 60 seconds in, so a crowd's don't land with its
+       page loads, and none is sent while the entry form is open or sending (the
+       console's own pages, js/console.js): an entrant drops out of the count
+       for that long. */
+    const FIRST_MS = 5000 + Math.random() * 55000, ENTRY_WAIT_MS = 20000;
+    const entering = () => ["entry", "sending"].some(n => {
+        const el = document.getElementById("console-page-" + n);
+        return !!el && el.getClientRects().length > 0;
+    });
     const hidden = () => document.visibilityState === "hidden";
     let hiddenSince = hidden() ? Date.now() : 0;
 
@@ -49,8 +60,9 @@
         }
         here = true;
         last = Date.now();
-        const body = JSON.stringify(hidden() ? { id, live: true, hidden: true } : { id, live: true });
-        try { fetch(URL_, { method: "POST", headers: { "Content-Type": "application/json", "X-Background": "1" }, body }).catch(() => { /* the next one covers it */ }); } catch (e) { /* the next one covers it */ }
+        const body = JSON.stringify(Object.assign({ id, live: true }, hidden() ? { hidden: true } : {}, isNew ? { first: true } : {}));
+        const sent = id;
+        try { fetch(URL_, { method: "POST", headers: { "Content-Type": "application/json", "X-Background": "1" }, body }).then(r => { if (r.ok && sent === id) isNew = false; }).catch(() => { /* the next one covers it */ }); } catch (e) { /* the next one covers it */ }
     }
     /* One timer, set again after each check-in at the pace for how the tab is now. Going into the background leaves the one already set
        (within a minute), which tells the server the tab is hidden; after that it is every HIDDEN_MS, until STOP_HIDDEN_MS. */
@@ -61,10 +73,11 @@
     function tick() {
         timer = 0;
         if (hidden() && hiddenSince && Date.now() - hiddenSince >= STOP_HIDDEN_MS) return;   // started again when looked at
+        if (entering()) { schedule(ENTRY_WAIT_MS); return; }
         send(false);
         schedule(hidden() ? HIDDEN_MS : EVERY_MS);
     }
-    tick();
+    schedule(FIRST_MS);
     document.addEventListener("visibilitychange", () => {
         if (hidden()) {
             if (!hiddenSince) hiddenSince = Date.now();
@@ -73,6 +86,7 @@
         }
         hiddenSince = 0;
         // Back from the background (or a phone waking): straight away rather than up to a minute later, unless it has just checked in.
+        if (!last) { if (!timer) schedule(FIRST_MS); return; }      // the first is still to come
         if (Date.now() - last >= MIN_GAP_MS) tick();
         else schedule(EVERY_MS - (Date.now() - last));
     });
@@ -81,6 +95,7 @@
     window.addEventListener("pageshow", e => {
         if (!e.persisted) return;
         try { id = newId(); } catch (e2) { return; }
+        isNew = true;
         hiddenSince = hidden() ? Date.now() : 0;
         tick();
     });

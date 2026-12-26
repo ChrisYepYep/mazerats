@@ -304,6 +304,18 @@ html.pw-open, html.pw-open body { overflow: hidden; }
 .pw-small:not(.pw-revealing) .pw-dock .pw-reveal-foot { display: none; }
 .pw-small .pw-dock .pw-reveal-done { padding: 11px 16px 9px; font-size: 13px !important; }
 
+/* And the event, its prize and the count, over the wheel (26 Dec 2026, the
+   owner's: they were a few pixels high there). Beside the buttons, then under. */
+.pw-sign { display: none; }
+.pw-small .pw-sign { position: absolute; left: 0; right: 0; top: 66px; display: block; padding: 0 20px; text-align: center; }
+.pw-small .pw-sign .pw-event { position: static; width: auto; }
+.pw-small .pw-sign .pw-eyebrow { display: none; }
+.pw-small .pw-sign .pw-event-title { margin: 0; font-size: 20px !important; line-height: 1.2; }
+.pw-small .pw-sign :is(.pw-event-title, .pw-event-prize) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pw-small .pw-sign .pw-event-prize { margin-top: 6px; font-size: 14px; line-height: 1.3; }
+.pw-small .pw-sign .pw-event-prize:empty, .pw-small .pw-sign .pw-event-prize::before { display: none; }
+.pw-small .pw-sign .pw-event-count { margin-top: 6px; font: 13px/1.35 'Roboto', sans-serif; }
+
 /* ------------------------------------------------- operator controls */
 
 .pw-ctrl {

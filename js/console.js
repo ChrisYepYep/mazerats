@@ -62,6 +62,7 @@ document.addEventListener("DOMContentLoaded", () => {
        a missing page would leave the screen blank (the bug scan, 5 Oct
        2026). */
     const landingPage = () => (pages.me ? "me" : "profile");
+    const FORM_PAGES = ["entry", "message", "info", "profile"];
 
     function clearPrivacyHash() {
         if (location.hash === "#privacy") {
@@ -119,9 +120,15 @@ document.addEventListener("DOMContentLoaded", () => {
         if (moveFocus) {
             const page = pages[name];
             const ok = name === "thanks" ? document.getElementById("console-thanks-ok") : null;
+            /* A form starts at its heading (26 Dec 2026, the second scan): its
+               first button is past the fields, and can be a picture's Remove
+               or Back, where a stray Enter loses pictures or the time Send was
+               pressed. Not its first field, which raises a phone's keyboard. */
+            const title = FORM_PAGES.includes(name) ? page.querySelector(".console-page-title") : null;
+            if (title) title.tabIndex = -1;
             // Never Sending...'s Cancel: a second press of Enter on Send would be on it.
-            const target = name === "sending" ? null : canTakeFocus(ok) ? ok
-                : Array.from(page.querySelectorAll("button:not([disabled])")).find(canTakeFocus);
+            const target = name === "sending" ? null : title || (canTakeFocus(ok) ? ok : null)
+                || Array.from(page.querySelectorAll("button:not([disabled])")).find(canTakeFocus);
             if (target) target.focus({ preventScroll: true });
             else if (frame) { frame.focus({ preventScroll: true }); focusParked = true; }
         }
@@ -872,6 +879,25 @@ document.addEventListener("DOMContentLoaded", () => {
         setTimeout(() => entryStatus.scrollIntoView({ block: "nearest" }), 80);
     }
 
+    /* NO NAME (26 Dec 2026, the second scan): asked under the name box, which
+       takes the focus, with both in sight. It was asked beside Send, screens
+       below the box. An older page without the line has it there still. */
+    const ENTRY_NAME_ASK = "What's your Habbo name?";
+    const entryNameLine = document.getElementById("console-entry-name-status") || entryStatus;
+    function askEntryName() {
+        entrySay("");
+        liveSay(entryNameLine, ENTRY_NAME_ASK, true);
+        entryUsername.focus({ preventScroll: true });
+        if (entryNameLine === entryStatus) return;
+        const label = document.querySelector('label[for="console-entry-username"]') || entryUsername;
+        label.style.scrollMarginTop = "8px";        // clear of the screen's rim
+        label.scrollIntoView({ block: "start" });
+    }
+    // Answered: the question goes.
+    function entryNameAsked() {
+        if (entryNameLine && liveText.get(entryNameLine) === ENTRY_NAME_ASK) liveSay(entryNameLine, "");
+    }
+
     /* SIGNING IN FROM HERE (16 Dec 2026, the bug scan): the trip to Discord
        used to come back to /home with the console shut, the typed Habbo name
        and every picked picture gone. It now comes back to #submit-entry,
@@ -892,13 +918,31 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         const name = entryUsername ? entryUsername.value.trim() : "";
         try {
-            if (name) sessionStorage.setItem(ENTRY_NAME_KEPT, name);
-            else sessionStorage.removeItem(ENTRY_NAME_KEPT);
+            // Empty too: its being there says this form began the trip (below).
+            sessionStorage.setItem(ENTRY_NAME_KEPT, name);
         } catch (e) { /* storage refused: only the name is lost */ }
         entryLetGo = true;
         Account.signIn("/home#submit-entry");
         // Refused (a ban), or back from Discord to this same page: the pictures are still here.
         setTimeout(() => { entryLetGo = false; }, 3000);
+    }
+    /* Every other Sign in on the page, with this form begun, is this one (26
+       Dec 2026, the second scan): the header's and the Profile's went without
+       a word on an iPhone and came back to an empty, shut form. Asked by
+       Account.signIn (js/account.js); true means it is dealt with here. */
+    if (window.Account && pages.entry) Account.signInFrom = () => {
+        if (!entryBegun()) return false;
+        entrySignIn();
+        return true;
+    };
+    /* Back from one that was cancelled or failed: discord-auth returns those
+       to /home, not to the page they left, and the form stayed shut. */
+    function openEntryFromFailedSignIn() {
+        let mine = false;
+        try { mine = sessionStorage.getItem(ENTRY_NAME_KEPT) !== null; } catch (e) { /* nothing kept, then */ }
+        if (!mine || !pages.entry || !window.Account || !Account.signInFailed || location.hash) return;
+        openConsole("entry");
+        restoreEntryName();
     }
     // Back from that trip: the name put back, if the box is still empty.
     function restoreEntryName() {
@@ -947,6 +991,7 @@ document.addEventListener("DOMContentLoaded", () => {
         paintEntryIdentity(Account.current);
         Account.onChange(player => {
             paintEntryIdentity(player);
+            if (entryFormReady) paintEntryLock();       // somebody else's, or nobody's, now
             if (entryShowing && window.EntryAlbum) EntryAlbum.paintMine();
         });
     }
@@ -994,14 +1039,109 @@ document.addEventListener("DOMContentLoaded", () => {
         entryImage.disabled = locked;
         if (window.EntryAlbum) EntryAlbum.lock(locked);
         entrySend.disabled = entrySending || (entryClosed && !held);
+        paintEntryFull(locked);
+        paintEntryAgain(locked);
         /* Said at the top of the page (16 Dec 2026), not in the status line
            under Send. One that was said there before is taken away. */
         if (entryClosedEl) {
-            entryClosedEl.hidden = !locked;
-            entryClosedEl.textContent = !locked ? "" : !held ? ENTRY_CLOSED
+            entryClosedEl.hidden = !locked && !entryFull;
+            entryClosedEl.textContent = !locked ? entryFull : !held ? ENTRY_CLOSED
                 : entryAlbum ? "Entries have closed, but yours was already on its way. Press Send again to finish."
                 : "Entries have closed. Yours may have arrived in time: press Send again to find out.";
         }
+    }
+
+    /* BOTH ENTRIES USED (26 Dec 2026, the owner's yes): a third was refused only
+       at Send, with its pictures chosen and gone up. Now said in place of the
+       form, with YOUR SUBMISSIONS under it, to an account the server has said
+       it of: by its own list, asked for already (EntryAlbum.sentTo), or by a
+       refusal just now (entryRefused). The form shows whenever that isn't
+       certain, or has something in it, and Send still decides. Signed out it is
+       whoever is at the screen, so it is only said once the same name is typed,
+       and nothing is held back. */
+    let entryFull = "";             // the words, while they stand in for the form
+    let entryRefused = null;        // { who, event, at, had }: an account's, for ten minutes or until its list gets shorter
+    const entryNamesFull = new Set();
+    let entryTitle = "", entryClock = NaN;      // the open event's title; the server's time less this page's
+    const entryWho = () => (window.Account && Account.current && Account.current.id != null ? String(Account.current.id) : null);
+    const entryFullWords = () => `You've already sent two entries for ${entryTitle}: your entry and its correction. That's as many as there can be.`;
+    const entryNameFull = () => `${entryEventId}|${entryUsername.value.trim().toLowerCase()}`;
+    // A second entry accepted, or a third refused: nobody asks again to know it.
+    function noteEntryFull(name) {
+        const who = entryWho();
+        if (!entryEventId || !entryTitle) return;
+        if (who) entryRefused = { who, event: entryEventId, at: performance.now(), had: 0 };
+        else entryNamesFull.add(`${entryEventId}|${name.toLowerCase()}`);
+    }
+    function paintEntryFull(locked) {
+        const who = entryWho();
+        const refused = !!entryRefused && entryRefused.who === who && entryRefused.event === entryEventId && performance.now() - entryRefused.at < 10 * 60 * 1000;
+        const listed = !entryBegun() && !!window.EntryAlbum && typeof EntryAlbum.sentTo === "function"
+            && EntryAlbum.sentTo(entryTitle, performance.now() + entryClock) >= 2;
+        entryFull = who && !locked && !entrySending && entryKnown && entryTitle && (refused || listed) ? entryFullWords() : "";
+        const stay = [entryEventEl, entryClosedEl, entryAgainEl, entryStatus, entryNameLine, document.getElementById("console-entry-mine"), entryCancel.parentElement];
+        const page = pages.entry;
+        const at = document.activeElement;
+        Array.from(page.children).forEach(el => {
+            if (stay.includes(el) || el.matches(".console-page-title, .console-hashline")) return;
+            el.style.display = entryFull ? "none" : "";
+        });
+        entrySend.style.display = entryFull ? "none" : "";
+        if (!entryFull) return;
+        entrySay("");
+        entryNameAsked();
+        // Focus was on something now away.
+        if (page.contains(at) && !canTakeFocus(at)) {
+            const title = page.querySelector(".console-page-title");
+            title.tabIndex = -1;
+            title.focus({ preventScroll: true });
+        }
+    }
+
+    /* ALREADY ENTERED (26 Dec 2026, the owner's words): said at the top of the
+       form each time it opens to somebody with one in for this event. Signed
+       in, by their own list, as above. Signed out, by this browser: which event
+       its last entry was for and when, in localStorage, until entries open for
+       another event or for 60 days. A single picture sent signed in isn't on
+       that list, so it is kept with the account's id while the tab is open. */
+    const ENTRY_AGAIN = "You've already sent an entry. Only send another to fix a genuine mistake, or if something went wrong the first time. Sending an unfinished entry early to get ahead won't work, and you'll be disqualified if we believe you've done so.";
+    const ENTRY_SENT = "mazerats_entry_sent";
+    let entrySent = null;           // { event, who, album }: sent from this page
+    const entryAgainEl = document.createElement("p");
+    entryAgainEl.className = "console-entry-closed";
+    entryAgainEl.id = "console-entry-again";
+    entryAgainEl.setAttribute("role", "status");
+    entryAgainEl.style.display = "none";
+    if (entryClosedEl) entryClosedEl.after(entryAgainEl);
+    // Clear of the event's name above.
+    [entryClosedEl, entryAgainEl].forEach(el => { if (el) el.style.marginTop = "0.375rem"; });
+    function noteEntrySent(event, album) {
+        const who = entryWho();
+        entrySent = { event, who, album };
+        try {
+            if (!who) localStorage.setItem(ENTRY_SENT, JSON.stringify({ event, at: Date.now() }));
+            else if (!album) sessionStorage.setItem(ENTRY_SENT, JSON.stringify({ event, at: Date.now(), who }));
+        } catch (e) { /* storage refused: known until the page is left */ }
+    }
+    function entryInAlready() {
+        const who = entryWho();
+        if (!entryEventId) return false;
+        if (entrySent && entrySent.event === entryEventId && entrySent.who === who) return true;
+        if (who && window.EntryAlbum && typeof EntryAlbum.sentTo === "function" && EntryAlbum.sentTo(entryTitle, performance.now() + entryClock) > 0) return true;
+        try {
+            const box = who ? sessionStorage : localStorage;
+            const row = JSON.parse(box.getItem(ENTRY_SENT) || "null");
+            if (!row) return false;
+            if (row.event !== entryEventId || !(Date.now() - row.at < 60 * 24 * 60 * 60 * 1000)) { box.removeItem(ENTRY_SENT); return false; }
+            return !who || row.who === who;
+        } catch (e) { return false; }
+    }
+    function paintEntryAgain(locked) {
+        if (entrySending) return;
+        // Or with a name that has used both: told that, under the box.
+        const both = !!entryFull || (!entryWho() && entryNamesFull.has(entryNameFull()));
+        const text = entryShowing && entryKnown && !locked && !both && entryInAlready() ? ENTRY_AGAIN : "";
+        if ((liveText.get(entryAgainEl) || "") !== text) liveSay(entryAgainEl, text);
     }
 
     /* The single picture's drop box: what was chosen, with a little copy
@@ -1044,6 +1184,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const entryPicked = () => (entryAlbum
         ? (window.EntryAlbum && typeof EntryAlbum.count === "function" ? EntryAlbum.count() : 0)
         : (entryImage && entryImage.files ? entryImage.files.length : 0));
+    // Anything in the form that would be missed.
+    const entryBegun = () => !!(entryPicked() || (entryUsername && entryUsername.value.trim()));
     const entryLeaving = e => { if (entryLetGo) return; e.preventDefault(); e.returnValue = ""; };
     function paintEntryLeave() {
         window[entrySending || entryPicked() ? "addEventListener" : "removeEventListener"]("beforeunload", entryLeaving);
@@ -1108,6 +1250,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 closed: Boolean(data && data.closed === true),
                 album: data && Number.isInteger(data.album) ? data.album : 0,
                 message: data && typeof data.message === "string" ? data.message : "",
+                opens: Boolean(data && data.opens === true),
                 changesAt: data && typeof data.changesAt === "string" ? Date.parse(data.changesAt) : NaN
             };
         } finally {
@@ -1120,6 +1263,7 @@ document.addEventListener("DOMContentLoaded", () => {
         clearTimeout(entryRecheck);
         entryRecheckAt = Infinity;
         entryAskedAt = performance.now();
+        // `entryOpening` is left: the time it was given still stands if this ask gets no answer.
         let answer = null;
         try { answer = await askEntryOpen(); } catch (e) { answer = null; }
         if (mine !== entryAsk) return;
@@ -1140,7 +1284,8 @@ document.addEventListener("DOMContentLoaded", () => {
            the form stays that event's until it is done with (see entryMoved). */
         const held = entryAlbum && entryHeld();
         entryMoved = held && (!(answer.album > 0) || evId !== entryEventId);
-        if (!entryMoved) entryEventId = evId;
+        if (!entryMoved) { entryEventId = evId; entryTitle = title; }
+        entryClock = answer.serverNow - performance.now();
         if (entryEventEl && !entryMoved) {
             entryEventEl.hidden = !title;
             entryEventEl.textContent = title ? `Entering: ${title}` : "";
@@ -1161,14 +1306,23 @@ document.addEventListener("DOMContentLoaded", () => {
            the server agreed — all evening, for a clock hours out. A time
            already past by the server's clock is asked again in 10s. Up to
            3s more at random, so every form left open doesn't ask in the
-           same second. */
+           same second; few of them first (the square root, 26 Dec 2026), as
+           the first one's answer is kept at the edge for the rest. */
         const now = Number.isFinite(answer.serverNow) ? answer.serverNow : Date.now();
         const wait = answer.changesAt - now;
-        if (Number.isFinite(wait) && wait < 24 * 60 * 60 * 1000) askEntryAgain((wait > 0 ? wait + 1500 : 10000) + Math.floor(Math.random() * 3000));
+        /* OPENS BY ITSELF (26 Dec 2026, the opening rush): the form has all it
+           needs already, so at the moment it was told it opens, and asks after,
+           over more seconds, as nobody is waiting on that answer. The server's
+           Date is whole seconds, rounded down, so this is never early. */
+        const opens = answer.opens && answer.closed && entryKnown && wait > 0 && wait < 24 * 60 * 60 * 1000;
+        clearTimeout(entryOpening);
+        if (opens) entryOpening = setTimeout(() => { if (entryClosed) setEntryClosed(false); }, wait + 400);
+        if (Number.isFinite(wait) && wait < 24 * 60 * 60 * 1000) askEntryAgain((wait > 0 ? wait + 1500 : 10000) + Math.floor(Math.sqrt(Math.random()) * (opens ? 12000 : 3000)));
     }
     /* ASKED AGAIN (26 Dec 2026, the bug scan). One ask that failed was the
        last: a form waiting for its event to open stayed shut. There is one
        timer, and a sooner ask takes a later one's place, never the other way. */
+    let entryOpening = 0;           // the timer that opens the form at its time
     let entryRecheck = 0, entryRecheckAt = Infinity, entryAskedAt = -Infinity, entryFails = 0;
     let entryKnown = false;         // the server has said which form it is
     const ENTRY_ASKING = "Can't reach the server just now. Trying again…";
@@ -1266,7 +1420,7 @@ document.addEventListener("DOMContentLoaded", () => {
        and a little copy at most ~150KB more). An older server ignores it. */
     const ENTRY_BODY_MAX = Math.floor(5.75 * 1024 * 1024);
     // The one request is the entry itself, so Cancel ends as it goes out (`last`).
-    async function sendSingleEntry(habboName, file, read, signal, last) {
+    async function sendSingleEntry(habboName, file, read, signal, last, again) {
         const dataUrl = await read(file);
         let small = null;
         if (window.EntryAlbum && typeof EntryAlbum.smallOf === "function") {
@@ -1277,6 +1431,13 @@ document.addEventListener("DOMContentLoaded", () => {
         if (typeof small === "string" && dataUrl.length + small.length + 4096 <= ENTRY_BODY_MAX) body.small = small;
         if (signal.aborted) return null;        // the form is back already
         last();
+        try {
+            return await Api.submitEventEntry({ ...body, ask: true });
+        } catch (e) {
+            if (!(e && e.status === 409 && e.data && e.data.again === true)) throw e;
+        }
+        // Not kept: they have one in already, and are asked (again, below).
+        if (!await again()) throw Object.assign(new Error("Cancelled. Nothing was submitted."), { cancelled: true });
         return Api.submitEventEntry(body);
     }
 
@@ -1289,6 +1450,7 @@ document.addEventListener("DOMContentLoaded", () => {
         entryUnsure = false;
         entryMaybe = false;
         entrySay("");
+        entryNameAsked();
         paintEntryDrop();
     }
     /* A final step that went unanswered: there may be an entry, so no later
@@ -1307,12 +1469,49 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (entryFormReady) {
         if (window.EntryAlbum) EntryAlbum.onChange(text => {
-            if (entryClosed) return;
+            // One already on its way can still have a refused picture replaced.
+            if (entryClosed && !entryHeld()) return;
             entrySay(text, Boolean(text));
         });
         if (window.EntryAlbum) EntryAlbum.onCount(paintEntryLeave);
+        if (window.EntryAlbum && typeof EntryAlbum.onMine === "function") EntryAlbum.onMine(known => {
+            if (entrySending) return;
+            if (known && entryTitle) {
+                // Fewer than there were: one has been deleted, and the server may take another.
+                const n = EntryAlbum.sentTo(entryTitle, performance.now() + entryClock);
+                if (entryRefused && n < entryRefused.had) entryRefused = null;
+                else if (entryRefused) entryRefused.had = n;
+                if (!n && entrySent && entrySent.album && entrySent.who === entryWho()) entrySent = null;
+            }
+            paintEntryLock();
+        }, () => {
+            entrySent = null;
+            try { localStorage.removeItem(ENTRY_SENT); } catch (e) { /* nothing kept, then */ }
+            if (!entrySending) paintEntryLock();
+        });
         paintEntryDrop();
         entryUsername.addEventListener("input", entryEdited);
+        entryUsername.addEventListener("input", () => {
+            if (entryUsername.value.trim()) entryNameAsked();
+            if (entryNameLine === entryStatus) return;
+            // Signed out, the name that has sent both (BOTH ENTRIES USED, above).
+            if (!entryWho() && entryNamesFull.has(entryNameFull())) liveSay(entryNameLine, entryFullWords(), true);
+            else if (liveText.get(entryNameLine) === entryFullWords()) liveSay(entryNameLine, "");
+            paintEntryAgain(entryClosed);
+        });
+        /* Enter moves on to the pictures (26 Dec 2026, the owner's yes) and never
+           sends. As the key comes up: held down, it would press what it moved to. */
+        let entryEnter = false;
+        entryUsername.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (!e.repeat) entryEnter = true; } });
+        entryUsername.addEventListener("blur", () => { entryEnter = false; });
+        entryUsername.addEventListener("keyup", e => {
+            if (e.key !== "Enter" || !entryEnter) return;
+            entryEnter = false;
+            const next = entryAlbum ? document.querySelector("#console-entry-album input[type=file]") : entryImage;
+            if (!next || next.disabled || !canTakeFocus(next)) return;
+            next.focus({ preventScroll: true });
+            next.parentElement.scrollIntoView({ block: "nearest" });
+        });
         entryImage.addEventListener("change", () => { entryEdited(); paintEntryDrop(); if (!entryClosed) entrySay(""); });
         /* A file dragged over either drop box lights it. The drop itself is
            the file input's own: it fills the box. */
@@ -1325,7 +1524,18 @@ document.addEventListener("DOMContentLoaded", () => {
             input.addEventListener("drop", off);
             input.addEventListener("change", off);
         });
-        entryCancel.addEventListener("click", () => {
+        entryCancel.addEventListener("click", async () => {
+            /* Asked first with pictures picked (26 Dec 2026, the owner's yes);
+               the X keeps them. Not when both entries are used. */
+            const picked = entrySending || entryFull ? 0 : entryPicked();
+            if (picked && window.Account && typeof Account.notice === "function") {
+                const go = await Account.notice({
+                    title: "Go Back",
+                    html: `<p class="notice-lines">Going back takes ${picked === 1 ? "your picture" : `your ${picked} pictures`} out of the form. You'd need to pick ${picked === 1 ? "it" : "them"} again.</p>`,
+                    actions: [{ label: "Stay here", value: "stay", lead: true }, { label: "Go back", value: "go" }]
+                });
+                if (go !== "go" || !entryShowing) return;
+            }
             // One being sent keeps its form: a failed send needs it.
             if (!entrySending) clearEntryForm();
             showPage("contact");
@@ -1336,9 +1546,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (entryClosed && !entryHeld()) { paintEntryLock(); return; }
             const habboName = entryUsername.value.trim();
             if (!habboName) {
-                entrySay("What's your Habbo name?", true);
-                // The words stay in view beside Send; typing brings the box to them.
-                entryUsername.focus({ preventScroll: true });
+                askEntryName();
                 return;
             }
             // Which form it is hasn't been answered yet.
@@ -1374,8 +1582,24 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!entryRef) entryRef = newEntryRef();
             const stop = new AbortController();
             let asked = false;      // for the entry itself: past cancelling
+            let failed = false;     // and not by Cancel
             const last = () => { asked = true; sendingStop = null; paintSendingCancel(); };
             sendingStop = entryMaybe ? null : () => stop.abort();
+            /* The server knows of an entry this browser didn't: the same warning,
+               asked before a picture goes. Once a Send, and not of somebody the
+               form has just told. Anything but Send it is Cancel. */
+            let warned = liveText.get(entryAgainEl) === ENTRY_AGAIN;
+            const again = async () => {
+                if (warned || !window.Account || typeof Account.notice !== "function") return true;
+                warned = true;
+                entrySent = { event: entryEventId, who: entryWho(), album: false };      // the form says so from now on
+                return await Account.notice({
+                    title: "Send Another?",
+                    html: `<p class="notice-lines">${ENTRY_AGAIN}</p>`,
+                    // Cancel first: it takes the focus, so a second Enter can't answer unread.
+                    actions: [{ label: "Cancel", value: null, lead: true }, { label: "Send it", value: "send" }]
+                }) === "send";
+            };
             try {
                 // The sent sound and the Sending... screen at once (5 Oct
                 // 2026, the owner's); see startSending.
@@ -1386,11 +1610,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 const read = f => (f.size > ENTRY_IMAGE_MAX ? shrinkInTurn(f) : readFileAsDataUrl(f));
                 const sent = album
                     ? await EntryAlbum.send({
-                        habboName, website: entryHp.value, read, signal: stop.signal, last,
+                        habboName, website: entryHp.value, read, signal: stop.signal, last, again,
                         say: text => { entryProgress = text; if (MazeConsole.stillSending("entry")) MazeConsole.sendingSay(text); }
                     })
-                    : await EntryAlbum.unless(stop.signal, sendSingleEntry(habboName, file, read, stop.signal, last));
+                    : await EntryAlbum.unless(stop.signal, sendSingleEntry(habboName, file, read, stop.signal, last, again));
                 entryInFlight = false;
+                if (sent && sent.event) noteEntrySent(sent.event.id, album);
+                if (sent && sent.event && sent.correction === true) noteEntryFull(habboName);
                 // Cleared either way, so a return visit starts fresh.
                 clearEntryForm();
                 /* Two entries an event (2 Oct 2026): the first says one more
@@ -1412,15 +1638,19 @@ document.addEventListener("DOMContentLoaded", () => {
             } catch (e) {
                 entryInFlight = false;
                 sendingStop = null;
+                failed = !(e && e.cancelled);
                 // Back to the form, if the visitor is still waiting on it, to
                 // say what went wrong there (entryShowing follows).
                 MazeConsole.failedSending("entry");
                 // Changed on its way: the retry is a new entry (entryEdited).
                 if (entryEditedWhileSending) entryRef = null;
                 const status = e && e.status;
+                if (e && e.cancelled) asked = false;        // told by the server that it kept nothing
                 // No answer, or a server's bad moment: it may have been kept.
                 if (asked && (!status || status >= 500)) entryMaybe = true;
                 entryUnsure = !album && asked && !!entryRef && (!status || status >= 500);
+                // Not the network's limit, which signing in gets past.
+                if (e && e.data && e.data.eventFull === true && e.message === entryFullWords()) noteEntryFull(habboName);
                 const closedNow = status === 403 && e.data && e.data.closed === true;
                 // The Warren has changed what the event takes: the form follows.
                 if (status === 409 && e.data && typeof e.data.album === "boolean") setTimeout(paintEntryEvent, 0);
@@ -1452,6 +1682,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 entryEditedWhileSending = false;
                 paintEntryLeave();
                 paintEntryLock();
+                /* A failed send puts the focus on Send, now it can take it (26
+                   Dec 2026, the second scan); showPage left it on the heading.
+                   A cancelled one is on the frame: its next Enter isn't a Send. */
+                const on = document.activeElement;
+                if (failed && entryShowing && on && on.matches("#console-page-entry .console-page-title") && canTakeFocus(entrySend)) {
+                    entrySend.focus({ preventScroll: true });
+                }
                 // Sent, or refused for good, and the form has moved on: its turn now.
                 if (entryMoved && !entryHeld() && entryShowing) paintEntryEvent();
             }
@@ -1482,7 +1719,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (choiceEntryBtn) choiceEntryBtn.addEventListener("click", () => showPage("entry"));
     document.addEventListener("console:page", e => {
         entryShowing = Boolean(e.detail && e.detail.name === "entry");
+        // Said again each time the form opens.
+        liveSay(entryAgainEl, "");
         if (entryShowing) {
+            if (entryFormReady) paintEntryLock();
             paintEntryEvent();
             if (window.EntryAlbum) EntryAlbum.paintMine();
             if (entryUnread) { entryUnread = false; entryStatusInView(); }
@@ -1629,9 +1869,10 @@ if (typeof renderPrivacySections === "function") {
        while. */
     const NOTICE_URL = "/.netlify/functions/notifications";
     const NOTICE_SEEN_KEY = "mazerats_notices_seen";
-    // Asked every minute while the tab is in view; on coming back to the
-    // tab, at once if the last answer is over 15 seconds old (see LIVE below).
-    const NOTICE_POLL_MS = 60 * 1000;
+    // Asked about every three minutes while the tab is in view (every minute
+    // until 26 Dec 2026; the owner's yes); on coming back to the tab, at once
+    // if the last answer is over 15 seconds old (see LIVE below).
+    const NOTICE_POLL_MS = 3 * 60 * 1000;
     const NOTICE_RECHECK_MS = 15 * 1000;
     const NOTICE_RECHECK_OUT_MS = 10 * 60 * 1000;
     const ICON = "/assets/img/console-icon.png";
@@ -1816,6 +2057,9 @@ if (typeof renderPrivacySections === "function") {
        player's own notices are not left on a shared computer while the
        new answer is on its way (the bug scan, 5 Oct 2026). */
     let noticeCheckedAt = 0;
+    // When a signed-in player's next is due: a little either side of NOTICE_POLL_MS,
+    // afresh each time, so open pages don't fall into step.
+    let noticeDueAt = Infinity;
     let checkGen = 0;
     // Who the queue is for: undefined until Account's first answer, null for
     // somebody signed out (see the Account.onChange near the end).
@@ -1825,10 +2069,11 @@ if (typeof renderPrivacySections === "function") {
         if (!pages.notice || !noticeBackBtn) return Promise.resolve();
         const mine = ++checkGen;
         noticeCheckedAt = Date.now();
+        noticeDueAt = noticeCheckedAt + NOTICE_POLL_MS * (0.8 + Math.random() * 0.4);
         /* A leash, and marked as a background poll (10 Oct 2026): with
            neither, a slow spell held this request for the platform's whole
            thirty seconds and each failure went to the Warren as a site
-           error, though the next check a minute later was fine. js/error-
+           error, though the next check was fine. js/error-
            report.js files background polls only after a run of failures. */
         const leash = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined;
         /* Known to be signed out: the copy kept at the edge, which is the
@@ -2126,16 +2371,31 @@ if (typeof renderPrivacySections === "function") {
        moment it is shown, since nothing has been asked yet.
        Account's first answer asks as soon as it comes, and it says who is
        asking, so this only steps in when it is late: 1.5s without an Account
-       to wait for, 6s with one (4 Nov 2026, the bug scan). `me` allows ten. */
+       to wait for, 12s with one: `me` allows ten, and asking past a slow one only
+       added to what was slow (26 Dec 2026; it was 6s). */
     const accountAnswers = window.Account && typeof Account.onChange === "function";
-    setTimeout(() => { if (!noticeCheckedAt && !document.hidden) checkNotices(); }, accountAnswers ? 6000 : 1500);
+    setTimeout(() => { if (!noticeCheckedAt && !document.hidden && noticedFor === undefined) checkNotices(); }, accountAnswers ? 12000 : 1500);
+    /* A PLAYER ALREADY SIGNED IN WHEN THE PAGE OPENS (26 Dec 2026, the opening
+       rush): theirs waits ten seconds to two minutes, so a crowd's checks don't
+       land with its page loads. At once for one who has just signed in, and for
+       one who opens the console first. */
+    // Not while the entry form is open or sending: that goes first.
+    const entryBusy = () => entryShowing || entrySending;
+    document.addEventListener("console:page", e => {
+        if (!noticeCheckedAt && noticedFor && modal.style.display === "block" && !(e.detail && e.detail.name === "entry")) checkNotices();
+    });
     if (accountAnswers) {
         Account.onChange(() => {
             const id = whoNow();
             if (id === noticedFor) return;
             const first = noticedFor === undefined;
             noticedFor = id;
-            if (first) { if (!noticeCheckedAt && !document.hidden) checkNotices(); return; }
+            if (first) {
+                if (noticeCheckedAt || document.hidden) return;
+                if (id === null || Account.justSignedIn) checkNotices();
+                else noticeDueAt = Date.now() + 10000 + Math.random() * 110000;
+                return;
+            }
             notices = [];
             quietUnread = [];
             noticeAcct = undefined;
@@ -2152,9 +2412,9 @@ if (typeof renderPrivacySections === "function") {
             checkNotices();
         });
     }
-    /* LIVE (5 Oct 2026, the owner's): asked again every NOTICE_POLL_MS while
-       the tab is in view, so a notification sent from the Warren turns up
-       within a minute without a reload. Nothing is asked while the tab is
+    /* LIVE (5 Oct 2026, the owner's): asked again about every NOTICE_POLL_MS
+       while the tab is in view, so a notification sent from the Warren turns up
+       within about three minutes without a reload. Nothing is asked while the tab is
        hidden; coming back to it asks at once, if the last answer is more
        than NOTICE_RECHECK_MS old.
 
@@ -2166,14 +2426,15 @@ if (typeof renderPrivacySections === "function") {
     // load and on signing in set the clock, and a tick a whole interval
     // long fell just short of it each time and waited a second interval.
     setInterval(() => {
-        if (noticedFor !== null && document.visibilityState === "visible" && Date.now() - noticeCheckedAt >= NOTICE_POLL_MS) checkNotices();
+        if (noticedFor !== null && document.visibilityState === "visible" && Date.now() >= noticeDueAt && !entryBusy()) checkNotices();
     }, 10 * 1000);
     document.addEventListener("visibilitychange", () => {
         const gap = noticedFor === null ? NOTICE_RECHECK_OUT_MS : NOTICE_RECHECK_MS;
-        if (document.visibilityState === "visible" && (!noticeCheckedAt || Date.now() - noticeCheckedAt > gap)) checkNotices();
+        if (document.visibilityState === "visible" && (!noticeCheckedAt || Date.now() - noticeCheckedAt > gap) && !entryBusy()) checkNotices();
     });
 
     // A page loaded straight at #privacy — see the note by the hashchange
     // listener above for why this waits until everything is set up.
     openPrivacyFromHash();
+    openEntryFromFailedSignIn();
 });

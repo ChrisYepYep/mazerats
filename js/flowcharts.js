@@ -73,7 +73,7 @@ const meta = m => ({ id: m.id, title: m.title || "Untitled map", rev: m.rev || n
 function setSaved(t) { $("saved").textContent = viewOnly && t === "Saved" ? "View only" : t; }
 function save() {
   if (!map || viewOnly) return;
-  dirty = true; setSaved("Saving…");
+  dirty = true; setSaved("Saving…"); retries = 0;
   clearTimeout(saveT);
   saveT = setTimeout(flush, 600);
 }
@@ -117,7 +117,7 @@ async function sendSave() {
   dirty = false; sendingBody = body; refused = null;
   try {
     const got = await call("PUT", "", body, tok);
-    authWait = ""; lost = [];
+    authWait = ""; lost = []; retries = 0;
     maps[id] = meta(got);
     if (id === mapId) lastRev = got.rev;
     if (!dirty) setSaved("Saved");
@@ -153,9 +153,15 @@ async function sendSave() {
     }
   }
 }
+/* Backs off, 3 seconds and then twice as long each time up to a minute (26 Dec
+   2026, the second scan): a store that is struggling was asked every 3 for as
+   long as it took. An edit, or leaving the map, saves at once and starts the
+   wait again. It goes on while the page is hidden: someone else saving this map
+   before these edits land would replace them, so the sooner they go the better. */
+let retries = 0;
 function retryLater() {
   dirty = true; setSaved("Not saved, retrying…");
-  clearTimeout(saveT); saveT = setTimeout(flush, 3000);
+  clearTimeout(saveT); saveT = setTimeout(flush, Math.min(60000, 3000 * 2 ** retries++));
 }
 function watchAuth() {
   if (authTimer) return;
@@ -1254,7 +1260,7 @@ $("mapSel").addEventListener("change", e => { const id = e.target.value; switchM
    saved. Otherwise the map stays open and says why. */
 let switching = false;
 async function leave() {
-  clearTimeout(saveT);
+  clearTimeout(saveT); retries = 0;
   if (dirty || saving) { setSaved("Saving…"); await flush(); }
   await saved();
   return !dirty || !!(refused && refused.status === 403);   // an account that may not save isn't kept here by what it can't save

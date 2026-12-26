@@ -358,6 +358,9 @@ html[data-game-front="scout"] #rr-overlay { z-index: 92; }
 .pura-who-row .console-input { margin-bottom: 0; height: 20px; }
 .pura-who-name { flex: 1 1 auto; min-width: 0; padding: 0 6px; user-select: text; -webkit-user-select: text; }
 .pura-who-status { min-height: 1.4em; max-width: 250px; }
+/* Check while it waits: looks as a disabled button does (checkMotto keeps it focusable). */
+.pura-panel .console-btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.pura-panel .console-btn[aria-disabled="true"]:hover { background: transparent; }
 .pura-who-hotel { flex: 0 0 52px; width: 52px; }
 /* ON A TOUCH SCREEN style.css types every field at 16px and scales it by
    0.5625, so Safari never zooms in: sized here as usual, the two came out at

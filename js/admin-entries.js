@@ -37,7 +37,14 @@
     if (!panel || typeof Api === "undefined") return;
 
     const TOKEN_KEY = "mazerats_admin_token";
-    const REFRESH_MS = 60 * 1000;
+    /* LIVE (26 Dec 2026, the owner's): the open panel asks every BEAT_MS
+       whether anything has come or changed, and reads the list when it has;
+       see "live" below. */
+    const BEAT_MS = 8 * 1000;
+    const BEAT_SLOWEST_MS = 60 * 1000;      // the longest wait while the server isn't answering
+    const FULL_MS = 5 * 60 * 1000;          // the list regardless: what the ask doesn't cover
+    const WORKING_MS = 15 * 1000;           // since the last key or pointer here: somebody is judging
+    const ENDS_SOON_MS = 60 * 60 * 1000;    // a session this near its end says when
 
     const listEl = panel.querySelector("#entries-list");
     const filtersEl = panel.querySelector("#entries-filters");
@@ -48,6 +55,8 @@
     const findEl = panel.querySelector("#entries-find");
     const pagerEl = panel.querySelector("#entries-pager");
     const updatedEl = panel.querySelector("#entries-updated");
+    const freshEl = panel.querySelector("#entries-fresh");
+    const liveSaidEl = panel.querySelector("#entries-live-said");
     const refreshBtn = panel.querySelector("#entries-refresh-btn");
     const navCount = document.getElementById("entries-nav-count");
 
@@ -110,7 +119,6 @@
     let sessionNo = 0;
     let busy = false;
     let flashTimer = null;
-    let panelTimer = null;
     const imageUrls = new Map();    // key -> promise of an object URL
 
     // ----------------------------------------------------------- helpers
@@ -283,6 +291,7 @@
     /* How many reads are out, so a change to the "Each entry for" menu
        knows whether the read it drops needs doing again (see kindEl). */
     let loadsOut = 0;
+    let synced = null;              // the server's tallies when the list was last read (event-entries.js)
     let kindSaving = 0;             // "Each entry for" changes still saving; the timer waits
     async function load(opts) {
         if (!token()) return;
@@ -295,28 +304,33 @@
         const mine = sessionNo;
         const began = ++clock;
         const view = JSON.stringify([status, eventFilter, page, find, sort]);
+        const live = !!(opts && opts.live), auto = !!(opts && opts.auto);
         if (!(opts && opts.auto)) {
             if (!entries.length) listEl.innerHTML = '<p class="admin-empty">Loading…</p>';
         }
         try {
             if (!events.length) await loadEvents();
             const want = eventFilter;
-            const [data, res] = await Promise.all([
-                Api.getEventEntries(token(), { status, event: eventFilter, page, find, sort: sort === "old" ? "old" : "" }),
-                want ? Api._write(`${RESULTS_FN}?action=results&event=${encodeURIComponent(want)}`, "GET", token()).catch(err => { if (err && err.status === 401) throw err; return null; }) : null
-            ]);
+            // Only entries have come: the results still stand.
+            const asResults = !!want && !(opts && opts.results === false && results && resultsFor === want);
+            const asked = auto ? selectedId : "";
+            const data = await Api.getEventEntries(token(), {
+                status, event: eventFilter, page, find, sort: sort === "old" ? "old" : "", results: asResults ? "1" : "", keep: asked
+            });
+            const res = (data && data.results) || null;
+            if (live) await letGo();
             if (gen !== loadGen || mine !== sessionNo) return;
             /* A failed read keeps what this event showed last (16 Dec 2026,
                the bug scan), and says so, rather than the places vanishing. */
-            if (want && res) { results = res; resultsFor = want; }
+            if (want && !asResults) { /* as they were */ }
+            else if (want && res) { results = res; resultsFor = want; }
             else if (want && resultsFor === want && results) flash("The results couldn't be read just now, so these may be out of date. Press Refresh.", true);
             else { results = null; resultsFor = ""; if (want) flash("The results couldn't be read just now. Press Refresh.", true); }
             // Refresh asks for what is stored; any other read keeps unsaved typing (18 Dec 2026).
             if (opts && opts.fresh) resultsDirty = false;
             let list = Array.isArray(data && data.entries) ? data.entries : [];
             if (opts && opts.auto) {
-                list = await keepPicked(list, () => gen === loadGen && mine === sessionNo);
-                if (gen !== loadGen || mine !== sessionNo) return;
+                list = keepPicked(list, asked, data && data.kept);
             } else pickedGone = "";
             list.forEach(e => Object.assign(e, savedSince(e.id, began)));
             entries = list;
@@ -330,6 +344,10 @@
             albumMax = (data && data.albumMax) || {};
             entryTimes = (data && data.entryTimes) || {};
             loadedAt = Date.now();
+            const before = synced;
+            synced = (data && data.pulse) || synced;
+            answered();
+            noteArrivals(before, auto);
             pruneImages();
             /* A page emptied by deletes steps back rather than showing nothing.
                Once (26 Oct 2026, the bug scan): a total that disagreed with
@@ -338,14 +356,18 @@
             if (!entries.length && page > 0 && total > 0 && !(opts && opts.stepped)) {
                 const last = Math.max(0, Math.ceil(total / pageSize) - 1);
                 page = last < page ? last : 0;
-                return load(Object.assign({}, opts, { stepped: true }));
+                return await loadOnce(Object.assign({}, opts, { stepped: true }));
             }
             // Every event's new entries, whatever the list is showing.
             setBadge(Number(data && data.newTotal) || 0);
-            render();
+            if (live) renderLive(); else render(auto);
+            return true;
         } catch (err) {
             if (gen !== loadGen || mine !== sessionNo) return;
+            if (live && !(err && err.status === 401)) return false;     // the line at the top says so
             if (sessionGone(err)) {
+                if (live) return;           // the sign-in box is up, over the list as it was
+
                 listEl.innerHTML = '<p class="admin-empty">Your session expired before this loaded. Sign in again, then press Refresh.</p>';
                 return;
             }
@@ -355,7 +377,7 @@
                judged the entry nobody could see). Another list's goes, and
                the picked entry with it. */
             if (entries.length && shownFor === view) {
-                flash(`The list couldn't be refreshed, so it may be out of date: ${why}`, true);
+                if (!(opts && opts.quiet)) flash(`The list couldn't be refreshed, so it may be out of date: ${why}`, true);
                 return;
             }
             entries = [];
@@ -376,27 +398,16 @@
     /* THE PICKED ENTRY, OVER A REFRESH NOBODY ASKED FOR (18 Dec 2026, the bug
        scan). While entries pour in, the one being looked at can be pushed off
        the page, and the refresh put another in its place: a key pressed then
-       judged somebody else. It is asked after by name and kept in the list;
+       judged somebody else. It is asked for with the list and kept in it;
        one judged or deleted elsewhere leaves nothing picked, and the preview
-       says so. `list` is the new page; answers it, with the entry kept. */
-    async function keepPicked(list, current) {
-        const has = id => list.some(e => e.id === id);
+       says so. `list` is the new page, `asked` the entry asked for and `kept`
+       the answer (null: deleted); answers the list, with the entry kept. */
+    function keepPicked(list, asked, kept) {
         const was = entries.find(e => e.id === selectedId);
-        if (!was || has(was.id)) return list;
-        let now = was;              // unknown: as it was
-        try {
-            const data = await Api.getEventEntries(token(), { status: "all", event: eventFilter, find: was.habboName || "" });
-            if (!current()) return list;
-            const found = Array.isArray(data && data.entries) ? data.entries : [];
-            const row = found.find(e => e.id === was.id);
-            if (row) now = row;
-            else if (was.habboName && (Number(data && data.total) || 0) <= found.length) now = null;
-        } catch (err) {
-            if (err && err.status === 401) throw err;
-        }
+        if (!was || list.some(e => e.id === was.id)) return list;
         // Another was picked while that was asked: that one stays, as it was.
-        const picked = entries.find(e => e.id === selectedId);
-        if (picked && picked.id !== was.id) return has(picked.id) ? list : place(list, picked);
+        if (was.id !== asked || kept === undefined) return place(list, was);
+        const now = kept;
         const st = now ? now.status || "new" : "";
         if (now && (status === "all" || st === status || now.id === heldId)) return place(list, now);
         selectedId = "";
@@ -408,11 +419,46 @@
        old one's. sentAt in event-entries.js is the same rule, and orders the
        list. When the last picture arrived is said beside it. */
     const sentAt = e => (e && e.startedAt && Date.parse(e.startedAt) ? e.startedAt : e && e.createdAt);
-    const arrivedLater = e => Date.parse(e.createdAt) - Date.parse(sentAt(e)) >= 1000;
+    /* The last picture's own arrival (album.lastAt), where it was recorded:
+       createdAt can be later, an entry having waited for its connection's
+       ten minutes (26 Dec 2026). */
+    const picturesAt = e => (e.album && Date.parse(e.album.lastAt) ? e.album.lastAt : e.createdAt);
+    const arrivedLater = e => Date.parse(picturesAt(e)) - Date.parse(sentAt(e)) >= 1000;
+    /* PICTURES LONG AFTER SEND (26 Dec 2026, the owner's): Send can be pressed
+       at the opening and the pictures added for hours after, and the order is
+       still by Send. Said on the entry, and when it is given a place; whoever
+       judges decides. */
+    const LATE_PICTURES_MS = 15 * 60 * 1000;
+    function lateText(e) {
+        const ms = Date.parse(picturesAt(e)) - Date.parse(sentAt(e));
+        if (!(ms >= LATE_PICTURES_MS)) return "";
+        const min = Math.floor(ms / 60000), h = Math.floor(min / 60);
+        return `Pictures finished ${[h ? `${h} h` : "", min % 60 ? `${min % 60} min` : ""].filter(Boolean).join(" ")} after Send`;
+    }
+    function lateTag(e) {
+        const t = document.createElement("span");
+        t.className = "ee-tag ee-tag-late";
+        t.textContent = lateText(e);
+        return t;
+    }
+    /* PERHAPS THE SAME PERSON (26 Dec 2026, the owner's): another entry for the
+       event with this name, or from this connection, that the site didn't take
+       for theirs (event-entries.js, addTwins). A hint: nothing goes by it. */
+    function twinTags(e) {
+        const t = e.twins || {}, others = n => (n === 1 ? "another entry" : `${n} others`);
+        return [["name", "names"], ["net", "nets"]].filter(([k]) => t[k]).map(([k, who]) => {
+            const el = document.createElement("span");
+            el.className = "ee-tag ee-tag-late";
+            el.textContent = `Same ${k === "name" ? "name" : "connection"} as ${others(t[k])}`;
+            el.title = twinNames(t[k], t[who]);
+            return el;
+        });
+    }
+    const twinNames = (n, list) => (list || []).join(", ") + (n > (list || []).length ? " and more" : "");
     // The time alone when it was the same day.
     function arrivedText(e) {
-        const at = whenExact(e.createdAt);
-        const sameDay = new Date(e.createdAt).toISOString().slice(0, 10) === new Date(sentAt(e)).toISOString().slice(0, 10);
+        const at = whenExact(picturesAt(e));
+        const sameDay = new Date(picturesAt(e)).toISOString().slice(0, 10) === new Date(sentAt(e)).toISOString().slice(0, 10);
         return sameDay ? at.replace(/^\S+ \S+ \S+ /, "") : at;
     }
 
@@ -446,16 +492,32 @@
         if (r.left < b.left) box.scrollLeft -= b.left - r.left; else if (r.right > b.right) box.scrollLeft += Math.min(r.right - b.right, r.left - b.left);
     }
 
-    function render() { keepingFocus(renderAll); }
-    function renderAll() {
+    function render(auto) { keepingFocus(() => renderAll(auto)); }
+    function renderAll(auto) {
         renderBar();
         renderOpen();
         renderKind();
         renderFilters();
         renderResults();
-        renderList();
+        renderList(auto && "still");
         renderPager();
-        if (updatedEl) updatedEl.textContent = loadedAt ? `Updated ${when(new Date(loadedAt).toISOString())}` : "";
+        sayLive();
+    }
+    /* What came by itself, drawn round whoever is using the page (26 Dec 2026):
+       a box being typed or chosen in stays as it is, and so does the preview
+       unless its entry has changed. */
+    const inUse = box => !!box && box.contains(document.activeElement) && document.activeElement.matches("select, input, textarea");
+    function renderLive() {
+        keepingFocus(() => {
+            renderBar();
+            if (!inUse(openEl)) renderOpen();
+            if (!inUse(kindEl)) renderKind();
+            renderFilters();
+            if (!inUse(resultsEl)) renderResults();
+            renderList("live");
+            renderPager();
+            sayLive();
+        });
     }
 
     function eventOptions(selected, extra) {
@@ -552,6 +614,7 @@
         }
         renderOpen();
         renderKind();
+        renderBar();                // the pill beside the event
     });
 
     /* What one event takes. The event taking entries now until another is
@@ -894,13 +957,20 @@
 
     function renderFilters() {
         const sum = STATUS_TABS.slice(0, 4).reduce((n, [k]) => n + (Number(counts[k]) || 0), 0);
-        filtersEl.innerHTML = `
+        // Changed in place once drawn: a press isn't lost to a redraw under it.
+        if (!filtersEl.querySelector("[data-status]")) {
+            filtersEl.innerHTML = `
             <div class="ctl-seg" role="group" aria-label="Which entries">
-                ${STATUS_TABS.map(([k, label]) => {
-                    const n = k === "all" ? sum : Number(counts[k]) || 0;
-                    return `<button type="button" class="btn-enter-mini${k === status ? " active" : ""}" data-status="${k}" aria-pressed="${k === status}">${escapeHtml(label)}${n ? ` <span class="ee-count">${n}</span>` : ""}</button>`;
-                }).join("")}
+                ${STATUS_TABS.map(([k, label]) => `<button type="button" class="btn-enter-mini" data-status="${k}">${escapeHtml(label)} <span class="ee-count" hidden></span></button>`).join("")}
             </div>`;
+        }
+        filtersEl.querySelectorAll("[data-status]").forEach(b => {
+            const k = b.dataset.status, n = k === "all" ? sum : Number(counts[k]) || 0, c = b.querySelector(".ee-count");
+            b.classList.toggle("active", k === status);
+            b.setAttribute("aria-pressed", String(k === status));
+            c.hidden = !n;
+            c.textContent = n || "";
+        });
     }
 
     filtersEl.addEventListener("click", e => {
@@ -1033,6 +1103,8 @@
             p.textContent = ordinal(entry.place);
             info.appendChild(p);
         }
+        if (lateText(entry)) info.appendChild(lateTag(entry));
+        info.append(...twinTags(entry));
         const sub = document.createElement("span");
         sub.className = "ee-item-sub";
         const n = pictureCount(entry);
@@ -1067,10 +1139,11 @@
         if (previewEl && !previewEl.closest("[hidden]") && window.matchMedia("(max-width: 980px)").matches) previewEl.scrollIntoView({ block: "start", behavior: "smooth" });
     }
 
-    function renderList() {
-        const top = listEl.scrollTop;
-        listEl.innerHTML = "";
+    // `how`: "live" for what came by itself, "still" for the read after a change.
+    function renderList(how) {
+        const hold = holdScroll(how);
         if (!entries.length) {
+            listEl.innerHTML = "";
             selectedId = "";
             const p = document.createElement("p");
             p.className = "admin-empty";
@@ -1092,12 +1165,291 @@
             selIndex = entries.findIndex(e => e.id === selectedId);
             listEl.setAttribute("aria-activedescendant", `ee-item-${selectedId}`);
         } else listEl.removeAttribute("aria-activedescendant");
-        entries.forEach(entry => listEl.appendChild(item(entry)));
+        /* A row that says the same is left where it is (26 Dec 2026): a click,
+           the focus and its picture carry on through an entry coming in. */
+        const old = new Map(Array.from(listEl.children).filter(el => el._said).map(el => [el.dataset.id, el]));
+        const rows = entries.map(entry => {
+            const said = JSON.stringify([entry, pending.has(entry.id), eventFilter, eventTitle(entry.eventId, entry.eventTitle)]);
+            const had = old.get(entry.id);
+            const el = had && had._said === said && !had.querySelector(".ee-item-shot.is-missing") ? had : item(entry);
+            el._said = said;
+            const on = entry.id === selectedId;
+            el.setAttribute("aria-selected", String(on));
+            el.tabIndex = on ? 0 : -1;
+            el.classList.toggle("is-fresh", glowing.has(entry.id));
+            return el;
+        });
+        const keep = new Set(rows);
+        Array.from(listEl.childNodes).forEach(el => { if (!keep.has(el)) el.remove(); });
+        rows.forEach((el, i) => { if (listEl.children[i] !== el) listEl.insertBefore(el, listEl.children[i] || null); });
         // Tab still reaches the list.
         if (none) listEl.firstElementChild.tabIndex = 0;
-        listEl.scrollTop = top;
-        renderPreview();
+        hold();
+        if (how !== "live" || drawnId !== selectedId || (drawnAs !== previewWords() && !inUse(previewEl))) renderPreview();
+        seeArrivals();
     }
+    // What the preview shows, as words: drawn again by itself only when they change.
+    let drawnAs = "";
+    function previewWords() {
+        return JSON.stringify([entries.find(e => e.id === selectedId) || pickedGone, eventFilter, results && results.places, results && results.placed, role(), events.length]);
+    }
+
+    // ------------------------------------------------------------------ live
+
+    /* NEW ENTRIES COME IN BY THEMSELVES (26 Dec 2026, the owner's). While the
+       panel and the tab are showing, a beat asks for the server's tallies
+       (one read), and only a change in them reads the list again. The rows go
+       in where they belong. Watched from the top, they are seen to; while
+       somebody works here (WORKING_MS), or is further down, what they look at
+       keeps its place, and a button says how many have come and goes there. */
+    let beatTimer = null, beating = false;
+    let fails = 0;                  // asks in a row with no answer
+    let okAt = 0;                   // the last answer
+    let usedAt = 0;                 // the last key or pointer in the panel
+    let pushed = -1;                // where the list was put to keep its place, having been at the top
+    let base = null;                // event -> how many entries, when all that had come had been seen
+    const fresh = new Map();        // the arrivals listed since -> their event
+    const seen = new Set();         // those of them that have been in sight
+    const known = new Set();        // every entry this page has listed
+    const glowing = new Set();      // the arrivals still lit
+    let toSay = 0, saidAt = 0, sayTimer = null, saidDown = false;
+
+    const keyOf = id => (id === null || id === undefined ? "none" : id);
+    const totalsOf = p => { const m = new Map(); ((p && p.groups) || []).forEach(g => m.set(keyOf(g.event), (m.get(keyOf(g.event)) || 0) + g.n)); return m; };
+    const newIn = p => ((p && p.groups) || []).reduce((n, g) => n + (g.status === "new" ? g.n : 0), 0);
+    const inView = event => !eventFilter || eventFilter === event;
+    const entriesWord = n => `${n} new entr${n === 1 ? "y" : "ies"}`;
+    const rowOf = id => Array.from(listEl.children).find(el => el.dataset.id === id);
+
+    ["pointermove", "pointerdown", "wheel", "keydown", "touchmove"].forEach(k => panel.addEventListener(k, () => { usedAt = Date.now(); }, { passive: true, capture: true }));
+    // Nothing is redrawn between a press and its release.
+    let pressing = false;
+    document.addEventListener("pointerdown", () => { pressing = true; }, true);
+    ["pointerup", "pointercancel", "dragend"].forEach(k => document.addEventListener(k, () => { pressing = false; }, true));
+    async function letGo() {
+        for (let i = 0; pressing && i < 40; i++) await new Promise(r => setTimeout(r, 80));
+        await new Promise(r => setTimeout(r, 0));       // the click itself first
+    }
+
+    /* Where the list is, over a redraw: call it before, and what it answers
+       after. By itself it stays at the top for somebody watching; otherwise
+       the picked row, or else the first in sight, stays at the same height. */
+    function holdScroll(how) {
+        const top = listEl.scrollTop, box = listEl.getBoundingClientRect();
+        const atTop = top <= 4 || top === pushed;
+        if (!how || !box.height) return () => { listEl.scrollTop = top; };
+        if (atTop && sort === "new" && Date.now() - usedAt > WORKING_MS) return () => { listEl.scrollTop = 0; pushed = -1; };
+        const rows = Array.from(listEl.children).filter(el => { const r = el.getBoundingClientRect(); return r.bottom > box.top + 4 && r.top < box.bottom - 4; })
+            .map(el => ({ id: el.dataset.id, y: el.getBoundingClientRect().top - box.top, picked: el.getAttribute("aria-selected") === "true" }))
+            .sort((a, b) => Number(b.picked) - Number(a.picked));
+        return () => {
+            const still = rows.find(r => rowOf(r.id));
+            if (still) listEl.scrollTop += rowOf(still.id).getBoundingClientRect().top - listEl.getBoundingClientRect().top - still.y;
+            pushed = atTop && listEl.scrollTop > 4 ? listEl.scrollTop : -1;
+        };
+    }
+
+    // The list has been read: which of it has come since the last.
+    function noteArrivals(before, auto) {
+        if (!base) base = totalsOf(synced);
+        const from = before && before.last ? Date.parse(before.last) - 2 * 60 * 1000 : Infinity;
+        entries.forEach(e => {
+            if (known.has(e.id)) return;
+            known.add(e.id);
+            if (!(Date.parse(e.createdAt) >= from)) return;
+            fresh.set(e.id, keyOf(e.eventId));
+            if (!auto) return;
+            glowing.add(e.id);
+            setTimeout(() => {
+                glowing.delete(e.id);
+                const el = rowOf(e.id);
+                if (el) el.classList.remove("is-fresh");
+            }, 5000);
+        });
+    }
+
+    // The page being shown is the one entries come in on, at its top or, oldest first, its foot.
+    const comesHere = () => !find && (status === "all" || status === "new") && (sort === "old" ? (page + 1) * pageSize >= total : page === 0);
+    const atEnd = () => (sort === "old" ? listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 8 : listEl.scrollTop <= 8);
+
+    /* Which arrivals have been in sight, and the button for the rest. At the
+       end they come in at, the run of them there counts as seen. */
+    function seeArrivals() {
+        if (!freshEl || !base) return;
+        const box = listEl.getBoundingClientRect();
+        const showing = !document.hidden && !panel.hidden && tab === "review" && box.height > 0 && box.bottom > 60 && box.top < window.innerHeight - 40;
+        if (showing) {
+            Array.from(listEl.children).forEach(el => {
+                if (!fresh.has(el.dataset.id)) return;
+                const r = el.getBoundingClientRect(), mid = (r.top + r.bottom) / 2;
+                if (mid > Math.max(box.top, 0) && mid < Math.min(box.bottom, window.innerHeight)) seen.add(el.dataset.id);
+            });
+            if (comesHere() && atEnd()) {
+                const rows = sort === "old" ? entries.slice().reverse() : entries;
+                const stop = rows.findIndex(e => !fresh.has(e.id));
+                rows.slice(0, stop < 0 ? rows.length : stop).forEach(e => seen.add(e.id));
+                // The page is all arrivals, or all there is: none is waiting elsewhere.
+                if ((stop < 0 || total <= pageSize) && !entries.some(e => fresh.has(e.id) && !seen.has(e.id))) allSeen(inView);
+            }
+        }
+        paintFresh();
+    }
+    function allSeen(which) {
+        const now = totalsOf(synced);
+        new Set([...now.keys(), ...base.keys()]).forEach(id => {
+            if (!which(id)) return;
+            base.set(id, now.get(id) || 0);
+            fresh.forEach((ev, k) => { if (ev === id) { fresh.delete(k); seen.delete(k); } });
+        });
+    }
+    // How many have come and not been seen: here, and under events the list isn't showing.
+    function waiting() {
+        const out = { here: 0, there: 0, events: [] };
+        if (!base) return out;
+        const looked = new Map();
+        seen.forEach(k => looked.set(fresh.get(k), (looked.get(fresh.get(k)) || 0) + 1));
+        totalsOf(synced).forEach((n, id) => {
+            const left = Math.max(0, n - (base.get(id) || 0) - (looked.get(id) || 0));
+            if (!left) return;
+            if (inView(id)) out.here += left; else { out.there += left; out.events.push(id); }
+        });
+        return out;
+    }
+    function paintFresh() {
+        if (!freshEl) return;
+        const w = waiting(), n = w.here || w.there;
+        const where = w.events.length === 1 ? (w.events[0] === "none" ? "no event" : eventTitle(w.events[0])) : "other events";
+        const words = !n ? "" : w.here ? entriesWord(n) : `${entriesWord(n)} for ${where}`;
+        if (freshEl.textContent !== words) freshEl.textContent = words;
+        freshEl.hidden = !n;
+    }
+    if (freshEl) freshEl.addEventListener("click", async () => {
+        const w = waiting(), here = w.here > 0;
+        if (!here && !w.there) return paintFresh();
+        if (!here || !comesHere()) {
+            if (!here) {
+                if ((resultsDirty || kindTyped()) && !(await dropTyping())) return;
+                resultsDirty = false;
+                kindEl.querySelectorAll("[data-dirty]").forEach(x => x.removeAttribute("data-dirty"));
+                eventFilter = w.events.length === 1 ? w.events[0] : "";
+                if (eventFilter) kindPick = eventFilter;
+            }
+            if (status !== "all") status = "new";
+            clearTimeout(findTimer);
+            if (findEl) findEl.value = "";
+            find = statusBeforeFind = "";
+            selectedId = "";
+            selIndex = 0;
+            page = 0;
+            await load();
+            if (sort === "old" && total > pageSize) { page = Math.ceil(total / pageSize) - 1; await load(); }
+            focusPicked();
+        }
+        listEl.scrollTop = sort === "old" ? listEl.scrollHeight : 0;
+        pushed = -1;
+        // One whose Send was pressed a while before its pictures were in is further down.
+        seeArrivals();
+        const row = Array.from(listEl.children).find(el => fresh.has(el.dataset.id) && !seen.has(el.dataset.id));
+        if (row) nudge(listEl, row);
+        allSeen(here ? inView : id => w.events.includes(id));
+        paintFresh();
+        if (window.matchMedia("(max-width: 980px)").matches) listEl.scrollIntoView({ block: "nearest" });
+    });
+    document.addEventListener("scroll", () => { if (!panel.hidden) seeArrivals(); }, { passive: true, capture: true });
+
+    // Entries open or close by themselves at a set time: the word at the top follows.
+    let turnedAt = 0;
+    function openTurned() {
+        const at = Date.parse(open && open.shut === "before" ? open.opensAt : open && !open.shut ? open.closesAt : "");
+        if (!(at <= Date.now()) || at === turnedAt) return false;
+        turnedAt = at;
+        return true;
+    }
+
+    function nextBeat(ms) {
+        clearTimeout(beatTimer);
+        beatTimer = setTimeout(beat, ms);
+    }
+    async function beat() {
+        clearTimeout(beatTimer);
+        // Each of these starts it again: onShownChange, visibilitychange, and signing in.
+        if (panel.hidden || document.hidden || !token() || beating) return;
+        /* Not under the Prize Wheel (1 Nov 2026, the bug scan): the
+           list is out of sight, and a session that ran out mid-draw
+           answered this read 401, whose lock-out closed the wheel on
+           camera with the winner unsaved. Mark as Winner re-reads. */
+        if (window.PrizeWheel && window.PrizeWheel.isOpen()) return nextBeat(2000);
+        const taken = () => busy || kindSaving || pending.size || loadsOut;
+        if (taken()) return nextBeat(700);
+        beating = true;
+        const mine = sessionNo;
+        let wait = BEAT_MS;
+        try {
+            const p = await Api._write(`${RESULTS_FN}?action=pulse`, "GET", token());
+            if (mine !== sessionNo) return;
+            const due = !synced || Date.now() - loadedAt > FULL_MS || openTurned();
+            if (!due && p.sig === synced.sig) answered();
+            else if (taken()) wait = 700;       // something pressed meanwhile reads it itself
+            else {
+                const did = await load({ auto: true, live: true, results: due || p.judged !== synced.judged });
+                if (mine !== sessionNo) return;
+                if (did === false) throw new Error("the list wasn't read");
+                if (did !== true) wait = 700;
+            }
+        } catch (err) {
+            if (mine !== sessionNo || sessionGone(err)) return;
+            fails++;
+            wait = Math.min(BEAT_SLOWEST_MS, BEAT_MS * Math.pow(2, fails - 1));
+        } finally {
+            beating = false;
+            if (mine === sessionNo) {
+                sayLive();
+                // Put off while its box was in use.
+                if (drawnId && drawnAs !== previewWords() && !inUse(previewEl) && !pending.size) keepingFocus(renderPreview);
+            }
+        }
+        nextBeat(wait);
+    }
+    function answered() {
+        okAt = Date.now();
+        fails = 0;
+        const n = [...totalsOf(synced)].reduce((x, [, y]) => x + y, 0);
+        if (hadThen !== null && n > hadThen) sayArrivals(n - hadThen);
+        hadThen = n;
+    }
+    let hadThen = null;             // how many entries there were at the last answer
+
+    // When this tab's session ends, from the token itself; 0 if it can't be read.
+    function sessionEnds() {
+        try { return JSON.parse(atob(token().split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp * 1000 || 0; } catch (e) { return 0; }
+    }
+    const clockTime = (t, short) => `${new Date(t).toISOString().slice(11, short ? 16 : 19)} UTC`;
+    function sayLive() {
+        if (!updatedEl) return;
+        const down = fails > 1;         // one missed look isn't worth a word
+        const ends = sessionEnds();
+        updatedEl.textContent = !okAt ? "" : down ? `Not updating since ${clockTime(okAt)}. Trying again…`
+            : `Live · checked ${clockTime(okAt)}${ends && ends - Date.now() < ENDS_SOON_MS ? ` · your session ends at ${clockTime(ends, true)}` : ""}`;
+        updatedEl.classList.toggle("is-down", down);
+        if (down !== saidDown && liveSaidEl) liveSaidEl.textContent = down ? "The entries aren't updating just now. Still trying." : "The entries are updating again.";
+        saidDown = down;
+    }
+    // One sentence for all that came in half a minute, not one each.
+    function sayArrivals(n) {
+        toSay += n;
+        if (!liveSaidEl || sayTimer) return;
+        sayTimer = setTimeout(() => {
+            sayTimer = null;
+            saidAt = Date.now();
+            liveSaidEl.textContent = `${entriesWord(toSay)}. ${newIn(synced)} to judge.`;
+            toSay = 0;
+        }, Math.max(1500, saidAt + 30 * 1000 - Date.now()));
+    }
+    const backAgain = () => { if (!document.hidden && !panel.hidden) { if (fails) fails = 1; nextBeat(0); } };
+    document.addEventListener("visibilitychange", backAgain);
+    window.addEventListener("online", backAgain);
+    window.addEventListener("pageshow", backAgain);
+
 
     function select(id, opts) {
         if (!entries.some(e => e.id === id)) return;
@@ -1122,16 +1474,22 @@
     }
 
     /* The next or the one before, turning the page at either end. */
+    let turning = false;            // a page J or K turned to is loading: until then the list is still the old page
     function step(by) {
-        if (!entries.length) return;
+        if (!entries.length || turning) return;
         const i = entries.findIndex(e => e.id === selectedId);
         const on = id => { select(id, { focus: true }); toPreview(); };
-        const turned = () => { focusPicked(); toPreview(); };
+        const turn = edge => {
+            page += by;
+            selEdge = edge;
+            turning = true;
+            load().finally(() => { turning = false; }).then(() => { focusPicked(); toPreview(); });
+        };
         if (i < 0) { on(entries[Math.min(selIndex, entries.length - 1)].id); return; }
         const to = i + by;
         if (to >= 0 && to < entries.length) { on(entries[to].id); return; }
-        if (to >= entries.length && (page + 1) * pageSize < total) { page++; selEdge = "first"; load().then(turned); return; }
-        if (to < 0 && page > 0) { page--; selEdge = "last"; load().then(turned); }
+        if (to >= entries.length && (page + 1) * pageSize < total) { turn("first"); return; }
+        if (to < 0 && page > 0) turn("last");
     }
     function focusPicked() {
         const el = listEl.querySelector(".ee-item[aria-selected='true']");
@@ -1149,6 +1507,7 @@
         const oldStrip = previewEl.querySelector(".ee-pv-strip");
         const scrolled = same ? [previewEl.scrollTop, oldStrip ? oldStrip.scrollLeft : 0] : [0, 0];
         if (!same) { picN = 1; drawnId = selectedId; }
+        drawnAs = previewWords();
         previewEl.innerHTML = "";
         const entry = entries.find(e => e.id === selectedId);
         /* Said to a screen reader once, when the entry changes (26 Dec 2026,
@@ -1207,6 +1566,8 @@
         sent.append("Sent ", t);
         if (arrivedLater(entry)) sent.append(` · all in ${arrivedText(entry)}`);
         sent.append(` · ${entry.eventId ? eventTitle(entry.eventId, entry.eventTitle) : "No event"}`);
+        const flags = (lateText(entry) ? [lateTag(entry)] : []).concat(twinTags(entry));
+        if (flags.length) sent.append(document.createElement("br"), ...flags.flatMap(el => [el, " "]));
         titles.appendChild(sent);
         head.appendChild(titles);
         if (albumUrl) {
@@ -1353,6 +1714,9 @@
             // The nickname last: a view-only account is sent nothing else (event-entries.js).
             fact("Discord", `${entry.from.name || entry.from.username || entry.from.nick || "an account"}${handle} (signed in)`);
         } else fact("Discord", "Not signed in");
+        // Whose entries the tags above are about.
+        if (entry.twins && entry.twins.name) fact("Same name", twinNames(entry.twins.name, entry.twins.names));
+        if (entry.twins && entry.twins.net) fact("Same connection", twinNames(entry.twins.net, entry.twins.nets));
         if (album) fact("Pictures", `${count}, deleted on ${when(album.deletesAt)}`);
         else if (entry.album) fact("Pictures", "Deleted: they are kept for 60 days after the event.");
         if (entry.reviewedBy) fact(STATUS_WORD[st] ? `${STATUS_WORD[st]} by` : "Changed by", entry.reviewedBy);
@@ -1361,13 +1725,14 @@
         if (st === "rejected" && entry.reason) fact("Comment on their link", entry.reason);
         previewEl.appendChild(facts);
 
-        if (canWrite()) previewEl.appendChild(actionsFor(entry));
         const keys = document.createElement("p");
         keys.className = "admin-hint ee-keys";
         keys.textContent = canWrite()
             ? "Keys: J / K next and previous · A approve · R reject · W winner · U back to new · N note · 1–9 place · ← → pictures · Enter full size"
             : "Keys: J / K next and previous · ← → pictures · Enter full size";
         previewEl.appendChild(keys);
+        // Last, and always in sight there (26 Dec 2026, the owner's).
+        if (canWrite()) previewEl.appendChild(actionsFor(entry));
         previewEl.scrollTop = scrolled[0];
     }
 
@@ -1428,6 +1793,7 @@
             box.className = "sort-box";
             box.appendChild(sel);
             more.appendChild(box);
+            if (lateText(entry)) more.appendChild(lateTag(entry));
         } else if (st === "reviewed" || st === "winner") {
             /* The place box needs the event's results, read once it is
                picked at the top (16 Dec 2026, the bug scan: nothing said so). */
@@ -1444,6 +1810,24 @@
         wrap.appendChild(more);
         return wrap;
     }
+
+    /* A SECOND PRESS IN THE SAME PLACE (26 Dec 2026, the bug scan): the next
+       entry's buttons are drawn where the last one's were, so a double-click
+       or double tap on Approve approved somebody nobody had looked at, and one
+       on Reject shut its own box. The second is dropped wherever it lands;
+       another button, or the same one a moment later, answers as ever. */
+    const DOUBLE_MS = 400;
+    let pressed = null;             // the last press of an entry's button or its box's: { t, x, y }
+    document.addEventListener("click", e => {
+        if (panel.hidden) return;
+        if (pressed && e.timeStamp - pressed.t < DOUBLE_MS && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 30) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
+        const on = e.target.closest && e.target.closest(".ee-pv-actions button, .confirm-actions button");
+        pressed = on ? { t: e.timeStamp, x: e.clientX, y: e.clientY } : null;
+    }, true);
 
     /* The keys, while Review is showing and nothing is being typed or open
        over it. Delete has none on purpose. */
@@ -1590,7 +1974,9 @@
             const out = await Api.updateEventEntry(token(), entry.id, { status: next, expect: seen });
             if (mine !== sessionNo) return;
             keepSaved(entry, out, { status: next });
-            flash(next === "winner" ? `${who} is marked as a winner.` : next === "new" ? `${who} is back in New.` : `${who} is ${STATUS_WORD[next].toLowerCase()}.`);
+            // Their other entry was a winner too, and isn't now.
+            const both = out && Array.isArray(out.lostWin) && out.lostWin.length ? " Their other entry isn't a winner now either." : "";
+            flash((next === "winner" ? `${who} is marked as a winner.` : next === "new" ? `${who} is back in New.` : `${who} is ${STATUS_WORD[next].toLowerCase()}.`) + both);
         } catch (err) {
             if (mine !== sessionNo) return;
             failed = true;
@@ -1600,12 +1986,24 @@
                answer was lost. Nothing left to decide. */
             if (now && now.status === next) { keepSaved(entry, now, {}); flash(err.message); }
             else if (now) overtaken(err, now, after);
-            else notSaved(err, `${who} not saved`, `${who} wasn't saved.`);
+            else {
+                notSaved(err, `${who} not saved`, `${who} wasn't saved.`);
+                if (mine === sessionNo && token()) backInList(entry, next, was);
+            }
         } finally {
             pending.delete(entry.id);
             done();
         }
-        if (mine === sessionNo) settle(failed ? 0 : 900);
+        if (mine === sessionNo) settle(failed ? 0 : 900, failed);
+    }
+    /* One that wasn't saved goes back where it was (26 Dec 2026, the bug
+       scan): with the connection down the list can't be read again, and it
+       had gone from it. Whichever is picked now stays picked. */
+    function backInList(entry, next, was) {
+        if (counts[next]) counts[next]--;
+        counts[was] = (Number(counts[was]) || 0) + 1;
+        if ((status === "all" || status === was) && !entries.some(e => e.id === entry.id)) { entries = put(entries, entry); total++; }
+        keepingFocus(() => { renderFilters(); renderList(); renderPager(); });
     }
 
     /* The entry changes on the page and, when it leaves this list, the next is
@@ -1681,11 +2079,12 @@
     function refocus() {
         if (!panel.hidden && tab === "review" && (!document.activeElement || document.activeElement === document.body)) focusPicked();
     }
-    function settle(wait) {
+    // `quiet`: after a change that wasn't saved, whose words a failed read doesn't cover.
+    function settle(wait, quiet) {
         clearTimeout(settleTimer);
         settleTimer = setTimeout(() => {
             if (pending.size) return;           // the last one to finish reads again
-            if (token()) load({ auto: true });
+            if (token()) load({ auto: true, quiet });
         }, wait);
     }
 
@@ -1706,12 +2105,14 @@
             // Who this page shows holding it: the server refuses if that has changed.
             await Api.updateEventEntry(token(), entry.id, { place, expect: holder ? holder.entryId : null });
             if (mine !== sessionNo) return;
-            flash(place ? `${entry.habboName || "That entry"} is in ${ordinal(place)} place.` : `${entry.habboName || "That entry"} has no place now.`);
+            flash(place ? `${entry.habboName || "That entry"} is in ${ordinal(place)} place.${lateText(entry) ? ` ${lateText(entry)}.` : ""}` :`${entry.habboName || "That entry"} has no place now.`);
         } catch (err) {
             if (mine !== sessionNo) return;
             busy = false;
             if (sel) { sel.disabled = false; sel.value = String(cur); }
             notSaved(err, "Not saved", `${entry.habboName || "An entry"}'s place wasn't saved.`);
+            // Someone else's change: the holders are read again, or every further try is refused too.
+            if (err && err.status === 409) { await load({ auto: true, quiet: true }); refocus(); }
             return;
         }
         busy = false;
@@ -1812,7 +2213,7 @@
         if (busy || !canWrite()) return;
         const linked = !!(entry.album && entry.album.token && !entry.album.gone);
         const began = clock;
-        const reason = await askKept(entry, "reason", `${onlyComment ? "The comment on" : "Reject"} ${escapeHtml(entry.habboName || "this entry")}'s entry. ${linked ? "Their submission link shows REJECTED, with this comment under it." : "One picture has no link page, so only admins see this comment."} Leave it blank for none.`,
+        const reason = await askKept(entry, "reason", `${onlyComment ? "The comment on" : "Reject"} ${escapeHtml(entry.habboName || "this entry")}'s entry. ${linked ? "Their submission link shows REJECTED, with this comment under it." : "One picture has no link page, so only admins see this comment."} Leave it blank for none.${(entry.status || "new") === "winner" ? " Rejecting it takes away their win, on any other entry of theirs too, and they won't be drawn again." : ""}`,
             { title: onlyComment ? "Rejection comment" : "Reject entry", label: "Comment (optional)", maxlength: 200, value: entry.reason || "" });
         if (reason === null) return;
         const mine = sessionNo;
@@ -1879,7 +2280,7 @@
     async function remove(entry) {
         if (busy || !canWrite()) return;
         const what = !entry.album ? "its picture" : entry.album.gone ? "its record" : `its ${entry.album.count} picture${entry.album.count === 1 ? "" : "s"}? Its link will stop working`;
-        const ok = await ask(`Delete ${escapeHtml(entry.habboName || "this")}'s entry and ${what}${what.includes("?") ? "." : "?"} This cannot be undone.`, { danger: true });
+        const ok = await ask(`Delete ${escapeHtml(entry.habboName || "this")}'s entry and ${what}${what.includes("?") ? "." : "?"}${entry.status === "winner" ? " It takes away their win, on any other entry of theirs too." : ""} This cannot be undone.`, { danger: true });
         if (!ok) return;
         const mine = sessionNo;
         busy = true;
@@ -2032,7 +2433,7 @@
     // The saved winners in an event's draw log, newest first.
     async function savedDraws(eventId) {
         const data = await Api._write(`${ENTRIES_FN}?${wheelQs({ action: "draws", event: eventId || "none" })}`, "GET", token());
-        return (Array.isArray(data && data.draws) ? data.draws : []).filter(d => d && d.status === "saved");
+        return (Array.isArray(data && data.draws) ? data.draws : []).filter(d => d && d.status === "saved" && !d.disqualified);
     }
     // The article line for a draw: the block's own name, from the draw's id.
     const drawRef = id => "wheel-" + String(id).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
@@ -2127,7 +2528,9 @@
                 spinDraw: writer ? async (d, slices, rot) => await wheelCall("PUT", { action: "spin", id: d.id }, {
                     eventId: d.eventId, slices, leftOutWinners: d.leftOutWinners, prize: d.prize || "", from: rot,
                     // Refuses a slice that has won since, on another device (26 Dec 2026).
-                    leaveOutWinners: d.leaveOutWinners === true
+                    leaveOutWinners: d.leaveOutWinners === true,
+                    // And one marked "Not in the room" since, unless ticked back on here.
+                    putBack: d.putBack || []
                 }) : null,
                 // Put in an article, on a saved winner's row (2 Nov 2026).
                 article: writer && window.WheelDraw ? drawArticles : null,
@@ -2157,27 +2560,13 @@
 
     // ------------------------------------------------------------ timers
 
-    // Re-read every minute while the panel and the browser tab are showing.
+    // Live while the panel and the browser tab are showing (beat).
     function onShownChange() {
-        if (panel.hidden) { clearInterval(panelTimer); panelTimer = null; return; }
+        if (panel.hidden) { clearTimeout(beatTimer); return; }
         if (!token()) return;
-        if (!panelTimer) {
-            panelTimer = setInterval(() => {
-                if (panel.hidden || document.hidden || !token() || busy || kindSaving || pending.size) return;
-                /* Not under the Prize Wheel (1 Nov 2026, the bug scan): the
-                   list is out of sight, and a session that ran out mid-draw
-                   answered this read 401, whose lock-out closed the wheel on
-                   camera with the winner unsaved. Mark as Winner re-reads. */
-                if (window.PrizeWheel && window.PrizeWheel.isOpen()) return;
-                /* Not with a box or a list in hand: the redraw replaces them,
-                   which shut a dropdown you had open. Refresh still reads. */
-                const hand = document.activeElement;
-                if (hand && panel.contains(hand) && hand.matches("select, input, textarea")) return;
-                load({ auto: true });
-            }, REFRESH_MS);
-        }
-        if (!loadedAt || Date.now() - loadedAt > REFRESH_MS) load().then(sayLapsed);
+        if (!loadedAt || Date.now() - loadedAt > 60 * 1000) load().then(sayLapsed);
         else render();
+        nextBeat(BEAT_MS);
     }
     new MutationObserver(onShownChange).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
 
@@ -2199,9 +2588,9 @@
         if (!token() || !navCount) return;
         const mine = sessionNo;
         try {
-            const data = await Api.getEventEntries(token(), { status: "new" });
+            const data = await Api._write(`${RESULTS_FN}?action=pulse`, "GET", token());
             if (mine !== sessionNo) return;
-            setBadge(Number(data && data.newTotal) || 0);
+            setBadge(newIn(data));
         } catch (e) { /* the panel says so when opened */ }
     }
     const rail = document.getElementById("admin-rail");
@@ -2221,6 +2610,7 @@
                 if (loadedAt && lapsed.length) {
                     if (panel.hidden) loadedAt = 0; else load({ auto: true }).then(sayLapsed);
                 }
+                backAgain();
             }
             railShown = on;
         };
@@ -2234,8 +2624,15 @@
     function reset() {
         loadGen++;
         sessionNo++;
-        clearInterval(panelTimer);
-        panelTimer = null;
+        clearTimeout(beatTimer);
+        clearTimeout(sayTimer);
+        synced = base = sayTimer = hadThen = null;
+        okAt = fails = toSay = 0;
+        saidDown = false;
+        pushed = -1;
+        [fresh, seen, known, glowing].forEach(x => x.clear());
+        paintFresh();
+        if (liveSaidEl) liveSaidEl.textContent = "";
         status = "new";
         eventFilter = "";
         clearTimeout(findTimer);

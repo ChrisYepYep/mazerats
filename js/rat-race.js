@@ -154,7 +154,7 @@
     const touchy = () => { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
 
     function ensureStyles() {
-        for (const href of ["css/pura-panic.css?v=33", "css/rat-race.css?v=6"]) {
+        for (const href of ["css/pura-panic.css?v=34", "css/rat-race.css?v=6"]) {
             const name = href.split("?")[0];
             if ([...document.querySelectorAll("link[rel=stylesheet]")].some(l => (l.getAttribute("href") || "").split("?")[0].replace(/^\//, "") === name)) continue;
             const l = document.createElement("link");
@@ -318,8 +318,10 @@
     }
     function clamp() {
         if (!isOpen()) return;
+        // (26 Dec 2026) never dragged, it stays in the middle at any size, as Pura Panic's window does
+        if (!moved) { place(); return; }
         const r = root.getBoundingClientRect();
-        if (r.left < 0 || r.top < 0 || r.left + frame.offsetWidth > window.innerWidth || r.top + fullHeight() > window.innerHeight) place();
+        if (r.left < 0 || r.top < 0 || r.left + frame.offsetWidth > window.innerWidth || r.top + fullHeight() > window.innerHeight) { place(); moved = false; }
     }
     let moved = false;
     function wireDrag() {

@@ -326,7 +326,7 @@
                 }).filter(Boolean)
             })).filter((s) => s.cards.length);
             return scenes.length < 4 ? null : { scenes, mazes: find.maze.filter((r) => of(r.added) && !REVIEW.not.includes(r.id)).length, events: find.event.filter((r) => of(r.date) && !REVIEW.not.includes(r.id)).length };
-        }).catch(() => null);
+        }).catch(() => { reviewAsked = null; return null; });   // asked again at the next press
         return reviewAsked;
     }
     // Fetched a few scenes ahead, so a card never opens empty.
@@ -800,7 +800,18 @@ void main() {
         const song = begun || (typeof Audio !== "undefined" ? new Audio(MUSIC.src) : null);
         if (song && !begun) { song.volume = 0; const p = song.play(); if (p) p.then(() => { if (!song.wanted) song.pause(); }, () => {}); }
         let gone = false;
-        const instead = () => { starting = false; leaveAddress(); if (air) air.close(); fireworks(); };
+        const instead = () => {
+            starting = false; if (air) air.close();
+            /* Less motion asked for has no fireworks to give instead, and the
+               press did nothing at all (26 Dec 2026, the second scan): the
+               window comes back and says so, its button there to try again. */
+            if (reduceMq.matches) {
+                open("review");
+                if (ui) ui.win.querySelector(".xp-words").append(el("p", "xp-text", "The show couldn't be loaded just now. Please try again in a moment."));
+                return;
+            }
+            leaveAddress(); fireworks();
+        };
         const late = setTimeout(() => { gone = true; instead(); }, 9000);     // a slow archive does not hold the button up
         // And the lettering the drones are drawn from, or the first words could come out in a stand-in (20 Dec 2026, the bug scan).
         const font = document.fonts && document.fonts.load ? document.fonts.load("900 100px Montserrat").catch(() => {}) : null;

@@ -225,12 +225,13 @@
         if (!b || !window.GUIDES_STARTER) return;
         starterEl.querySelectorAll("button").forEach(x => { x.disabled = true; });
         try {
-            await call(URL_, "POST", { ...window.GUIDES_STARTER, status: b.dataset.starter });
+            await window.AdminOnce.make(window.GUIDES_STARTER, _once => call(URL_, "POST", { ...window.GUIDES_STARTER, status: b.dataset.starter, _once }));
             tellControls();
             await load();
         } catch (err) {
             if (sessionGone(err)) return;
             starterEl.querySelectorAll("button").forEach(x => { x.disabled = false; });
+            if (err.reread) load();
             tell(`Couldn't add the starter guide: ${err.message}`);
         }
     });
@@ -312,26 +313,36 @@
        owner's): admin.js's copy, else a read of our own, as js/admin-articles.js
        takes it. Mazes by name, events newest first. */
     let archive = { rooms: [], events: [], ready: false };
-    let archiveAsk = null;
+    /* Taken again each time a guide is opened (26 Dec 2026, the bug scan):
+       kept from the first, it never had a maze added since, and a read that
+       failed left the picker empty for the rest of the visit. Free where
+       admin.js has its copy; a read of our own is kept once it has worked. */
+    let archiveOut = null, ownArchive = null;
     const sortName = r => String(r.name || r.id).replace(/[^A-Za-z0-9]+/g, " ").trim() || String(r.id);
     function loadArchive() {
-        if (archiveAsk) return archiveAsk;
-        archiveAsk = (async () => {
+        if (archiveOut) return archiveOut;
+        const ask = archiveOut = (async () => {
             let c = null;
-            try { if (typeof window.AdminArchiveCopy === "function") c = await window.AdminArchiveCopy(); } catch (e) { /* read below */ }
-            let rooms = c && Array.isArray(c.rooms) ? c.rooms : null;
-            let events = c && Array.isArray(c.events) ? c.events : null;
-            if (!rooms) rooms = await Api.getRoomsFull(token()).catch(() => []);
-            if (!events) events = await Api.getEventsFull(token()).catch(() => []);
+            try { c = await (typeof window.AdminArchiveCopy === "function" ? window.AdminArchiveCopy() : null); } catch (e) { /* read below */ }
+            if (!c && !ownArchive) {
+                const [r, ev] = await Promise.all([Api.getRoomsFull(token()).catch(() => null), Api.getEventsFull(token()).catch(() => null)]);
+                if (ask !== archiveOut) return;   // another account's meanwhile (reset)
+                if (Array.isArray(r) && Array.isArray(ev)) ownArchive = { rooms: r, events: ev };
+                else c = { rooms: r, events: ev };
+            }
+            if (ask !== archiveOut) return;
+            const { rooms, events } = c || ownArchive;
+            // A half that couldn't be read leaves the last one up.
+            if (!Array.isArray(rooms) && !Array.isArray(events)) return;
             archive = {
-                rooms: (Array.isArray(rooms) ? rooms : []).filter(r => r && r.id).sort((a, b) => sortName(a).localeCompare(sortName(b), "en", { sensitivity: "base" })),
-                events: (Array.isArray(events) ? events : []).filter(e => e && e.id).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))),
+                rooms: (Array.isArray(rooms) ? rooms : archive.rooms).filter(r => r && r.id).sort((a, b) => sortName(a).localeCompare(sortName(b), "en", { sensitivity: "base" })),
+                events: (Array.isArray(events) ? events : archive.events).filter(e => e && e.id).sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))),
                 ready: true
             };
             const sel = formEl.querySelector('[data-g="link"]');
             if (sel && editing) sel.innerHTML = linkOptions(editing.link);
-        })();
-        return archiveAsk;
+        })().finally(() => { if (archiveOut === ask) archiveOut = null; });
+        return archiveOut;
     }
     const linkName = link => {
         const [kind, id] = splitLink(link);
@@ -1041,7 +1052,8 @@
                 saved = await call(URL_, "PUT", body);
             } else {
                 delete body.id;
-                saved = await call(URL_, "POST", body);
+                // Made once, however often it is sent (AdminOnce, js/admin.js).
+                saved = await window.AdminOnce.make(editing, _once => call(URL_, "POST", { ...body, _once }));
             }
             tellControls();
             // Pictures the guide no longer uses: the ones it had before and
@@ -1106,6 +1118,8 @@
                 return;
             }
             showError(err.message || "Couldn't save the guide.");
+            // It may be in the list all the same.
+            if (err.reread) { saving = false; await load(); }
         } finally {
             saving = false;
         }
@@ -1520,6 +1534,8 @@
             if (editing) closeEditor(true);
             guides = [];
             retiredAddresses = [];
+            archive = { rooms: [], events: [], ready: false };
+            archiveOut = ownArchive = null;
             listEl.innerHTML = "";
             starterEl.innerHTML = "";
             previewEl.hidden = true;

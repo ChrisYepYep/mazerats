@@ -7416,6 +7416,10 @@
                 if (current && panel && !panel.hidden) titleSays("");
                 else sayOnTitle(held)(out);
             }
+            /* Kept from the answer on, not only by this panel's own Sign in
+               (26 Dec 2026, the second scan): signing in from the site's
+               header, or a reload, lost it. A sign-in in this tab sends it. */
+            if (data.reason === "signed-out" && token) keepRun(held);
             if (!current) return;
             /* KEPT, BUT ON NO BOARD (10 Oct 2026; `hidden` in ff-scores.js).
                A player without a nickname has their best stored and shown on

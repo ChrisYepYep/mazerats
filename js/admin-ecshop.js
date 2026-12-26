@@ -35,7 +35,10 @@
             data = d; status = "";
             draw();
         } catch (e) {
-            if (mine === asked) app.innerHTML = `<p class="admin-empty" role="alert">${esc(e.message)}</p>`;
+            if (mine !== asked) return;
+            // The list, and a password half typed, stay up (26 Dec 2026, the bug scan): one failed Refresh took both.
+            if (data) { status = `Couldn't read it just now, so this is the last copy. ${e.message}`; draw(); }
+            else app.innerHTML = `<p class="admin-empty" role="alert">${esc(e.message)}</p>`;
         }
     }
 

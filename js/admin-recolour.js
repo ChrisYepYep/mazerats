@@ -532,11 +532,26 @@ window.AdminRecolour = (function () {
         return Object.prototype.hasOwnProperty.call(p, keyOf(item));
     };
 
-    function setColour(item, value, record) {
-        const p = item.kind === "var" ? state.palette.vars : state.palette.decls;
-        const k = keyOf(item);
-        if (record !== false) state.history.unshift({ kind: item.kind, key: k, was: p[k] });
+    /* ONE DRAG IS ONE STEP OF UNDO (26 Dec 2026, the second scan). A picker or
+       slider says "input" on every movement, and each was a step of its own.
+       `from` is the control being moved: until it says it is done (its
+       "change", see endDrag), or anything else is recorded or undone, what it
+       does belongs to the step it began. */
+    let drag = null;                    // { from, step }
+    function record(step, from) {
+        if (from && drag && drag.from === from && drag.step === state.history[0]) return;
+        state.history.unshift(step);
         if (state.history.length > 200) state.history.pop();
+        drag = from ? { from, step } : null;
+    }
+    const endDrag = from => { if (drag && drag.from === from) drag = null; };
+    // Where a step's colour lives: the pixel art's pairs are steps too.
+    const placeOf = kind => kind === "var" ? state.palette.vars : kind === "sprite" ? state.palette.sprites : state.palette.decls;
+
+    function setColour(item, value, from, quiet) {
+        const p = placeOf(item.kind);
+        const k = keyOf(item);
+        if (!quiet) record({ kind: item.kind, key: k, was: p[k] }, from);
         if (!value || value === item.original) delete p[k]; else p[k] = value;
         state.dirty = true;
         updateEditing();
@@ -546,22 +561,26 @@ window.AdminRecolour = (function () {
     /* One control can be several keys (a linked border's four sides), and
        one move of its picker is one step of undo, not four. The keys and
        values written are exactly what setColour writes one at a time. */
-    function setControl(ctl, value) {
-        if (ctl.items.length === 1) return setColour(ctl.items[0], value);
-        const batch = ctl.items.map(it => {
-            const p = it.kind === "var" ? state.palette.vars : state.palette.decls;
-            return { kind: it.kind, key: keyOf(it), was: p[keyOf(it)] };
-        });
-        ctl.items.forEach(it => setColour(it, value, false));
-        state.history.unshift({ batch });
-        if (state.history.length > 200) state.history.pop();
+    function setControl(ctl, value, from) {
+        if (ctl.items.length === 1) return setColour(ctl.items[0], value, from);
+        record({ batch: ctl.items.map(it => ({ kind: it.kind, key: keyOf(it), was: placeOf(it.kind)[keyOf(it)] })) }, from);
+        ctl.items.forEach(it => setColour(it, value, null, true));
+    }
+
+    function setSprite(group, pair, from) {
+        const p = state.palette.sprites;
+        record({ kind: "sprite", key: group, was: p[group] }, from);
+        if (pair) p[group] = pair; else delete p[group];
+        state.dirty = true;
+        updateEditing();
+        if (state.live) applyLive();
     }
 
     function undo() {
         const h = state.history.shift();
         if (!h) { say("Nothing left to undo.", ""); return; }
         for (const one of (h.batch || [h])) {
-            const p = one.kind === "var" ? state.palette.vars : state.palette.decls;
+            const p = placeOf(one.kind);
             if (one.was === undefined) delete p[one.key]; else p[one.key] = one.was;
         }
         state.dirty = true;
@@ -808,8 +827,8 @@ window.AdminRecolour = (function () {
             const hex = row.querySelector('[data-role="hex"]');
             const alpha = row.querySelector('[data-role="alpha"]');
 
-            const push = (value, redraw) => {
-                setControl(ctl, value);
+            const push = (value, redraw, from) => {
+                setControl(ctl, value, from);
                 row.querySelector(".rc-chip").style.background = value;
                 hex.value = value;
                 row.classList.add("is-changed");
@@ -821,12 +840,14 @@ window.AdminRecolour = (function () {
             picker.addEventListener("input", () => {
                 const a = alpha ? Number(alpha.value) / 100 : (Recolour.parse(valueOf(item)) || item.rgba)[3];
                 const p = Recolour.parse(picker.value);
-                push(Recolour.format([p[0], p[1], p[2], a]));
+                push(Recolour.format([p[0], p[1], p[2], a]), false, picker);
             });
+            picker.addEventListener("change", () => endDrag(picker));
             if (alpha) alpha.addEventListener("input", () => {
                 const p = Recolour.parse(hex.value) || item.rgba;
-                push(Recolour.format([p[0], p[1], p[2], Number(alpha.value) / 100]));
+                push(Recolour.format([p[0], p[1], p[2], Number(alpha.value) / 100]), false, alpha);
             });
+            if (alpha) alpha.addEventListener("change", () => endDrag(alpha));
             hex.addEventListener("change", () => {
                 const p = Recolour.parse(hex.value.trim());
                 if (!p) { hex.value = valueOf(item); say("That is not a colour this understands.", "bad"); return; }
@@ -847,18 +868,13 @@ window.AdminRecolour = (function () {
                 dark: box.querySelector('[data-role="sp-dark"]').value,
                 light: box.querySelector('[data-role="sp-light"]').value
             });
-            box.querySelectorAll('[data-role="sp-dark"],[data-role="sp-light"]').forEach(inp =>
-                inp.addEventListener("input", () => {
-                    state.palette.sprites[g] = read();
-                    state.dirty = true;
-                    updateEditing();
-                    if (state.live) applyLive();
-                }));
+            box.querySelectorAll('[data-role="sp-dark"],[data-role="sp-light"]').forEach(inp => {
+                inp.addEventListener("input", () => setSprite(g, read(), inp));
+                inp.addEventListener("change", () => endDrag(inp));
+            });
             const clear = box.querySelector('[data-role="sp-clear"]');
             if (clear) clear.addEventListener("click", () => {
-                delete state.palette.sprites[g];
-                state.dirty = true;
-                if (state.live) applyLive();
+                setSprite(g, null);
                 render();
             });
         });
@@ -890,6 +906,7 @@ window.AdminRecolour = (function () {
         on("reset", "click", async () => {
             if (writing) { say("Wait for the save to finish first.", "bad"); return; }
             if (!await ask("Put every colour back to the site's own? This does not touch anything already saved.", { danger: true })) return;
+            state.loading++;                          // a load still being read is dropped
             state.palette = EMPTY(); state.history = []; state.dirty = true;
             Recolour.clear(); if (state.live) applyLive(); render();
             say("Back to the site's own colours.", "good");
@@ -996,6 +1013,10 @@ window.AdminRecolour = (function () {
         return null;
     }
 
+    /* Made once (26 Dec 2026, the second scan): a new palette whose answer was
+       lost is there, and Save pressed again said its name was taken. Through
+       AdminOnce (js/admin.js), it is given the first one's answer instead. */
+    const making = {};
     async function create(name, how) {
         try {
             // basedOn only when there is one, so a plain new palette sends
@@ -1004,7 +1025,7 @@ window.AdminRecolour = (function () {
             const from = basedOnOf();
             if (from) body.basedOn = from;
             const sent = asSent();
-            const made = await api("POST", body);
+            const made = await window.AdminOnce.make(making, _once => api("POST", { ...body, _once }));
             const since = adopt(made, sent);
             // The list is only for the loader; a failed re-read must not
             // turn a save that happened into a red "failed".
@@ -1014,6 +1035,9 @@ window.AdminRecolour = (function () {
             render();
             say((how || "Saved") + ' "' + made.name + '".' + (since ? SINCE : " Editing it now."), since ? "bad" : "good");
         } catch (e) {
+            if (e.reread) {
+                try { await refresh(); announce(null, true); render(); } catch (er) { /* keeps the old list */ }
+            }
             if (e.status === 409) say(e.message + " Pick another name, or load that one to edit it.", "bad");
             else failed(e);
         }
@@ -1384,6 +1408,20 @@ window.AdminRecolour = (function () {
         render();
     }
 
+    /* Whether a palette that took a moment to read may still go in (26 Dec
+       2026, the second scan). What was changed or saved while it was being
+       read was replaced without a word. `was` is the editor as the load began. */
+    async function mayReplace(seq, was) {
+        if (seq !== state.loading) return false;     // something else was picked meanwhile
+        if (writing) { render(); say("Wait for the save to finish, then load it.", "bad"); return false; }
+        const now = asSent();
+        if (!state.dirty || (now.name === was.name && now.palette === was.palette)) return true;
+        if (await ask("Discard what you changed in " + esc(describe()) + " while the other one was being read? It will be lost.", { danger: true })) return seq === state.loading;
+        render();
+        say("Not loaded: your changes are kept.", "");
+        return false;
+    }
+
     // The loader's value: "", "theme:<id>" or "saved:<id>".
     async function loadChoice(value) {
         /* Not while a save is out (5 Oct 2026, the bug scan): the save's
@@ -1391,7 +1429,7 @@ window.AdminRecolour = (function () {
            loaded, so the next Save put one palette's colours on another. */
         if (writing) { say("Wait for the save to finish, then load it.", "bad"); render(); return; }
         if (state.dirty && !await ask("Discard your unsaved changes to " + esc(describe()) + " and load another? Anything you have added or edited since opening it will be lost.", { danger: true })) { render(); return; }
-        const seq = ++state.loading;
+        const seq = ++state.loading, was = asSent();
         const cut = String(value || "").indexOf(":");
         const kind = cut > 0 ? value.slice(0, cut) : "";
         const id = cut > 0 ? value.slice(cut + 1) : "";
@@ -1408,6 +1446,7 @@ window.AdminRecolour = (function () {
             if (seq !== state.loading) return;
             const p = state.saved.find(x => x.id === id);
             if (!p) { render(); say("That palette is not there any more — deleted since the list was loaded?", "bad"); return; }
+            if (!await mayReplace(seq, was)) return;
             applyLoaded({ palette: clone(p.palette), origin: { kind: "saved", id: p.id }, current: p.id, name: p.name, loadedAt: p.updatedAt || p.at });
             say('Loaded "' + p.name + '".', "good");
             return;
@@ -1429,7 +1468,7 @@ window.AdminRecolour = (function () {
                 if (seq === state.loading) { render(); say("Couldn't read the " + t.label + " theme: " + e.message, "bad"); }
                 return;
             }
-            if (seq !== state.loading) return;       // something else was picked meanwhile
+            if (!await mayReplace(seq, was)) return;
             applyLoaded({ palette: got.palette, origin, current: null, name: t.label + " (edited)" });
             const p = got.palette;
             say("Loaded a copy of " + t.label + ": " + Object.keys(p.vars).length + " tokens, " +
@@ -1727,6 +1766,7 @@ window.AdminRecolour = (function () {
                         say("Nothing in that file could be used: " + skipped + " entr" + (skipped === 1 ? "y was" : "ies were") + " not a colour the editor can wear.", "bad");
                         return;
                     }
+                    state.loading++;                  // a load still being read is dropped
                     state.palette = palette;
                     const name = d && typeof d.name === "string" ? d.name.trim().slice(0, 60) : "";
                     state.name = name || state.name;
@@ -1874,6 +1914,7 @@ window.AdminRecolour = (function () {
     function reset() {
         clearTimeout(applyTimer);
         state.loading++;
+        window.AdminOnce.forget(making);
         state.palette = EMPTY();
         state.current = null;
         state.origin = null;

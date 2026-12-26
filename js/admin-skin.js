@@ -689,7 +689,7 @@
             // The same arithmetic the public pages use, without wearing anything here.
             window.__skinWearPassive = true;
             const s = document.createElement("script");
-            s.src = "/js/skin-wear.js?v=18";
+            s.src = "/js/skin-wear.js?v=19";
             s.onload = paintNow;
             document.head.appendChild(s);
             load();

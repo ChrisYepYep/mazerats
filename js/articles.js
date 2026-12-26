@@ -74,7 +74,7 @@
     let basePath = "/home";
     let triggerEl = null;
     let triggerKey = "";        // its data-focus-key, to find it by if the archive is redrawn under the window
-    let leftForGuide = null;    // the place in an article left for a guide it links to
+    const places = new Map();   // the places articles were left at for a window they link to (see notePlace)
     let retriedFor = null;
     let listPlace = null;       // { scroll, card }: the list as it was left for an article
     let pics = [];              // the reader's pictures: [{ image, caption }]
@@ -562,12 +562,39 @@
         listEl.scrollTop = place ? place.scroll : 0;
     }
 
+    /* THE WAY BACK TO AN ARTICLE (26 Dec 2026, the owner's: closing a guide
+       opened from an article goes back to the article, however many are one
+       inside the other). Where the reader was goes with the article's own
+       history entry, so each Back finds its own: its scroll, the link
+       pressed and the article's own opener. js/guides.js does the same. */
+    function notePlace(link) {
+        if (!view.id || pendingBack || pendingPush !== null || !onArticlesPath()) return;
+        const key = `${TOKEN}-${places.size}`;
+        places.set(key, { id: view.id, text: descBox.scrollTop, page: reader.scrollTop,
+            link: [...reader.querySelectorAll("a")].indexOf(link), opener: triggerEl, openerKey: triggerKey });
+        try { history.replaceState(Object.assign({}, history.state, { articlePlace: key }), "", location.href); } catch (e) { /* sandboxed */ }
+    }
+    function restorePlace() {
+        const left = places.get(history.state && history.state.articlePlace);
+        if (!left || !drawn || byKey(left.id) !== drawn) return;
+        descBox.scrollTop = left.text;
+        reader.scrollTop = left.page;
+        triggerEl = left.opener;
+        triggerKey = left.openerKey;
+        const link = reader.querySelectorAll("a")[left.link];
+        if (!link) return;
+        link.focus({ preventScroll: true });
+        // Back from a maze: its window is still in front until js/home.js has heard the same popstate.
+        if (document.activeElement !== link) setTimeout(() => { if (isOpen() && link.isConnected) link.focus({ preventScroll: true }); }, 0);
+    }
+
     function open(id, opts) {
         const o = opts || {};
+        // Open, but under another window whose address this is (a maze over the article): a step of its own.
+        if (isOpen() && !o.fromAddress && pendingPush === null && !onArticlesPath()) close({ fromHistory: true, keepFocus: true });
         if (!isOpen()) {
             if (window.Track && typeof Track.event === "function") Track.event("article-open", id ? String(id) : "list");
             listPlace = null;
-            leftForGuide = null;
             triggerEl = document.activeElement;
             triggerKey = (triggerEl && triggerEl.dataset && triggerEl.dataset.focusKey) || "";
             if (!o.fromAddress) {
@@ -671,25 +698,16 @@
         }
         if (onArticlesPath()) {
             if (!isOpen()) {
-                const left = leftForGuide;
                 open(idFromAddress(), { fromAddress: true, owned: isOurEntry() });
-                /* Back from a guide opened out of this article (18 Dec 2026,
-                   the bug scan): drawn afresh, so it came back at the top.
-                   Its place, the link pressed and its own opener again. */
-                if (left && byKey(left.id) && byKey(left.id) === drawn) {
-                    descBox.scrollTop = left.text;
-                    reader.scrollTop = left.page;
-                    triggerEl = left.opener;
-                    triggerKey = left.openerKey;
-                    const link = [...textEl.querySelectorAll("[data-guide-guide]")].find(x => x.dataset.guideGuide === left.guide);
-                    if (link) link.focus({ preventScroll: true });
-                }
+                restorePlace();
             }
             // Back from a room window opened over the article (openRecord): it is still drawn, so left as it was.
             else if (view.id && drawn && !reader.hidden && byKey(idFromAddress()) === drawn) return;
             else show(idFromAddress(), { focus: true, toList: true });
         } else if (isOpen()) {
             close({ fromHistory: true });
+            // Onto a guide, which opened behind this window and couldn't take focus.
+            if (window.Guides && window.Guides.takeFocus) window.Guides.takeFocus();
         }
     });
 
@@ -730,6 +748,7 @@
         if (record) {
             if (!plain) return;
             e.preventDefault();
+            notePlace(record);
             openRecord(record.dataset.guideMaze ? "maze" : "event", record.dataset.guideMaze || record.dataset.guideEvent);
             return;
         }
@@ -742,10 +761,8 @@
                Back in flight landed after the guide's push and took the
                guide away with it. This entry stays under the guide, so
                closing the guide comes back to the article. */
-            // Where the reader was, for coming back (18 Dec 2026, the bug scan; see popstate).
-            const left = { id: view.id, text: descBox.scrollTop, page: reader.scrollTop, guide: id, opener: triggerEl, openerKey: triggerKey };
+            notePlace(guide);
             close({ fromHistory: true, keepFocus: true });
-            leftForGuide = left;
             window.Guides.open(id);
             return;
         }
@@ -758,12 +775,12 @@
             if (!plain) return;
             e.preventDefault();
             const a = byKey(view.id);
-            if (a && a.eventId) openRecord("event", a.eventId);
+            if (a && a.eventId) { notePlace(act); openRecord("event", a.eventId); }
         } else if (what === "maze") {
             if (!plain) return;
             e.preventDefault();
             const a = byKey(view.id);
-            if (a && a.mazeId) openRecord("maze", a.mazeId);
+            if (a && a.mazeId) { notePlace(act); openRecord("maze", a.mazeId); }
         } else if (what === "copy") {
             const link = location.origin + addressFor(view.id);
             const done = ok => {

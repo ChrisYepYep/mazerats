@@ -71,7 +71,17 @@
 
     const SESSION_KEY = "mazerats_session";
     const ENDPOINT = "/.netlify/functions/track";
-    const FLUSH_MS = 4000;
+    // Half a minute to two and a half (26 Dec 2026, the opening rush; it was four
+    // seconds): one request where there were several, and a crowd's don't land with its
+    // page loads. What is left when the visit ends is sent then, below. It waits for an
+    // open entry form too.
+    const FLUSH_MS = 30000 + Math.floor(Math.random() * 120000);
+    const entering = function () {
+        return ["entry", "sending"].some(function (n) {
+            const el = document.getElementById("console-page-" + n);
+            return !!el && el.getClientRects().length > 0;
+        });
+    };
     const MAX_BUFFER = 20;
 
     /* Random, and scoped to sessionStorage so it is gone when the tab closes.
@@ -93,6 +103,11 @@
 
     let buffer = [];
     let timer = null;
+
+    function due() {
+        if (entering()) { timer = setTimeout(due, 20000); return; }
+        flush(false);
+    }
 
     function flush(useBeacon) {
         if (!buffer.length) return;
@@ -128,7 +143,7 @@
             at: Date.now(),
         });
         if (buffer.length >= MAX_BUFFER) return flush(false);
-        if (!timer) timer = setTimeout(function () { flush(false); }, FLUSH_MS);
+        if (!timer) timer = setTimeout(due, FLUSH_MS);
     }
 
     window.Track = { event: track };

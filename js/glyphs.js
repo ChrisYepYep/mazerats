@@ -395,7 +395,8 @@
         const o = opts || {};
         if (!isOpen()) return;
         overlay.classList.remove("open");
-        document.body.classList.remove("modal-open");
+        // Not while another window is still open under it, as in js/articles.js.
+        if (!document.querySelector(".modal-overlay.open")) document.body.classList.remove("modal-open");
         restoreMeta();
         if (!o.fromHistory) {
             if (pendingBack) {

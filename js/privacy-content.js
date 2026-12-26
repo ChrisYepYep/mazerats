@@ -35,6 +35,7 @@ const PRIVACY_SECTIONS = [
     /* 4 Dec 2026, the owner's "add them" from the bug scan: the Style pick and Vice City cash on the account; the Hallway's
        guest progress, Habbo look and carried find, Vice City, Atlas and prize wheel settings in the browser; and the sign-in
        cookie's extra week (_player.js LAPSE_GRACE). */
+    /* 26 Dec 2026, the owner's: unlisted pages are never named in this policy. */
     {
         heading: "The short version.",
         points: [
@@ -161,7 +162,6 @@ const PRIVACY_SECTIONS = [
             "Some events take a submission of several pictures instead. That gets a link, and anyone who has the link can see the pictures and your Habbo name. We remove details like where a photo was taken. The pictures are deleted 60 days after the event, or sooner if you ask us.",
             "When a prize draw winner is announced in an article, the wheel shown there has the Habbo names of everyone whose entry was approved, so anyone can watch it spin. It stays in the article after the event.",
             "All three keep the IP address they were sent from, only to deal with spam and abuse. It's removed after 30 days. Event entries also keep a scrambled code for two days, to count how many have been sent.",
-            "When you copy a list on the EC Shop page, its furni and amounts are added to that page's totals of what people ask for. No name or IP address is kept with them. We keep scrambled codes for two days, so each furni is counted once a day for each network.",
             "Messages and submissions are kept until an admin deletes them. Ask and we'll delete yours. If a submission of yours is accepted, your name may go on the Contributors list."
         ]
     },
@@ -206,7 +206,10 @@ const PRIVACY_SECTIONS = [
             "The Hallway: your Visitor number and its token; as a Visitor, what you've found, your Lost Property record and your hunts; the Habbo name you typed and its look; anything you're carrying to the Lost Property desk; your sound, camera and time-of-day settings; and a Lost Property search you're in the middle of (for this tab only).",
             "The Vice City style's cash, radio and phone messages, the Atlas's secrets you've found, the prize wheel's sound settings, and a count of error reports sent.",
             "Whether you've turned off click logging, and the random code for this visit's clicks (gone when you close the tab).",
+            "Which event you last sent an entry for without signing in, and when, so we can warn you before you send another. It's cleared when you next open the form for a different event, or more than 60 days later.",
+            "While the tab is open: links to the last ten submissions you've sent from it and, if you were signed in, your Discord ID beside them. If you sign in part-way through a form, the Habbo name on your entry, or what you'd typed into Add Maze Info, until you're back.",
             "An offline copy: once you've used the archive, your browser keeps its pages, scripts, styles, the public maze and event lists, and the pictures you've seen, so it still opens with no connection. Nothing about your account goes in it.",
+            "Some pages also keep what you've typed or picked on your own device, and count how often things are used, without your name or IP address.",
             "If a site-wide block applies to you, when it ends and why.",
             "Cookies: one for ten minutes while you approve Discord sign-in, then a sign-in cookie that lasts 30 days (kept a week longer so we can tell you it ran out), which the page's scripts can't read. Playing the daily games as a guest sets one for up to 400 days, which they can't read either. Admins also have a sign-in token and their own panel settings.",
             "None of it follows you to other websites, and clearing your browser's data removes all of it."
@@ -250,7 +253,7 @@ const PRIVACY_SECTIONS = [
         heading: "Who runs this site.",
         points: [
             "Maze Rats is run by ChrisYepYep, who is responsible for everything in this policy.",
-            "Last updated: 25 December 2026."
+            "Last updated: 26 December 2026."
         ]
     }
 ];

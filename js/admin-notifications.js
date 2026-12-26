@@ -335,7 +335,8 @@
 
     async function send() {
         if (busy) return;
-        const text = draft.replace(/\s+/g, " ").trim();
+        // Tidied as the server tidies it (cleanText), line breaks kept: they were sent as spaces (26 Dec 2026, the bug scan).
+        const text = draft.replace(/\r\n?/g, "\n").split("\n").map(line => line.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
         if (!text) { say("Write the notification first.", true); return; }
         if (audience === "players" && !chosen.length) { say("Choose at least one player.", true); return; }
         let startAt = null;
@@ -360,8 +361,11 @@
         renderCompose();
         say("Sending…");
         try {
-            await Api.sendNotification(token(), Object.assign({ text, audience, to: audience === "players" ? chosen.map(c => c.id) : [] },
-                audience === "all" ? { activeDays: opt.days, who: opt.who, quiet: opt.quiet, ...(startAt ? { startAt } : {}) } : {}));
+            const quiet = audience === "all" && opt.quiet;
+            const body = Object.assign({ text, audience, to: audience === "players" ? chosen.map(c => c.id) : [] },
+                audience === "all" ? { activeDays: opt.days, who: opt.who, quiet: opt.quiet, ...(startAt ? { startAt } : {}) } : {});
+            // Sent once, however often it is pressed (AdminOnce, js/admin.js).
+            await window.AdminOnce.make(opt, _once => Api.sendNotification(token(), { ...body, _once }));
             if (mine !== sessionNo) return;
             if (draft === sent) draft = "";   // the next one, begun while this was going, stays (22 Dec 2026 scan)
             chosen = [];
@@ -369,7 +373,8 @@
             optBase = Object.assign({}, opt);
             busy = false;
             renderCompose();
-            say("Sent. It shows on their next visit.");
+            say(startAt ? `Scheduled. It ${quiet ? "goes in their Notifications list" : "shows"} from ${fmtUtc(startAt)}.`
+                : quiet ? "Sent. It's in their Notifications list, with no alert." : "Sent. It shows on their next visit.");
             load();
         } catch (err) {
             if (mine !== sessionNo) return;
@@ -377,6 +382,8 @@
             renderCompose();
             if (sessionGone(err)) return;
             say(errText(err), true);
+            // It may be in the list all the same.
+            if (err.reread) load();
         }
     }
 

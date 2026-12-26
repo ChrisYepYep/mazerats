@@ -1632,7 +1632,7 @@ body.is-editing button.ff-edit-only { display: inline-block; }
 }
 
 .ff-status.is-good { color: var(--ok); }
-.ff-status.is-bad { color: var(--danger); }
+.ff-status.is-bad { color: var(--danger-text); }
 .ff-status.is-busy { color: var(--amber); }
 .ff-status.is-note { color: var(--parchment); }
 

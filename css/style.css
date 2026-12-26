@@ -9655,6 +9655,19 @@ body[data-page="admin"] .search-box input {
 /* The console's frame takes the focus on opening (27 Oct 2026, js/console.js),
    as the Profiles window's does, and with no ring, as that one has none. */
 #console-frame:focus { outline: none; }
+/* What is on the yellow itself wears a dark ring for the keyboard (26 Dec
+   2026, the owner's yes): the site's tan one is 1.5:1 there. Inside the tabs,
+   which touch each other and the frame's cut-off foot. */
+.console-close-btn:focus-visible { outline: 2px solid #3d2400; }
+.console-tab-btn:focus-visible { outline: 2px solid #3d2400; outline-offset: -2px; }
+/* A window shorter than the console's 294px (400% zoom, a small phone on its
+   side): it slides up while the keyboard is on its tabs, or on a form's
+   buttons at the foot of the screen, which ends 62px higher. js/console.js
+   holds it at the top there, and `translate` leaves its own place alone. */
+@media (max-height: 293px) {
+    .console-modal:has(.console-tab-btn:focus-visible) { translate: 0 calc(100vh - 294px); }
+    .console-modal:has(.console-contact-actions :focus-visible) { translate: 0 min(0px, 100vh - 234px); }
+}
 
 .console-screen {
     position: absolute;
@@ -10660,7 +10673,9 @@ body[data-page="admin"] .search-box input {
     right: 0;
     text-align: center;
     font-family: 'Volter Goldfish', 'Pixelify Sans', 'Silkscreen', monospace;
-    font-size: 0.375rem;
+    /* No bigger than its 46px tab holds, for a browser set to large text
+       (26 Dec 2026, the scan: at 200% they ran into each other). */
+    font-size: min(0.375rem, 9px);
     font-weight: 400;
     /* Was #7b4a00, 3.81:1 on the inactive tabs' gold, kept by the owner's
        call on 27 Oct and 2 Nov 2026. Darkened on his "fix" of 4 Dec 2026

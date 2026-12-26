@@ -952,6 +952,7 @@ document.addEventListener("DOMContentLoaded", () => {
             countMaintenanceMessage();
         }
         if (oneMoreDirty()) paintOneMore(JSON.parse(oneMoreSaved));
+        resetLaunchFields();
         if (window.AdminDeadEnds) window.AdminDeadEnds.reset();
         if (window.AdminGuides) window.AdminGuides.reset();
         if (window.AdminErrors) window.AdminErrors.reset();
@@ -1160,7 +1161,7 @@ document.addEventListener("DOMContentLoaded", () => {
         /* And a half-typed ban, or a player's edit not saved: resetAccountPanels empties those too. */
         const players = window.AdminPlayers && typeof window.AdminPlayers.isDirty === "function" ? window.AdminPlayers : null;
         const settingsDirty = () => !paletteAsked && (spotOrderChanged() || customSpotDirty() || !!(skins && skins.isDirty()) || !!(menuCard && menuCard.isDirty()) || !!(window.AdminFestive && window.AdminFestive.isDirty())
-            || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty() || oneMoreDirty()
+            || bansDirty() || !!(players && players.isDirty()) || maintenanceMessageDirty() || oneMoreDirty() || launchDirty()
             // And an Origins draft, and an event's entry times and results (22 Dec 2026, the bug scan).
             || !!(window.AdminOrigins && window.AdminOrigins.isDirty()) || !!(window.AdminEntries && window.AdminEntries.isDirty())
             // And pictures still going up in Image Hosting.
@@ -2800,20 +2801,24 @@ document.addEventListener("DOMContentLoaded", () => {
        the session ends (see ffClear) must not draw the last account's run
        log — addresses and all — over the next one's panel. */
     let ffLoadGen = 0;
+    // The range on screen: if another won't load, its figures don't stay under the new one's name (26 Dec 2026).
+    let ffShown = null, puraShown = null;
 
     async function loadFallinFurni() {
         if (!adminToken) return;
         const gen = ++ffLoadGen;
-        const used = adminToken;   // see lockOutFor
+        const used = adminToken, range = ffRangeEl && ffRangeEl.value;   // see lockOutFor
         ffSummaryEl.innerHTML = '<span class="admin-hint">Loading…</span>';
         try {
-            const data = await Api.getFallinFurniRuns(used, ffRangeEl && ffRangeEl.value);
+            const data = await Api.getFallinFurniRuns(used, range);
             if (gen !== ffLoadGen) return;
             ffRender(data);
             ffLoaded = true;
+            ffShown = range;
         } catch (err) {
             if (gen !== ffLoadGen) return;
             if (err.status === 401) { lockOutFor(used); return; }
+            if (ffShown !== range) ffClear();
             ffSummaryEl.innerHTML = '<span class="admin-hint">' +
                 escapeHtml(err.message || "Couldn't load the run log.") + '</span>';
         }
@@ -2828,6 +2833,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function ffClear() {
         ffLoadGen++;
         ffLoaded = false;
+        ffShown = null;
         if (ffSummaryEl) ffSummaryEl.innerHTML = "";
         if (ffChartsEl) ffChartsEl.innerHTML = "";
         [ffLevelsEl, ffPlayersEl, ffAddressesEl].forEach(table => {
@@ -2955,16 +2961,18 @@ document.addEventListener("DOMContentLoaded", () => {
     async function loadPura() {
         if (!adminToken) return;
         const gen = ++puraLoadGen;
-        const used = adminToken;   // see lockOutFor
+        const used = adminToken, range = puraRangeEl && puraRangeEl.value;   // see lockOutFor
         puraSummaryEl.innerHTML = '<span class="admin-hint">Loading…</span>';
         try {
-            const data = await Api.getPuraStats(used, puraRangeEl && puraRangeEl.value);
+            const data = await Api.getPuraStats(used, range);
             if (gen !== puraLoadGen) return;
             puraRender(data);
             puraLoaded = true;
+            puraShown = range;
         } catch (err) {
             if (gen !== puraLoadGen) return;
             if (err.status === 401) { lockOutFor(used); return; }
+            if (puraShown !== range) puraClear();
             puraSummaryEl.innerHTML = '<span class="admin-hint">' +
                 escapeHtml(err.message || "Couldn't load Pura Panic's figures.") + '</span>';
         }
@@ -2974,6 +2982,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function puraClear() {
         puraLoadGen++;
         puraLoaded = false;
+        puraShown = null;
         if (puraStateEl) puraStateEl.textContent = "";
         if (puraSummaryEl) puraSummaryEl.innerHTML = "";
         if (puraChartsEl) puraChartsEl.innerHTML = "";
@@ -3460,26 +3469,26 @@ document.addEventListener("DOMContentLoaded", () => {
         return list.reduce((p, src) => p.then(() => loadFile(src)), Promise.resolve());
     }
     // Keep the ?v= numbers in step with the files, as the <script> tags were.
-    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=7", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
+    const WIZARD_FILES = ["css/wizard.css?v=9", "js/wizard-map.js?v=5", "js/admin-wizard.js?v=8", "js/gif-encode.js?v=3", "js/wizard-gif.js?v=3"];
     /* css/wizard.css first: the editor catalogues every colour in the
        stylesheets it finds, and the atlas's were always among them. */
-    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=7"];
+    const RECOLOUR_FILES = ["css/wizard.css?v=9", "js/recolour.js?v=2", "js/admin-recolour.js?v=8"];
 
     /* Sections that live in files of their own and mount themselves when
        they find their panel showing: fetched on first opening, and they
        take it from there. guide-text.js stays a <script>: the maze list and
        the formatting bar use it too. */
     const PANEL_FILES = {
-        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=15"],
+        guides: ["js/guides-starter.js?v=2", "js/admin-guides.js?v=16"],
         // The Articles section's editor and its text format first (2 Nov 2026), which the log reads.
-        whatsnew: ["js/article-text.js?v=15", "js/admin-articles.js?v=20", "js/admin-whats-new.js?v=8"],
-        notifications: ["js/admin-notifications.js?v=3"],
+        whatsnew: ["js/article-text.js?v=15", "js/admin-articles.js?v=21", "js/admin-whats-new.js?v=9"],
+        notifications: ["js/admin-notifications.js?v=4"],
         // Origins News (16 Dec 2026): the drafter, its text format and the Origins page look-alike.
-        origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=6"],
+        origins: ["js/origins-text.js?v=1", "js/origins-render.js?v=2", "js/admin-origins.js?v=7"],
         // Image Hosting (16 Dec 2026): pictures at /i/<folder>/<name>, with folders.
         hosting: ["js/admin-hosting.js?v=7"],
         // EC Shop (22 Dec 2026): the product code password, changes and record.
-        ecshop: ["js/admin-ecshop.js?v=2"]
+        ecshop: ["js/admin-ecshop.js?v=3"]
     };
     // A section's files without opening it (12 Dec 2026: Controls' Recently added reads What's New's records).
     window.AdminLoadPanelFiles = name => (PANEL_FILES[name] ? loadFiles(PANEL_FILES[name]) : Promise.resolve());
@@ -3834,6 +3843,41 @@ document.addEventListener("DOMContentLoaded", () => {
     function dropOrphanUpload(url) {
         const key = blobKeyFromUrl(url);
         if (key && adminToken) deleteImageSafe(key);
+    }
+
+    /* THE LAST PICTURE CHOSEN WINS (26 Dec 2026, the second scan). A second one
+       picked for the same place while the first was still uploading lost to
+       whichever landed last. `slot` is the place, its file box or its row in a
+       draft; the answer says whether this pick is still the newest for it. */
+    const newestPick = new WeakMap();
+    function pickFor(slot) {
+        const pick = {};
+        newestPick.set(slot, pick);
+        return () => newestPick.get(slot) === pick;
+    }
+
+    /* Typing carried across a redraw of a gallery-style list (26 Dec 2026, the
+       second scan). A batch redraws its list as each picture lands, and the
+       cursor went from a name being typed. Call it before the redraw, and what
+       it returns after; each row's `_entry` is the draft object it is for. */
+    function holdTyping(listEl) {
+        const el = document.activeElement;
+        if (!el || !(el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|search)$/.test(el.type)))) return () => {};
+        const inList = listEl.contains(el);
+        const rowOf = (scope, sel) => { const r = el.closest(sel); return r && scope.contains(r) ? r._entry : null; };
+        const entry = inList ? rowOf(listEl, "[data-index]") : null, version = inList ? rowOf(listEl, "[data-sub-index]") : null;
+        const at = [el.selectionStart, el.selectionEnd, el.selectionDirection];
+        return () => {
+            let to = el.isConnected ? el : null;
+            if (!to && entry) {
+                let scope = Array.from(listEl.querySelectorAll("[data-index]")).find(r => r._entry === entry);
+                if (scope && version) scope = Array.from(scope.querySelectorAll("[data-sub-index]")).find(r => r._entry === version);
+                to = scope && Array.from(scope.querySelectorAll("input")).find(i => i.className === el.className);
+            }
+            if (!to || document.activeElement === to) return;
+            to.focus({ preventScroll: true });
+            if (to !== el) to.setSelectionRange(...at);
+        };
     }
 
     /* A room picture replaced in place keeps that room's furni.
@@ -4351,6 +4395,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 listEl.innerHTML = `<p class="admin-empty">No related images added yet.</p>`;
                 return;
             }
+            const typing = holdTyping(listEl);
             listEl.innerHTML = draft.map((r, i) => `
                 <div class="admin-gallery-row" data-index="${i}">
                     <div class="admin-gallery-row-top">
@@ -4374,6 +4419,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             listEl.querySelectorAll(".admin-gallery-row").forEach(row => {
                 const i = Number(row.dataset.index);
+                row._entry = draft[i];
                 row.querySelector(".admin-related-name").addEventListener("input", e => {
                     draft[i].name = e.target.value;
                 });
@@ -4442,7 +4488,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     if (!file) return;
                     // The entry itself, not its index: the list can be
                     // reordered or have rows removed while this uploads.
-                    const entry = draft[i];
+                    const entry = draft[i], newest = pickFor(entry);
                     status.textContent = "Uploading…";
                     status.style.display = "block";
                     try {
@@ -4453,6 +4499,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             status.textContent = "That image was removed while its new picture uploaded, so the upload was not kept.";
                             return;
                         }
+                        if (!newest()) { dropOrphanUpload(url); return; }
                         noteUpload(formEl, url);
                         queueImageDelete(formEl, entry.image);
                         entry.image = url;
@@ -4460,10 +4507,10 @@ document.addEventListener("DOMContentLoaded", () => {
                         renderRelatedList();
                     } catch (err) {
                         if (err.status === 401) { lockOut(); return; }
-                        status.textContent = err.message || "Upload failed.";
+                        if (newest()) status.textContent = err.message || "Upload failed.";
                     } finally {
                         // A retry with the same file (10 Oct 2026) — see wireBookendUpload.
-                        e.target.value = "";
+                        if (newest()) e.target.value = "";
                     }
                 });
             });
@@ -5211,9 +5258,11 @@ document.addEventListener("DOMContentLoaded", () => {
         fileInput.addEventListener("change", async () => {
             const file = fileInput.files[0];
             if (!file) return;
+            const newest = pickFor(fileInput);
             status.textContent = "Uploading…";
             try {
                 const { url } = await formUpload(formEl, uploadPrefix, file);
+                if (!newest()) { dropOrphanUpload(url); return; }
                 noteUpload(formEl, url);
                 // The thumbnail it replaces goes on the after-save list.
                 queueImageDelete(formEl, textInput.value);
@@ -5221,12 +5270,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 status.textContent = "Uploaded";
             } catch (err) {
                 if (err.status === 401) { lockOut(); return; }
-                status.textContent = err.message || "Upload failed.";
+                if (newest()) status.textContent = err.message || "Upload failed.";
             } finally {
                 // So the same file can be picked again to retry (10 Oct
                 // 2026, the bug scan) — see wireBookendUpload.
-                fileInput.value = "";
-                resetDropzoneText(fileInput);
+                if (newest()) {
+                    fileInput.value = "";
+                    resetDropzoneText(fileInput);
+                }
             }
         });
     }
@@ -5282,10 +5333,12 @@ document.addEventListener("DOMContentLoaded", () => {
         fileInput.addEventListener("change", async () => {
             const file = fileInput.files[0];
             if (!file) return;
+            const newest = pickFor(fileInput);
             status.style.display = "block";
             status.textContent = "Uploading…";
             try {
                 const { url } = await formUpload(formEl, uploadPrefix, file);
+                if (!newest()) { dropOrphanUpload(url); return; }
                 noteUpload(formEl, url);
                 // Read now, after the upload: whatever is in the slot at
                 // this moment is what is being replaced, furni and all.
@@ -5308,12 +5361,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 syncFurniRooms(formEl);
             } catch (err) {
                 if (err.status === 401) { lockOut(); return; }
-                status.textContent = err.message || "Upload failed.";
+                if (newest()) status.textContent = err.message || "Upload failed.";
             } finally {
                 /* Cleared (10 Oct 2026, the bug scan), as the gallery's batch
                    input is: a failed upload left the file chosen, and picking
                    the same file again to retry fired no "change" at all. */
-                fileInput.value = "";
+                if (newest()) fileInput.value = "";
             }
         });
 
@@ -5950,6 +6003,50 @@ document.addEventListener("DOMContentLoaded", () => {
             `;
         }
 
+        /* An older version's label and file, chosen but not added yet, live only
+           in the panel's own boxes, and every redraw emptied them (26 Dec 2026,
+           the second scan). Kept by room, put back whenever its panel is drawn. */
+        const olderTyped = new WeakMap();
+        const rowOf = entry => Array.from(listEl.querySelectorAll(":scope > .admin-gallery-row")).find(r => r._entry === entry);
+        function olderPanel(row) {
+            const file = row && row.querySelector(".admin-oldversions-new-file");
+            return file ? { file, label: row.querySelector(".admin-oldversions-new-label"), add: row.querySelector(".admin-oldversions-add-btn"), status: row.querySelector(".admin-oldversions-status") } : null;
+        }
+        function keepOlderTyped() {
+            listEl.querySelectorAll(":scope > .admin-gallery-row").forEach(row => {
+                const p = olderPanel(row);
+                if (p && row._entry) olderTyped.set(row._entry, { label: p.label.value, files: p.file.files, busy: p.add.disabled });
+            });
+        }
+        function putBackOlderTyped(entry, p) {
+            const held = olderTyped.get(entry);
+            if (!held) return;
+            p.label.value = held.label;
+            if (held.files.length) {
+                p.file.files = held.files;
+                p.file.dispatchEvent(new Event("change"));      // the dropzone's file name
+            }
+            if (held.busy) {
+                p.add.disabled = true;
+                p.status.textContent = "Uploading…";
+                p.status.style.display = "block";
+            }
+        }
+        // The upload is over: the panel as it stands now, which may have been redrawn or closed since.
+        function olderDone(entry, sent, error) {
+            const p = olderPanel(rowOf(entry)), held = olderTyped.get(entry);
+            if (held) held.busy = false;
+            if (p) {
+                p.add.disabled = false;
+                p.status.textContent = error || "";
+                p.status.style.display = error ? "block" : "none";
+            }
+            if (error) return;
+            if (p && p.file.files[0] === sent.file) { p.file.value = ""; resetDropzoneText(p.file); }
+            if (p && p.label.value.trim() === sent.label) p.label.value = "";
+            if (held && held.files[0] === sent.file) olderTyped.delete(entry);
+        }
+
         // Every row's buttons sit on two lines under the name field, rather
         // than crowding a 48px thumbnail with seven-plus buttons on one —
         // Old Version/Bonus/Run-Through/Entrance/End on the first, reorder
@@ -5960,6 +6057,8 @@ document.addEventListener("DOMContentLoaded", () => {
         // sub-panel is currently expanded.
         function renderGalleryList() {
             const draft = formEl._galleryDraft;
+            const typing = holdTyping(listEl);
+            keepOlderTyped();
 
             // Mirrors js/home.js's own roomIndex logic exactly (bonus and
             // run-through rooms are excluded from the count/number there
@@ -6015,6 +6114,7 @@ document.addEventListener("DOMContentLoaded", () => {
             // those too, then throw wiring a toggle button that isn't there.
             listEl.querySelectorAll(":scope > .admin-gallery-row").forEach(row => {
                 const i = Number(row.dataset.index);
+                row._entry = draft[i];
                 row.querySelector(".admin-gallery-oldversions-toggle").addEventListener("click", () => {
                     if (expandedOldVersions.has(i)) expandedOldVersions.delete(i);
                     else expandedOldVersions.add(i);
@@ -6075,7 +6175,7 @@ document.addEventListener("DOMContentLoaded", () => {
                            this room removed or promoted to entrance/finish —
                            and draft[i] was then a different room, which had
                            its picture silently swapped for this one. */
-                        const entry = draft[i];
+                        const entry = draft[i], newest = pickFor(entry);
                         status.style.display = "block";
                         status.textContent = "Uploading…";
                         try {
@@ -6085,6 +6185,7 @@ document.addEventListener("DOMContentLoaded", () => {
                                 status.textContent = "That room left the list while its picture uploaded, so the upload was not kept.";
                                 return;
                             }
+                            if (!newest()) { dropOrphanUpload(url); return; }
                             noteUpload(formEl, url);
                             // Replacing used to leave the old picture in
                             // storage for good; it goes on the after-save
@@ -6097,10 +6198,10 @@ document.addEventListener("DOMContentLoaded", () => {
                             renderGalleryList();
                         } catch (err) {
                             if (err.status === 401) { lockOut(); return; }
-                            status.textContent = err.message || "Upload failed.";
+                            if (newest()) status.textContent = err.message || "Upload failed.";
                         } finally {
                             // A retry with the same file (10 Oct 2026) — see wireBookendUpload.
-                            thumbFileInput.value = "";
+                            if (newest()) thumbFileInput.value = "";
                         }
                     });
                 }
@@ -6197,6 +6298,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 row.querySelectorAll("[data-sub-index]").forEach(subRow => {
                     const vi = Number(subRow.dataset.subIndex);
+                    subRow._entry = draft[i].oldVersions[vi];
                     subRow.querySelector(".admin-oldversions-sublabel").addEventListener("input", e => {
                         draft[i].oldVersions[vi].label = e.target.value;
                     });
@@ -6219,6 +6321,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const subAddBtn = row.querySelector(".admin-oldversions-add-btn");
                 const subStatus = row.querySelector(".admin-oldversions-status");
                 wireDropzone(subFileInput);
+                putBackOlderTyped(draft[i], olderPanel(row));
                 subAddBtn.addEventListener("click", async () => {
                     const file = subFileInput.files[0];
                     if (!file) {
@@ -6242,17 +6345,17 @@ document.addEventListener("DOMContentLoaded", () => {
                         }
                         noteUpload(formEl, url);
                         entry.oldVersions.push({ image: url, label });
+                        olderDone(entry, { file, label });
                         renderGalleryList();
                     } catch (err) {
+                        olderDone(entry, { file, label }, err.message || "Upload failed.");
                         if (err.status === 401) { lockOut(); return; }
-                        subStatus.textContent = err.message || "Upload failed.";
-                    } finally {
-                        subAddBtn.disabled = false;
                     }
                 });
             });
             // The furni list's rooms follow the gallery — see _syncFurniRooms.
             syncFurniRooms(formEl);
+            typing();
         }
 
         addBtn.addEventListener("click", async () => {
@@ -6459,6 +6562,11 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch (err) {
             if (err.status === 401) { lockOut(); return; }
             failed = err.message || "Couldn't save that. Try again.";
+            // No answer, so it may have saved: the list is read again, and says which (26 Dec 2026, the bug scan).
+            if (answerless(err) && await rereadList("events")) {
+                const ev = workingEvents.find(e => e.id === id);
+                if (ev && (ev.hidden === true) === hide) failed = "";
+            }
         } finally {
             hidingEvents.delete(id);
         }
@@ -7067,6 +7175,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (isEdit) takeParkedUploads(cfg.formEl, key, editId);
         cfg.formEl._storedKeys = imageKeysOf(item);
         cfg.formEl._saveAmbiguous = false;
+        AdminOnce.forget(cfg.formEl);
         // This opening, as distinct from the last one on the same element:
         // an upload still in flight from before is recognised as stale by
         // it, and it counts this opening's uploads — see formUpload.
@@ -9119,8 +9228,9 @@ document.addEventListener("DOMContentLoaded", () => {
             refuse("The spotlight's end must be after its start.");
             return;
         }
-        if (key === "events" && payload.spotlight && !payload.thumb) {
-            refuse("The spotlight shows the event's thumbnail, so it needs one — add a thumbnail, or untick the spotlight.");
+        // Either picture will do (26 Dec 2026, the bug scan): its own spotlight picture was refused for want of a thumbnail it doesn't use.
+        if (key === "events" && payload.spotlight && !payload.thumb && !payload.spotlightImage) {
+            refuse("The spotlight needs a picture: add a thumbnail or a spotlight picture, or untick the spotlight.");
             return;
         }
         // A new outside address only: one already stored doesn't block an unrelated edit (see wireSpotlightPicture).
@@ -9155,8 +9265,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (idx !== -1) items[idx] = updated;
                 else items.push(updated);
             } else {
-                const created = await cfg.create(payload);
-                items.push(created);
+                const created = await AdminOnce.make(form, _once => cfg.create({ ...payload, _once }));
+                // In the list already when a lost answer had it read again (rereadList).
+                const at = items.findIndex(i => i.id === created.id);
+                if (at !== -1) items[at] = created;
+                else items.push(created);
             }
             // Captured before closeForm clears them, then acted on only now
             // that the save has landed — see imageKeysOf.
@@ -9222,16 +9335,70 @@ document.addEventListener("DOMContentLoaded", () => {
                         " Pictures you uploaded are kept as well: right-click one and copy its address, then add it again with Add from URL once reopened.");
                 }
                 await refreshAfterConflict(key, editId);
+            } else if (err.status === 404 && editId !== null) {
+                // Deleted by somebody else meanwhile (26 Dec 2026, the bug scan): in the Guides' words, and off the list.
+                refuse(`This ${key === "rooms" ? "maze" : "event"} was deleted after you opened it, so it can't be saved. Your text is still here: copy what you need, then Cancel. Pictures you uploaded go when you Cancel: right-click one to save a copy first.`);
+                await refreshAfterConflict(key, editId);
             } else {
                 // A dropped connection or a server error can arrive AFTER
                 // the write landed, so from here on nothing this form
                 // uploaded is safe to delete on Cancel.
                 if (!err.status || err.status >= 500) form._saveAmbiguous = true;
                 refuse(err.message || "Something went wrong saving this.");
+                if (err.reread) await rereadList(key);
             }
         } finally {
             saving(false);
         }
+    }
+
+    /* A NEW RECORD IS MADE ONCE (26 Dec 2026, the bug scan). A save whose
+       answer was lost had often landed, and pressing Save again made a second
+       maze, or sent a notification twice. Every form that makes something new
+       (mazes, events, notifications, What's New, guides, articles, Origins
+       drafts) sends it through here, with a random key that stays the same
+       until that save is answered; the server makes one record a key and gives
+       a repeat the first one's answer (netlify/functions/_once.js). `holder`
+       is what is being made: the form, or the object being edited. On an error
+       `reread` says the list is worth reading again, as it may be in there. */
+    const onceKeys = new WeakMap();
+    window.AdminOnce = {
+        async make(holder, send) {
+            if (!onceKeys.has(holder)) {
+                onceKeys.set(holder, [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""));
+            }
+            try {
+                const made = await send(onceKeys.get(holder));
+                onceKeys.delete(holder);
+                return made;
+            } catch (err) {
+                const said = err && err.data && err.data.once;
+                if (said === "done") onceKeys.delete(holder);   // that one is made: the next press is another
+                err.reread = said === "done" || said === "unsure" || answerless(err);
+                if (!err.status) err.message = "No answer came back, so it may have gone through. Press again to make sure: it won't be made twice.";
+                else if (err.status >= 500) err.message += " If it did go through, pressing again won't make a second one.";
+                throw err;
+            }
+        },
+        forget(holder) { onceKeys.delete(holder); }
+    };
+
+    // A whole list read again and drawn, in place. Best effort, as refreshAfterConflict is.
+    async function rereadList(key) {
+        const cfg = COLLECTIONS[key];
+        const gen = accountGen;
+        let fresh;
+        try {
+            fresh = await cfg.getFull();
+        } catch (err) {
+            if (err.status === 401) lockOut();
+            return false;
+        }
+        if (gen !== accountGen || !Array.isArray(fresh)) return false;
+        const items = cfg.getAll();
+        items.splice(0, items.length, ...fresh);
+        renderList(key);
+        return true;
     }
 
     /* After a 409, the loaded copy of the record is the stale one — and
@@ -9353,6 +9520,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const timeOf = iso => (typeof iso === "string" && /T\d{2}:\d{2}/.test(iso) ? iso.slice(11, 16) : "");
         const name = from === "maze" ? rec.name : rec.title;
         const who = from === "maze" ? rec.creator : rec.host;
+        let monthOnly = "";
         let body;
         if (to === "event") {
             // Its opening date as the start, where the maze has a whole one.
@@ -9369,13 +9537,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 <p class="admin-hint">Its difficulty, collab box, opening date and furni are put aside, and come back if it is made a maze again.</p>`;
         } else {
             const added = kept.added || dayOf(rec.date);
+            // Known only to the month, which a date box can't hold (26 Dec 2026, the bug scan): it came back blank and was lost.
+            const month = /^\d{4}-\d{2}$/.test(added) ? new Date(added + "-01T12:00:00Z").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) : "";
+            monthOnly = month ? added : "";
             const status = kept.status && ["open", "closed", "unknown"].includes(kept.status) ? kept.status : "unknown";
             const diff = typeof kept.difficulty === "string" ? kept.difficulty : "";
             const DIFFS = [["", "Not rated"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"], ["very-hard", "Very hard"], ["extreme", "Extreme"], ["impossible", "Impossible"]];
             body = `
                 <label class="cv-row"><span class="ctl-label">Maze name</span><input class="ctl-input" data-cv="title" maxlength="200" value="${escapeHtml(name || "")}"></label>
                 <label class="cv-row"><span class="ctl-label">Creator</span><input class="ctl-input" data-cv="who" maxlength="500" value="${escapeHtml(kept.creator || who || "")}"></label>
-                <label class="cv-row"><span class="ctl-label">Date opened <span class="ctl-hint">(optional)</span></span><input type="date" class="ctl-input" data-cv="added" value="${/^\d{4}-\d{2}-\d{2}$/.test(added) ? added : ""}"></label>
+                <label class="cv-row"><span class="ctl-label">Date opened <span class="ctl-hint">${month ? `(blank keeps ${escapeHtml(month)})` : "(optional)"}</span></span><input type="date" class="ctl-input" data-cv="added" value="${/^\d{4}-\d{2}-\d{2}$/.test(added) ? added : ""}"></label>
                 <label class="cv-row"><span class="ctl-label">Status</span><select class="ctl-input" data-cv="status">${COLLECTIONS.rooms.statusOptions.map(([v, l]) => `<option value="${v}"${v === status ? " selected" : ""}>${l}</option>`).join("")}</select></label>
                 <label class="cv-row"><span class="ctl-label">Difficulty</span><select class="ctl-input" data-cv="difficulty">${DIFFS.map(([v, l]) => `<option value="${v}"${v === diff ? " selected" : ""}>${l}</option>`).join("")}</select></label>
                 <label class="cv-row cv-check"><input type="checkbox" data-cv="collab"${kept.collab === true ? " checked" : ""}> Collab maze</label>
@@ -9420,7 +9591,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         out.endDate = val("endDay") ? `${val("endDay")}T${val("endTime")}:00Z` : "";
                         if (!problem && out.date && out.endDate && Date.parse(out.endDate) <= Date.parse(out.date)) problem = "The end must be after the start.";
                     } else {
-                        out.added = val("added");
+                        out.added = val("added") || monthOnly;
                         out.difficulty = val("difficulty");
                         out.collab = val("collab") === true;
                     }
@@ -10374,6 +10545,7 @@ document.addEventListener("DOMContentLoaded", () => {
         switchSaves++;   // see relightSwitches
         try {
             await Api.updateSiteSettings(adminToken, { launchAt: iso });
+            switchSaves++;   // a read that began while this was out holds the date it replaced (26 Dec 2026, the bug scan; so in every switch below)
             launchAtInput.value = isoToLocalField(iso);
             currentLaunchAt = iso;
             /* A moment already gone has no countdown to it (1 Oct 2026):
@@ -10425,12 +10597,23 @@ document.addEventListener("DOMContentLoaded", () => {
         const iso = clearing ? "" : localFieldToIso(value);
         if (iso === null) { showFfLaunchAtStatus("That is not a date I can read."); return; }
         if (clearing && !await showConfirmDialog("Clear Fallin' Furni's launch date? There is then no Launch Week, and its boards count from the site's launch.")) return;
+        /* Once it has passed, a move asks (26 Dec 2026, the owner's), as the
+           site's own launch date does: the boards already count from it. What
+           moves is in ff-scores.js (sinceLaunch and launchWeek). */
+        const storedAt = currentFfLaunchAt ? Date.parse(currentFfLaunchAt) : NaN, movedTo = Date.parse(iso);
+        if (!clearing && storedAt <= Date.now() && movedTo !== storedAt) {
+            if (!await showConfirmDialog("Fallin' Furni's launch date (" + escapeHtml(bothZones(currentFfLaunchAt)) +
+                ") has already passed, and its boards count from it. Move it to " + escapeHtml(bothZones(iso)) + "? " +
+                (movedTo > storedAt ? "Every score from before the new date drops off the boards." : "Scores from between the two dates come back onto the leaderboard.") +
+                " Launch Week moves with it, and if it then starts on another day, its board starts empty.", { danger: true })) return;
+        }
         const controls = [ffLaunchAtInput, ffLaunchAtSave, ffLaunchAtClear].filter(Boolean);
         controls.forEach(c => c.disabled = true);
         showFfLaunchAtStatus("");
         switchSaves++;   // see relightSwitches
         try {
             await Api.updateSiteSettings(adminToken, { ffLaunchAt: iso });
+            switchSaves++;
             ffLaunchAtInput.value = isoToLocalField(iso);
             currentFfLaunchAt = iso;
             showFfLaunchAtStatus(iso
@@ -10463,6 +10646,23 @@ document.addEventListener("DOMContentLoaded", () => {
        reach. Said under the switch whenever either changes, and on load. */
     let currentFfState = "";
     let currentFfLaunchAt = "";
+
+    /* The two launch boxes against what is stored (26 Dec 2026, the bug scan).
+       A date changed by another admin is put in a box nobody has touched: it
+       went on showing the old one, for the next Save to put back. One typed
+       and not saved is asked about before leaving, as the other settings are. */
+    function refillLaunch(input, was, now) {
+        if (input && input !== document.activeElement && input.value === isoToLocalField(was)) input.value = isoToLocalField(now);
+    }
+    function launchDirty() {
+        return launchFieldsLoaded && [[launchAtInput, currentLaunchAt], [ffLaunchAtInput, currentFfLaunchAt]]
+            .some(([input, at]) => !!input && input.value !== isoToLocalField(at));
+    }
+    function resetLaunchFields() {
+        if (!launchFieldsLoaded) return;
+        if (launchAtInput) launchAtInput.value = isoToLocalField(currentLaunchAt);
+        if (ffLaunchAtInput) ffLaunchAtInput.value = isoToLocalField(currentFfLaunchAt);
+    }
 
     /* Written to #ff-state-warning, not to the switch's status line. The two
        shared #ff-state-status, so a failed save's error was blanked by the
@@ -10734,8 +10934,8 @@ document.addEventListener("DOMContentLoaded", () => {
        were read once, at sign-in, so with two admins one could flip Live
        and the other's panel went on lighting Soon — and its Live confirm
        then offered to open a site that was already open. The stored dates
-       are taken too, for the warnings and the launch date's questions, but
-       never written into the fields.
+       are taken too, for the warnings and the launch date's questions, and
+       written into a field only while it holds nothing unsaved (refillLaunch).
 
        switchSaves is bumped by every switch save, so a read that set off
        before one and lands after it cannot light the state it replaced. */
@@ -10755,7 +10955,10 @@ document.addEventListener("DOMContentLoaded", () => {
             renderDevModeLink(s.landingState);
             currentLandingState = s.landingState;
             watchPresence();
-            if (launchFieldsLoaded) currentLaunchAt = s.launchAt || "";
+            if (launchFieldsLoaded) {
+                refillLaunch(launchAtInput, currentLaunchAt, s.launchAt);
+                currentLaunchAt = s.launchAt || "";
+            }
             sayLandingMismatch();
             const ff = s.fallinFurniBeta ? "beta" : s.fallinFurniState || "live";
             ffToggleBtns.forEach(btn => btn.classList.toggle("active", btn.dataset.ffState === ff));
@@ -10765,7 +10968,10 @@ document.addEventListener("DOMContentLoaded", () => {
             lightHallway(s.hallwayState);
             lightHallwayXmas(s.hallwayXmas === true);
             fillOneMore(s.oneMore);
-            if (launchFieldsLoaded) currentFfLaunchAt = s.ffLaunchAt || "";
+            if (launchFieldsLoaded) {
+                refillLaunch(ffLaunchAtInput, currentFfLaunchAt, s.ffLaunchAt);
+                currentFfLaunchAt = s.ffLaunchAt || "";
+            }
             sayFfMismatch();
             lightMaintenanceNote(s.maintenanceNote);
             fillMaintenanceMessage(s.maintenanceMessage);
@@ -11033,6 +11239,7 @@ document.addEventListener("DOMContentLoaded", () => {
         switchSaves++;
         try {
             await Api.updateSiteSettings(adminToken, { landingState: state });
+            switchSaves++;
             landingToggleBtns.forEach(b => b.classList.toggle("active", b === clickedBtn));
             renderDevModeLink(state);
             currentLandingState = state;
@@ -11095,6 +11302,7 @@ document.addEventListener("DOMContentLoaded", () => {
         switchSaves++;
         try {
             await Api.updateSiteSettings(adminToken, { fallinFurniState: state });
+            switchSaves++;
             ffToggleBtns.forEach(b => b.classList.toggle("active", b === clickedBtn));
             currentFfState = state;
             sayFfMismatch();
@@ -11380,6 +11588,7 @@ document.addEventListener("DOMContentLoaded", () => {
             switchSaves++;
             try {
                 await Api.updateSiteSettings(adminToken, { puraPanicState: state });
+                switchSaves++;
                 lightPura(state);
             } catch (err) {
                 if (err.status === 401) { lockOut(); return; }
@@ -11417,6 +11626,7 @@ document.addEventListener("DOMContentLoaded", () => {
             switchSaves++;
             try {
                 await Api.updateSiteSettings(adminToken, { hallwayState: state });
+                switchSaves++;
                 lightHallway(state);
             } catch (err) {
                 if (err.status === 401) { lockOut(); return; }
@@ -11529,6 +11739,7 @@ document.addEventListener("DOMContentLoaded", () => {
             switchSaves++;
             try {
                 await Api.updateSiteSettings(adminToken, { hallwayXmas: on });
+                switchSaves++;
                 lightHallwayXmas(on);
             } catch (err) {
                 if (err.status === 401) { lockOut(); return; }
@@ -11550,6 +11761,7 @@ document.addEventListener("DOMContentLoaded", () => {
             switchSaves++;
             try {
                 await Api.updateSiteSettings(adminToken, { ratRaceState: state });
+                switchSaves++;
                 lightRat(state);
             } catch (err) {
                 if (err.status === 401) { lockOut(); return; }
@@ -12005,6 +12217,8 @@ document.addEventListener("DOMContentLoaded", () => {
             || maintenanceMessageDirty()
             // And the One more thing names (19 Dec 2026, the bug scan).
             || oneMoreDirty()
+            // And a launch date typed and not saved (26 Dec 2026, the bug scan).
+            || launchDirty()
             // And pictures still going up in Image Hosting (22 Dec 2026).
             || !!(window.AdminHosting && AdminHosting.isBusy())
             // And Event Entries' unsaved times or results (20 Dec 2026, the bug scan).

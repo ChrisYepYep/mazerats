@@ -50,7 +50,7 @@
 
     // A failed "who am I" is asked again — see refresh's catch.
     const ME_RETRY_MS = 4000;
-    let meRetried = false;
+    let meFails = 0, meRetry = 0;
     // Counts this page's completed sign-outs (Account.signOut), so a `me`
     // sent before one can tell it is out of date when it lands (1 Oct 2026).
     let signOutGen = 0;
@@ -147,7 +147,8 @@
                 // own retry (5 Oct 2026, the bug scan — only the visit's
                 // first failure ever did, so a later one left a signed-in
                 // player shown signed out until a reload).
-                meRetried = false;
+                meFails = 0;
+                clearTimeout(meRetry);
                 /* A ban rides on the same answer, beside the player rather
                    than inside it, because it is given to signed-out
                    visitors too (a blocked network). Null for nearly
@@ -168,14 +169,18 @@
                 /* ...and asked again (30 Sept 2026). One failed `me` used to
                    leave a signed-in player shown signed out for the rest of
                    the visit — a cold function or a tunnel was enough. So a
-                   failure is retried once, four seconds on, and again
+                   failure is retried, four seconds on, and again
                    whenever the browser says it is back online (below). The
                    retry is an ordinary refresh, so when it lands, the real
                    answer is announced to every listener like the first. */
-                if (!meRetried) {
-                    meRetried = true;
-                    setTimeout(() => { if (Account.unsure) Account.refresh(); }, ME_RETRY_MS);
-                }
+                /* And again after that, further apart each time (26 Dec 2026,
+                   the opening rush): 4, 8, 16, 32, then 60 seconds, each up
+                   to half as long again. One retry was the last, so a slow
+                   spell left a player shown signed out until they reloaded,
+                   and a reload costs a busy server far more. */
+                clearTimeout(meRetry);
+                meRetry = setTimeout(() => { if (Account.unsure) Account.refresh(); },
+                    Math.min(60000, ME_RETRY_MS * 2 ** Math.min(4, meFails++)) * (1 + Math.random() / 2));
             }
             // The first answer is in, one way or the other: Account.mayPlay
             // now means something (see the games' open()).
@@ -201,6 +206,10 @@
                be framed, and come back to the bare game. */
             let win = window;
             try { if (window.top !== window && window.top.location.origin === location.origin) win = window.top; } catch (e) { /* another site's frame: this one only */ }
+            /* An entry begun in the console of the page that would go (26 Dec
+               2026, the second scan): js/console.js asks, and comes back to it. */
+            const from = !returnTo && win.Account && win.Account.signInFrom;
+            if (typeof from === "function" && from()) return;
             const here = win.location;
             const to = returnTo || (here.pathname + here.search + here.hash);
             // What fails on the way out is the leaving (26 Oct 2026; see
@@ -317,25 +326,25 @@
            The two files that do own their own shapes. */
 
         // The last state the server gave us, so a render can read it
-        // without awaiting. Null until the first fetch lands.
+        // without awaiting. Null until the first fetch lands. It may be without
+        // the games' figures (see fetchState): ask fetchState() for those.
         stored: null,
 
-        async fetchState() {
-            if (!Account.current) return null;
-            try {
-                const res = await timedFetch(STATE_ENDPOINT, {
-                    credentials: "same-origin",
-                    headers: { Accept: "application/json" }
-                });
-                // Revoked since `me` last answered (1 Oct 2026): the read is
-                // refused as the saves are, and is told the same way.
-                if (res.status === 401) signedOutUnderneath();
-                if (!res.ok) throw new Error(String(res.status));
-                Account.stored = await res.json();
-            } catch (e) {
-                Account.stored = null;
-            }
-            return Account.stored;
+        /* ONE READ FOR ONE ANNOUNCEMENT (26 Dec 2026, the opening rush): the
+           ticks (home.js) and the Style pick (skin-wear.js) both ask the
+           moment `me` answers, two requests for the same thing. Asks made in
+           the same run of script share one, and only those: it is let go
+           before any answer, save, sign-in or sign-out can come between.
+           { stats: false } leaves out the games' figures, which cost the
+           server most of the work, for a caller that doesn't read them. */
+        fetchState(opts) {
+            if (!Account.current) return Promise.resolve(null);
+            if (stateAsk && (stateAsk.stats || (opts && opts.stats === false))) return stateAsk.read;
+            const stats = !(opts && opts.stats === false);
+            const ask = { stats, read: readState(stats) };
+            stateAsk = ask;
+            Promise.resolve().then(() => { stateAsk = null; });
+            return ask.read;
         },
 
         /* Pushes a patch and keeps whatever comes back, which is the merged
@@ -424,6 +433,8 @@
         let was;
         try { was = localStorage.getItem(WHO_KEY); } catch (e) { return; }
         if ((was || "") === who) return;
+        // Signed in since this browser last asked (js/console.js asks for their notices at once).
+        if (p) Account.justSignedIn = true;
         rememberWho(who);
         // A first visit, or a first since this shipped, says nothing for
         // a signed-out answer: there is nobody to tell about.
@@ -439,6 +450,25 @@
     }
 
     const STATE_ENDPOINT = "/.netlify/functions/player-data";
+    // Account.fetchState's request; `stateAsk` is the one just made, while it can still be shared.
+    let stateAsk = null;
+    async function readState(stats) {
+        try {
+            const res = await timedFetch(STATE_ENDPOINT + (stats ? "" : "?stats=0"), {
+                credentials: "same-origin",
+                headers: { Accept: "application/json" }
+            });
+            // Revoked since `me` last answered (1 Oct 2026): the read is
+            // refused as the saves are, and is told the same way.
+            if (res.status === 401) signedOutUnderneath();
+            if (!res.ok) throw new Error(String(res.status));
+            Account.stored = await res.json();
+        } catch (e) {
+            Account.stored = null;
+        }
+        return Account.stored;
+    }
+
     let pendingPatch = {};
     let saveTimer = null;
     // The PUT currently on the wire, if any — see forget() for who waits on it.
@@ -853,8 +883,23 @@
         }
     }
 
+    // Whether the last sure answer on this browser was somebody (WHO_KEY).
+    function knownBefore() {
+        try { return !!localStorage.getItem(WHO_KEY); } catch (e) { return false; }
+    }
+    const ME_SLOW_MS = 1500;
+    let meSlow = false;
     function drawButton(host) {
         const me = Account.current;
+
+        /* SLOW IS NOT SIGNED OUT (26 Dec 2026, the opening rush). With the
+           answer late or failed, a browser last known to be signed in says it
+           is checking, not "Sign in". Pressing it asks again, if none is out. */
+        if (!me && knownBefore() && (Account.unsure || (!Account.known && meSlow))) {
+            host.innerHTML = `<button type="button" class="header-signin" id="account-signin" aria-label="Checking your sign-in. Press to check again" title="Checking your sign-in">Checking…</button>`;
+            document.getElementById("account-signin").addEventListener("click", () => { if (Account.unsure) Account.refresh(); });
+            return;
+        }
 
         if (!me) {
             host.innerHTML = `<button type="button" class="header-signin" id="account-signin" aria-label="Sign in with Discord" title="Sign in with Discord">Sign in</button>`;
@@ -1789,6 +1834,7 @@
             // discord-auth refused a banned account or network (29 Sept 2026).
             banned: "This account or network has been blocked from signing in."
         }[why] || "Discord sign-in did not work.";
+        Account.signInFailed = said;        // for the entry form, if it began there (js/console.js)
 
         const note = document.createElement("p");
         note.className = "header-signin-note";
@@ -2027,6 +2073,7 @@
         renderButton();          // the signed-out state, immediately
         reportSignInResult();
         Account.ready();         // then the real answer, when it arrives
+        setTimeout(() => { meSlow = true; if (!Account.known) renderButton(); }, ME_SLOW_MS);
     });
 
     window.Account = Account;

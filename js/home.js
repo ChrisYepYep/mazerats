@@ -2154,7 +2154,8 @@ document.addEventListener("DOMContentLoaded", () => {
            alone, since it already belongs to whoever is signed in now, and
            their own announcement has asked for their own answer. */
         const askedFor = currentPlayerId();
-        Account.fetchState().then(state => {
+        // Only the ticks are read here, not the games' figures.
+        Account.fetchState({ stats: false }).then(state => {
             if (currentPlayerId() !== askedFor) return;
             // A failed read is tried again at the next announcement.
             if (!state) { syncedFor = null; return; }
@@ -5955,6 +5956,27 @@ document.addEventListener("DOMContentLoaded", () => {
         rescueModalFocus(focusBefore);
     }
 
+    /* A room moved to by a person (the arrows, their keys, a thumbnail), read
+       out (26 Dec 2026, the second scan: pressing Next room said nothing).
+       Never the slideshow's own moves, which don't come through here. Said by
+       the enlarged picture's own line while that is up. A beat later, so keys
+       held down say only where they stop, and taken away again, so the line
+       doesn't go on naming a room the slideshow has left. */
+    const lightboxStatus = document.getElementById("lightbox-status");
+    function moveRoom(index) {
+        showGalleryImage(index);
+        const g = activeGallery && activeGallery[activeIndex];
+        if (!g) return;
+        const spoken = [displayLabel(g), galleryPosition.textContent, g.image ? "" : galleryMissingPill.textContent].filter(Boolean).join(", ");
+        clearModalStatus();
+        modalStatusTimer = setTimeout(() => {
+            const line = lightboxStatus && lightboxOverlay.classList.contains("open") ? lightboxStatus : modalStatus;
+            if (!line) return;
+            line.textContent = spoken;
+            modalStatusTimer = setTimeout(clearModalStatus, 5000);
+        }, 150);
+    }
+
     /* Centres the active thumbnail in the strip (see the comment at its call
        in showGalleryImage for why it is a scrollTo and not scrollIntoView).
        Its own function because openModal runs it a second time: on a fresh
@@ -9390,6 +9412,7 @@ document.addEventListener("DOMContentLoaded", () => {
         clearTimeout(modalStatusTimer);
         modalStatusTimer = null;
         if (modalStatus) modalStatus.textContent = "";
+        if (lightboxStatus) lightboxStatus.textContent = "";
     }
 
     function shareUrlFor(n) {
@@ -9987,7 +10010,7 @@ document.addEventListener("DOMContentLoaded", () => {
             ).join("");
             galleryStrip.querySelectorAll("img, .gallery-strip-missing").forEach(thumb => {
                 const go = () => {
-                    showGalleryImage(Number(thumb.dataset.index));
+                    moveRoom(Number(thumb.dataset.index));
                     restartAutoAdvance();
                 };
                 thumb.addEventListener("click", go);
@@ -12466,7 +12489,7 @@ document.addEventListener("DOMContentLoaded", () => {
             puraLoading = loadPuraScript("js/pura-engine.js?v=16")
                 // The soundtrack is a nicety: a failed load plays on in silence.
                 .then(() => loadPuraScript("js/pura-music.js?v=7").catch(() => {}))
-                .then(() => loadPuraScript("js/pura-panic.js?v=59"))
+                .then(() => loadPuraScript("js/pura-panic.js?v=60"))
                 // A failed load forgets itself, so the next press asks again.
                 .catch(err => { puraLoading = null; throw err; });
         }
@@ -12545,7 +12568,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!(window.FFWindow && window.FFWindow.isOpen)) countOpen("ff-open", how || "other");
         if (window.FFWindow) { window.FFWindow.open(); return; }
         if (!ffLoading) {
-            ffLoading = loadPuraScript("js/ff-window.js?v=5")
+            ffLoading = loadPuraScript("js/ff-window.js?v=6")
                 .catch(err => { ffLoading = null; throw err; });
         }
         ffLoading.then(() => { if (window.FFWindow) window.FFWindow.open(); })
@@ -12566,7 +12589,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let petsLoading = null;
     window.openHabboPets = function (opts) {
         if (!petsLoading) {
-            petsLoading = loadPuraScript("js/habbopets-window.js?v=2")
+            petsLoading = loadPuraScript("js/habbopets-window.js?v=3")
                 .catch(err => { petsLoading = null; throw err; });
         }
         petsLoading.then(() => window.HabboPetsWindow.open(opts))
@@ -12595,7 +12618,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=9";
                 link.onload = resolve; link.onerror = () => reject(new Error("could not load the year in review's styles"));
                 document.head.appendChild(link);
-            }).then(() => loadPuraScript("/js/festive.js?v=7")).then(() => loadPuraScript("/js/xmas-popup.js?v=21")).catch(err => { reviewLoading = null; throw err; });
+            }).then(() => loadPuraScript("/js/festive.js?v=7")).then(() => loadPuraScript("/js/xmas-popup.js?v=22")).catch(err => { reviewLoading = null; throw err; });
         }
         return reviewLoading;
     }
@@ -12635,7 +12658,7 @@ document.addEventListener("DOMContentLoaded", () => {
             // the other zones' art and drawing (js/rat-race-zones.js) with them (13 Oct 2026).
             ratLoading = loadPuraScript("js/rat-race-music.js?v=32").catch(() => {})
                 .then(() => Promise.all(["js/rat-race-art.js?v=18", "js/rat-race-font.js?v=4", "js/rat-race-levels.js?v=20", "js/rat-race-zones.js?v=24"].map(loadPuraScript)))
-                .then(() => loadPuraScript("js/rat-race.js?v=102"))
+                .then(() => loadPuraScript("js/rat-race.js?v=103"))
                 .catch(err => { ratLoading = null; throw err; });
         }
         ratLoading.then(() => { if (window.RatRace) window.RatRace.open(); })
@@ -14674,8 +14697,8 @@ document.addEventListener("DOMContentLoaded", () => {
         applyFilterChip(chip.dataset.filterKey, chip.dataset.filterValue, modalItem);
     });
     oldVersionsPill.addEventListener("click", toggleOldVersions);
-    galleryPrev.addEventListener("click", () => { showGalleryImage(activeIndex - 1); restartAutoAdvance(); });
-    galleryNext.addEventListener("click", () => { showGalleryImage(activeIndex + 1); restartAutoAdvance(); });
+    galleryPrev.addEventListener("click", () => { moveRoom(activeIndex - 1); restartAutoAdvance(); });
+    galleryNext.addEventListener("click", () => { moveRoom(activeIndex + 1); restartAutoAdvance(); });
     modalGalleryImg.addEventListener("click", openLightbox);
 
     lightboxClose.addEventListener("click", closeLightbox);
@@ -14683,8 +14706,8 @@ document.addEventListener("DOMContentLoaded", () => {
     lightboxOverlay.addEventListener("click", e => {
         if (e.target === lightboxOverlay) closeLightbox();
     });
-    lightboxPrev.addEventListener("click", () => showGalleryImage(activeIndex - 1));
-    lightboxNext.addEventListener("click", () => showGalleryImage(activeIndex + 1));
+    lightboxPrev.addEventListener("click", () => moveRoom(activeIndex - 1));
+    lightboxNext.addEventListener("click", () => moveRoom(activeIndex + 1));
 
     /* Escape, one layer per press, front-most first — the picture over the
        modal, then the tab pulled out of it, then the modal — through the
@@ -14753,8 +14776,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const ownArrows = focusEl && focusEl.closest &&
             focusEl.closest("#furni-strip, #old-versions-rail, #old-versions-pill, .photo-frame, .furni-card");
         if (activeGallery && !typing && inWindow && !ownArrows) {
-            if (e.key === "ArrowLeft") { showGalleryImage(activeIndex - 1); restartAutoAdvance(); }
-            if (e.key === "ArrowRight") { showGalleryImage(activeIndex + 1); restartAutoAdvance(); }
+            if (e.key === "ArrowLeft") { moveRoom(activeIndex - 1); restartAutoAdvance(); }
+            if (e.key === "ArrowRight") { moveRoom(activeIndex + 1); restartAutoAdvance(); }
         }
         /* No Tab handling here any more. This window kept its own focus trap,
            and it leaked on desktop: it chose "first" and "last" from a

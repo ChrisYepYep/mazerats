@@ -47,6 +47,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let readAt = 0;
     let reading = null;
     let failed = false;
+    let retrying = false;       // Try again pressed, its answer still to come
     let showing = false;
     // When a 401 from the profile last made `me` be asked again (see load).
     let askedMeAt = 0;
@@ -589,7 +590,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (!d) {
             return `${who}${rule}
-                <p class="console-blurb">${failed ? "Your profile couldn't be read just now. Try again in a moment." : "Loading…"}</p>
+                <p class="console-blurb">${retrying ? "Trying again…" : failed ? "Your profile couldn't be read just now." : "Loading…"}</p>
+                ${failed || retrying ? `<button type="button" class="console-btn" data-act="retry"${retrying ? ' aria-disabled="true" style="opacity:.5"' : ""}>Try again</button>` : ""}
                 ${rule}${view}`;
         }
 
@@ -619,6 +621,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const nickFocusSel = inNick ? (inNick.id ? `#${inNick.id}` : inNick.dataset.nick ? `[data-nick="${inNick.dataset.nick}"]` : null) : null;
         const caret = inNick && typeof inNick.selectionStart === "number"
             ? [inNick.selectionStart, inNick.selectionEnd] : null;
+        const onRetry = !inNick && active && host.contains(active) && active.dataset.act === "retry";
         const prefKey = !inNick && active && host.contains(active) && active.dataset ? active.dataset.pref : null;
 
         if (!me) {
@@ -666,6 +669,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 again.focus({ preventScroll: true });
                 if (caret) { try { again.setSelectionRange(caret[0], caret[1]); } catch (e) { /* not a text field */ } }
             }
+        } else if (onRetry) {
+            // Gone once the profile is read: the first button under it then.
+            const again = host.querySelector('[data-act="retry"]') || host.querySelector('[data-act="progress"]');
+            if (again) again.focus({ preventScroll: true });
         } else if (prefKey) {
             // (A save in flight disables it; savePref hands focus back after.)
             const again = host.querySelector(`[data-pref="${prefKey}"]`);
@@ -873,6 +880,18 @@ document.addEventListener("DOMContentLoaded", () => {
         render();
     }
 
+    /* Try again, under "couldn't be read just now" (26 Dec 2026, the
+       owner's). aria-disabled while it asks, not disabled, which would drop
+       the focus; render() keeps it there. */
+    async function retry() {
+        if (retrying) return;
+        retrying = true;
+        const asked = load(true);   // draws the answer itself
+        render();
+        await asked;
+        retrying = false;
+    }
+
     async function load(force) {
         const me = window.Account ? Account.current : null;
         if (!me) { data = null; dataFor = null; return; }
@@ -920,6 +939,7 @@ document.addEventListener("DOMContentLoaded", () => {
             .catch(() => { failed = true; })
             .then(() => {
                 reading = null;
+                retrying = false;
                 // Somebody else signed in while it was out: read theirs.
                 const now = window.Account && Account.current ? Account.current.id : null;
                 if (showing && now && now !== forId) { load(true); return; }
@@ -1060,6 +1080,7 @@ document.addEventListener("DOMContentLoaded", () => {
         else if (act === "progress") goTo("/profile");
         else if (act === "boards") goTo("/home");
         else if (act === "info") Console.openInfo(null);
+        else if (act === "retry") retry();
         else if (act.startsWith("hv-")) hvAct(act);
     });
 

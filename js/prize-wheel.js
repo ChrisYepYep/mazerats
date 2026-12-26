@@ -277,6 +277,8 @@
 
         // SPIN and the reveal's buttons move here on a small window (layout).
         const dock = el("div", "pw-dock");
+        // And the event, its prize and the count here, over the wheel.
+        const sign = el("div", "pw-sign");
 
         // The operator's controls sit outside the scaled frame, at the
         // window's own size, and fade with the cursor.
@@ -411,10 +413,10 @@
         cCard.append(cText, cRow);
         confirmBox.appendChild(cCard);
 
-        root.append(frame, dock, ctrl, drawer, confirmBox);
+        root.append(frame, sign, dock, ctrl, drawer, confirmBox);
         document.body.appendChild(root);
 
-        ui = { frame, evTitle, evPrize, evCount, canvas, ptr, spinBtn, conf, reveal, rvName, rvPlace, rvEyebrow,
+        ui = { frame, evt, sign, evTitle, evPrize, evCount, canvas, ptr, spinBtn, conf, reveal, rvName, rvPlace, rvEyebrow,
             rvDone, rvFoot, dock, ctrl, soundBtn, fullBtn, peopleBtn, closeBtn,
             drawer, dClose, dEventRow, dPick, dPickList, dList, dAll, dNone, dShuffle, dRefresh, dCount, dAdd, dAddInput, dSkip, dSkipCount,
             dPrize, dPrizeNote, tEnt, tLog, tEntCount, tLogCount, pEnt, pLog, lHint, lList, confirmBox, cText, cYes, cNo, cAlso, glow };
@@ -570,6 +572,8 @@
         const small = scale < SMALL_SCALE && vh - H * scale >= 160;
         root.classList.toggle("pw-small", small);
         if (small && ui.spinBtn.parentNode !== ui.dock) ui.dock.append(ui.spinBtn, ui.rvFoot);
+        if (small && ui.evt.parentNode !== ui.sign) ui.sign.appendChild(ui.evt);
+        if (!small && ui.evt.parentNode === ui.sign) ui.frame.insertBefore(ui.evt, ui.frame.querySelector(".pw-glow"));
         if (!small && ui.spinBtn.parentNode === ui.dock) {
             ui.frame.insertBefore(ui.spinBtn, ui.conf);
             ui.reveal.appendChild(ui.rvFoot);
@@ -675,9 +679,11 @@
                 if (yes && at === openNo) refreshEntrants();
                 return;
             }
+            // A refusal (all the winners picked, the log full) is the same however often it's asked.
+            const refused = err && err.status >= 400 && err.status < 500 && err.status !== 401;
             const again = await confirmInStage(err && err.status === 401
                 ? "Your Warren session has ended, so the wheel can't draw. Close it, sign in again and reopen the wheel."
-                : `The draw couldn't be made: ${(err && err.message) || "something went wrong"}`, "Try again", "OK");
+                : `The draw couldn't be made: ${(err && err.message) || "something went wrong"}`, refused ? "" : "Try again", "OK");
             // Already asked about: not a second time.
             if (again && at === openNo) startSpin(aside, true);
             return;
@@ -694,6 +700,7 @@
                 .then(ok => { if (!ok && at === openNo) close(); });
             return;
         }
+        drawnHere.add(d.id);
         draw = Object.assign(d, { name: row.name, entryIds: Array.isArray(row.entryIds) ? row.entryIds.slice() : [], logged: true, drawnAt: row.drawnAt || d.drawnAt });
         voidEarlier(aside);
         mergeRow(row);
@@ -963,6 +970,8 @@
             // In the log: whether anybody was left out. For the server's check: whether they are to be.
             leftOutWinners: skipWinners && all.some(x => x.won && x.on),
             leaveOutWinners: skipWinners,
+            // Draws ticked past "not in the room": the server refuses any others marked away since.
+            putBack: Array.from(putBack),
             prize: ui.evPrize.textContent,
             drawnAt: new Date().toISOString(),
             logged: false, want: "drawn", reason: "", error: ""
@@ -1094,29 +1103,37 @@
     let deciding = -1;          // the opening (openNo) this is being asked in
     async function askUnsaved() {
         const at = openNo;
+        const aside = await decide(unsaved, one => ` Spinning again without saving sets ${one ? "that draw" : "those draws"} aside for good.`, "Save and spin", "Spin without saving");
+        if (aside && at === openNo) startSpin(aside, true);
+    }
+    /* The question itself, for a spin or for leaving (mayLeave). `which` lists
+       the draws it is about. Answers the ids to leave unsaved, none once all
+       are saved, or null for Cancel. */
+    async function decide(which, loses, go, skip) {
+        const at = openNo;
         deciding = at;
         let asked = null, why = "";
         try {
             // Save as winner pressed in the log a moment ago: once it's in.
-            const busy = unsaved().map(r => saving.get(r.id)).filter(Boolean);
+            const busy = which().map(r => saving.get(r.id)).filter(Boolean);
             if (busy.length) {
                 ui.cText.textContent = "Saving…";
                 ui.cAlso.hidden = true;
                 holdConfirm(true);
                 await Promise.all(busy.map(p => Promise.resolve(p).catch(() => {})));
-                if (at !== openNo) return;
+                if (at !== openNo) return null;
                 holdConfirm(false);
             }
             for (;;) {
-                const rows = unsaved();
+                const rows = which();
                 if (!rows.length) { asked = []; break; }
                 const names = rows.length === 1 ? rows[0].name : rows.length === 2 ? `${rows[1].name} and ${rows[0].name}` : `${rows.length} winners`;
                 const one = rows.length === 1;
                 const canSave = typeof opts.markWinner === "function" && rows.every(r => Array.isArray(r.entryIds) && r.entryIds.length);
                 const answer = await confirmInStage(
-                    `${why ? why + " " : ""}${names} ${one ? "isn't saved as a winner" : "aren't saved as winners"}. Spinning again without saving sets ${one ? "that draw" : "those draws"} aside for good.`,
-                    canSave ? "Save and spin" : "Spin without saving", "Cancel", canSave ? "Spin without saving" : "");
-                if (at !== openNo || !answer) return;
+                    `${why ? why + " " : ""}${names} ${one ? "isn't saved as a winner" : "aren't saved as winners"}.${loses(one)}`,
+                    canSave ? go : skip, "Cancel", canSave ? skip : "");
+                if (at !== openNo || !answer) return null;
                 if (answer === "also" || !canSave) { asked = rows.map(r => r.id); break; }
                 // Oldest first, as they were drawn. The box stays up, its buttons off, until they're in.
                 ui.cText.textContent = "Saving…";
@@ -1125,9 +1142,9 @@
                 for (const r of rows.slice().reverse()) {
                     try { await saveDraw(drawOf(r)); }
                     catch (err) { why = err && err.status === 401 ? failText(err) : `${r.name} wasn't saved: ${(err && err.message) || "something went wrong"}.`.replace(/\.\.$/, "."); break; }
-                    if (at !== openNo) return;
+                    if (at !== openNo) return null;
                 }
-                if (at !== openNo) return;
+                if (at !== openNo) return null;
                 if (why) continue;
                 // Off the wheel now, so spun without them.
                 asked = [];
@@ -1137,11 +1154,11 @@
             if (deciding === at) deciding = -1;
             if (at === openNo) {
                 holdConfirm(false);
-                refreshWheel();
+                if (mode === "idle") refreshWheel();
                 root.focus();
             }
         }
-        if (asked && at === openNo) startSpin(asked, true);
+        return asked;
     }
 
     /* Saved as the winner: logged first if it wasn't, then every approved
@@ -1201,6 +1218,8 @@
     async function articleFromLog(row) {
         if (mode !== "idle" || articleWork || !opts.article) return;
         const at = openNo, art = opts.article, title = opts.title;
+        // The wheel closes onto the article.
+        if (!await mayLeave("Save and go on", "Go on without saving") || at !== openNo) return;
         articleErr.delete(row.id);
         articleWork = { id: row.id, word: "Looking…" };
         paintLog();
@@ -1269,7 +1288,8 @@
             if (d.want === "saved") return ["Not saved", "is-open"];
             return ["Not in the log yet", "is-open"];
         }
-        if (d.status === "saved") return ["Winner", "is-won"];
+        // Rejected in Event Entries since (26 Dec 2026, the owner's): not a winner now.
+        if (d.status === "saved") return d.disqualified ? ["Disqualified", "is-void"] : ["Winner", "is-won"];
         if (d.status === "void") return [`Void: ${REASON[d.reason] || "set aside"}`, "is-void"];
         return ["Not saved", ""];
     }
@@ -1281,7 +1301,7 @@
         const list = ui.lList;
         list.textContent = "";
         const writer = typeof opts.spinDraw === "function";
-        const saved = rows.filter(d => !d.kept && d.status === "saved").length;
+        const saved = rows.filter(d => !d.kept && d.status === "saved" && !d.disqualified).length;
         const owed = rows.filter(d => d.kept && d.want === "saved").length;
         ui.lHint.textContent = !writer ? "This account is view-only, so its draws aren't logged or saved."
             : owed ? `${owed === 1 ? "A draw" : owed + " draws"} marked as the winner in this tab ${owed === 1 ? "wasn't" : "weren't"} saved. Save as winner saves ${owed === 1 ? "it" : "them"} now.`
@@ -1334,7 +1354,7 @@
                 acts.appendChild(b);
             }
             // A saved winner's draw, into an article (2 Nov 2026, the owner's).
-            if (!d.kept && d.status === "saved" && opts.article) {
+            if (!d.kept && d.status === "saved" && !d.disqualified && opts.article) {
                 const mine = articleWork && articleWork.id === d.id;
                 const b = btn("pw-mini", mine ? articleWork.word : "Put in an article");
                 b.dataset.act = "article";
@@ -1613,10 +1633,12 @@
         ui.dPick.removeAttribute("aria-activedescendant");
         if (restore && opts) ui.dPick.value = pickTitle();
     }
-    function choosePick(i) {
+    async function choosePick(i) {
         const e = pickList[i];
         closePick(true);
         if (e && e.id !== opts.eventId) {
+            const at = openNo;
+            if (!await mayLeave("Save and switch", "Switch without saving") || at !== openNo) return;
             ui.dPick.value = e.title || e.id;
             switchEvent(e.id);
         }
@@ -1824,11 +1846,12 @@
     }
 
     let confirmResolve = null;
-    // `also`: a third button, answered "also" (askUnsaved). The other two are true and false.
+    // `also`: a third button, answered "also" (decide). The other two are true and false; no `yes`, only `no`.
     function confirmInStage(text, yes, no, also) {
         holdConfirm(false);
         ui.cText.textContent = text;
         ui.cYes.textContent = yes;
+        ui.cYes.hidden = !yes;
         ui.cNo.textContent = no;
         ui.cAlso.textContent = also || "";
         ui.cAlso.hidden = !also;
@@ -1852,11 +1875,41 @@
             const ok = await confirmInStage("The draw is being made. Close the wheel anyway?", "Close it", "Keep waiting");
             if (!ok) return;
         } else if (mode === "spinning" || mode === "landing") {
-            const ok = await confirmInStage("Close the wheel in the middle of a spin?", "Close it", "Keep spinning");
+            const ok = await confirmInStage(`Close the wheel in the middle of a spin?${draw ? " Its winner won't be saved." : ""}`, "Close it", "Keep spinning");
             if (!ok) return;
-        }
+        } else if (!await mayLeave("Save and close", "Close without saving")) return;
         close();
     }
+
+    /* A WINNER LEFT BEHIND (26 Dec 2026, the bug scan): only SPIN asked about
+       one nobody had saved, and nothing is spun after the last, so closing the
+       wheel lost the twentieth without a word. Every way out asks now: Close,
+       Escape, another event, a draw's article, and the browser's own question
+       for a reload or Back. Only about draws made on this page, once each; not
+       a save that failed, which this tab keeps and opens the Draw log on, nor
+       a name added by hand, which has no entry to save. */
+    const drawnHere = new Set();    // the draws this page has made
+    const letGo = new Set();        // of those, the ones left unsaved on purpose
+    const leftOver = () => unsaved().filter(r => drawnHere.has(r.id) && !letGo.has(r.id) && Array.isArray(r.entryIds) && r.entryIds.length);
+    // True when the event in hand can be left.
+    async function mayLeave(go, skip) {
+        // Failed before now: one that fails from here is said, and asked again.
+        const failed = new Set(unsaved().filter(r => r.kept && r.want === "saved").map(r => r.id));
+        const owed = () => leftOver().filter(r => !failed.has(r.id));
+        if (!owed().length) return true;
+        if (deciding === openNo) return false;
+        const at = openNo;
+        const aside = await decide(owed, () => "", go, skip);
+        if (!aside || at !== openNo) return false;
+        aside.forEach(id => letGo.add(id));
+        return true;
+    }
+    window.addEventListener("beforeunload", e => {
+        if (!root || root.hidden || !opts || typeof opts.spinDraw !== "function") return;
+        if (!/^(asking|spinning|landing)$/.test(mode) && !leftOver().length) return;
+        e.preventDefault();
+        e.returnValue = "";
+    });
 
     // ------------------------------------------------------- open / close
 
@@ -1929,6 +1982,20 @@
         }
         if (opts && typeof opts.onClose === "function") opts.onClose();
     }
+
+    /* A double-click's second press is dropped (26 Dec 2026, the bug scan; as
+       in js/admin-entries.js): the log is drawn again under it, and a box
+       that shuts leaves it to whatever was behind. Before the listener below. */
+    let pressed = null;
+    document.addEventListener("click", e => {
+        if (pressed && e.timeStamp - pressed.t < 400 && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 30) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
+        const on = root && !root.hidden && e.target.closest && e.target.closest(".pw-draw-acts button, .pw-confirm button, .pw-reveal-done");
+        pressed = on ? { t: e.timeStamp, x: e.clientX, y: e.clientY } : null;
+    }, true);
 
     // The confirm's buttons answer whoever asked.
     document.addEventListener("click", e => {

@@ -271,11 +271,16 @@
         root.style.left = Math.max(0, Math.round((window.innerWidth - root.offsetWidth) / 2)) + "px";
         root.style.top = Math.max(0, Math.round((window.innerHeight - root.offsetHeight) / 2)) + "px";
     }
-    // Back into view if any of it is off the screen; where it was dragged otherwise.
+    /* Back into view if any of it is off the screen; where it was dragged
+       otherwise. Never dragged, it stays in the middle at any size (26 Dec
+       2026, as Pura Panic's window does): a small browser left it in the
+       corner for good. */
+    let dragged = false;
     function clamp() {
         if (!isOpen() || phone) return;
+        if (!dragged) { place(); return; }
         const r = root.getBoundingClientRect();
-        if (r.left < 0 || r.top < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight) place();
+        if (r.left < 0 || r.top < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight) { place(); dragged = false; }
     }
 
     // Dragged by its frame, as Pura Panic's and the Profiles window are.
@@ -297,6 +302,7 @@
         });
         window.addEventListener("pointermove", e => {
             if (pointer === null || e.pointerId !== pointer) return;
+            dragged = true;
             root.style.left = Math.min(Math.max(0, window.innerWidth - root.offsetWidth), Math.max(0, e.clientX - dx)) + "px";
             root.style.top = Math.min(Math.max(0, window.innerHeight - root.offsetHeight), Math.max(0, e.clientY - dy)) + "px";
         });
@@ -605,7 +611,7 @@
         big = !big;
         try { localStorage.setItem(BIG_KEY, big ? "1" : "0"); } catch (e) { /* private mode */ }
         syncBig();
-        if (isOpen()) { fit(); place(); }
+        if (isOpen()) { fit(); place(); dragged = false; }
         // The game's own buttons say so too.
         try { if (iframe && iframe.contentWindow && iframe.contentWindow.FFOptionsSync) iframe.contentWindow.FFOptionsSync(); } catch (e) { /* not loaded */ }
         if (iframe) iframe.focus();

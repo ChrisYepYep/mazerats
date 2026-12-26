@@ -606,7 +606,7 @@
         const link = document.createElement("link");
         link.rel = "stylesheet"; link.href = "/css/xmas-popup.css?v=9";
         // Its window is laid out by its sheet: without it, no pop-up. The two scripts run in this order.
-        link.onload = () => ["/js/festive.js?v=7", "/js/xmas-popup.js?v=21"].forEach((src) => { const s = document.createElement("script"); s.async = false; s.src = src; document.head.appendChild(s); });
+        link.onload = () => ["/js/festive.js?v=7", "/js/xmas-popup.js?v=22"].forEach((src) => { const s = document.createElement("script"); s.async = false; s.src = src; document.head.appendChild(s); });
         document.head.appendChild(link);
     }
     document.addEventListener("mazerats:skin-changed", christmasPopup);
@@ -668,7 +668,7 @@
             if (!Account.current || typeof Account.fetchState !== "function") return;
             // Someone else on the page may have asked already.
             if (Account.stored) takeAccount(Account.stored);
-            else Account.fetchState().then(takeAccount, () => { /* a blip: the device's own pick stands */ });
+            else Account.fetchState({ stats: false }).then(takeAccount, () => { /* a blip: the device's own pick stands */ });
         };
         Account.onChange(pull);
         if (typeof Account.onStored === "function") Account.onStored(takeAccount);

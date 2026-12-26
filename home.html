@@ -720,7 +720,7 @@
 
          Wrapped in try/catch: localStorage throws outright in some privacy modes,
          and a colour scheme is not worth a blank page. -->
-    <link rel="stylesheet" href="css/style.css?v=34">
+    <link rel="stylesheet" href="css/style.css?v=35">
     <link rel="stylesheet" href="css/hallway.css?v=2">
     <link rel="stylesheet" href="css/streak.css?v=2">
     <link rel="stylesheet" href="css/maintenance-warn.css?v=3">
@@ -1234,6 +1234,8 @@
         <img class="lightbox-img" id="lightbox-img" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
         <button class="gallery-nav lightbox-next" id="lightbox-next" aria-label="Next room">&#10095;</button>
         <span class="gallery-counter lightbox-counter" id="lightbox-counter"></span>
+        <!-- The room moved to, read out (moveRoom in js/home.js). Its own line: the window's is outside this dialog. -->
+        <p class="visually-hidden" id="lightbox-status" role="status" aria-live="polite"></p>
     </div>
 
     <!-- Floating "Related Images" photo frame, opened from the photo-wall
@@ -1375,7 +1377,8 @@
                              the status line under Send, below the fold. -->
                         <p class="console-entry-closed" id="console-entry-closed" role="status" hidden></p>
                         <label class="console-field-label console-info-label" for="console-entry-username">YOUR HABBO NAME</label>
-                        <input type="text" class="console-input console-input-line" id="console-entry-username" maxlength="60" autocomplete="nickname" required>
+                        <input type="text" class="console-input console-input-line" id="console-entry-username" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="console-entry-name-status" required>
+                        <p class="console-form-status" id="console-entry-name-status" role="status" aria-live="polite" style="display:none;"></p>
                         <!-- One picture or an album, as the Warren has the event
                              (11 Dec 2026): neither until the server has said.
                              Both pick in a drop box (16 Dec 2026): the file input
@@ -1432,7 +1435,7 @@
                         <label class="visually-hidden" for="console-contact-message">Your message</label>
                         <textarea class="console-input console-input-message" id="console-contact-message" maxlength="2000" placeholder="Just leaving some feedback…"></textarea>
                         <label class="console-field-label" for="console-contact-username">Your Habbo name:</label>
-                        <input type="text" class="console-input console-input-username" id="console-contact-username" placeholder="YourName" maxlength="60">
+                        <input type="text" class="console-input console-input-username" id="console-contact-username" placeholder="YourName" maxlength="60" autocapitalize="off" autocorrect="off" spellcheck="false">
                         <!-- Two states, one of which js/console.js hides.
                              Signed in, there is nothing to type: the name is
                              already known and, unlike a typed one, it is
@@ -1968,7 +1971,7 @@
                 <div class="modal-actions-panel" id="modal-actions-panel"></div>
                 <button type="button" class="side-spine modal-actions-spine" id="modal-actions-spine"
                         aria-expanded="false" aria-controls="modal-actions-panel"
-                        aria-label="Actions for this room">
+                        aria-label="Actions">
                     <span class="side-spine-label" aria-hidden="true">Actions</span>
                     <span class="side-spine-arrow" aria-hidden="true">&#9654;&#xFE0E;</span>
                 </button>
@@ -2130,9 +2133,9 @@
     <script src="js/events-data.js?v=3"></script>
     <script src="js/api.js?v=12"></script>
     <script src="js/event-status.js?v=2"></script>
-    <script src="js/privacy-content.js?v=18"></script>
+    <script src="js/privacy-content.js?v=19"></script>
     <script src="js/palette-wear.js?v=2"></script>
-    <script src="js/skin-wear.js?v=18"></script>
+    <script src="js/skin-wear.js?v=19"></script>
     <script src="js/site.js?v=6"></script>
     <!-- Dropdowns open the site's own list, not the browser's. After site.js,
          whose EscapeLayers it registers with. -->
@@ -2144,36 +2147,36 @@
          run time enough: the object simply did not exist yet and every one
          of those checks silently did nothing. A shared service belongs with
          site.js, not among the things that consume it. -->
-    <script src="js/account.js?v=7"></script>
+    <script src="js/account.js?v=8"></script>
     <!-- What a record can be missing — shared with /warren and the
          Dead Ends functions, so it loads before home.js asks it. -->
     <script src="js/dead-ends.js?v=4"></script>
     <!-- The site's one formatting language, before home.js: it draws maze
          and event descriptions with it from the first render (30 Sept 2026),
          and guides.js below renders the Guides window with it too. -->
-    <script src="js/guide-text.js?v=12"></script>
+    <script src="js/guide-text.js?v=13"></script>
     <!-- Pets on profiles (11 Dec 2026), before home.js, which draws the Profiles window with it. -->
-    <script src="js/profile-pets.js?v=1"></script>
-    <script src="js/home.js?v=47"></script>
+    <script src="js/profile-pets.js?v=2"></script>
+    <script src="js/home.js?v=48"></script>
     <script src="js/style-tab.js?v=2"></script>
     <script src="js/custom-scrollbar.js?v=5"></script>
     <script src="js/letter-jump.js?v=3"></script>
-    <script src="js/console-album.js?v=8"></script>
-    <script src="js/console.js?v=22"></script>
+    <script src="js/console-album.js?v=9"></script>
+    <script src="js/console.js?v=23"></script>
     <!-- The console's Add Maze Info form and Missing Pieces list. After
          console.js, whose page switching it uses (window.MazeConsole). -->
     <script src="js/console-info.js?v=4"></script>
-    <script src="js/console-profile.js?v=4"></script>
+    <script src="js/console-profile.js?v=5"></script>
     <script src="js/mazer-card.js?v=3"></script>
     <!-- The Guides window. guide-text.js is loaded above, before home.js. -->
-    <script src="js/guides.js?v=16"></script>
+    <script src="js/guides.js?v=17"></script>
     <!-- The Articles window (2 Nov 2026): article-text.js reads an article's
          text (the guides' format and its own blocks), articles.js is the window. -->
     <script src="js/article-text.js?v=15"></script>
-    <script src="js/articles.js?v=17"></script>
+    <script src="js/articles.js?v=18"></script>
     <script src="js/hallway.js?v=3"></script>
     <!-- The Alt Codes window. Needs nothing but site.js's EscapeLayers. -->
-    <script src="js/glyphs.js?v=4"></script>
+    <script src="js/glyphs.js?v=5"></script>
     <!-- The two daily games, and the day rules they share (after site.js,
          which is where imgCdn and compareNames live). daily.js is the
          shared day/seed/leaderboard layer both games sit on, and the side
@@ -2196,11 +2199,11 @@
     <!-- After daily.js: the window draws its rows with Daily.ranks and the
          same row markup the games' own boards use. -->
     <script src="js/leaderboards.js?v=5"></script>
-    <script src="js/track.js?v=3"></script>
+    <script src="js/track.js?v=4"></script>
     <!-- The two-minute warning before Maintenance moves an open page to the landing page (30 Oct 2026). -->
     <script src="js/maintenance-warn.js?v=8"></script>
     <!-- The offline archive (2 Nov 2026): registers /sw.js and says when the page is offline. Last, after every opener it guards. -->
     <script src="js/offline.js?v=5"></script>
-    <script src="/js/presence-live.js?v=3" defer></script>
+    <script src="/js/presence-live.js?v=4" defer></script>
 </body>
 </html>

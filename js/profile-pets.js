@@ -140,7 +140,9 @@
 
     /* ---- saving ---- */
 
-    // The whole list, saved. Throws with words for the player.
+    /* The whole list, saved. Throws with words for the player. The list it was
+       made from goes with it: the server refuses one made from a list since
+       changed elsewhere (409, `moved`) and sends the latest, kept here. */
     async function save(pets) {
         const d = home.own();
         const abort = typeof AbortController === "function" ? new AbortController() : null;
@@ -150,13 +152,17 @@
                 method: "PUT",
                 credentials: "same-origin",
                 headers: { "Content-Type": "application/json", Accept: "application/json" },
-                body: JSON.stringify({ profile: { pets } }),
+                body: JSON.stringify({ profile: { pets, petsWere: (d && d.pets) || [] } }),
                 signal: abort ? abort.signal : undefined
             });
             const body = await res.json().catch(() => ({}));
             if (res.status === 401) {
                 if (window.Account && typeof Account.sessionEnded === "function") Account.sessionEnded();
                 throw new Error("You've been signed out. Sign in again to save your pets.");
+            }
+            if (res.status === 409 && body && Array.isArray(body.pets)) {
+                if (d) d.pets = body.pets;
+                throw Object.assign(new Error(body.error), { moved: true });
             }
             if (!res.ok) throw new Error((res.status < 500 && body && body.error) || "That couldn't be saved just now. Try again in a moment.");
             const saved = body && body.profile && body.profile.pets;
@@ -181,6 +187,7 @@
             picked = null;
         } catch (e) {
             note = e.message;
+            if (e.moved) { picked = null; note += " This is the latest list."; }
         }
         busy = false;
         asking = false;
@@ -326,7 +333,12 @@
         if (!A || !d || !form || busy || go.disabled) return;
         const name = $("#pp-name").value.replace(/\s+/g, " ").trim();
         if (!name) { say("Give your pet a name."); $("#pp-name").focus(); return; }
-        const id = form.pet, mine = form.each[id], at = form.index === null ? d.pets.length : Math.min(form.index, d.pets.length);
+        /* The pet being changed is found again by what it was: the list can
+           have moved since this opened (26 Dec 2026, the bug scan). */
+        const id = form.pet, mine = form.each[id], was = JSON.stringify(form.was);
+        const at = form.index === null ? d.pets.length
+            : JSON.stringify(d.pets[form.index]) === was ? form.index : d.pets.findIndex(p => JSON.stringify(p) === was);
+        if (at < 0) { say("That pet has been changed or removed somewhere else. Go back to see the latest list."); return; }
         const pets = d.pets.slice();
         pets[at] = { pet: id, breed: mine.breed, colour: A.PETS[id].colours[mine.colour].hex, name };
         const mineForm = form, had = document.activeElement;
@@ -344,7 +356,7 @@
             busy = false;
             go.disabled = false;
             if (form !== mineForm) return;
-            say(e.message);
+            say(e.moved ? `${e.message} Press ${go.textContent} again to save it.` : e.message);
             if (had && had.isConnected && page.contains(had)) had.focus({ preventScroll: true });
         }
     }

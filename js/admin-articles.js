@@ -444,6 +444,8 @@
     function renderForm() {
         const a = editing;
         const wn = a.wn;
+        // The text box as tall as it was dragged, over a redraw (26 Dec 2026, the bug scan). Gone with the form when it closes.
+        const was = bodyBox(), tall = was ? was.style.height : "";
         formEl.innerHTML = `
             <h3 class="admin-form-title">${stored ? `Edit "${esc(stored.title)}"` : "New Article"}</h3>
             <label class="admin-field art-wide"><span>Title</span>
@@ -505,6 +507,7 @@
                 <button type="button" class="admin-action-pill admin-cancel-btn">${stored ? "Close" : "Cancel"}</button>
                 <span class="admin-hint art-saved" role="status"></span>
             </div>`;
+        if (tall) bodyBox().style.height = tall;
         if (window.AdminSpotlight) window.AdminSpotlight.wire(formEl);
         address = window.AddressField ? window.AddressField.wire(formEl, {
             titleInput: formEl.querySelector('[data-a="title"]'),
@@ -1074,7 +1077,8 @@
                 body._baseRev = Number(stored.rev) || 0;
                 saved = await call(URL_, "PUT", body);
             } else {
-                saved = await call(URL_, "POST", body);
+                // Made once, however often it is sent (AdminOnce, js/admin.js).
+                saved = await window.AdminOnce.make(editing, _once => call(URL_, "POST", { ...body, _once }));
             }
             tellControls();
             if (mine !== session || !editing) return;   // logged out meanwhile: not the next account's to open
@@ -1123,6 +1127,8 @@
                 return;
             }
             showError(err.message || "Couldn't save the article.");
+            // It may be in the list all the same.
+            if (err.reread) { saving = false; await load(true); }
         } finally {
             saving = false;
         }

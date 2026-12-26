@@ -108,6 +108,7 @@
     let snapshot = "";
     let saving = false;
     let headerDirty = false; // the header picture needs drawing and uploading again
+    let headerUp = "";       // the header (headerState) whose pictures this edit has uploaded
     let view = "article";
     let actualSize = false;   // the preview at 100%, scrolling sideways, rather than fitted
     let session = 0;
@@ -241,6 +242,7 @@
         editing.header = editing.header || {};
         editing.header.settings = { ...HEADER_DEFAULTS, ...(editing.header.settings || {}) };
         headerDirty = false;
+        headerUp = "";
         snapshot = formState(editing);
         imgs.source = imgs.stamp = null;
         live = { header: "", thumb: "" };
@@ -874,7 +876,8 @@
                as saved, then dropped without a question on leaving. */
             const sent = formState(editing), sentHeader = headerState(editing);
             const d = JSON.parse(JSON.stringify(editing));
-            if (headerDirty) {
+            // Not drawn and sent again for a second try: the first's are up already (26 Dec 2026, the bug scan).
+            if (headerDirty && sentHeader !== headerUp) {
                 if (editing.header.source) {
                     setStatus("Saving the header picture…");
                     drawHeader();
@@ -889,9 +892,11 @@
                     uploaded.add(hr.url); uploaded.add(tr.url);
                     editing.header.image = d.header.image = hr.url;
                     editing.header.thumb = d.header.thumb = tr.url;
+                    headerUp = sentHeader;
                 } else {
                     editing.header.image = d.header.image = "";
                     editing.header.thumb = d.header.thumb = "";
+                    headerUp = "";
                 }
             }
             const body = {
@@ -902,7 +907,8 @@
                 header: { image: d.header.image, thumb: d.header.thumb, source: d.header.source, stamp: d.header.stamp, settings: d.header.settings },
                 _baseRev: editing.id ? (stored ? stored.rev : undefined) : undefined
             };
-            const saved = await call(URL_, editing.id ? "PUT" : "POST", body);
+            // A new one is made once, however often it is sent (AdminOnce, js/admin.js).
+            const saved = await (editing.id ? call(URL_, "PUT", body) : window.AdminOnce.make(editing, _once => call(URL_, "POST", { ...body, _once })));
             if (mine !== session) return;
             // What this save no longer points at: the old header files, replaced pictures.
             // One added since this save set off is still wanted, and still unsaved.
@@ -926,7 +932,14 @@
             setStatus("Saved " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
         } catch (err) {
             if (sessionGone(err)) { setStatus("Sign in again, then press Save.", true); return; }
-            setStatus(err.message || "That didn't save.", true);
+            /* Somebody else's save, or their delete (26 Dec 2026, the bug scan):
+               the drafts are read again, so that leaving and opening it once
+               more brings theirs. The list kept its old copy, and every save
+               after was refused until the page was reloaded. */
+            if (err.status === 409) setStatus("Someone else saved this draft since you opened it, so yours was not saved. What you typed is still here: copy what you need, then go back and open it again to see their version.", true);
+            else if (err.status === 404) setStatus("This draft was deleted after you opened it, so it can't be saved. What you typed is still here: copy what you need, then go back.", true);
+            else setStatus(err.message || "That didn't save.", true);
+            if (err.reread || err.status === 409 || err.status === 404) load();
         } finally {
             saving = false;
         }
@@ -945,9 +958,16 @@
     async function deleteCurrent() {
         if (!editing.id || !canWrite()) return;
         if (!(await ask(`Delete the draft "${esc(editing.title)}"? Its preview link stops working. This can't be undone.`, { danger: true }))) return;
+        // Held here (26 Dec 2026, the bug scan): Back pressed while it was out left no draft open, and its row stayed.
+        const id = editing.id, mine = session, had = picturesOf(stored);
         try {
-            await call(`${URL_}?id=${encodeURIComponent(editing.id)}`, "DELETE");
-            drafts = drafts.filter(x => x.id !== editing.id);
+            await call(`${URL_}?id=${encodeURIComponent(id)}`, "DELETE");
+            drafts = drafts.filter(x => x.id !== id);
+            if (mine !== session) {
+                cleanUp(had, new Set());
+                if (!editing && token()) renderList();
+                return;
+            }
             cleanUp(new Set([...picturesOf(stored), ...uploaded]), new Set());
             uploaded.clear();
             session++;

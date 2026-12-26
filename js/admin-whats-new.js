@@ -740,7 +740,8 @@
         const sent = JSON.stringify(p);
         try {
             const before = p.id ? posts.find(x => x.id === p.id) : null;
-            const saved = await call(URL_, p.id ? "PUT" : "POST", body);
+            // A new one is made once, however often it is sent (AdminOnce, js/admin.js).
+            const saved = await (p.id ? call(URL_, "PUT", body) : window.AdminOnce.make(p, _once => call(URL_, "POST", { ...body, _once })));
             posts = posts.filter(x => x.id !== saved.id).concat(saved);
             // The picture this post had before, if the save replaced it.
             const old = before && keyOf(before.image);
@@ -772,6 +773,8 @@
                 formError("This post was deleted after you opened it, so it can't be saved. What you typed is still here: copy what you need, then Cancel.");
             } else if (!sessionGone(err)) {
                 formError(err.message || "That couldn't be saved.");
+                // It may be in the log all the same.
+                if (err.reread) load(true, true);
             }
         } finally {
             busy = false;

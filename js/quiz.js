@@ -232,6 +232,9 @@
     function save() {
         if (!state) { return; }
         setAside();
+        orderAnswers();     // before it is written: see catchUp
+        // Only ever goes up, so of two copies of one quiz the higher is the later.
+        state.savedAt = Math.max(Date.now(), (state.savedAt || 0) + 1);
         var text = JSON.stringify(state);
         try {
             localStorage.setItem(STORE_KEY, text);
@@ -255,9 +258,56 @@
             var kept = null;
             try { kept = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (err) { return; }
             if (!kept || kept.startedAt !== state.startedAt) { return; }
+            if ((kept.savedAt || 0) > (state.savedAt || 0)) { return; }
         }
         save();
     }
+
+    /* ONE QUIZ IN TWO TABS (26 Dec 2026, the bug scan). The tab left behind
+       kept the copy it had, and one tap in it wrote that over everything
+       done since in the other. Now it takes the later copy as the other tab
+       saves, as it is looked at again, and before a tap in it counts. The tab
+       in use always holds the latest, so it never changes under the host.
+       Answers whether there was anything to take. */
+    function catchUp() {
+        if (!state) { return false; }
+        var later = [load(), load(ASIDE_KEY)].filter(function (kept) {
+            return kept && kept.startedAt === state.startedAt && (kept.savedAt || 0) > (state.savedAt || 0);
+        })[0];
+        // A question this tab's bank has not got (a deploy in between) can't be shown.
+        if (!later || !INDEX[later.order[later.idx]]) { return false; }
+
+        var before = state;
+        state = later;
+        savedText = JSON.stringify(state);
+        var moved = before.phase !== state.phase;
+        if (moved) { closeSheets(); showScreen(state.phase === 'done' ? 'done' : 'play'); }
+        if (state.phase === 'done') {
+            renderFinal();
+            releaseWakeLock();
+            return true;
+        }
+        var top = el.stage.scrollTop;
+        renderQuestion();
+        if (before.idx === state.idx) { el.stage.scrollTop = top; }
+        if (!el.sheet.hidden) { renderBoard(); }
+        el.optWake.checked = state.keepAwake !== false;
+        if (state.keepAwake !== false) { requestWakeLock(); } else { releaseWakeLock(); }
+        return true;
+    }
+
+    window.addEventListener('storage', function (e) {
+        if (e.key === STORE_KEY || e.key === ASIDE_KEY) { catchUp(); }
+    });
+    window.addEventListener('pageshow', catchUp);
+    /* A tap on a screen that was out of date was aimed at something no longer
+       there: the host is shown the quiz as it is now, and taps again. */
+    document.addEventListener('click', function (e) {
+        if (catchUp() && (el.play.contains(e.target) || el.done.contains(e.target) || !e.target.isConnected)) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
 
     function load(key) {
         var raw;
@@ -792,10 +842,16 @@
         return begun(kept);
     }
 
+    // What the saved quiz is, for the questions asked before it is written over.
+    function savedIs(playing) {
+        var kept = load();
+        return kept && kept.phase === 'done' ? 'The last quiz\'s scores' : playing;
+    }
+
     el.start.addEventListener('click', function () {
         /* Starting a new one writes over it, scores and all, so ask first
            (18 Nov 2026 scan: it used to go without a word). */
-        if (otherQuizBegun() && !window.confirm('Start a new quiz? The quiz in progress and its scores will be lost.')) { return; }
+        if (otherQuizBegun() && !window.confirm('Start a new quiz? ' + savedIs('The quiz in progress and its scores') + ' will be lost.')) { return; }
         startQuiz(draft.players.slice(), draft.cats.slice(), draft.length, draft.xmas);
     });
 
@@ -933,6 +989,14 @@
         if (state.keepAwake !== false) { requestWakeLock(); }
     }
 
+    // Puts the four answers of the question in front in their order; true if they had none.
+    function orderAnswers() {
+        var i = state.idx;
+        if (state.shuf[i] && state.shuf[i].length === 4) { return false; }
+        state.shuf[i] = shuffle([0, 1, 2, 3]);
+        return true;
+    }
+
     function renderQuestion(dir) {
         var total = state.order.length;
         var i = state.idx;
@@ -969,10 +1033,7 @@
            the question is shown, and saved: going Back, or reopening the tab
            mid-question, must not move B to where D was after the host has
            read them out. */
-        if (!state.shuf[i] || state.shuf[i].length !== 4) {
-            state.shuf[i] = shuffle([0, 1, 2, 3]);
-            save();
-        }
+        if (orderAnswers()) { save(); }
 
         /* Marked as asked when it is PUT IN FRONT OF THE HOST, not when the
            round was drawn. A host who sets up a 40-question round, asks three
@@ -1276,6 +1337,8 @@
         if (id === 'host') { return p.name + ' asks the host. ' + (on ? 'Say which one you would pick.' : 'Say what you would answer.'); }
         var named = (state.rule[i] || {})[p.id];
         if (named === null || named === undefined) {
+            // The answer came out first: nothing left to tap but the lifeline itself.
+            if (solved(i)) { return p.name + ' did not name an answer to rule out. Press Rule out again to give it back.'; }
             return p.name + ' plays Rule Out. Tap the answer ' + p.name + ' thinks is wrong.';
         }
         if (named === 0) {
@@ -1537,7 +1600,7 @@
            `asked`, so a second round is new questions rather than a reshuffle
            of the first. When a category runs dry it simply gives fewer, and
            the setup card's reset is how the bank is opened up again. */
-        if (otherQuizBegun() && !window.confirm('Start another round? The quiz in progress in another tab and its scores will be lost.')) { return; }
+        if (otherQuizBegun() && !window.confirm('Start another round? ' + savedIs('The quiz in progress in another tab and its scores') + ' will be lost.')) { return; }
         startQuiz(state.players.slice(), state.cats.slice(), state.length, state.xmas);
     });
 
@@ -1807,7 +1870,10 @@
         if (document.hidden) {
             /* The last chance to write before the tab can be evicted. */
             saveUnsaved();
-        } else if (state && state.phase === 'play' && state.keepAwake !== false && !el.play.hidden) {
+            return;
+        }
+        catchUp();
+        if (state && state.phase === 'play' && state.keepAwake !== false && !el.play.hidden) {
             requestWakeLock();
         }
     });
@@ -1843,6 +1909,7 @@
         }
         if (!saved) { return; }
         offered = saved.startedAt;
+        el.resume.querySelector('h2').textContent = saved.phase === 'done' ? 'Last quiz' : 'Quiz in progress';
         el.resumeDetail.textContent = describe(saved);
         el.resume.hidden = false;
     }

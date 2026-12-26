@@ -560,8 +560,35 @@
        rather than rewriting it into a second /home that the next Back
        press seems to do nothing on. A pasted link's entry is the visitor's
        way into the site and is never ours. */
+    /* THE WAY BACK TO A GUIDE (26 Dec 2026): left for an article it links
+       to, its place goes with its own history entry, as an article's does
+       (notePlace in js/articles.js). Needed only when that article leads to
+       another guide, which takes this window over. */
+    const places = new Map();
+    function notePlace(link) {
+        if (!view.id || pendingBack || pendingPush !== null || !onGuidesPath()) return;
+        const key = `${TOKEN}-${places.size}`;
+        places.set(key, { id: view.id, scroll: body.scrollTop, link: [...body.querySelectorAll("a")].indexOf(link), opener: triggerEl, openerKey: triggerKey });
+        try { history.replaceState(Object.assign({}, history.state, { guidePlace: key }), "", location.href); } catch (e) { /* sandboxed */ }
+    }
+    function restorePlace() {
+        const left = places.get(history.state && history.state.guidePlace);
+        if (!left || !drawnGuide || byId(left.id) !== drawnGuide) return;
+        body.scrollTop = left.scroll;
+        triggerEl = left.opener;
+        triggerKey = left.openerKey;
+        const link = body.querySelectorAll("a")[left.link];
+        if (link) link.focus({ preventScroll: true });
+    }
+
     function open(id, opts) {
         const o = opts || {};
+        if (!o.fromAddress) {
+            // An article still open under the maze this was pressed in would cover this window: Back opens it again.
+            if (window.Articles && window.Articles.isOpen()) window.Articles.close({ fromHistory: true, keepFocus: true });
+            // Open, but under an article whose address this is: a step of its own, so closing comes back to the article.
+            if (isOpen() && pendingPush === null && !onGuidesPath()) close({ fromHistory: true, keepFocus: true });
+        }
         if (!isOpen()) {
             if (window.Track && typeof Track.event === "function") Track.event("guide-open", id ? String(id) : "list");
             listPlace = null;
@@ -614,7 +641,8 @@
         const o = opts || {};
         if (!isOpen()) return;
         overlay.classList.remove("open");
-        document.body.classList.remove("modal-open");
+        // Not while another window is still open under it, as in js/articles.js.
+        if (!document.querySelector(".modal-overlay.open")) document.body.classList.remove("modal-open");
         dropZooms();
         GuideText.applyLook(overlay, "");
         restoreMeta();
@@ -705,7 +733,10 @@
         if (onGuidesPath()) {
             // Forward onto a guides address, or Back from one guide to the
             // list inside the window.
-            if (!isOpen()) open(idFromAddress(), { fromAddress: true, owned: isOurEntry() });
+            if (!isOpen()) {
+                open(idFromAddress(), { fromAddress: true, owned: isOurEntry() });
+                restorePlace();
+            }
             /* Back from an article opened over the guide (18 Dec 2026, the bug
                scan): the guide is still drawn under it, so it is left as it
                was, its place and any open Reveal picture too, as
@@ -746,6 +777,12 @@
             e.preventDefault();
             setAddress(inGuide.dataset.guideGuide);
             show(inGuide.dataset.guideGuide, { focus: true });
+            return;
+        }
+        // An article's link is opened by js/home.js, over this window.
+        const toArticle = t.closest('a[href^="/article/"]');
+        if (toArticle) {
+            if (!(e.metaKey || e.ctrlKey || e.shiftKey)) notePlace(toArticle);
             return;
         }
         /* A maze or an event named in a guide opens where every maze opens:
@@ -896,6 +933,12 @@
     window.Guides = {
         open: (id, opts) => open(id || null, opts),
         close,
+        // For js/articles.js: the article in front has closed (see its popstate).
+        takeFocus() {
+            if (!isOpen() || win.contains(document.activeElement)) return;
+            restorePlace();
+            if (!win.contains(document.activeElement)) win.focus({ preventScroll: true });
+        },
         list: () => guides.slice(),
         loaded: () => loaded,
         onLoad(fn) { if (typeof fn === "function") listeners.push(fn); },

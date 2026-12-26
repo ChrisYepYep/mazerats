@@ -183,19 +183,19 @@
                scan: the Theme Maze review's https://mazerats.net/maze/theme-maze
                opened the whole site again in a new tab). A full address on
                mazerats.net (www. too) or on the page's own origin is read as
-               the site's: /maze/<slug> and /event/<slug> become the same link
-               maze: and event: make, so the record opens in place; any other
+               the site's: /maze/<slug>, /event/<slug> and (26 Dec 2026) /guides/<slug>
+               become the same link maze:, event: and guide: make, so it opens in place; any other
                page of the site opens in this tab, by its path, so a preview
                or the dev server stays where it is. */
             const here = typeof location !== "undefined" && location && location.origin;
             const own = (u.protocol === "https:" && /^(www\.)?mazerats\.net$/i.test(u.hostname) && !u.port) ||
                 (!!here && /^https?:$/.test(u.protocol) && u.origin === here);
             if (own && /^https?:\/\//i.test(a)) {
-                const rec = /^\/(maze|event)\/([^/]+)\/?$/.exec(u.pathname);
+                const rec = /^\/(maze|event|guides)\/([^/]+)\/?$/.exec(u.pathname);
                 let key = "";
                 if (rec) { try { key = decodeURIComponent(rec[2]).toLowerCase(); } catch (e) { key = ""; } }
                 if (rec && !u.search && !u.hash && ID.test(key)) {
-                    return `<a class="guide-link" href="/${rec[1]}/${key}" data-guide-${rec[1]}="${key}">${words}</a>`;
+                    return `<a class="guide-link" href="/${rec[1]}/${key}" data-guide-${rec[1] === "guides" ? "guide" : rec[1]}="${key}">${words}</a>`;
                 }
                 // One leading slash only: "//host/x" would be read as another site.
                 return `<a class="guide-link" href="${esc("/" + u.pathname.replace(/^\/+/, "") + u.search + u.hash)}">${words}</a>`;

@@ -118,7 +118,8 @@
     function close(opts) {
         if (!isOpen()) return;
         overlay.classList.remove("open");
-        document.body.classList.remove("modal-open");
+        // Not while another window is still open under it, as in js/articles.js.
+        if (!document.querySelector(".modal-overlay.open")) document.body.classList.remove("modal-open");
         if (frame) { frame.remove(); frame = null; }
         if (window.PageMeta) window.PageMeta.restore("habbopets");
         if (!(opts && opts.fromHistory)) {

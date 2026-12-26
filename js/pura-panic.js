@@ -1232,12 +1232,30 @@
         return early;
     }
 
+    /* NOR ON THE LEAVE PROMPT (26 Dec 2026, the second scan). It opens with
+       the focus on Submit score, so the first Space on coming back to a game
+       ended it for good. There Space presses only a button the player has
+       moved to with Tab, and a key still held from the game, or held down on
+       the way back, presses nothing. Enter, a click or a tap is a press. */
+    let leaveReached = false;   // Tab pressed since the prompt came up
+    const leavePrompt = () => mode === "paused" && !panel.hidden && Boolean(panel.querySelector('[data-go="leavesubmit"]'));
+    function strayOnLeave(e) {
+        if (!pressKey(e) || !leavePrompt()) return false;
+        const space = e.key !== "Enter";
+        const stray = e.repeat ? !space || !leaveReached || stale.has(e.key) : space && !leaveReached;
+        if (stray) stale.add(e.key); else stale.delete(e.key);
+        return stray;
+    }
+
     function onKey(e) {
+        if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) leaveReached = true;
         if (!ours(e) || e.ctrlKey || e.metaKey || e.altKey) return;
         const what = KEYMAP[e.key];
         if (mode === "play" && what === "hard") { stale.add(e.key); pressKeyAt = performance.now(); }
-        if (leftOver(e)) { e.preventDefault(); e.stopPropagation(); return; }
+        if (leftOver(e) || strayOnLeave(e)) { e.preventDefault(); e.stopPropagation(); return; }
         if (e.key === "Enter" && mode !== "play") {
+            // Held down, it would press the next screen's button too, and the one after (showPanel hands the focus on).
+            if (e.repeat) { e.preventDefault(); return; }
             /* The panel's own buttons (10 Oct 2026): the first [data-go]
                anywhere was the maintenance notice's "contact form" link,
                or a game-over note's "Choose a nickname". Continue, when a
@@ -1270,7 +1288,7 @@
     function onKeyUp(e) {
         const what = KEYMAP[e.key];
         if (pressKey(e)) pressKeyAt = performance.now();
-        if (stale.delete(e.key) && mode === "over") { e.preventDefault(); e.stopPropagation(); return; }
+        if (stale.delete(e.key) && (mode === "over" || leavePrompt())) { e.preventDefault(); e.stopPropagation(); return; }
         if (what && held[what]) { e.preventDefault(); release(what); }
     }
 
@@ -1646,8 +1664,10 @@
             /* The leave prompt only for a game the board can take (18 Nov 2026,
                the bug scan): a test level, a game shut for maintenance or one
                whose start the server never answered urged "Submit score" for a
-               score that could not be saved. Those get the plain pause. */
-            html = leaving && run && run.token && !testLevel() ? `<div class="pura-leave" role="alert">
+               score that could not be saved. Those get the plain pause. So
+               does a game with no points yet (26 Dec 2026, the owner's yes):
+               the board takes none without a row cleared (submit). */
+            html = leaving && run && run.token && g && g.score && !testLevel() ? `<div class="pura-leave" role="alert">
                     <span class="pura-bang" aria-hidden="true">!</span>
                     <p>Submit your progress to the scoreboard before you leave by pressing Submit score!</p>
                 </div>
@@ -1701,11 +1721,20 @@
                 ${extra || "<p>Loading…</p>"}
                 <div class="pura-buttons"><button type="button" class="console-btn" data-go="back">Back</button></div>`;
         }
+        if (which === "paused") leaveReached = false;
+        /* Asked BEFORE the old panel goes (26 Dec 2026, the second scan): a
+           button pressed in it went with it, the focus fell to the page, and
+           the keyboard did nothing until it was tabbed back in. Not taken
+           back while another game is in front, which would bring this one
+           forward (ONE GAME IN FRONT). */
+        const had = isOpen() && root.contains(document.activeElement);
         panel.innerHTML = html;
-        const first = panel.querySelector("[data-go]");
-        if (first && isOpen() && root.contains(document.activeElement)) first.focus({ preventScroll: true });
-        // A HUD button that had the focus with no panel button to take it: the window has it instead.
-        else if (isOpen() && document.activeElement && document.activeElement.closest(".pura-hud")) frame.focus({ preventScroll: true });
+        const first = panel.querySelector("[data-go]"), kept = had && root.contains(document.activeElement);
+        if (kept || (had && !behind())) {
+            if (first) first.focus({ preventScroll: true });
+            // No panel button to take it, from one that is gone or from a HUD button: the window has it instead.
+            else if (!kept || document.activeElement.closest(".pura-hud")) frame.focus({ preventScroll: true });
+        }
         hudReach(false);
         if (which === "who") wireWho();
         // (27 Oct 2026, the night scan: not from behind another game, whose focus and keys it took, after the lookup answered)
@@ -2070,7 +2099,8 @@
             if (e.key === "Enter") { e.preventDefault(); chooseName(); }
         });
         input.addEventListener("input", () => whoSay(""));
-        if (!touchy()) input.focus({ preventScroll: true });
+        // Not from behind another game, as the code panel's Check (showPanel).
+        if (!touchy() && !behind()) input.focus({ preventScroll: true });
     }
 
     function whoSay(text) {
@@ -2142,9 +2172,12 @@
     async function checkMotto() {
         if (!claim || checking) return;
         const btn = panel.querySelector('[data-go="whocheck"]');
-        if (!btn || btn.disabled) return;
+        if (!btn || btn.getAttribute("aria-disabled") === "true") return;
         checking = true;
-        btn.disabled = true;
+        /* Off by aria-disabled, not `disabled` (26 Dec 2026, the second scan):
+           a disabled button drops the focus to the page, and it did not come
+           back. This way it stays wherever the player has it. */
+        btn.setAttribute("aria-disabled", "true");
         whoSay("Reading your motto…");
         let r = null;
         try { r = await leashed(API + "?action=verify", { claim: claim.claim }).catch(() => null); }
@@ -2182,13 +2215,20 @@
         const wait = r && Number.isFinite(d.wait) ? d.wait : 30000;
         whoSay(r && r.res.ok ? "Not in your motto yet. Origins can take a few minutes, so check again shortly."
             : d.error || "That couldn't be checked just now. Try again in a moment.");
+        // The wait is on the button's face; said once to a screen reader, not every second.
+        const aside = document.createElement("span");
+        aside.className = "visually-hidden";
+        aside.textContent = " You can check again in " + Math.ceil(wait / 1000) + " seconds.";
+        const st = panel.querySelector("#pura-who-status");
+        if (st) st.appendChild(aside);
+        btn.setAttribute("aria-label", "Check");
         // Check again only once the server will look again, counted down.
         const until = Date.now() + wait;
         clearInterval(checkTimer);
         const tick = () => {
             const left = Math.ceil((until - Date.now()) / 1000);
             if (panel.querySelector('[data-go="whocheck"]') !== btn) { clearInterval(checkTimer); return; }
-            if (left <= 0) { clearInterval(checkTimer); btn.disabled = false; btn.textContent = "Check"; return; }
+            if (left <= 0) { clearInterval(checkTimer); btn.removeAttribute("aria-disabled"); btn.removeAttribute("aria-label"); btn.textContent = "Check"; aside.textContent = " You can check again now."; return; }
             btn.textContent = "Check (" + left + ")";
         };
         tick();
@@ -2847,7 +2887,7 @@
         if (document.querySelector('link[data-pura]')) { cssIn = true; return; }
         const l = document.createElement("link");
         l.rel = "stylesheet";
-        l.href = "css/pura-panic.css?v=33";
+        l.href = "css/pura-panic.css?v=34";
         l.dataset.pura = "1";
         // In, or never coming: the window that was waiting opens now (NOT BEFORE ITS STYLESHEET).
         const arrived = () => { cssIn = true; if (openWanted) { openWanted = false; open(); } };

@@ -153,15 +153,22 @@ window.AdminWizard = (function () {
         paths: "what it holds", sequence: "what it holds", from: "its ends", to: "its ends", points: "its ends", enabled: "whether it's on",
         floor: "the floor", image: "the picture", thumb: "the thumbnail", landing: "where it lands", name: "the name", description: "the description" };
 
+    /* A save whose answer never came may be the very thing now stored (26 Dec
+       2026, the second scan): a value this page sent is nobody else's change. */
+    const unsure = new Map();           // key -> the records sent and not answered
+    const sentBefore = (kind, record, theirs) => k =>
+        (unsure.get(keyFor(kind, record)) || []).some(r => k in r && alike(r[k], theirs[k]));
+
     // Their changes into `record`, or the names of what both of them changed.
     function takeTheirs(kind, record, theirs) {
         const base = known.get(keyFor(kind, record)) || {};
+        const ours = sentBefore(kind, record, theirs);
         const mine = k => k in record && !alike(record[k], base[k]);
         const moved = Object.keys(theirs).filter(k => !NOT_FIELDS.includes(k) && !alike(theirs[k], base[k]));
         // Where a thing sits goes to whoever saved last, as Save positions does,
         // unless a trail's own ends moved, when its shape goes with them.
         const ends = kind === "path" && (moved.includes("from") || moved.includes("to"));
-        const both = moved.filter(k => mine(k) && !alike(record[k], theirs[k]) && (!CARRIED.includes(k) || (ends && k === "points")));
+        const both = moved.filter(k => mine(k) && !alike(record[k], theirs[k]) && !ours(k) && (!CARRIED.includes(k) || (ends && k === "points")));
         if (both.length) return both;
         for (const k of moved) if (!mine(k)) {
             record[k] = copyOf(theirs[k]);
@@ -179,9 +186,14 @@ window.AdminWizard = (function () {
                 const saved = await ctx.api.updateWizardItem(ctx.token(), kind,
                     base ? { ...record, _baseUpdatedAt: base.updatedAt || "" } : record);
                 if (saved && saved.updatedAt) remember(kind, saved);
+                unsure.delete(keyFor(kind, record));
                 if (tries) loadSoon();
                 return saved;
             } catch (err) {
+                if (!refusedOutright(err)) {
+                    const key = keyFor(kind, record);
+                    unsure.set(key, [...(unsure.get(key) || []), copyOf(record)].slice(-5));
+                }
                 const theirs = err.status === 409 && err.data && err.data.current;
                 if (!theirs || tries > 4) throw err;
                 const both = takeTheirs(kind, record, theirs);
@@ -203,10 +215,64 @@ window.AdminWizard = (function () {
         loadWaiting = setTimeout(() => { loadWaiting = null; if (ctx.token()) load(); }, 0);
     }
 
-    async function createItem(kind, fields) {
-        const created = await ctx.api.createWizardItem(ctx.token(), kind, fields);
-        remember(kind, created);
-        return created;
+    /* MADE ONCE (26 Dec 2026, the second scan). A new room, trail, picture or
+       secret whose answer was lost had often been made, and pressing again
+       made a second. It goes through AdminOnce (js/admin.js) with a key, and
+       what was sent is kept until it is answered: the same thing asked for
+       again (`what`) sends exactly that again and is given the first one's
+       answer. The map is read again meanwhile, and load() says if it is there. */
+    const unanswered = new Map();       // kind -> { what, fields, had }
+    const listOf = (map, kind) => map[{ room: "rooms", path: "paths", layer: "layers", reveal: "reveals" }[kind]] || [];
+    async function createItem(kind, what, fields) {
+        let sending = unanswered.get(kind);
+        if (!sending || sending.what !== what) {
+            sending = { what, fields, had: new Set(listOf(data, kind).map(r => r.id)) };
+            unanswered.set(kind, sending);
+        }
+        const over = () => { if (unanswered.get(kind) === sending) unanswered.delete(kind); };
+        try {
+            const created = await window.AdminOnce.make(sending, _once => ctx.api.createWizardItem(ctx.token(), kind, { ...sending.fields, _once }));
+            over();
+            remember(kind, created);
+            return created;
+        } catch (err) {
+            if (refusedOutright(err)) over();
+            if (err.reread) loadSoon();
+            throw err;
+        }
+    }
+    // Refused, so certainly not made; not an answer about the press before (netlify/functions/_once.js).
+    const refusedOutright = err => err.status >= 400 && err.status < 500 && err.status !== 401 && !(err.data && err.data.once);
+    // Into its list, unless a reload already brought it.
+    function putIn(kind, created) {
+        const list = listOf(data, kind), at = list.findIndex(r => r.id === created.id);
+        if (at < 0) list.push(created);
+        else list[at] = created;
+    }
+
+    /* THE SAME PICTURE ISN'T UPLOADED TWICE (26 Dec 2026, the second scan).
+       A save with a new picture whose answer was lost keeps the upload, as it
+       may be stored; pressing Save again used to upload it again, and the
+       first was left behind. `slot` is the one place it is for. Once a save
+       of that slot is answered, any other upload kept for it goes. */
+    const keptUploads = new Map();      // slot -> [{ what, url }]
+    const fileWhat = file => [file.name, file.size, file.lastModified].join("|");
+    async function uploadFor(slot, prefix, file) {
+        const what = fileWhat(file), kept = (keptUploads.get(slot) || []).find(k => k.what === what);
+        return kept ? { url: kept.url } : { ...await ctx.uploadImage(prefix, file), what };
+    }
+    // Kept if the save may have landed; dropped if it certainly didn't, unless an earlier one may have.
+    function uploadOver(slot, uploaded, landed) {
+        const list = keptUploads.get(slot) || [];
+        if (!uploaded || list.some(k => k.url === uploaded.url)) return;
+        if (landed) keptUploads.set(slot, [...list, { what: uploaded.what, url: uploaded.url }]);
+        else dropUpload(uploaded.url);
+    }
+    // After the map has been read again: dropUpload spares what is still drawn.
+    function uploadsSettled(slot, url) {
+        const list = keptUploads.get(slot) || [];
+        keptUploads.delete(slot);
+        list.filter(k => k.url !== url).forEach(k => dropUpload(k.url));
     }
 
     async function load() {
@@ -233,6 +299,12 @@ window.AdminWizard = (function () {
                 for (const key of CARRIED) if (!alike(r[key], was[key]) && !alike(r[key], mine[key])) theirs[key] = copyOf(r[key] === undefined ? null : r[key]);
                 keepInUndo(kind, r.id, theirs);
             }
+        }
+        for (const [kind, sent] of [...unanswered]) {
+            const landed = listOf(fresh, kind).some(r => !sent.had.has(r.id) && Object.keys(sent.fields).every(k => alike(r[k], sent.fields[k])));
+            if (!landed) continue;
+            unanswered.delete(kind);       // so the next press is another
+            say(`It did go through: the new ${kind === "path" ? "trail" : kind === "layer" ? "picture" : kind === "reveal" ? "secret" : "room"} is here now.`, "good");
         }
         data = fresh;
         known.clear();
@@ -1534,11 +1606,11 @@ window.AdminWizard = (function () {
            every trail starts with somewhere to pull. */
         const mid = [round((from.x + to.x) / 2), round((from.y + to.y) / 2)];
         try {
-            const created = await createItem("path", {
+            const created = await createItem("path", from.id + ">" + to.id, {
                 from: from.id, to: to.id,
                 points: [[from.x, from.y], mid, [to.x, to.y]]
             });
-            data.paths.push(created);
+            putIn("path", created);
             view.setData(data);
             view.render();
             select("path", created.id);
@@ -2093,7 +2165,7 @@ window.AdminWizard = (function () {
             const previous = record.image;
             try {
                 say("Uploading…", "");
-                const uploaded = await ctx.uploadImage(record.name || "layer", file);
+                const slot = `layer:${record.id}|image`, uploaded = await uploadFor(slot, record.name || "layer", file);
                 record.image = uploaded.url;
                 const saved = await saveOneAnswer("layer", record);
                 if (!saved.ok) {
@@ -2128,13 +2200,11 @@ window.AdminWizard = (function () {
                                         the server kept breaks the map. */
                     const status = saved.err && saved.err.status;
                     record.image = previous;
-                    if (status === 401) {
-                        say("Not replaced: sign in and choose the picture again.", "bad");
-                        return;
-                    }
-                    if (status >= 400 && status < 500) dropUpload(uploaded.url);
+                    uploadOver(slot, uploaded, status === 401 || !(status >= 400 && status < 500));
+                    if (status === 401) say("Not replaced: sign in and choose the picture again.", "bad");
                     return;
                 }
+                uploadsSettled(slot, record.image);
                 /* And the picture it replaced, out of storage — the same
                    clean-up the maze and event forms do with deleteImageSafe
                    in js/admin.js. Only once the record has let go of it, and
@@ -2778,18 +2848,20 @@ window.AdminWizard = (function () {
         let uploaded = null;
         try {
             say("Uploading…", "");
-            uploaded = await ctx.uploadImage("layer", file);
+            // The same file again after an answer was lost: the picture is up already.
+            const what = [file.name, file.size, file.lastModified].join("|"), before = unanswered.get("layer");
+            uploaded = before && before.what === what ? { url: before.fields.image } : await ctx.uploadImage("layer", file);
             // Dropped in the middle of whatever is on screen, at a size that
             // is visible without covering everything, and behind the names.
             const box = els.stage.getBoundingClientRect();
             const middle = view.screenToPct(box.left + box.width / 2, box.top + box.height / 2);
-            const created = await createItem("layer", {
+            const created = await createItem("layer", what, {
                 name: file.name.replace(/\.[a-z0-9]+$/i, ""),
                 image: uploaded.url,
                 x: round(middle.x), y: round(middle.y),
                 w: 22, opacity: 1, z: 0
             });
-            data.layers.push(created);
+            putIn("layer", created);
             view.setData(data);
             view.render();
             select("layer", created.id);
@@ -2805,7 +2877,7 @@ window.AdminWizard = (function () {
                will ever draw it, so it goes (30 Sept 2026). A create that may
                have landed after all (a timeout, a 5xx) keeps it, as
                submitRoomForm does. */
-            if (uploaded && err.status >= 400 && err.status < 500 && err.status !== 401) dropUpload(uploaded.url);
+            if (uploaded && refusedOutright(err)) dropUpload(uploaded.url);
             if (err.status === 401) return ctx.lockOut();
             say("Couldn't add that picture — " + (err.message || "try again."), "bad");
         }
@@ -3715,7 +3787,8 @@ window.AdminWizard = (function () {
         let created;
         adding = true;
         try {
-            created = await createItem("reveal", {
+            const holds = kind => picked.filter(p => p.kind === kind).map(p => p.id);
+            created = await createItem("reveal", JSON.stringify([holds("room"), holds("path")]), {
                 name: "A new secret",
                 // Unique on the face of it, and useless on purpose: a blank
                 // code would match the empty guesses the endpoint already
@@ -3724,8 +3797,8 @@ window.AdminWizard = (function () {
                 code: `change-me-${Date.now().toString(36)}`,
                 hint: "",
                 message: "",
-                rooms: picked.filter(p => p.kind === "room").map(p => p.id),
-                paths: picked.filter(p => p.kind === "path").map(p => p.id),
+                rooms: holds("room"),
+                paths: holds("path"),
                 enabled: false
             });
         } catch (err) {
@@ -3845,7 +3918,7 @@ window.AdminWizard = (function () {
 
         /* This save's uploads, and whether the write was sent (30 Sept
            2026) — see the catch. */
-        const fresh = [];
+        const fresh = new Map();
         let sent = false;
         const id = form.dataset.id;
         // The form as it was when Save was pressed (24 Dec 2026).
@@ -3860,8 +3933,9 @@ window.AdminWizard = (function () {
             for (const key of ["image", "thumb"]) {
                 const file = fd.get(key + "File");
                 if (file && file.size) {
-                    images[key] = (await ctx.uploadImage(name, file)).url;
-                    fresh.push(images[key]);
+                    const slot = `room:${id}|${key}`, uploaded = await uploadFor(slot, name, file);
+                    images[key] = uploaded.url;
+                    fresh.set(slot, uploaded);
                 } else {
                     images[key] = (fd.get(key) || "").toString();
                 }
@@ -3911,7 +3985,7 @@ window.AdminWizard = (function () {
                 toZoom: "toZoom" in changes ? changes.toZoom : existing.toZoom
             };
             if (bandInverted(band)) {
-                fresh.forEach(dropUpload);
+                fresh.forEach((up, slot) => uploadOver(slot, up, false));
                 submitBtn.disabled = false;
                 submitBtn.textContent = "Save";
                 errorEl.textContent = BAND_INVERTED;
@@ -3957,6 +4031,7 @@ window.AdminWizard = (function () {
             // left alone is not in `changes` at all.
             before.filter(url => ("image" in changes || "thumb" in changes)
                 && url !== outgoing.image && url !== outgoing.thumb).forEach(dropUpload);
+            for (const key of ["image", "thumb"]) uploadsSettled(`room:${id}|${key}`, outgoing[key]);
             if (typedSince) say(SAVED_NOT_SINCE, "bad");
             else say("Saved.", "good");
         } catch (err) {
@@ -3967,7 +4042,7 @@ window.AdminWizard = (function () {
                well have landed, so its pictures are kept — as the picture
                replace in onInspectorInput decides. A 401 keeps them too. */
             const refused = !sent || (err.status >= 400 && err.status < 500 && err.status !== 401);
-            if (refused) fresh.forEach(dropUpload);
+            fresh.forEach((up, slot) => uploadOver(slot, up, !refused));
             /* The Save is over either way, so its button comes back first
                (27 Oct 2026, the bug scan). Left saying "Saving…" through the
                sign-in box, it told renderRoomList this form's Save was still
@@ -3999,11 +4074,11 @@ window.AdminWizard = (function () {
         const box = els.stage.getBoundingClientRect();
         const middle = view.screenToPct(box.left + box.width / 2, box.top + box.height / 2);
         try {
-            const created = await createItem("room", {
+            const created = await createItem("room", "", {
                 name: "New room",
                 x: round(middle.x), y: round(middle.y), size: 1
             });
-            data.rooms.push(created);
+            putIn("room", created);
             view.setData(data);
             view.render();
             select("room", created.id);
@@ -4136,15 +4211,16 @@ window.AdminWizard = (function () {
         const SHEETS = ["background", "backgroundDetail", "footprint"];
         const was = view.getMap() || {};
         const before = SHEETS.map(k => was[k]).filter(v => typeof v === "string" && v);
-        const fresh = [];
+        const fresh = new Map();
         let sent = false;
         try {
             const images = {};
             for (const key of SHEETS) {
                 const file = fd.get(key + "File");
                 if (file && file.size) {
-                    images[key] = (await ctx.uploadImage("map", file)).url;
-                    fresh.push(images[key]);
+                    const slot = "map|" + key, uploaded = await uploadFor(slot, "map", file);
+                    images[key] = uploaded.url;
+                    fresh.set(slot, uploaded);
                 } else {
                     images[key] = (fd.get(key) || "").toString();
                 }
@@ -4178,10 +4254,12 @@ window.AdminWizard = (function () {
             await load();
             // Sheets replaced or removed by this save — see submitRoomForm.
             before.filter(url => !Object.values(images).includes(url)).forEach(dropUpload);
+            for (const key of SHEETS) uploadsSettled("map|" + key, images[key]);
             if (typedSince) say(SAVED_NOT_SINCE, "bad");
             else say("Map settings saved.", "good");
         } catch (err) {
-            if (!sent || (err.status >= 400 && err.status < 500 && err.status !== 401)) fresh.forEach(dropUpload);
+            const refused = !sent || (err.status >= 400 && err.status < 500 && err.status !== 401);
+            fresh.forEach((up, slot) => uploadOver(slot, up, !refused));
             if (err.status === 401) return ctx.lockOut();
             say("Couldn't save the map — " + (err.message || "try again.") + (err.clash ? CLASH_KEPT : ""), "bad");
         } finally {
@@ -4451,6 +4529,7 @@ window.AdminWizard = (function () {
     function reset() {
         if (!view) return;
         pending.clear();
+        unanswered.clear();
         pendingStart = null;
         openRoomId = null;
         openSecretId = null;
